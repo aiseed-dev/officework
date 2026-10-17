@@ -1185,6 +1185,9 @@ impl Render for FletView {
             .bg(self.page_bg())
             .text_color(gpui::rgb(k.on_surface))
             .text_size(px(TEXT_PX))
+            // Material 3's bodyMedium: the line is 1.43 times the font size,
+            // for every size (Flet's Text keeps this multiplier when it sets `size`)
+            .line_height(gpui::relative(1.43))
             // A press outside every field takes the keyboard away, as Flutter
             // does on the desktop (`_EditableTextTapOutsideAction`)
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _ev, window, cx| this.set_focus(None, window, cx)));
