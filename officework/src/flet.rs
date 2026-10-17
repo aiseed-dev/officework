@@ -88,6 +88,71 @@ const WIDTH: f32 = 800.0;
 const HEIGHT: f32 = 600.0;
 /// Material's default body text, which Flet's Text uses
 const TEXT_PX: f32 = 14.0;
+/// Its line height as a multiple of the font size (Material 3's bodyMedium)
+const TEXT_LINE: f32 = 1.43;
+
+/// The fonts Flutter draws text with on Linux: the Helsinki typography's
+/// `fontFamilyFallback` (`typography.dart`), those that are installed, in
+/// order, and the system's fallback for the language, which draws the
+/// characters none of them has (kana and kanji).
+#[cfg(target_os = "linux")]
+struct LineFonts {
+    chain: Vec<kumihan::font::MetricFace>,
+    fallback: Option<kumihan::font::MetricFace>,
+}
+
+#[cfg(target_os = "linux")]
+fn line_fonts() -> &'static LineFonts {
+    static FONTS: std::sync::OnceLock<LineFonts> = std::sync::OnceLock::new();
+    FONTS.get_or_init(|| {
+        const CHAIN: [&str; 7] = ["Roboto", "Ubuntu", "Adwaita Sans", "Cantarell", "DejaVu Sans", "Liberation Sans", "Arial"];
+        let chain = CHAIN
+            .iter()
+            .filter_map(|n| kumihan::font::resolve(n))
+            .filter_map(kumihan::font::MetricFace::open)
+            .collect();
+        let fallback = kumihan::font::fallback().and_then(kumihan::font::MetricFace::open);
+        LineFonts { chain, fallback }
+    })
+}
+
+/// The line height Flutter gives a Text when its characters come from more
+/// than one font. With a height multiplier and an even leading distribution,
+/// each font in a line gets ascent' = (H + A - D) / 2 and descent' =
+/// (H - A + D) / 2 (H = size x 1.43; A and D from the font), and the line
+/// takes the largest of each. So a line that mixes fonts is taller than H
+/// by size x (the largest A - D minus the smallest) / 2; the ascent and the
+/// descent are rounded to whole pixels (Skia's rounding of line metrics).
+/// `None` when one font draws it all (the line is H), or off Linux, where
+/// Flutter uses other fonts.
+#[cfg(target_os = "linux")]
+fn mixed_line_height(text: &str, size: f32) -> Option<f32> {
+    let f = line_fonts();
+    if f.chain.is_empty() {
+        return None;
+    }
+    let mut used = vec![false; f.chain.len() + 1];
+    for c in text.chars().filter(|c| !c.is_control()) {
+        let at = f.chain.iter().position(|m| m.has_glyph(c)).unwrap_or(f.chain.len());
+        used[at] = true;
+    }
+    let h = size * TEXT_LINE;
+    let (mut asc, mut desc, mut n) = (f32::MIN, f32::MIN, 0);
+    for (i, _) in used.iter().enumerate().filter(|(_, u)| **u) {
+        let Some(m) = f.chain.get(i).or(f.fallback.as_ref()) else { continue };
+        let span = size * (m.ascent_em - m.descent_em);
+        asc = asc.max((h + span) / 2.0);
+        desc = desc.max((h - span) / 2.0);
+        n += 1;
+    }
+    // Skia rounds the ascent and the descent of a line to whole pixels
+    (n > 1).then(|| asc.round() + desc.round())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn mixed_line_height(_text: &str, _size: f32) -> Option<f32> {
+    None
+}
 
 /// The colour roles of Flet's default theme: Flutter's
 /// `ColorScheme.fromSeed(Colors.blue)` (`utils/theme.dart`, `parseTheme`),
@@ -628,9 +693,15 @@ impl FletView {
     /// Text (`text.dart`): value, size, weight, italic, colours, alignment
     fn text(&self, c: &Control) -> AnyElement {
         let value = c.get_str("value").unwrap_or("").to_string();
+        let size = c.get_f64("size").map(|s| s as f32);
+        // A wrapped Text keeps one height for all its lines
+        let mixed = mixed_line_height(&value, size.unwrap_or(TEXT_PX));
         let mut d = div().child(SharedString::from(value));
-        if let Some(s) = c.get_f64("size") {
-            d = d.text_size(px(s as f32));
+        if let Some(s) = size {
+            d = d.text_size(px(s));
+        }
+        if let Some(h) = mixed {
+            d = d.line_height(px(h));
         }
         if let Some(w) = c.get_str("weight") {
             d = d.font_weight(weight(w));
@@ -1187,7 +1258,7 @@ impl Render for FletView {
             .text_size(px(TEXT_PX))
             // Material 3's bodyMedium: the line is 1.43 times the font size,
             // for every size (Flet's Text keeps this multiplier when it sets `size`)
-            .line_height(gpui::relative(1.43))
+            .line_height(gpui::relative(TEXT_LINE))
             // A press outside every field takes the keyboard away, as Flutter
             // does on the desktop (`_EditableTextTapOutsideAction`)
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _ev, window, cx| this.set_focus(None, window, cx)));

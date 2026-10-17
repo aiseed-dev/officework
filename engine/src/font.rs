@@ -1632,6 +1632,37 @@ pub fn fallback() -> Option<&'static Family> {
     default_family(&default_language())
 }
 
+/// A face opened to size lines by its vertical metrics and to tell which of
+/// several fonts draws a character (what a toolkit that falls back from font
+/// to font needs). The ascent and descent are the `hhea` values, in em, as
+/// FreeType reports them.
+pub struct MetricFace {
+    data: Vec<u8>,
+    pub ascent_em: f32,
+    /// Positive, below the baseline
+    pub descent_em: f32,
+}
+
+impl MetricFace {
+    pub fn open(f: &Family) -> Option<MetricFace> {
+        let data = load(f).ok()?;
+        let (ascent_em, descent_em) = {
+            let face = ttf_parser::Face::parse(&data, 0).ok()?;
+            let upem = face.units_per_em() as f32;
+            let hhea = face.raw_face().table(ttf_parser::Tag::from_bytes(b"hhea"))?;
+            let a = i16::from_be_bytes(hhea.get(4..6)?.try_into().ok()?) as f32;
+            let d = i16::from_be_bytes(hhea.get(6..8)?.try_into().ok()?) as f32;
+            (a / upem, -d / upem)
+        };
+        Some(MetricFace { data, ascent_em, descent_em })
+    }
+
+    /// Whether the face has a glyph for the character
+    pub fn has_glyph(&self, c: char) -> bool {
+        ttf_parser::Face::parse(&self.data, 0).ok().and_then(|f| f.glyph_index(c)).is_some()
+    }
+}
+
 /// 標準の書体を選ぶときに見る言語。入れていなければ `book::lang` が決めます。
 static UI_LANG: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
 
