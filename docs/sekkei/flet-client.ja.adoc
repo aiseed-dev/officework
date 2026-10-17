@@ -430,9 +430,26 @@ ops の言葉と同じです。これで「表示は正確に、編集は薄く�
    思われる)。Text の行の高さが本物より大きい(24 の字で本物は約 34、こちらは約 39)。
    本物の入力欄の字には字間(0.5)がある。Page の `theme`(`color_scheme_seed` など)は
    未対応で、いつも既定の青の配色になる。
-. *Button の `content` が部品のとき*(アイコンつきなど)は、その部品を描く。`icon` は未対応。
-. *TextField の `blur`*(焦点が外れたとき)は送っていない。`selection_change` も未対応。
-  複数行(`multiline`)も未対応。
+. *Button の部品とアイコン* は直した(2026-10-17、Opus)。
+** アイコン: Flet はアイコンを `集合 << 16 | 番号` の整数で送る(集合 1 が Material。
+   `flet_core_extension.dart` の `createIconData`)。番号は Flet の `materialIcons` の並びの
+   位置で、字は Flutter の `Icons` が決める。`tools/gen_flet_icons.py` がこの 2 つから
+   `fletview/src/material_icons.rs`(8,825 個)を作り、書体の文字の一覧と照らして全部あることを
+   確かめる。書体は Flutter の `MaterialIcons-Regular.otf` を同梱した(CC BY 4.0、作者 Google。
+   発注者の決め。`fletview/fonts/README.md` と `NOTICE.md`)。Cupertino(集合 2)は未対応。
+** Icon の部品: 大きさ 24、色は明るい配色で黒の 87%、暗い配色で白(Flutter の既定の
+   IconTheme)。`size` と `color` を読む。
+** Button: `icon` と `content` があれば、左 16・右 24 で、18 のアイコンと字を 8 あけて並べる
+   (ElevatedButton.icon)。中のアイコンは字の色になり、`content` の中の Icon も 18 で字の色に
+   なる。`content` が部品なら、その部品を描く。`icon` だけのときは本物と同じく
+   「Error displaying Button」を出す。本物と並べて、明るい配色と暗い配色で同じに見えることを
+   確かめた。
+. *TextField の `focus` と `blur`* は直した(2026-10-17、Opus)。焦点が移るとき、離れた欄に
+  `blur`、移った欄に `focus` を送る(`textfield.dart` の `_onFocusChange`)。欄の外を押すと
+  焦点が外れる(Flutter のデスクトップの `_EditableTextTapOutsideAction`)。ボタンを押しても
+  外れる。本物と同じ操作をして、イベントの並びが同じことを確かめた。
+  `selection_change` と複数行(`multiline`)は未対応。Python の `focus()`(INVOKE_METHOD)も
+  未対応。
 . *4 つの定型のうち 3 と 4*(見出し + `ListView`、`expand` の入れ子)は、1 の `expand` が
   直ってから。`ListView` は未対応の部品。
 . 段 4(表計算の部品の名前と属性)と段 5(builder の 20 へ)。

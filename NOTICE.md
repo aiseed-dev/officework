@@ -29,6 +29,7 @@ hunspell が macOS・Chrome・Adobe に入れたのは、もっと緩い免許�
 | **resvg / usvg / tiny-skia**(crate) | MIT / Apache-2.0 | `ui` の依存。SVG を高精細の画像に直して貼るのに使う |
 | **cfb / aes / sha1**(crate) | MIT / Apache-2.0 | `ooxml` の依存。docx の暗号化(ECMA-376 Standard)に使う |
 | **encoding_rs**(crate) | MIT / Apache-2.0 | `writer` の依存。CP932 の HTML を読むのに使う |
+| **Material Icons**(Google。Flutter の `MaterialIcons-Regular.otf`) | CC BY 4.0(`fletview/fonts/MaterialIcons_LICENSE.txt`) | `fletview/fonts/`。Flet のプログラムのアイコンを描くのに使う |
 
 Apache-2.0 は GPLv3 系へ一方向に両立するので、AGPL-3.0 の本体に取り込める
 (逆はできない)。
@@ -37,6 +38,9 @@ Apache-2.0 は GPLv3 系へ一方向に両立するので、AGPL-3.0 の本体�
 
 **本文のフォントは同梱していない。** 実行ファイルに埋め込むと、
 それはフォントを配っていることになり、免許の表示義務が付いてくる。
+ただし、Flet のアイコンの書体(Material Icons)は、作者と免許を上の表に書いて
+同梱する(2026-10-17)。アイコンは文書の書体ではなく、Flet のプログラムが番号で
+指定する絵なので、同じ書体が無いと描けない。
 **書体は文書の設定**であって、アプリの好みではない。
 docx の `w:rFonts`、xlsx の `<font><name>` に名前が入っているので、それに従う。
 `kumihan::font` がやるのは2つだけ:

@@ -231,6 +231,9 @@ struct FletView {
     /// `platformBrightness`), and what was last written to the Page
     dark: bool,
     reported_dark: bool,
+    /// The size and colour an Icon takes when it names none (Flutter's
+    /// IconTheme): set by a Button while its content is drawn
+    icon_theme: std::cell::Cell<Option<(f32, gpui::Rgba)>>,
 }
 
 impl FletView {
@@ -246,6 +249,7 @@ impl FletView {
             reported: None,
             dark,
             reported_dark: dark,
+            icon_theme: std::cell::Cell::new(None),
         }
     }
 
@@ -328,6 +332,27 @@ impl FletView {
         cx.notify();
     }
 
+    /// Moves the keyboard to a field, or away from all of them (`None`): the
+    /// field that loses it gets `blur`, the one that gains it `focus`
+    /// (`textfield.dart`, `_onFocusChange`)
+    fn set_focus(&mut self, to: Option<ControlId>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focused == to {
+            return;
+        }
+        if let Some(old) = self.focused.take() {
+            self.event(old, "blur", Value::Nil);
+        }
+        match to.and_then(|id| self.fields.get(&id).map(|f| (id, f.focus.clone()))) {
+            Some((id, handle)) => {
+                window.focus(&handle, cx);
+                self.focused = Some(id);
+                self.event(id, "focus", Value::Nil);
+            }
+            None => window.blur(),
+        }
+        cx.notify();
+    }
+
     /// Gives every TextField an editor, and takes a value Python changed
     fn sync_fields(&mut self, cx: &mut Context<Self>) {
         let ids: Vec<(ControlId, String)> = self
@@ -336,6 +361,9 @@ impl FletView {
             .filter(|c| c.ctype == "TextField")
             .map(|c| (c.id, c.get_str("value").unwrap_or("").to_string()))
             .collect();
+        if self.focused.is_some_and(|id| !ids.iter().any(|(i, _)| *i == id)) {
+            self.focused = None;
+        }
         for (id, value) in ids {
             match self.fields.get_mut(&id) {
                 Some(f) => {
@@ -414,6 +442,7 @@ impl FletView {
             "Text" => self.text(c),
             "Button" => self.button(c, cx),
             "TextField" => self.text_field(c, cx),
+            "Icon" => self.icon(c, cx),
             other => div()
                 .px_2()
                 .py_1()
@@ -608,11 +637,62 @@ impl FletView {
                 this.event(id, "click", Value::Nil);
             }));
         }
-        let content: AnyElement = match c.get("content") {
-            Some(fletview::Prop::Control(cid)) => self.element(*cid, Parent::Bounded, cx),
-            _ => div().child(SharedString::from(c.get_str("content").unwrap_or("").to_string())).into_any_element(),
+        // Inside the button an Icon is 18 and takes the label's colour
+        // (ButtonStyleButton's IconTheme)
+        let outer = self.icon_theme.replace(Some((18.0, fg)));
+        let content: Option<AnyElement> = match c.get("content") {
+            Some(fletview::Prop::Control(cid)) => Some(self.element(*cid, Parent::Bounded, cx)),
+            _ => c.get_str("content").map(|t| div().child(SharedString::from(t.to_string())).into_any_element()),
         };
-        d.child(content).into_any_element()
+        let icon = self.icon_of(c, "icon", cx);
+        self.icon_theme.set(outer);
+        match (icon, content) {
+            // ElevatedButton.icon: 16 before the icon, 24 after the label
+            (Some(icon), Some(content)) => d.pl(px(16.0)).child(icon).child(content).into_any_element(),
+            (None, Some(content)) => d.child(content).into_any_element(),
+            // The Dart client refuses an icon without content
+            (_, None) => error_box("Button", "\"icon\" must be specified together with \"content\""),
+        }
+    }
+
+    /// Icon (`icon.dart`): a glyph of Flutter's Material Icons font, `size`
+    /// square (24, or the button's 18), in `color` (black at 87% on light,
+    /// white on dark, or the button's label colour)
+    fn icon(&self, c: &Control, cx: &mut Context<Self>) -> AnyElement {
+        self.icon_of(c, "icon", cx).unwrap_or_else(|| div().into_any_element())
+    }
+
+    /// The icon in property `prop`: an icon number, or a control drawn as it is
+    /// (`buildIconOrWidget`). For an Icon control, its own size and colour apply.
+    fn icon_of(&self, c: &Control, prop: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if let Some(fletview::Prop::Control(cid)) = c.get(prop) {
+            return Some(self.element(*cid, Parent::Bounded, cx));
+        }
+        let ch = c.get_value(prop).and_then(Value::as_i64).and_then(fletview::icon_char)?;
+        let k = self.scheme();
+        let (size, ink) = match self.icon_theme.get() {
+            Some(t) => t,
+            None => (24.0, if std::ptr::eq(k, &DARK) { gpui::rgb(0xFFFFFF) } else { gpui::rgba(0x000000DD) }),
+        };
+        // An Icon control's own size and colour; a Button's `icon` has none
+        let own = c.ctype == "Icon";
+        let size = if own { c.get_f64("size").map(|s| s as f32).unwrap_or(size) } else { size };
+        let ink = if own { c.get_str("color").and_then(|s| color(s, k)).unwrap_or(ink) } else { ink };
+        Some(
+            div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .size(px(size))
+                .font_family(fletview::MATERIAL_ICONS_FAMILY)
+                .text_size(px(size))
+                .line_height(px(size))
+                .font_weight(FontWeight::NORMAL)
+                .text_color(ink)
+                .child(SharedString::from(ch.to_string()))
+                .into_any_element(),
+        )
     }
 
     /// TextField (`textfield.dart`, `form_field.dart`): Flutter's outlined
@@ -649,16 +729,14 @@ impl FletView {
             .px(px(16.0))
             .text_size(px(16.0))
             .cursor_text()
-            .on_click(cx.listener(move |this, _ev, window, cx| {
-                if let Some(f) = this.fields.get(&id) {
-                    window.focus(&f.focus, cx);
-                }
-                if this.focused != Some(id) {
-                    this.focused = Some(id);
-                    this.event(id, "focus", Value::Nil);
-                }
-                cx.notify();
-            }))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, _ev, window, cx| {
+                    // The window's own handler would take the focus away again
+                    cx.stop_propagation();
+                    this.set_focus(Some(id), window, cx);
+                }),
+            )
             .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, _window, cx| {
                 this.key(id, ev, cx);
             }));
@@ -803,6 +881,22 @@ fn weight(w: &str) -> FontWeight {
         "w900" => FontWeight::BLACK,
         _ => FontWeight::NORMAL,
     }
+}
+
+/// What the Dart client shows for a control it cannot draw (`ErrorControl`):
+/// "Error displaying <type>" and why, white on red
+fn error_box(ctype: &str, why: &str) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .p_2()
+        .rounded(px(4.0))
+        .bg(gpui::rgb(0xF44336))
+        .text_color(gpui::rgb(0xFFFFFF))
+        .child(div().font_weight(FontWeight::MEDIUM).child(SharedString::from(format!("Error displaying {ctype}"))))
+        .child(div().text_size(px(12.0)).opacity(0.85).child(SharedString::from(why.to_string())))
+        .into_any_element()
 }
 
 /// A button's colour. Python's Button moves its `color` and `bgcolor` into
@@ -1024,7 +1118,15 @@ impl Render for FletView {
         self.report_brightness(window);
         let root = self.tree.root;
         let k = self.scheme();
-        let mut d = div().relative().size_full().bg(self.page_bg()).text_color(gpui::rgb(k.on_surface)).text_size(px(TEXT_PX));
+        let mut d = div()
+            .relative()
+            .size_full()
+            .bg(self.page_bg())
+            .text_color(gpui::rgb(k.on_surface))
+            .text_size(px(TEXT_PX))
+            // A press outside every field takes the keyboard away, as Flutter
+            // does on the desktop (`_EditableTextTapOutsideAction`)
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _ev, window, cx| this.set_focus(None, window, cx)));
         if let Some(r) = root {
             // The first view is the page being shown; routes come later
             if let Some(v) = self.tree.children(r, "views").into_iter().next() {
@@ -1071,7 +1173,7 @@ pub fn run(args: Args) {
     let queue: Queue = Arc::new(Mutex::new(Vec::new()));
     application().with_assets(ui::Icons).run(move |cx: &mut App| {
         cx.text_system()
-            .add_fonts(vec![std::borrow::Cow::Borrowed(ops::font_data())])
+            .add_fonts(vec![std::borrow::Cow::Borrowed(ops::font_data()), std::borrow::Cow::Borrowed(fletview::MATERIAL_ICONS_FONT)])
             .expect("フォント登録");
         let bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
         let queue = queue.clone();
