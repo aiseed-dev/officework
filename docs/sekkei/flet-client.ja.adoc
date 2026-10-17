@@ -450,6 +450,19 @@ ops の言葉と同じです。これで「表示は正確に、編集は薄く�
   外れる。本物と同じ操作をして、イベントの並びが同じことを確かめた。
   `selection_change` と複数行(`multiline`)は未対応。Python の `focus()`(INVOKE_METHOD)も
   未対応。
-. *4 つの定型のうち 3 と 4*(見出し + `ListView`、`expand` の入れ子)は、1 の `expand` が
-  直ってから。`ListView` は未対応の部品。
+. *`ListView`* は作った(2026-10-17)。`horizontal`・`reverse`・`spacing`・`divider_thickness`・
+  `padding`・`auto_scroll` を読む。親が長さを決めない所(Column の中など)では中身の長さになり、
+  `expand` などで長さが決まる所ではその長さでスクロールする。縦の一覧は `spacing` 8・
+  `divider_thickness` 1・`expand`・`auto_scroll` の見出しつきのもの、中身の長さになる一覧、
+  横の一覧(高さ 50、`spacing` 10)を、本物の Flet と並べて同じに見えることを確かめた。
+** 横の一覧では、本物は項目を一覧の高さまで伸ばす。Button の高さ 32 は最小の高さなので、
+   伸ばされると高くなる(高さ 50 の一覧のボタンは 50)。Row や Column の中のボタンは今まで
+   どおり 32 のままで、フォームの見た目は変わらない。
+** `auto_scroll` は、項目が増えたときも末尾に移る(足すボタンで行を足し、新しい行が見える
+   ところまで動くことを確かめた)。
+** マウスのホイールで、スクロールできる一覧が動くことを確かめた。
+** 未対応: 横の一覧の `auto_scroll`、スクロールのイベント(`on_scroll`)、スクロールバー、
+   `item_extent` と `prototype_item`、`first_item_prototype`、`scroll_to` などのメソッド。
+. *4 つの定型のうち 3 と 4*(見出し + `ListView`、`expand` の入れ子)は、上の `ListView` と
+  1 の `expand` の直しで、見出し + `ListView` まで確かめた。`expand` の入れ子はこれから。
 . 段 4(表計算の部品の名前と属性)と段 5(builder の 20 へ)。

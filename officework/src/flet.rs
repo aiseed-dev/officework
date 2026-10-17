@@ -234,6 +234,9 @@ struct FletView {
     /// The size and colour an Icon takes when it names none (Flutter's
     /// IconTheme): set by a Button while its content is drawn
     icon_theme: std::cell::Cell<Option<(f32, gpui::Rgba)>>,
+    /// Each ListView's scroll position, and the items it had when it was last
+    /// pinned to its end (`auto_scroll`)
+    lists: std::cell::RefCell<HashMap<ControlId, (gpui::ScrollHandle, Vec<ControlId>)>>,
 }
 
 impl FletView {
@@ -250,6 +253,7 @@ impl FletView {
             dark,
             reported_dark: dark,
             icon_theme: std::cell::Cell::new(None),
+            lists: std::cell::RefCell::new(HashMap::new()),
         }
     }
 
@@ -439,6 +443,7 @@ impl FletView {
             "View" => self.view(c, cx),
             "Column" => self.column(c, true, cx),
             "Row" => self.column(c, false, cx),
+            "ListView" => self.list_view(c, cx),
             "Text" => self.text(c),
             "Button" => self.button(c, cx),
             "TextField" => self.text_field(c, cx),
@@ -462,7 +467,7 @@ impl FletView {
     fn wants_full_width(&self, c: &Control) -> bool {
         let tight = c.get_bool("tight").unwrap_or(false);
         match c.ctype.as_str() {
-            "View" => true,
+            "View" | "ListView" => true,
             "Row" => !tight,
             // 300 wide unless it expands (`textfield.dart`)
             "TextField" => expand_of(c).is_some(),
@@ -476,7 +481,7 @@ impl FletView {
     fn wants_full_height(&self, c: &Control) -> bool {
         let tight = c.get_bool("tight").unwrap_or(false);
         match c.ctype.as_str() {
-            "View" => true,
+            "View" | "ListView" => true,
             "Column" => !tight,
             "Row" => self.tree.children(c.id, "controls").iter().any(|k| self.tree.get(*k).is_some_and(|k| self.wants_full_height(k))),
             _ => false,
@@ -567,6 +572,59 @@ impl FletView {
         d.children(self.children(c.id, "controls", axis, cx)).into_any_element()
     }
 
+    /// ListView (`list_view.dart`): a scrolling list. The items follow one
+    /// another (`spacing` 0 by default) and stretch across it; with
+    /// `divider_thickness` the spacing holds a Divider in outline-variant.
+    /// Where the parent leaves its length unbounded it takes the length of
+    /// its items (`shrinkWrap`); otherwise it takes the room it gets and
+    /// scrolls. `auto_scroll` keeps it at its end whenever its items change
+    /// (`scrollable_control.dart`; the jump is immediate, not animated).
+    fn list_view(&self, c: &Control, cx: &mut Context<Self>) -> AnyElement {
+        let horizontal = c.get_bool("horizontal").unwrap_or(false);
+        let spacing = c.get_f64("spacing").unwrap_or(0.0) as f32;
+        let thickness = c.get_f64("divider_thickness").unwrap_or(0.0) as f32;
+        let pad = c.get("padding").and_then(|p| p.as_value()).map(edge_insets).unwrap_or([0.0; 4]);
+        let items = self.tree.children(c.id, "controls");
+        let handle = {
+            let mut lists = self.lists.borrow_mut();
+            let entry = lists.entry(c.id).or_insert_with(|| (gpui::ScrollHandle::new(), Vec::new()));
+            if c.get_bool("auto_scroll") == Some(true) && entry.1 != items && !horizontal {
+                entry.0.scroll_to_bottom();
+            }
+            entry.1 = items.clone();
+            entry.0.clone()
+        };
+        let mut d = div().id(name("list", c.id)).flex().size_full().track_scroll(&handle);
+        d = match (horizontal, c.get_bool("reverse") == Some(true)) {
+            (false, false) => d.flex_col().overflow_y_scroll(),
+            (false, true) => d.flex_col_reverse().overflow_y_scroll(),
+            (true, false) => d.flex_row().overflow_x_scroll(),
+            (true, true) => d.flex_row_reverse().overflow_x_scroll(),
+        };
+        d = d.items_stretch().pt(px(pad[0])).pr(px(pad[1])).pb(px(pad[2])).pl(px(pad[3]));
+        let axis = if horizontal { Parent::Row } else { Parent::Column };
+        let line = gpui::rgb(self.scheme().outline_variant);
+        for (i, id) in items.iter().enumerate() {
+            if i > 0 && spacing > 0.0 {
+                // Divider / VerticalDivider: a line of `thickness` in the
+                // middle of the gap
+                let mut gap = div().flex().flex_shrink_0().items_center().justify_center();
+                gap = if horizontal { gap.w(px(spacing)).flex_col() } else { gap.h(px(spacing)).flex_row() };
+                if thickness > 0.0 {
+                    let rule = div().bg(line);
+                    gap = gap.child(if horizontal { rule.w(px(thickness)).h_full() } else { rule.h(px(thickness)).w_full() });
+                }
+                d = d.child(gap);
+            }
+            // An item keeps its length: the list scrolls rather than squeezes
+            // (in a horizontal list the item is stretched to the list's height)
+            let slot = div().flex().flex_shrink_0();
+            let slot = if horizontal { slot.flex_row() } else { slot.flex_col() };
+            d = d.child(slot.child(self.element(*id, axis, cx)));
+        }
+        d.into_any_element()
+    }
+
     /// Text (`text.dart`): value, size, weight, italic, colours, alignment
     fn text(&self, c: &Control) -> AnyElement {
         let value = c.get_str("value").unwrap_or("").to_string();
@@ -621,7 +679,10 @@ impl FletView {
             .items_center()
             .justify_center()
             .gap_2()
-            .h(px(32.0))
+            // 32 is a minimum (compact density): a parent that gives the button
+            // a tight height, such as a horizontal ListView, makes it taller
+            .min_h(px(32.0))
+            .flex_grow(1.0)
             .px(px(24.0))
             .rounded_full()
             .bg(bg)
