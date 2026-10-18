@@ -426,7 +426,7 @@ impl Office {
             .or_else(|| face::session::load().folder);
         let ask = cx.background_executor().spawn(async move {
             let mut d = rfd::FileDialog::new()
-                .add_filter(ui::t!("files_can_open"), &["adoc", "docx", "xlsx", "xltx", "ods"])
+                .add_filter(ui::t!("files_can_open"), &["adoc", "docx", "xlsx", "xltx", "ods", "odt"])
                 .add_filter(ui::t!("officework_documents_spreadsheets"), &["adoc"])
                 .add_filter("Word (.docx)", &["docx"])
                 .add_filter("Excel (.xlsx)", &["xlsx"]);

@@ -1911,6 +1911,12 @@ impl Writer {
             self.open_book_pages(&p, bytes);
             return;
         }
+        // An odt is read into the document model; it is saved as a docx, under a name
+        // asked for (the odt itself is never written over)
+        if p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("odt")) {
+            self.open_odt(&p, bytes);
+            return;
+        }
         if ooxml::crypt::is_encrypted(&bytes) {
             // パネルでパスワードを聞き、Enter(pw_commit)が続きをやる
             self.pw_pending = Some(p);
@@ -1921,6 +1927,37 @@ impl Writer {
             return;
         }
         self.open_plain(p, bytes);
+    }
+
+    /// Open an odt (a text document of ODF). It is read into the document
+    /// model like a docx, so the screen and the PDF take the same road; what
+    /// the reader could not read is on the notes. Saving asks for a name and
+    /// writes a docx.
+    pub(crate) fn open_odt(&mut self, p: &std::path::Path, bytes: Vec<u8>) {
+        self.target = Target::Body;
+        self.native = false;
+        self.hf_edit = None;
+        self.track = false;
+        self.track_base = None;
+        self.encrypt_pw = None;
+        self.code = None;
+        match odt::read(std::io::Cursor::new(bytes)) {
+            Ok((doc, rep)) => {
+                self.notes = rep.notes.iter().map(|n| SharedString::from(n.clone())).collect();
+                let paragraphs = doc.blocks.iter().filter(|b| matches!(b, kumihan::Block::Para(_))).count();
+                self.status = ui::tf!("paragraphs_tables", paragraphs, doc.tables().count(), p.file_name().unwrap_or_default().to_string_lossy())
+                .into();
+                self.pg = doc.page.unwrap_or_default();
+                self.opened += 1;
+                self.view_only = false;
+                self.set_doc(doc);
+                self.adopt_font();
+                self.relayout_keep();
+                self.path = None;
+                self.dirty = true;
+            }
+            Err(e) => self.status = ui::tf!("cant_open", e).into(),
+        }
     }
 
     /// HTML を開く。文書モデルに写すので、画面・PDF・docx 保存はそのまま
