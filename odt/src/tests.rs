@@ -63,3 +63,31 @@ fn the_page_and_its_header_come_from_the_master_page() {
     let Block::Para(h) = &d.header.blocks[0] else { panic!("no header") };
     assert!(h.runs.iter().any(|r| r.text.contains(kumihan::PAGE_MARK)));
 }
+
+#[test]
+fn a_footnote_is_a_mark_in_the_text_and_a_note_of_the_document() {
+    let d = doc(
+        r#"<text:p>Text<text:note text:id="ftn1" text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>The note.</text:p></text:note-body></text:note> more</text:p>"#,
+        "",
+    );
+    assert_eq!(d.footnotes.len(), 1);
+    assert!(!d.footnotes[0].endnote);
+    assert_eq!(kumihan::paras_text(&d.footnotes[0].paragraphs), "The note.");
+    let Block::Para(p) = &d.blocks[0] else { panic!("not a paragraph") };
+    let mark = p.runs.iter().find_map(|r| r.fmt.footnote.clone()).expect("no mark");
+    assert_eq!(mark.id, d.footnotes[0].id);
+}
+
+#[test]
+fn the_first_page_has_its_own_header_and_a_paragraph_its_borders() {
+    let styles = r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:background-color="#ffffe0"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"><style:header><text:p>every</text:p></style:header><style:header-first><text:p>first</text:p></style:header-first></style:master-page></office:master-styles></office:document-styles>"##;
+    let content = r##"<office:document-content><office:automatic-styles><style:style style:name="B" style:family="paragraph"><style:paragraph-properties fo:border-bottom="1pt solid #000000" fo:padding="2pt"/></style:style></office:automatic-styles><office:body><office:text><text:p text:style-name="B">x</text:p></office:text></office:body></office:document-content>"##;
+    let d = super::parse(content, styles, "").0;
+    assert!(d.title_pg);
+    assert_eq!(kumihan::paras_text(&d.first_header.as_ref().expect("first").paragraphs), "first");
+    assert_eq!(kumihan::paras_text(&d.header.paragraphs), "every");
+    assert_eq!(d.page_color.as_deref(), Some("FFFFE0"));
+    let Block::Para(p) = &d.blocks[0] else { panic!("not a paragraph") };
+    assert!(p.border.bottom && !p.border.top);
+    assert_eq!(p.border.w_pt, 1.0);
+}

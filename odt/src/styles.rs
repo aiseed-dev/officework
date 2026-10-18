@@ -71,6 +71,9 @@ pub struct MasterPage {
     pub layout: String,
     pub header: Option<Node>,
     pub footer: Option<Node>,
+    /// `style:header-first` and `style:footer-first`: the first page's own
+    pub header_first: Option<Node>,
+    pub footer_first: Option<Node>,
 }
 
 #[derive(Debug, Default)]
@@ -129,6 +132,8 @@ impl Styles {
                     layout: m.attr("style:page-layout-name").unwrap_or_default().to_string(),
                     header: m.child("style:header").cloned(),
                     footer: m.child("style:footer").cloned(),
+                    header_first: m.child("style:header-first").filter(|h| h.attr("style:display") != Some("false")).cloned(),
+                    footer_first: m.child("style:footer-first").filter(|h| h.attr("style:display") != Some("false")).cloned(),
                 });
             }
         }

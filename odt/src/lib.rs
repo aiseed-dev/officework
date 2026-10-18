@@ -21,7 +21,7 @@ use std::io::{Read, Seek};
 use std::sync::Arc;
 
 use kumihan::{
-    Align, Block, CharFormat, Cellbox, Document, HeadFoot, InlineImage, ListKind, ListNumFmt, PageSetup, Paragraph,
+    Align, Block, CharFormat, Cellbox, Document, Footnote, FootnoteRef, HeadFoot, InlineImage, ListKind, ListNumFmt, PageSetup, Paragraph,
     ParaStyle, Run, TabKind, TabStop, Table, VMerge, PAGES_MARK, PAGE_MARK,
 };
 use styles::{len_mm, len_pt, len_twips, Props, Styles};
@@ -306,6 +306,27 @@ impl Conv {
         if let Some(c) = pp.get("fo:background-color").and_then(|v| color_of(v)) {
             p.shade = Some(c);
         }
+        // Borders: each side, one width and the room between text and line
+        let side = |k: &str| pp.get(&format!("fo:border-{k}")).or_else(|| pp.get("fo:border")).map(|v| border_of(v));
+        let mut bd = kumihan::ParaBorder::default();
+        for (k, flag) in [("top", 0), ("bottom", 1), ("left", 2), ("right", 3)] {
+            if let Some((on, w, _)) = side(k) {
+                if on {
+                    match flag {
+                        0 => bd.top = true,
+                        1 => bd.bottom = true,
+                        2 => bd.left = true,
+                        _ => bd.right = true,
+                    }
+                    bd.w_pt = bd.w_pt.max(w);
+                }
+            }
+        }
+        if bd.aru() {
+            bd.space_pt = pp.get("fo:padding").or_else(|| pp.get("fo:padding-top")).and_then(|v| len_pt(v)).unwrap_or(0.0);
+            p.border = bd;
+            p.boxed = bd.top && bd.bottom && bd.left && bd.right;
+        }
         if let Some(t) = self.st.tabs("paragraph", style) {
             for s in t.nodes().filter(|n| n.name == "style:tab-stop") {
                 let Some(pos) = s.attr("style:position").and_then(len_twips) else { continue };
@@ -431,11 +452,21 @@ impl Conv {
                     | "text:toc-mark" | "text:toc-mark-start" | "text:alphabetical-index-mark" => self.inline(c, base, col, stack),
                     "draw:a" => self.inline(c, base, col, stack),
                     "text:placeholder" => {}
-                    "text:note" | "text:annotation" | "text:annotation-end" => {
-                        if c.name == "text:note" {
-                            self.rep.note("footnotes and endnotes are not read yet");
+                    "text:note" => {
+                        let endnote = c.attr("text:note-class") == Some("endnote");
+                        self.next_id += 1;
+                        let id = format!("{}{}", if endnote { "e" } else { "f" }, self.next_id);
+                        let mut body = Vec::new();
+                        if let Some(b) = c.child("text:note-body") {
+                            let saved = std::mem::take(&mut self.extra);
+                            self.blocks(b, &Ctx { avail_mm: 150.0, ..Default::default() }, &mut body);
+                            self.extra = saved;
                         }
+                        let paragraphs: Vec<Paragraph> = body.into_iter().filter_map(|b| if let Block::Para(p) = b { Some(p) } else { None }).collect();
+                        self.doc.footnotes.push(Footnote { id: id.clone(), endnote, paragraphs, added: false });
+                        col.note(&self.look(base, stack), FootnoteRef { id, endnote });
                     }
+                    "text:annotation" | "text:annotation-end" => {}
                     "text:bookmark" | "text:bookmark-start" | "text:bookmark-end" | "text:soft-page-break"
                     | "text:reference-mark" | "text:reference-mark-start" | "text:reference-mark-end"
                     | "text:change-start" | "text:change-end" | "text:change" | "text:ruby-text"
@@ -917,6 +948,19 @@ impl Conv {
         // the body starts under the header and its spacing
         let hf = |p: &Props, key: &str| p.get(key).and_then(|v| len_mm(v)).unwrap_or(0.0);
         let (hdr, ftr) = (m.header.clone(), m.footer.clone());
+        // The first page's own header and footer
+        if let Some(h) = m.header_first.clone() {
+            let blocks = self.hf_blocks(&h);
+            self.doc.first_header = Some(HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() });
+            self.doc.title_pg = true;
+        }
+        if let Some(f) = m.footer_first.clone() {
+            let blocks = self.hf_blocks(&f);
+            self.doc.first_footer = Some(HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() });
+            self.doc.title_pg = true;
+        }
+        // The colour of the page
+        self.doc.page_color = l.props.get("fo:background-color").and_then(|v| color_of(v));
         if let Some(h) = hdr {
             let blocks = self.hf_blocks(&h);
             let height = hf(&l.header, "fo:min-height").max(hf(&l.header, "svg:height"));
@@ -1000,7 +1044,7 @@ fn merge_continuing(cells: Vec<Cellbox>) -> Vec<Cellbox> {
 /// break are kept as they are.
 #[derive(Default)]
 struct Collector {
-    parts: Vec<(Props, String, Option<String>)>,
+    parts: Vec<(Props, String, Option<String>, Option<FootnoteRef>)>,
     at_start: bool,
     last_space: bool,
     started: bool,
@@ -1014,13 +1058,13 @@ struct Collector {
 impl Collector {
     /// The bytes of text so far
     fn len(&self) -> usize {
-        self.parts.iter().map(|(_, t, _)| t.len()).sum()
+        self.parts.iter().map(|(_, t, _, _)| t.len()).sum()
     }
 
     fn push(&mut self, look: &Props, s: &str) {
         match self.parts.last_mut() {
-            Some((p, t, l)) if p == look && *l == self.link => t.push_str(s),
-            _ => self.parts.push((look.clone(), s.to_string(), self.link.clone())),
+            Some((p, t, l, None)) if p == look && *l == self.link => t.push_str(s),
+            _ => self.parts.push((look.clone(), s.to_string(), self.link.clone(), None)),
         }
     }
 
@@ -1047,6 +1091,14 @@ impl Collector {
         }
     }
 
+    /// A mark of a footnote or an endnote
+    fn note(&mut self, look: &Props, n: FootnoteRef) {
+        self.started = true;
+        self.parts.push((look.clone(), String::new(), None, Some(n)));
+        self.last_space = false;
+        self.at_start = false;
+    }
+
     fn exact(&mut self, t: &str, look: &Props) {
         self.started = true;
         self.push(look, t);
@@ -1059,14 +1111,20 @@ impl Collector {
     fn finish(mut self, c: &Conv) -> Vec<Run> {
         // A collapsed space at the end of the paragraph goes
         if self.last_space {
-            if let Some((_, t, _)) = self.parts.last_mut() {
+            if let Some((_, t, _, None)) = self.parts.last_mut() {
                 if t.ends_with(' ') {
                     t.pop();
                 }
             }
         }
         let mut runs = Vec::new();
-        for (look, text, link) in self.parts {
+        for (look, text, link, note) in self.parts {
+            if let Some(n) = note {
+                let mut fmt = c.char_fmt(&look, false);
+                fmt.footnote = Some(n);
+                runs.push(Run { text: String::new(), size_pt: c.size_of(&look, false), font: c.face(&look, false), fmt });
+                continue;
+            }
             if text.is_empty() {
                 continue;
             }
