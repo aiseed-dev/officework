@@ -323,6 +323,110 @@ INVOKE_METHOD(`get(範囲)`・`set(範囲, 値)`・`read_df`・`write_df`)で取
 ops の言葉と同じです。これで「表示は正確に、編集は薄く」(2026-09-03)の部品の API
 (開く・描く・値を入れる・値を取る)と揃います。
 
+== 表計算と文書の部品(段 4。2026-10-18 発注者)
+
+Flet には表計算と文書の部品がありません。officework では、この 2 つを次のように宣言します。
+決めた経緯は SEKKEI の「決め: 表計算と文書の部品の名前と属性」にあります。
+
+=== 名前と置き場
+
+* Python の名前は `Sheet`(表計算)と `Doc`(文書)です。
+* 置き場は officework の wheel の `officework.flet` です。`import flet` するのは、この部品を使うときだけです。
+* 通信で使う名前(`_c`)は `OfficeworkSheet` と `OfficeworkDoc` です。
+* 本物の Flet の画面側には、この部品がありません。本物では「OfficeworkSheet(未対応)」と出ます。Dart で作る絵の表は後にします。
+
+[source,python]
+----
+import flet as ft
+from officework.flet import Sheet, Doc
+
+def main(page: ft.Page):
+    sh = Sheet(src="受注台帳.xlsx", sheet="受注", expand=True,
+               watch="A2:F500", on_change=changed)
+    page.add(sh)
+
+async def changed(e):
+    # e.data は変わった範囲(例 "C5")。値は取りに行く
+    df = await e.control.read_df("A1:F500")
+----
+
+=== 属性
+
+`Sheet`:
+
+[cols="1,3,1"]
+|===
+|属性 |意味 |既定
+
+|`src` |開くファイル(xlsx・ods・csv)。Python の側で絶対パスにして送る |無し(空の表)
+|`sheet` |表示するシートの名前 |最初のシート
+|`read_only` |打てなくする |False
+|`watch` |`on_change` を送る範囲 |シート全体
+|`show_headers` |行番号と列の記号を出す |True
+|`show_grid` |枠線を出す |True
+|`zoom` |拡大率 |1.0
+|===
+
+固定した行と列、列の幅、書式は、ファイルの中の値をそのまま使います。
+
+`Doc`:
+
+[cols="1,3,1"]
+|===
+|属性 |意味 |既定
+
+|`src` |開くファイル(docx・odt・adoc)。Python の側で絶対パスにして送る |無し(空の文書)
+|`read_only` |打てなくする |False
+|`pages` |紙を積んで出す(True)か、続けて出す(False)か |True
+|===
+
+`expand`・`width`・`height` などは、他の部品と同じに効きます。
+
+=== イベント
+
+[cols="1,1,2,2"]
+|===
+|部品 |イベント |いつ |送る値
+
+|Sheet |`on_change` |`watch` の範囲の値が確定したとき |変わった範囲の文字(`"C5"`。貼り付けなら `"B2:D9"`)
+|Sheet |`on_select` |選択が変わったとき。付けたときだけ送る |選んだ範囲の文字
+|Doc |`on_change` |打つのが止まって約 1 秒たったとき |無し
+|===
+
+=== メソッド
+
+Python から INVOKE_METHOD で呼びます。Flet 1.0 では `await` で呼びます。
+
+[cols="1,2,3"]
+|===
+|部品 |メソッド |中身
+
+|Sheet |`get(範囲)` / `set(範囲, 値)` |ops の `get`・`set` と同じ。`set` の `=` で始まる文字は数式、書式は据え置き、1 回が 1 手
+|Sheet |`read_df(範囲=None, header=True)` / `write_df(df, 位置="A1", header=True)` |DataFrame。型の対応は SEKKEI の「決め: Python との表のやり取りは Arrow」と同じ
+|Sheet |`save(パス=None)` |保存。パスが無ければ開いたファイルに
+|Doc |`get_adoc()` / `set_adoc(文字)` |本文を AsciiDoc で読み書き
+|Doc |`save(パス=None)` |保存
+|===
+
+=== DataFrame の運び方
+
+DataFrame は msgpack に入れず、Arrow の IPC(stream の形)のバイト列にして、データの通り道
+(通信の種類 0x01、`[通り道の番号 u32 LE][バイト列]`)で運びます。
+
+. 部品が画面に出たとき、画面側が通り道の番号を決め、部品に `data_channel_open` の
+  イベント(`{"channel_name": "arrow", "channel_id": 番号}`)を送ります。Python の部品は
+  `get_data_channel(番号)` で通り道を受け取ります(Flet の `data_channel.py`)。
+. `write_df`: Python が IPC のバイト列を通り道で送り、続けて INVOKE_METHOD `write_df`
+  (`{"at": 位置, "header": 真偽, "size": バイト数}`)を送ります。1 本のソケットなので、
+  画面側にはバイト列が先に着きます。画面側はそれを表に書き、書いた行数と列数を返します。
+. `read_df`: Python が INVOKE_METHOD `read_df`(`{"range": 範囲, "header": 真偽}`)を送ります。
+  画面側は IPC のバイト列を通り道で送ってから、結果(`{"size": バイト数}`)を返します。
+  Python はバイト列を受け取ってから結果を受け取るので、`await` が返った時にはバイト列が
+  手元にあります。
+. Python 側で DataFrame から IPC への変換と、その逆は、officework の Rust の関数で行います
+  (`__arrow_c_stream__` で受け取る。polars・pyarrow・pandas のどれでもよい)。読んだ表は、
+  polars があれば `polars.DataFrame` で返します(`Sheet.read_df` と同じ)。
+
 == 置き場と作り
 
 * メッセージの読み書き、部品の木、差分の当て方は gpui を持たないクレートに置きます
@@ -349,7 +453,7 @@ ops の言葉と同じです。これで「表示は正確に、編集は薄く�
   TextField の並びが出て、Python を止めると窓が閉じるのを撮って確かめた)
 . 描く: Page / View / Column / Row / Text / Button / TextField を gpui で。
   イベントと UPDATE_CONTROL_PROPS(2026-10-17。途中。下の「段 3 の状態と引き継ぎ」)
-. 表計算の部品(名前と属性は決め待ち。本物の Flet では「絵の表」の部品が同じ名前を受ける)
+. 表計算と文書の部品(名前と属性は 2026-10-18 に決めた。上の「表計算と文書の部品(段 4)」)
 . builder の 20 へ広げる。見積もりは Opus の指摘どおり、試験を含めて 1.5 倍を見込む
 
 == 参考
