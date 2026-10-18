@@ -12,6 +12,7 @@
 //! The reading follows LibreOffice's import: `xmloff` for the properties and
 //! `sw/source/filter/xml` for the text, tables and page styles.
 
+mod anchor;
 mod styles;
 mod xml;
 
@@ -82,7 +83,7 @@ fn parse_with(content: &str, styles: &str, meta: &str, media: BTreeMap<String, A
     let mut st = Styles::default();
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document::default(), pending_break: false, media, extra: Vec::new() };
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document::default(), pending_break: false, media, next_id: 0, extra: Vec::new() };
     c.run(&content, &meta);
     (c.doc, c.rep)
 }
@@ -95,6 +96,7 @@ struct Conv {
     /// A break after a paragraph or table: the next paragraph starts a page
     pending_break: bool,
     media: BTreeMap<String, Arc<Vec<u8>>>,
+    next_id: u32,
     /// Blocks that frames and shapes of a paragraph hold; they follow it
     extra: Vec<Block>,
 }
@@ -104,6 +106,9 @@ struct Conv {
 #[derive(Clone, Default)]
 struct Ctx {
     lists: Vec<(Option<String>, u32)>,
+    /// The width a table here may take (mm): the text width of the page, or
+    /// the width of the cell it stands in
+    avail_mm: f32,
 }
 
 impl Conv {
@@ -112,14 +117,16 @@ impl Conv {
         // Defaults of the document: the default paragraph style's face and size
         let text = self.st.props("paragraph", "", "text");
         self.doc.size_pt = text.get("fo:font-size").and_then(|v| len_pt(v));
-        self.doc.font = self.face(&text, true);
+        // A document with no East Asian default face takes the other face for both: a
+        // document with no default face at all set a picture on its line a page too low
         self.doc.font_latin = self.face(&text, false);
+        self.doc.font = self.face(&text, true).or_else(|| self.doc.font_latin.clone());
         // Body
         let mut blocks = Vec::new();
         let mut master = None;
         if let Some(office_text) = root.child("office:body").and_then(|b| b.child("office:text")) {
             master = self.first_master(office_text);
-            self.blocks(office_text, &Ctx::default(), &mut blocks);
+            self.blocks(office_text, &Ctx { avail_mm: self.text_width(master.as_deref()), ..Default::default() }, &mut blocks);
         }
         self.doc.blocks = blocks;
         self.page_setup(master);
@@ -156,7 +163,8 @@ impl Conv {
                     self.draw(c, &mut col);
                     let mut p = Paragraph::default();
                     p.images = col.images.into_iter().map(|(_, i)| i).collect();
-                    if !p.images.is_empty() {
+                    p.anchors = col.anchors;
+                    if !p.images.is_empty() || !p.anchors.is_empty() {
                         out.push(Block::Para(p));
                     }
                     out.append(&mut self.extra);
@@ -236,10 +244,11 @@ impl Conv {
         let mut col = Collector::default();
         self.inline(n, &tp, &mut col, &mut Vec::new());
         p.images = col.images.iter().map(|(_, i)| i.clone()).collect();
+        p.anchors = col.anchors.clone();
         p.runs = col.finish(self);
         // A heading or paragraph with no run keeps its line
         if p.runs.is_empty() {
-            let (size, font) = (self.size_of(&tp, false), self.face(&tp, false));
+            let (size, font) = (None::<f32>, None::<String>);
             p.runs.push(Run { text: String::new(), size_pt: size, font, fmt: CharFormat::default() });
         }
         let mut out = vec![Block::Para(p)];
@@ -276,6 +285,10 @@ impl Conv {
         if let Some(v) = pp.get("fo:line-height") {
             if let Some(pc) = v.strip_suffix('%') {
                 p.line_spacing = pc.trim().parse::<f32>().map_or(0.0, |x| x / 100.0);
+                // 100% is single spacing, which is what none says
+                if (p.line_spacing - 1.0).abs() < 0.001 {
+                    p.line_spacing = 0.0;
+                }
             } else if let Some(pt) = len_pt(v) {
                 if pt > 0.0 {
                     p.line_pt = Some((pt, true));
@@ -438,31 +451,47 @@ impl Conv {
         }
     }
 
-    /// A frame, a picture or a shape in a paragraph. A picture goes into the
-    /// paragraph; the text of a text box or a shape follows the paragraph (it
-    /// is not placed on the page yet)
+    /// A frame, a picture or a shape in a paragraph. One that stands in the
+    /// line (`as-char`) is part of the paragraph; any other is a drawing the
+    /// page layout places: it is written as a DrawingML anchor on the
+    /// paragraph (see [`anchor`])
     fn draw(&mut self, n: &Node, col: &mut Collector) {
-        let size = |n: &Node, k: &str| n.attr(k).and_then(len_mm);
+        let gstyle = |c: &Conv, n: &Node| -> Props {
+            n.attr("draw:style-name").map(|s| c.st.props("graphic", s, "graphic")).unwrap_or_default()
+        };
         match n.name.as_str() {
             "draw:frame" => {
-                let (w, h) = (size(n, "svg:width").unwrap_or(0.0), size(n, "svg:height").unwrap_or(0.0));
+                let g = gstyle(self, n);
+                let place = anchor::Place::of(n, &g);
+                let in_line = place.anchor_type == "as-char";
                 for c in n.nodes() {
                     match c.name.as_str() {
                         "draw:image" => {
                             let href = c.attr("xlink:href").unwrap_or_default();
                             if let Some(bytes) = self.media.get(href.trim_start_matches("./")).cloned() {
-                                let off = col.len();
-                                col.images.push((off, InlineImage {
-                                    bytes, shape: None, w_mm: w, h_mm: h, tex: None, src: None, off,
-                                    fill: None, parts: Vec::new(),
-                                }));
+                                if in_line {
+                                    let off = col.len();
+                                    col.images.push((off, InlineImage {
+                                        bytes, shape: None, w_mm: place.w_mm, h_mm: place.h_mm, tex: None, src: None, off,
+                                        fill: None, parts: Vec::new(),
+                                    }));
+                                } else {
+                                    self.next_id += 1;
+                                    let rid = format!("rIdodt{}", self.next_id);
+                                    let xml = anchor::anchor(&place, &anchor::picture(&place, &rid), "picture", self.next_id);
+                                    col.anchors.push(xml.clone());
+                                    col.images.push((usize::MAX, InlineImage {
+                                        bytes, shape: Some(xml), w_mm: place.w_mm, h_mm: place.h_mm, tex: None, src: None,
+                                        off: usize::MAX, fill: None, parts: Vec::new(),
+                                    }));
+                                }
                             } else if let Some(t) = c.child("draw:text-box") {
-                                self.text_box(t);
+                                self.text_box(t, &place, &g, in_line, col);
                             } else {
                                 self.rep.note("a picture with no data is not read");
                             }
                         }
-                        "draw:text-box" => self.text_box(c),
+                        "draw:text-box" => self.text_box(c, &place, &g, in_line, col),
                         "draw:object" | "draw:object-ole" | "draw:plugin" | "draw:applet" | "draw:floating-frame" => {
                             self.rep.note("embedded objects are not read yet")
                         }
@@ -475,36 +504,132 @@ impl Conv {
                     self.draw(c, col);
                 }
             }
-            "draw:custom-shape" | "draw:rect" | "draw:ellipse" | "draw:circle" | "draw:line" | "draw:polygon"
-            | "draw:polyline" | "draw:path" | "draw:connector" | "draw:caption" | "draw:measure" | "draw:control" => {
-                self.rep.note("the lines and fills of shapes are not drawn yet");
-                let mut b = Vec::new();
-                self.blocks_in_shape(n, &mut b);
-                self.extra.append(&mut b);
+            "draw:custom-shape" | "draw:rect" | "draw:ellipse" | "draw:circle" | "draw:line" | "draw:caption" => {
+                let g = gstyle(self, n);
+                let mut place = anchor::Place::of(n, &g);
+                let mut look = anchor::Look::default();
+                look.prst = match n.name.as_str() {
+                    "draw:ellipse" | "draw:circle" => "ellipse".into(),
+                    "draw:line" => "line".into(),
+                    "draw:rect" => if n.attr("svg:rx").or_else(|| n.attr("draw:corner-radius")).is_some() { "roundRect".into() } else { "rect".into() },
+                    _ => n
+                        .child("draw:enhanced-geometry")
+                        .and_then(|e| e.attr("draw:type"))
+                        .and_then(shape_prst)
+                        .unwrap_or("")
+                        .into(),
+                };
+                // A shape drawn by a path of its own (`ooxml-non-primitive`, a ring, an
+                // arc) is not drawn yet: a rectangle in its place filled a whole page
+                // black. Its text is shown
+                let drawn = !look.prst.is_empty();
+                if !drawn {
+                    look.prst = "rect".into();
+                    self.rep.note("a shape of a free geometry is not drawn yet");
+                }
+                if n.name == "draw:line" {
+                    let v = |k: &str| n.attr(k).and_then(len_mm).unwrap_or(0.0);
+                    let (x1, y1, x2, y2) = (v("svg:x1"), v("svg:y1"), v("svg:x2"), v("svg:y2"));
+                    place.x_mm = x1.min(x2);
+                    place.y_mm = y1.min(y2);
+                    place.w_mm = (x2 - x1).abs();
+                    place.h_mm = (y2 - y1).abs();
+                    look.flip_v = (x2 - x1) * (y2 - y1) < 0.0;
+                }
+                if drawn {
+                    self.look_of(&g, &mut look);
+                }
+                let mut text = Vec::new();
+                self.blocks_in_shape(n, &mut text);
+                if !text.is_empty() {
+                    look.text = Some(self.body_xml(text));
+                }
+                self.next_id += 1;
+                let xml = anchor::anchor(&place, &anchor::shape(&place, &look), "shape", self.next_id);
+                col.anchors.push(xml);
             }
-            "draw:text-box" => self.text_box(n),
+            "draw:text-box" => {
+                let place = anchor::Place::of(n, &Props::new());
+                self.text_box(n, &place, &Props::new(), true, col)
+            }
             _ => {}
         }
     }
 
-    fn text_box(&mut self, t: &Node) {
-        // The text of a box belongs to its own paragraphs
+    /// The fill, line and insets of a graphic style
+    fn look_of(&self, g: &Props, look: &mut anchor::Look) {
+        let colour = |k: &str| g.get(k).and_then(|v| color_of(v));
+        look.fill = match g.get("draw:fill").map(String::as_str) {
+            Some("solid") => colour("draw:fill-color"),
+            Some("none") => None,
+            _ => colour("fo:background-color"),
+        };
+        if g.get("draw:stroke").map(String::as_str) != Some("none") {
+            if let Some(c) = colour("svg:stroke-color") {
+                let w = g.get("svg:stroke-width").and_then(|v| len_pt(v)).unwrap_or(0.75).max(0.25);
+                look.line = Some((c, w));
+            }
+        }
+        if look.line.is_none() {
+            if let Some(v) = g.get("fo:border") {
+                let (on, w, rgb) = border_of(v);
+                if on {
+                    let c = rgb.map(|[r, g, b]| format!("{r:02X}{g:02X}{b:02X}")).unwrap_or_else(|| "000000".into());
+                    look.line = Some((c, w));
+                }
+            }
+        }
+        let pad = |k: &str| g.get(&format!("fo:padding-{k}")).or_else(|| g.get("fo:padding")).and_then(|v| len_mm(v)).unwrap_or(0.0);
+        look.inset = [pad("left"), pad("top"), pad("right"), pad("bottom")];
+        look.anchor = match g.get("draw:textarea-vertical-align").map(String::as_str) {
+            Some("middle") => "ctr",
+            Some("bottom") => "b",
+            _ => "t",
+        };
+    }
+
+    /// A text box. In the line it is the paragraph's own text that follows;
+    /// anywhere else it is a box the page layout places
+    fn text_box(&mut self, t: &Node, place: &anchor::Place, g: &Props, in_line: bool, col: &mut Collector) {
         let saved = std::mem::take(&mut self.extra);
         let mut b = Vec::new();
-        self.blocks(t, &Ctx::default(), &mut b);
+        self.blocks(t, &Ctx { avail_mm: (place.w_mm - 4.0).max(10.0), ..Default::default() }, &mut b);
         self.extra = saved;
-        self.extra.append(&mut b);
+        if in_line {
+            self.extra.append(&mut b);
+            return;
+        }
+        let mut look = anchor::Look::default();
+        self.look_of(g, &mut look);
+        let mut place = place.clone();
+        // A box that grows with its text says no height
+        if place.h_mm <= 0.0 {
+            place.h_mm = t.attr("fo:min-height").and_then(len_mm).unwrap_or(10.0);
+        }
+        look.text = Some(self.body_xml(b));
+        self.next_id += 1;
+        col.anchors.push(anchor::anchor(&place, &anchor::shape(&place, &look), "text box", self.next_id));
+    }
+
+    /// The paragraphs of a box as WordprocessingML, by the docx writer
+    fn body_xml(&self, blocks: Vec<Block>) -> String {
+        let d = Document { blocks, ..Default::default() };
+        let x = ooxml::write_document_xml(&d);
+        let a = x.find("<w:body>").map_or(0, |i| i + "<w:body>".len());
+        let b = x.find("<w:sectPr").unwrap_or(x.len());
+        x[a..b.max(a)].to_string()
     }
 
     fn blocks_in_shape(&mut self, n: &Node, out: &mut Vec<Block>) {
         let saved = std::mem::take(&mut self.extra);
+        let ctx = Ctx { avail_mm: (n.attr("svg:width").and_then(len_mm).unwrap_or(60.0) - 4.0).max(10.0), ..Default::default() };
         for c in n.nodes() {
             match c.name.as_str() {
                 "text:p" | "text:h" | "text:list" => {
                     let one = Node { name: n.name.clone(), attrs: Vec::new(), kids: vec![Kid::Node(c.clone())] };
-                    self.blocks(&one, &Ctx::default(), out);
+                    self.blocks(&one, &ctx, out);
                 }
-                "draw:text-box" => self.blocks(c, &Ctx::default(), out),
+                "draw:text-box" => self.blocks(c, &ctx, out),
                 _ => {}
             }
         }
@@ -584,8 +709,15 @@ impl Conv {
         let sname = n.attr("table:style-name").unwrap_or_default();
         let tprops = self.st.props("table", sname, "table");
         let mut t = Table { borders: kumihan::TableBorders::nashi(), ..Default::default() };
-        if let Some(w) = tprops.get("style:width").and_then(|v| len_mm(v)) {
-            t.width_mm = Some(w);
+        // The width: stated, or a share of the room, or all of it
+        let avail = if ctx.avail_mm > 0.0 { ctx.avail_mm } else { 170.0 };
+        let table_w = match (tprops.get("style:width").and_then(|v| len_mm(v)), tprops.get("style:rel-width")) {
+            (Some(w), _) => w,
+            (None, Some(r)) => r.trim_end_matches('%').trim().parse::<f32>().map_or(avail, |p| avail * p / 100.0),
+            _ => avail,
+        };
+        if tprops.contains_key("style:width") || tprops.contains_key("style:rel-width") {
+            t.width_mm = Some(table_w);
         }
         if let Some(m) = tprops.get("fo:margin-left").and_then(|v| len_mm(v)) {
             t.indent_mm = m;
@@ -610,10 +742,18 @@ impl Conv {
         for c in cols {
             let rep = c.attr("table:number-columns-repeated").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).min(256);
             let cp = c.attr("table:style-name").map(|s| self.st.props("table-column", s, "col")).unwrap_or_default();
-            let w = cp.get("style:column-width").and_then(|v| len_mm(v)).unwrap_or(20.0);
+            // A share is `24077*` of the shares of all columns
+            let share = cp.get("style:rel-column-width").and_then(|v| v.trim_end_matches('*').trim().parse::<f32>().ok());
+            let w = cp.get("style:column-width").and_then(|v| len_mm(v));
             for _ in 0..rep {
-                t.col_mm.push(w);
+                t.col_mm.push(w.unwrap_or(-share.unwrap_or(1.0)));
             }
+        }
+        // Columns given as shares take what the stated ones leave
+        let fixed: f32 = t.col_mm.iter().filter(|w| **w > 0.0).sum();
+        let shares: f32 = t.col_mm.iter().filter(|w| **w <= 0.0).map(|w| -w).sum();
+        for w in t.col_mm.iter_mut().filter(|w| **w <= 0.0) {
+            *w = ((table_w - fixed).max(10.0) * (-*w) / shares).max(1.0);
         }
         // Rows. A cell that a row span covers is a continuing cell
         let ncols = t.col_mm.len();
@@ -635,7 +775,8 @@ impl Conv {
                         let rs = c.attr("table:number-rows-spanned").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1);
                         let rep = c.attr("table:number-columns-repeated").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).min(64);
                         for _ in 0..rep {
-                            let mut cb = self.cell(c, ctx);
+                            let room = (col..(col + span).min(t.col_mm.len())).map(|k| t.col_mm[k]).sum::<f32>() - 4.0;
+                            let mut cb = self.cell(c, &Ctx { avail_mm: room.max(10.0), ..ctx.clone() });
                             cb.col_span = span.min(255) as u8;
                             if rs > 1 {
                                 cb.v_merge = VMerge::Start;
@@ -692,7 +833,7 @@ impl Conv {
         let cp = n.attr("table:style-name").map(|s| self.st.props("table-cell", s, "cell")).unwrap_or_default();
         let mut cb = Cellbox::default();
         let mut inner: Vec<Block> = Vec::new();
-        self.blocks(n, &Ctx { lists: ctx.lists.clone() }, &mut inner);
+        self.blocks(n, ctx, &mut inner);
         for b in inner {
             match b {
                 Block::Para(p) => cb.paragraphs.push(p),
@@ -780,12 +921,14 @@ impl Conv {
             let blocks = self.hf_blocks(&h);
             let height = hf(&l.header, "fo:min-height").max(hf(&l.header, "svg:height"));
             pg.top_mm = top + height + hf(&l.header, "fo:margin-bottom");
+            pg.header_mm = top;
             self.doc.header = HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() };
         }
         if let Some(f) = ftr {
             let blocks = self.hf_blocks(&f);
             let height = hf(&l.footer, "fo:min-height").max(hf(&l.footer, "svg:height"));
             pg.bottom_mm = bottom + height + hf(&l.footer, "fo:margin-top");
+            pg.footer_mm = bottom;
             self.doc.footer = HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() };
         }
         self.doc.page = Some(pg);
@@ -814,8 +957,19 @@ impl Conv {
 
     fn hf_blocks(&mut self, n: &Node) -> Vec<Block> {
         let mut out = Vec::new();
-        self.blocks(n, &Ctx::default(), &mut out);
+        let w = self.text_width(None);
+        self.blocks(n, &Ctx { avail_mm: w, ..Default::default() }, &mut out);
         out
+    }
+
+    /// The text width of the page of a master page (the first one when none is named)
+    fn text_width(&self, master: Option<&str>) -> f32 {
+        let m = master
+            .and_then(|n| self.st.masters.iter().find(|m| m.name == n))
+            .or_else(|| self.st.masters.first());
+        let l = m.and_then(|m| self.st.layouts.get(&m.layout));
+        let mm = |k: &str| l.and_then(|l| l.props.get(k)).and_then(|v| len_mm(v));
+        (mm("fo:page-width").unwrap_or(210.0) - mm("fo:margin-left").unwrap_or(20.0) - mm("fo:margin-right").unwrap_or(20.0)).max(10.0)
     }
 }
 
@@ -853,6 +1007,8 @@ struct Collector {
     link: Option<String>,
     /// Pictures with the byte offset in the text they stand at
     images: Vec<(usize, InlineImage)>,
+    /// DrawingML anchors of the boxes and shapes that are placed on a page
+    anchors: Vec<String>,
 }
 
 impl Collector {
@@ -937,6 +1093,35 @@ fn split_script(t: &str) -> Vec<(String, bool)> {
         }
     }
     out
+}
+
+/// The DrawingML preset geometry of an ODF enhanced-geometry type
+fn shape_prst(t: &str) -> Option<&'static str> {
+    Some(match t {
+        "rectangle" => "rect",
+        "ellipse" => "ellipse",
+        "round-rectangle" => "roundRect",
+        "diamond" => "diamond",
+        "isosceles-triangle" => "triangle",
+        "right-triangle" => "rtTriangle",
+        "parallelogram" => "parallelogram",
+        "trapezoid" => "trapezoid",
+        "hexagon" => "hexagon",
+        "octagon" => "octagon",
+        "pentagon" | "regular-pentagon" => "pentagon",
+        "star4" => "star4",
+        "star5" => "star5",
+        "heart" => "heart",
+        "cloud" => "cloud",
+        "can" => "can",
+        "cube" => "cube",
+        "right-arrow" => "rightArrow",
+        "left-arrow" => "leftArrow",
+        "up-arrow" => "upArrow",
+        "down-arrow" => "downArrow",
+        "chevron" => "chevron",
+        _ => return None,
+    })
 }
 
 fn percent_of(v: &str, base: Option<&String>) -> String {

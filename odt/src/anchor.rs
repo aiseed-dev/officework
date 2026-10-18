@@ -1,0 +1,246 @@
+//! A frame or a shape of an odt as a DrawingML anchor (`wp:anchor`), the form
+//! the page layout takes pictures and shapes in. The docx reader leaves them
+//! on the paragraph as written (`Paragraph::anchors`), and the layout works
+//! out the place from them: the page, the margin or the paragraph a box is
+//! counted from, its offset or alignment, whether it stands behind the text,
+//! its order. An odt says the same things in `text:anchor-type`,
+//! `style:horizontal-rel`, `style:vertical-pos` and the like, so they are
+//! written in the other form and take the same road, the way LibreOffice
+//! does it when it saves a docx.
+
+use crate::styles::{len_mm, Props};
+
+/// What a frame or a shape says about where it stands
+#[derive(Debug, Default, Clone)]
+pub struct Place {
+    pub anchor_type: String,
+    pub x_mm: f32,
+    pub y_mm: f32,
+    pub w_mm: f32,
+    pub h_mm: f32,
+    pub hpos: String,
+    pub hrel: String,
+    pub vpos: String,
+    pub vrel: String,
+    pub wrap: String,
+    pub behind: bool,
+    pub z: i32,
+}
+
+impl Place {
+    /// From the attributes of the element and the properties of its graphic style
+    pub fn of(n: &crate::xml::Node, g: &Props) -> Place {
+        let mm = |k: &str| n.attr(k).and_then(len_mm).unwrap_or(0.0);
+        let anchor_type = n.attr("text:anchor-type").unwrap_or("paragraph").to_string();
+        let page = anchor_type == "page";
+        let get = |k: &str| g.get(k).cloned().unwrap_or_default();
+        Place {
+            x_mm: mm("svg:x"),
+            y_mm: mm("svg:y"),
+            w_mm: mm("svg:width"),
+            h_mm: mm("svg:height"),
+            hpos: get("style:horizontal-pos"),
+            hrel: if get("style:horizontal-rel").is_empty() && page { "page".into() } else { get("style:horizontal-rel") },
+            vpos: get("style:vertical-pos"),
+            vrel: if get("style:vertical-rel").is_empty() && page { "page".into() } else { get("style:vertical-rel") },
+            wrap: get("style:wrap"),
+            behind: get("style:run-through") == "background",
+            z: n.attr("draw:z-index").and_then(|v| v.parse().ok()).unwrap_or(0),
+            anchor_type,
+        }
+    }
+
+    fn h_from(&self) -> &'static str {
+        match self.hrel.as_str() {
+            "page" | "page-start" => "page",
+            "page-content" => "margin",
+            "page-start-margin" => "leftMargin",
+            "page-end-margin" => "rightMargin",
+            "char" => "character",
+            _ => "column",
+        }
+    }
+
+    fn v_from(&self) -> &'static str {
+        match self.vrel.as_str() {
+            "page" => "page",
+            "page-content" => "margin",
+            "char" | "line" | "baseline" => "line",
+            _ => "paragraph",
+        }
+    }
+}
+
+fn emu(mm: f32) -> i64 {
+    (mm * 36000.0).round() as i64
+}
+
+/// The `w:r` that holds the drawing. `inner` is the `a:graphic` element
+pub fn anchor(p: &Place, inner: &str, name: &str, id: u32) -> String {
+    let h = match p.hpos.as_str() {
+        "left" | "center" | "right" | "inside" | "outside" => format!("<wp:align>{}</wp:align>", p.hpos),
+        _ => format!("<wp:posOffset>{}</wp:posOffset>", emu(p.x_mm)),
+    };
+    let v = match p.vpos.as_str() {
+        "top" | "bottom" | "inside" | "outside" => format!("<wp:align>{}</wp:align>", p.vpos),
+        "middle" => "<wp:align>center</wp:align>".to_string(),
+        _ => format!("<wp:posOffset>{}</wp:posOffset>", emu(p.y_mm)),
+    };
+    let wrap = match p.wrap.as_str() {
+        "parallel" | "dynamic" | "biggest" => r#"<wp:wrapSquare wrapText="bothSides"/>"#,
+        "left" => r#"<wp:wrapSquare wrapText="left"/>"#,
+        "right" => r#"<wp:wrapSquare wrapText="right"/>"#,
+        "none" => r#"<wp:wrapTopAndBottom/>"#,
+        _ => "<wp:wrapNone/>",
+    };
+    // `relativeHeight` is the order; a box behind the text is told by `behindDoc`
+    let z = 251_658_240 + i64::from(p.z.max(0));
+    format!(
+        concat!(
+            r#"<w:r xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" "#,
+            r#"xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" "#,
+            r#"xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">"#,
+            r#"<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="{z}" "#,
+            r#"behindDoc="{behind}" locked="0" layoutInCell="1" allowOverlap="1">"#,
+            r#"<wp:simplePos x="0" y="0"/>"#,
+            r#"<wp:positionH relativeFrom="{hf}">{h}</wp:positionH>"#,
+            r#"<wp:positionV relativeFrom="{vf}">{v}</wp:positionV>"#,
+            r#"<wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>{wrap}"#,
+            r#"<wp:docPr id="{id}" name="{name}"/><wp:cNvGraphicFramePr/>{inner}</wp:anchor></w:drawing></w:r>"#
+        ),
+        z = z,
+        behind = if p.behind { 1 } else { 0 },
+        hf = p.h_from(),
+        vf = p.v_from(),
+        h = h,
+        v = v,
+        cx = emu(p.w_mm),
+        cy = emu(p.h_mm),
+        wrap = wrap,
+        id = id,
+        name = escape(name),
+        inner = inner,
+    )
+}
+
+/// A picture
+pub fn picture(p: &Place, rid: &str) -> String {
+    format!(
+        concat!(
+            r#"<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">"#,
+            r#"<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+            r#"<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+            r#"<pic:nvPicPr><pic:cNvPr id="1" name="picture"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+            r#"<pic:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+            r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>"#,
+            r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>"#
+        ),
+        rid = rid,
+        cx = emu(p.w_mm),
+        cy = emu(p.h_mm),
+    )
+}
+
+/// What the box looks like: its geometry, fill, line and the text inside
+#[derive(Debug, Default, Clone)]
+pub struct Look {
+    pub prst: String,
+    /// `RRGGBB`, or None for no fill
+    pub fill: Option<String>,
+    pub line: Option<(String, f32)>,
+    /// WordprocessingML paragraphs of the text in the box
+    pub text: Option<String>,
+    /// Insets (left, top, right, bottom) in mm
+    pub inset: [f32; 4],
+    /// `t`, `ctr` or `b`
+    pub anchor: &'static str,
+    /// Mirrored along the line's direction (a line from the bottom left)
+    pub flip_v: bool,
+}
+
+/// A drawn shape or a text box
+pub fn shape(p: &Place, l: &Look) -> String {
+    let fill = match &l.fill {
+        Some(c) => format!(r#"<a:solidFill><a:srgbClr val="{c}"/></a:solidFill>"#),
+        None => "<a:noFill/>".to_string(),
+    };
+    let line = match &l.line {
+        Some((c, w)) => format!(
+            r#"<a:ln w="{}"><a:solidFill><a:srgbClr val="{c}"/></a:solidFill></a:ln>"#,
+            (w * 12700.0).round() as i64
+        ),
+        None => "<a:ln><a:noFill/></a:ln>".to_string(),
+    };
+    let txbx = l
+        .text
+        .as_ref()
+        .map(|t| format!("<wps:txbx><w:txbxContent>{t}</w:txbxContent></wps:txbx>"))
+        .unwrap_or_default();
+    format!(
+        concat!(
+            r#"<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">"#,
+            r#"<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">"#,
+            r#"<wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm{flip}><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>"#,
+            r#"<a:prstGeom prst="{prst}"><a:avLst/></a:prstGeom>{fill}{line}</wps:spPr>{txbx}"#,
+            r#"<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="{l}" tIns="{t}" rIns="{r}" bIns="{b}" "#,
+            r#"anchor="{anchor}" anchorCtr="0"><a:noAutofit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic>"#
+        ),
+        flip = if l.flip_v { r#" flipV="1""# } else { "" },
+        cx = emu(p.w_mm),
+        cy = emu(p.h_mm),
+        prst = if l.prst.is_empty() { "rect" } else { &l.prst },
+        fill = fill,
+        line = line,
+        txbx = txbx,
+        l = emu(l.inset[0]),
+        t = emu(l.inset[1]),
+        r = emu(l.inset[2]),
+        b = emu(l.inset[3]),
+        anchor = if l.anchor.is_empty() { "t" } else { l.anchor },
+    )
+}
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_anchored_picture_is_counted_from_the_page_and_stands_behind() {
+        let p = Place {
+            anchor_type: "page".into(),
+            x_mm: 10.0,
+            y_mm: 20.0,
+            w_mm: 100.0,
+            h_mm: 50.0,
+            hrel: "page".into(),
+            vrel: "page".into(),
+            behind: true,
+            wrap: "run-through".into(),
+            ..Default::default()
+        };
+        let x = anchor(&p, &picture(&p, "rId1"), "p", 1);
+        assert!(x.contains(r#"<wp:positionH relativeFrom="page"><wp:posOffset>360000</wp:posOffset>"#), "{x}");
+        assert!(x.contains(r#"<wp:positionV relativeFrom="page"><wp:posOffset>720000</wp:posOffset>"#));
+        assert!(x.contains(r#"behindDoc="1""#));
+        assert!(x.contains(r#"<wp:extent cx="3600000" cy="1800000"/>"#));
+        assert!(x.contains("<wp:wrapNone/>"));
+    }
+
+    #[test]
+    fn an_aligned_box_takes_an_alignment() {
+        let p = Place {
+            hpos: "center".into(),
+            hrel: "page-content".into(),
+            vpos: "top".into(),
+            vrel: "paragraph".into(),
+            ..Default::default()
+        };
+        let x = anchor(&p, "", "s", 2);
+        assert!(x.contains(r#"relativeFrom="margin"><wp:align>center</wp:align>"#));
+        assert!(x.contains(r#"relativeFrom="paragraph"><wp:align>top</wp:align>"#));
+    }
+}
