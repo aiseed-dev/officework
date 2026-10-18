@@ -23,6 +23,9 @@ face = { path = "../face" }
 fletview = { path = "../fletview" }
 # The editing core (cursor, selection, undo, IME) for a Flet TextField
 kumihan = { path = "../engine" }
+# The cells and the table <-> Arrow conversion, for a Flet Sheet's DataFrames
+book = { path = "../book" }
+pivot = { path = "../pivot" }
 # 起動のときの「フォルダを選ぶ画面」だけに使う(writer / calc と同じ版)
 rfd = "0.14"
 # GPUI は crates.io に無いので、版を固定して zed から直に取る(writer / calc と同じ版)

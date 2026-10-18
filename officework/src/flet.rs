@@ -28,6 +28,8 @@ use gpui_platform::application;
 use kumihan::Editor;
 use ui::{handler, HasEditor};
 
+mod parts;
+
 use fletview::client::{apply, page_props};
 use fletview::message::RegisterResponse;
 use fletview::{Client, Control, ControlId, Incoming, Sender, Tree, Value};
@@ -302,6 +304,12 @@ struct FletView {
     /// Each ListView's scroll position, and the items it had when it was last
     /// pinned to its end (`auto_scroll`)
     lists: std::cell::RefCell<HashMap<ControlId, (gpui::ScrollHandle, Vec<ControlId>)>>,
+    /// The views of the Sheet and Doc controls (parts.rs)
+    parts: HashMap<ControlId, parts::Part>,
+    /// The last bytes that arrived on each data channel
+    data_in: HashMap<u32, Vec<u8>>,
+    /// The id of the next data channel (unique over the connection)
+    next_channel: u32,
 }
 
 impl FletView {
@@ -319,6 +327,9 @@ impl FletView {
             reported_dark: dark,
             icon_theme: std::cell::Cell::new(None),
             lists: std::cell::RefCell::new(HashMap::new()),
+            parts: HashMap::new(),
+            data_in: HashMap::new(),
+            next_channel: 1,
         }
     }
 
@@ -379,10 +390,16 @@ impl FletView {
                 Ok(None) => match &incoming {
                     Incoming::Crashed(m) => self.status = format!("Python が落ちました: {m}"),
                     Incoming::Invoke(req) => {
-                        // No method is implemented yet; say so rather than let Python wait
-                        if let Some(s) = &self.sender {
-                            let _ = s.invoke_result(req, Value::Nil, Some(format!("{} は未対応です", req.name)));
+                        // The Sheet and the Doc answer their own methods; for any
+                        // other control say so rather than let Python wait
+                        if !self.invoke_part(req, cx) {
+                            if let Some(s) = &self.sender {
+                                let _ = s.invoke_result(req, Value::Nil, Some(format!("{} は未対応です", req.name)));
+                            }
                         }
+                    }
+                    Incoming::Data { channel, bytes } => {
+                        self.data_in.insert(*channel, bytes.clone());
                     }
                     _ => {}
                 },
@@ -390,6 +407,7 @@ impl FletView {
             },
             Event::Ended(why) => {
                 self.status = why;
+                self.close_parts(cx);
                 // Flet's own client closes with the program; so does this window
                 cx.quit();
             }
@@ -398,6 +416,7 @@ impl FletView {
             self.title = t.to_string();
         }
         self.sync_fields(cx);
+        self.sync_parts(cx);
         cx.notify();
     }
 
@@ -411,7 +430,12 @@ impl FletView {
         if let Some(old) = self.focused.take() {
             self.event(old, "blur", Value::Nil);
         }
-        match to.and_then(|id| self.fields.get(&id).map(|f| (id, f.focus.clone()))) {
+        let handle = to.and_then(|id| match self.fields.get(&id) {
+            Some(f) => Some((id, f.focus.clone())),
+            // A Sheet or a Doc keeps the keyboard in its own view
+            None => self.part_focus(id, cx).map(|h| (id, h)),
+        });
+        match handle {
             Some((id, handle)) => {
                 window.focus(&handle, cx);
                 self.focused = Some(id);
@@ -430,7 +454,7 @@ impl FletView {
             .filter(|c| c.ctype == "TextField")
             .map(|c| (c.id, c.get_str("value").unwrap_or("").to_string()))
             .collect();
-        if self.focused.is_some_and(|id| !ids.iter().any(|(i, _)| *i == id)) {
+        if self.focused.is_some_and(|id| !ids.iter().any(|(i, _)| *i == id) && !self.parts.contains_key(&id)) {
             self.focused = None;
         }
         for (id, value) in ids {
@@ -513,6 +537,7 @@ impl FletView {
             "Button" => self.button(c, cx),
             "TextField" => self.text_field(c, cx),
             "Icon" => self.icon(c, cx),
+            "OfficeworkSheet" | "OfficeworkDoc" => self.part_element(c, cx),
             other => div()
                 .px_2()
                 .py_1()
@@ -532,7 +557,7 @@ impl FletView {
     fn wants_full_width(&self, c: &Control) -> bool {
         let tight = c.get_bool("tight").unwrap_or(false);
         match c.ctype.as_str() {
-            "View" | "ListView" => true,
+            "View" | "ListView" | "OfficeworkSheet" | "OfficeworkDoc" => true,
             "Row" => !tight,
             // 300 wide unless it expands (`textfield.dart`)
             "TextField" => expand_of(c).is_some(),
@@ -546,7 +571,7 @@ impl FletView {
     fn wants_full_height(&self, c: &Control) -> bool {
         let tight = c.get_bool("tight").unwrap_or(false);
         match c.ctype.as_str() {
-            "View" | "ListView" => true,
+            "View" | "ListView" | "OfficeworkSheet" | "OfficeworkDoc" => true,
             "Column" => !tight,
             "Row" => self.tree.children(c.id, "controls").iter().any(|k| self.tree.get(*k).is_some_and(|k| self.wants_full_height(k))),
             _ => false,
@@ -960,6 +985,8 @@ impl FletView {
         cx.notify();
     }
 
+    /// The focus handle of the TextField that has the keyboard (the IME is
+    /// given to it); a Sheet or a Doc takes its own input
     fn focused_handle(&self) -> Option<FocusHandle> {
         self.focused.and_then(|id| self.fields.get(&id)).map(|f| f.focus.clone())
     }
@@ -1310,6 +1337,11 @@ pub fn run(args: Args) {
         cx.text_system()
             .add_fonts(vec![std::borrow::Cow::Borrowed(ops::font_data()), std::borrow::Cow::Borrowed(fletview::MATERIAL_ICONS_FONT)])
             .expect("フォント登録");
+        // The Sheet and Doc controls are the application's own views: they need the
+        // language and the key bindings the application sets up at its start
+        ui::init_language();
+        cx.bind_keys(ui::bindings_for("writer", "jo_doc"));
+        cx.bind_keys(ui::bindings_for("calc", "jo_sheet"));
         let bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
         let queue = queue.clone();
         cx.open_window(
@@ -1338,13 +1370,12 @@ pub fn run(args: Args) {
                             Ok(mut q) => std::mem::take(&mut *q),
                             Err(_) => Vec::new(),
                         };
-                        if events.is_empty() {
-                            continue;
-                        }
                         let _ = v.update(cx, |this, cx| {
                             for e in events {
                                 this.take(e, cx);
                             }
+                            // A Doc is reported a second after typing stops
+                            this.tick_parts(cx);
                         });
                     }
                 })
