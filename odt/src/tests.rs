@@ -1,0 +1,65 @@
+use kumihan::Block;
+
+fn doc(body: &str, auto: &str) -> kumihan::Document {
+    let content = format!(
+        r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f" xmlns:table="tb"><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:text>{body}</office:text></office:body></office:document-content>"##
+    );
+    let styles = r##"<office:document-styles><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="12pt" style:font-name="Serif"/></style:default-style></office:styles></office:document-styles>"##;
+    super::parse(&content, styles, "").0
+}
+
+#[test]
+fn paragraphs_runs_and_spaces() {
+    let d = doc(
+        r#"<text:p>  Hello   <text:span text:style-name="B">bold</text:span> world<text:s text:c="2"/>!  </text:p>"#,
+        r#"<style:style style:name="B" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>"#,
+    );
+    let Block::Para(p) = &d.blocks[0] else { panic!("not a paragraph") };
+    let text: String = p.runs.iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(text, "Hello bold world  !");
+    assert!(p.runs.iter().any(|r| r.text == "bold" && r.fmt.bold));
+    assert_eq!(p.runs[0].size_pt, Some(12.0));
+}
+
+#[test]
+fn a_list_gives_its_marks_and_indents() {
+    let d = {
+        let content = r##"<office:document-content><office:automatic-styles><text:list-style style:name="L1"><text:list-level-style-number text:level="1" style:num-format="1" style:num-suffix="."><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment fo:margin-left="1cm" fo:text-indent="-0.5cm"/></style:list-level-properties></text:list-level-style-number></text:list-style></office:automatic-styles><office:body><office:text><text:list text:style-name="L1"><text:list-item><text:p>one</text:p></text:list-item><text:list-item><text:p>two</text:p></text:list-item></text:list></office:text></office:body></office:document-content>"##;
+        super::parse(content, "<x/>", "").0
+    };
+    let paras: Vec<&kumihan::Paragraph> = d.blocks.iter().filter_map(|b| if let Block::Para(p) = b { Some(p) } else { None }).collect();
+    assert_eq!(paras.len(), 2);
+    assert_eq!(paras[0].list, kumihan::ListKind::Number);
+    assert_eq!(paras[0].list_text.as_deref(), Some("%1."));
+    assert_eq!(paras[0].list_id, paras[1].list_id);
+    assert_eq!((paras[0].left_twips, paras[0].first_line_twips), (567, -283));
+}
+
+#[test]
+fn a_table_gives_its_columns_spans_and_borders() {
+    let d = doc(
+        r#"<table:table table:style-name="T"><table:table-column table:style-name="C" table:number-columns-repeated="2"/><table:table-row><table:table-cell table:style-name="X" table:number-columns-spanned="2"><text:p>wide</text:p></table:table-cell><table:covered-table-cell/></table:table-row><table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell><text:p>b</text:p></table:table-cell></table:table-row></table:table>"#,
+        r##"<style:style style:name="T" style:family="table"><style:table-properties style:width="10cm"/></style:style><style:style style:name="C" style:family="table-column"><style:table-column-properties style:column-width="5cm"/></style:style><style:style style:name="X" style:family="table-cell"><style:table-cell-properties fo:border="0.5pt solid #000000" fo:background-color="#ff0000"/></style:style>"##,
+    );
+    let Block::Table(t) = &d.blocks[0] else { panic!("not a table") };
+    assert_eq!(t.col_mm, vec![50.0, 50.0]);
+    assert_eq!(t.width_mm, Some(100.0));
+    assert_eq!(t.rows.len(), 2);
+    assert_eq!(t.rows[0].len(), 1, "the covered cell is part of the span");
+    assert_eq!(t.rows[0][0].col_span, 2);
+    assert_eq!(t.rows[0][0].borders.top, Some(true));
+    assert_eq!(t.rows[0][0].shade.as_deref(), Some("FF0000"));
+}
+
+#[test]
+fn the_page_and_its_header_come_from_the_master_page() {
+    let styles = r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="1cm" fo:margin-bottom="2cm" fo:margin-left="2.5cm" fo:margin-right="3cm"/><style:header-style><style:header-footer-properties fo:min-height="0.5cm" fo:margin-bottom="0.3cm"/></style:header-style></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"><style:header><text:p>H<text:page-number/></text:p></style:header></style:master-page></office:master-styles></office:document-styles>"##;
+    let content = r##"<office:document-content><office:body><office:text><text:p>x</text:p></office:text></office:body></office:document-content>"##;
+    let d = super::parse(content, styles, "").0;
+    let pg = d.page.expect("page");
+    assert_eq!((pg.w_mm, pg.h_mm, pg.left_mm, pg.right_mm), (210.0, 297.0, 25.0, 30.0));
+    assert!((pg.top_mm - 18.0).abs() < 0.01, "{}", pg.top_mm);
+    assert_eq!(pg.header_mm, 10.0);
+    let Block::Para(h) = &d.header.blocks[0] else { panic!("no header") };
+    assert!(h.runs.iter().any(|r| r.text.contains(kumihan::PAGE_MARK)));
+}

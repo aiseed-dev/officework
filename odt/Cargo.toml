@@ -1,0 +1,12 @@
+[package]
+name = "odt"      # 文章の ODF(odt)の読み込み。LibreOffice の xmloff と sw/source/filter/xml を読んで写す
+version = "0.0.1"
+edition.workspace = true
+license.workspace = true
+description = "ODF text documents (odt) into kumihan's document model. What cannot be read is reported, not dropped"
+
+[dependencies]
+book = { path = "../book" }
+kumihan = { path = "../engine" }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+quick-xml = "0.36"

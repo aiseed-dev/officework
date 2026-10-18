@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Print every ods of a folder with LibreOffice and with officework, and
-compare the two PDFs.
+"""Print every ods (or odt) of a folder with LibreOffice and with officework,
+and compare the two PDFs.
 
-    .venv/bin/python tools/corpus_round_ods.py [--corpus DIR] [--out DIR]
-                                              [--only NAME] [--redo-lo]
+    .venv/bin/python tools/corpus_round_odf.py [--kind ods|odt] [--corpus DIR]
+                                              [--out DIR] [--only NAME]
+                                              [--redo-lo]
 
-The ods files (default `~/ods-corpus/`) go to `tools/lo_pdf.py` for the
-reference PDFs and to `cargo run -p ops --example ods_pdf` for ours. Each pair
-is judged by `tools/pdf_eval.py`. The folder `--out` (default
-`~/Documents/officework-cmp/corpus-ods/`) gets `<name>.lo.pdf`, `<name>.ow.pdf`
-and `<name>.eval.json`, and the summary below is printed: what is found, how
-many documents it touches, by weight. What touches the most documents comes
-first.
+The files (default `~/ods-corpus/`, or `~/odt-corpus/` with `--kind odt`, the
+folders under it too) go to `tools/lo_pdf.py` for the reference PDFs and to
+`ops --example ods_pdf` (`paper --example odt_pdf`) for ours. Each pair is
+judged by `tools/pdf_eval.py`. The folder `--out` (default
+`~/Documents/officework-cmp/corpus-<kind>/`) gets `<name>.lo.pdf`,
+`<name>.ow.pdf` and `<name>.eval.json`, and the summary below is printed: what
+is found, how many documents it touches, by weight. What touches the most
+documents comes first.
 
 LibreOffice's PDFs are made once and kept (`--redo-lo` makes them again);
 ours are made every time, since the point is to run this after a fix. The
@@ -38,18 +40,22 @@ FACE_KINDS = ("書体の種類", "字の太さ")
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--corpus", default=os.path.expanduser("~/ods-corpus"))
-    ap.add_argument("--out", default=os.path.expanduser("~/Documents/officework-cmp/corpus-ods"))
+    ap.add_argument("--kind", default="ods", choices=("ods", "odt"))
+    ap.add_argument("--corpus", default="")
+    ap.add_argument("--out", default="")
     ap.add_argument("--only", default="")
     ap.add_argument("--redo-lo", action="store_true")
     ap.add_argument("--all", action="store_true")
     a = ap.parse_args()
+    kind = a.kind
+    a.corpus = a.corpus or os.path.expanduser(f"~/{kind}-corpus")
+    a.out = a.out or os.path.expanduser(f"~/Documents/officework-cmp/corpus-{kind}")
     os.makedirs(a.out, exist_ok=True)
-    files = sorted(glob.glob(os.path.join(a.corpus, "*.ods")))
+    files = sorted(glob.glob(os.path.join(a.corpus, "**", f"*.{kind}"), recursive=True))
     if a.only:
         files = [f for f in files if a.only in os.path.basename(f)]
     if not files:
-        print("no ods files", file=sys.stderr)
+        print(f"no {kind} files", file=sys.stderr)
         return 2
 
     # The reference PDFs, only for what has none
@@ -62,10 +68,11 @@ def main() -> int:
 
     # One build, then a run for each file
     env = dict(os.environ, PYO3_PYTHON=PY)
-    b = subprocess.run(["cargo", "build", "-q", "-p", "ops", "--example", "ods_pdf"], cwd=ROOT, env=env)
+    crate, example = ("ops", "ods_pdf") if kind == "ods" else ("paper", "odt_pdf")
+    b = subprocess.run(["cargo", "build", "-q", "-p", crate, "--example", example], cwd=ROOT, env=env)
     if b.returncode:
         return b.returncode
-    exe = os.path.join(ROOT, "target/debug/examples/ods_pdf")
+    exe = os.path.join(ROOT, "target/debug/examples", example)
 
     found: dict = defaultdict(lambda: defaultdict(lambda: [0, 0, None]))
     n = 0

@@ -5314,15 +5314,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "odt"
+version = "0.0.1"
+dependencies = [
+ "book",
+ "kumihan",
+ "quick-xml 0.36.2",
+ "zip",
+]
+
+[[package]]
 name = "officework"
 version = "0.1.0-alpha.7"
 dependencies = [
+ "book",
  "calc",
  "face",
  "fletview",
  "gpui",
  "gpui_platform",
+ "kumihan",
  "ops",
+ "pivot",
  "pyrun",
  "rfd",
  "ui",
@@ -5491,6 +5504,7 @@ dependencies = [
  "flate2",
  "image 0.24.9",
  "kumihan",
+ "odt",
  "ooxml",
  "ops",
  "pdf-writer",
@@ -5735,6 +5749,7 @@ version = "0.0.1"
 dependencies = [
  "book",
  "polars",
+ "polars-arrow",
  "pyrun",
 ]
 

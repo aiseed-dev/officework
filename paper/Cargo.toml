@@ -50,6 +50,7 @@ e = ["dep:vello_cpu", "dep:png"]
 
 [dev-dependencies]
 ooxml = { path = "../ooxml" }
+odt = { path = "../odt" }
 ops = { path = "../ops" }
 sheet = { path = "../sheet" }
 

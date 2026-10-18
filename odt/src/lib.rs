@@ -1,0 +1,986 @@
+//! Text documents of ODF (odt) read into kumihan's document model.
+//!
+//! The model is the docx reader's: paragraphs with their own indents and
+//! spacing, runs with their own face, size and look, tables, one page setup,
+//! a header and a footer. An odt keeps most of that in styles, so the styles
+//! are worked out here (ODF 1.3, 16.2) and what a paragraph or a run ends up
+//! with is written on it. The document model then needs no styles of an odt.
+//!
+//! What cannot be read yet is reported in [`Report`], not dropped without a
+//! word (as for the docx reader).
+//!
+//! The reading follows LibreOffice's import: `xmloff` for the properties and
+//! `sw/source/filter/xml` for the text, tables and page styles.
+
+mod styles;
+mod xml;
+
+use std::collections::BTreeMap;
+use std::io::{Read, Seek};
+use std::sync::Arc;
+
+use kumihan::{
+    Align, Block, CharFormat, Cellbox, Document, HeadFoot, InlineImage, ListKind, ListNumFmt, PageSetup, Paragraph,
+    ParaStyle, Run, TabKind, TabStop, Table, VMerge, PAGES_MARK, PAGE_MARK,
+};
+use styles::{len_mm, len_pt, len_twips, Props, Styles};
+use xml::{Kid, Node};
+
+#[derive(Debug, Default)]
+pub struct Report {
+    pub notes: Vec<String>,
+}
+
+impl Report {
+    fn note(&mut self, what: &str) {
+        if !self.notes.iter().any(|n| n == what) {
+            self.notes.push(what.to_string());
+        }
+    }
+}
+
+/// Read an odt
+pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
+    let mut zip = zip::ZipArchive::new(src).map_err(|e| format!("zip を開けません: {e}"))?;
+    let mut part = |name: &str| -> String {
+        let mut s = String::new();
+        if let Ok(mut f) = zip.by_name(name) {
+            let _ = f.read_to_string(&mut s);
+        }
+        s
+    };
+    let content = part("content.xml");
+    if content.is_empty() {
+        return Err("content.xml がありません(odt ではない可能性)".into());
+    }
+    let (styles, meta) = (part("styles.xml"), part("meta.xml"));
+    // The pictures: `Pictures/…` and the replacement images of objects
+    let mut media: BTreeMap<String, Arc<Vec<u8>>> = BTreeMap::new();
+    let names: Vec<String> = zip.file_names().map(str::to_string).collect();
+    for n in names {
+        let lower = n.to_ascii_lowercase();
+        if n.ends_with('/') || !(n.starts_with("Pictures/") || n.starts_with("ObjectReplacements/") || lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg")) {
+            continue;
+        }
+        if let Ok(mut f) = zip.by_name(&n) {
+            let mut b = Vec::new();
+            if f.read_to_end(&mut b).is_ok() {
+                media.insert(n, Arc::new(b));
+            }
+        }
+    }
+    Ok(parse_with(&content, &styles, &meta, media))
+}
+
+/// Read the parts of an odt (`content.xml`, `styles.xml`, `meta.xml`)
+pub fn parse(content: &str, styles: &str, meta: &str) -> (Document, Report) {
+    parse_with(content, styles, meta, BTreeMap::new())
+}
+
+fn parse_with(content: &str, styles: &str, meta: &str, media: BTreeMap<String, Arc<Vec<u8>>>) -> (Document, Report) {
+    let (content, styles, meta) = (xml::parse(content), xml::parse(styles), xml::parse(meta));
+    let mut st = Styles::default();
+    st.add(&styles);
+    st.add(&content);
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document::default(), pending_break: false, media, extra: Vec::new() };
+    c.run(&content, &meta);
+    (c.doc, c.rep)
+}
+
+struct Conv {
+    st: Styles,
+    rep: Report,
+    list_seq: u32,
+    doc: Document,
+    /// A break after a paragraph or table: the next paragraph starts a page
+    pending_break: bool,
+    media: BTreeMap<String, Arc<Vec<u8>>>,
+    /// Blocks that frames and shapes of a paragraph hold; they follow it
+    extra: Vec<Block>,
+}
+
+/// Where a paragraph stands in lists: the list style and the level of each
+/// open `text:list`
+#[derive(Clone, Default)]
+struct Ctx {
+    lists: Vec<(Option<String>, u32)>,
+}
+
+impl Conv {
+    fn run(&mut self, content: &Node, meta: &Node) {
+        let Some(root) = content.nodes().next() else { return };
+        // Defaults of the document: the default paragraph style's face and size
+        let text = self.st.props("paragraph", "", "text");
+        self.doc.size_pt = text.get("fo:font-size").and_then(|v| len_pt(v));
+        self.doc.font = self.face(&text, true);
+        self.doc.font_latin = self.face(&text, false);
+        // Body
+        let mut blocks = Vec::new();
+        let mut master = None;
+        if let Some(office_text) = root.child("office:body").and_then(|b| b.child("office:text")) {
+            master = self.first_master(office_text);
+            self.blocks(office_text, &Ctx::default(), &mut blocks);
+        }
+        self.doc.blocks = blocks;
+        self.page_setup(master);
+        if let Some(t) = meta.nodes().next().and_then(|m| m.child("office:meta")) {
+            if let Some(Kid::Text(s)) = t.child("dc:title").and_then(|n| n.kids.first()) {
+                self.doc.props.title = s.clone();
+            }
+        }
+    }
+
+    // ---- the body -------------------------------------------------------
+
+    fn blocks(&mut self, n: &Node, ctx: &Ctx, out: &mut Vec<Block>) {
+        for c in n.nodes() {
+            match c.name.as_str() {
+                "text:p" | "text:h" => out.extend(self.para(c, ctx, None)),
+                "text:list" => self.list(c, ctx, out),
+                "table:table" => {
+                    if let Some(t) = self.table(c, ctx) {
+                        out.push(Block::Table(t));
+                    }
+                }
+                // A section, an index or a change-tracked region holds blocks
+                "text:section" | "text:index-body" | "text:table-of-content" | "text:alphabetical-index"
+                | "text:illustration-index" | "text:table-index" | "text:object-index" | "text:user-index"
+                | "text:bibliography" | "loext:content-control" => self.blocks(c, ctx, out),
+                "text:index-title" => self.blocks(c, ctx, out),
+                "text:soft-page-break" | "text:sequence-decls" | "text:variable-decls" | "text:user-field-decls"
+                | "text:tracked-changes" | "text:forms" | "office:forms" | "text:dde-connection-decls"
+                | "text:alphabetical-index-auto-mark-file" | "text:table-of-content-source"
+                | "text:index-source-styles" | "table:content-validations" => {}
+                other if other.starts_with("draw:") => {
+                    let mut col = Collector::default();
+                    self.draw(c, &mut col);
+                    let mut p = Paragraph::default();
+                    p.images = col.images.into_iter().map(|(_, i)| i).collect();
+                    if !p.images.is_empty() {
+                        out.push(Block::Para(p));
+                    }
+                    out.append(&mut self.extra);
+                }
+                "table:calculation-settings" | "table:table-source" | "text:section-source" | "text:bibliography-source" => {}
+                other => self.rep.note(&format!("{other} is not read")),
+            }
+        }
+    }
+
+    fn list(&mut self, n: &Node, ctx: &Ctx, out: &mut Vec<Block>) {
+        let style = n.attr("text:style-name").map(str::to_string).or_else(|| ctx.lists.last().and_then(|l| l.0.clone()));
+        let mut inner = ctx.clone();
+        let level = inner.lists.last().map_or(0, |l| l.1) + 1;
+        if inner.lists.is_empty() {
+            self.list_seq += 1;
+        }
+        inner.lists.push((style, level));
+        for item in n.nodes() {
+            match item.name.as_str() {
+                "text:list-item" | "text:list-header" => {
+                    let numbered = item.name == "text:list-item";
+                    let mut first = true;
+                    for c in item.nodes() {
+                        match c.name.as_str() {
+                            "text:p" | "text:h" => {
+                                let mark = first && numbered;
+                                out.extend(self.para(c, &inner, Some(mark)));
+                                first = false;
+                            }
+                            "text:list" => self.list(c, &inner, out),
+                            "table:table" => {
+                                if let Some(t) = self.table(c, &inner) {
+                                    out.push(Block::Table(t));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // ---- paragraphs -----------------------------------------------------
+
+    /// One paragraph (a heading too). `list` is `Some(has_mark)` inside a
+    /// list item
+    fn para(&mut self, n: &Node, ctx: &Ctx, list: Option<bool>) -> Vec<Block> {
+        let sname = n.attr("text:style-name").unwrap_or_default().to_string();
+        let pp = self.st.props("paragraph", &sname, "para");
+        let tp = self.st.props("paragraph", &sname, "text");
+        let mut p = Paragraph::default();
+        // Heading
+        if n.name == "text:h" {
+            let lv = n
+                .attr("text:outline-level")
+                .and_then(|v| v.parse::<u8>().ok())
+                .or_else(|| self.st.find("paragraph", &sname, |s| s.outline))
+                .unwrap_or(1);
+            p.style = ParaStyle::Heading(lv.clamp(1, 9));
+        }
+        self.para_props(&mut p, &pp, &sname);
+        if self.pending_break {
+            p.page_break_before = true;
+            self.pending_break = false;
+        }
+        if pp.get("fo:break-after").map(String::as_str) == Some("page") {
+            self.pending_break = true;
+        }
+        // Lists: the level gives the indents and the mark
+        if let Some(has_mark) = list {
+            self.list_props(&mut p, ctx, &sname, &pp, has_mark);
+        }
+        // Content
+        let mut col = Collector::default();
+        self.inline(n, &tp, &mut col, &mut Vec::new());
+        p.images = col.images.iter().map(|(_, i)| i.clone()).collect();
+        p.runs = col.finish(self);
+        // A heading or paragraph with no run keeps its line
+        if p.runs.is_empty() {
+            let (size, font) = (self.size_of(&tp, false), self.face(&tp, false));
+            p.runs.push(Run { text: String::new(), size_pt: size, font, fmt: CharFormat::default() });
+        }
+        let mut out = vec![Block::Para(p)];
+        out.append(&mut self.extra);
+        out
+    }
+
+    fn para_props(&mut self, p: &mut Paragraph, pp: &Props, style: &str) {
+        p.align = match pp.get("fo:text-align").map(String::as_str) {
+            Some("center") => Align::Center,
+            Some("end") | Some("right") => Align::Right,
+            Some("justify") => Align::Justify,
+            _ => Align::Left,
+        };
+        p.align_itta = pp.contains_key("fo:text-align");
+        if let Some(v) = pp.get("fo:margin-left").and_then(|v| len_twips(v)) {
+            p.left_twips = v;
+        }
+        if let Some(v) = pp.get("fo:margin-right").and_then(|v| len_twips(v)) {
+            p.right_twips = v;
+        }
+        if let Some(v) = pp.get("fo:text-indent").and_then(|v| len_twips(v)) {
+            p.first_line_twips = v;
+        }
+        p.ind_itta = pp.contains_key("fo:margin-left") || pp.contains_key("fo:text-indent");
+        if let Some(v) = pp.get("fo:margin-top").and_then(|v| len_pt(v)) {
+            p.space_before_pt = v;
+            p.before_itta = true;
+        }
+        if let Some(v) = pp.get("fo:margin-bottom").and_then(|v| len_pt(v)) {
+            p.space_after_pt = v;
+            p.after_itta = true;
+        }
+        if let Some(v) = pp.get("fo:line-height") {
+            if let Some(pc) = v.strip_suffix('%') {
+                p.line_spacing = pc.trim().parse::<f32>().map_or(0.0, |x| x / 100.0);
+            } else if let Some(pt) = len_pt(v) {
+                if pt > 0.0 {
+                    p.line_pt = Some((pt, true));
+                }
+            }
+        } else if let Some(pt) = pp.get("style:line-height-at-least").and_then(|v| len_pt(v)) {
+            p.line_pt = Some((pt, false));
+        }
+        if pp.get("fo:break-before").map(String::as_str) == Some("page") {
+            p.page_break_before = true;
+        }
+        if pp.get("fo:keep-with-next").map(String::as_str) == Some("always") {
+            p.keep_next = true;
+        }
+        if let Some(c) = pp.get("fo:background-color").and_then(|v| color_of(v)) {
+            p.shade = Some(c);
+        }
+        if let Some(t) = self.st.tabs("paragraph", style) {
+            for s in t.nodes().filter(|n| n.name == "style:tab-stop") {
+                let Some(pos) = s.attr("style:position").and_then(len_twips) else { continue };
+                let kind = match s.attr("style:type") {
+                    Some("center") => TabKind::Center,
+                    Some("right") => TabKind::Right,
+                    Some("char") => TabKind::Decimal,
+                    _ => TabKind::Left,
+                };
+                let leader = s.attr("style:leader-text").and_then(|t| t.chars().next()).filter(|c| *c != ' ');
+                p.tab_stops.push(TabStop { twips: pos, kind, leader });
+            }
+        }
+    }
+
+    fn list_props(&mut self, p: &mut Paragraph, ctx: &Ctx, style: &str, pp: &Props, has_mark: bool) {
+        let Some((lname, level)) = ctx.lists.last().cloned() else { return };
+        // A paragraph style may name its own list style
+        let lname = lname.or_else(|| self.st.find("paragraph", style, |s| s.list_style.clone()));
+        p.indent = (level.saturating_sub(1)).min(8) as u8;
+        let lv = lname
+            .as_ref()
+            .and_then(|n| self.st.lists.get(n))
+            .and_then(|ls| ls.iter().find(|l| l.level as u32 == level).or_else(|| ls.last()))
+            .cloned();
+        p.list_id = Some(self.list_seq.max(1));
+        let Some(lv) = lv else {
+            p.list = ListKind::Bullet;
+            return;
+        };
+        if has_mark {
+            match lv.kind.as_str() {
+                "number" => {
+                    p.list = ListKind::Number;
+                    p.list_fmt = Some(num_fmt(lv.attrs.get("style:num-format").map(String::as_str).unwrap_or("1")));
+                    let pre = lv.attrs.get("style:num-prefix").cloned().unwrap_or_default();
+                    let suf = lv.attrs.get("style:num-suffix").cloned().unwrap_or_default();
+                    p.list_text = Some(format!("{pre}%{level}{suf}"));
+                }
+                "bullet" => {
+                    p.list = ListKind::Bullet;
+                    p.list_text = Some(lv.attrs.get("text:bullet-char").cloned().unwrap_or_else(|| "•".into()));
+                }
+                _ => p.list = ListKind::Bullet,
+            }
+        } else {
+            // A paragraph of the item with no mark of its own lines up with the text
+            p.list = ListKind::None;
+        }
+        // The indents of the level, unless the paragraph says its own
+        let (left, first) = (
+            lv.props.get("fo:margin-left").and_then(|v| len_twips(v)),
+            lv.props.get("fo:text-indent").and_then(|v| len_twips(v)),
+        );
+        let (sb, mw) = (
+            lv.props.get("text:space-before").and_then(|v| len_twips(v)),
+            lv.props.get("text:min-label-width").and_then(|v| len_twips(v)),
+        );
+        let (l, f) = match (left, first, sb, mw) {
+            (Some(l), f, _, _) => (l, f.unwrap_or(0)),
+            (None, _, sb, mw) => (sb.unwrap_or(0) + mw.unwrap_or(0), -mw.unwrap_or(0)),
+        };
+        if !pp.contains_key("fo:margin-left") {
+            p.left_twips = l;
+        }
+        if !pp.contains_key("fo:text-indent") {
+            p.first_line_twips = f;
+        }
+        p.ind_itta = true;
+        if let Some(c) = lv.text.get("fo:color").and_then(|v| color_of(v)) {
+            p.list_color = Some(c);
+        }
+    }
+
+    // ---- inline content -------------------------------------------------
+
+    /// Walk the content of a paragraph. `stack` holds the text styles of
+    /// the open spans; `base` is the paragraph style's text properties
+    fn inline(&mut self, n: &Node, base: &Props, col: &mut Collector, stack: &mut Vec<Props>) {
+        for k in &n.kids {
+            match k {
+                Kid::Text(t) => col.text(t, &self.look(base, stack)),
+                Kid::Node(c) => match c.name.as_str() {
+                    "text:span" => {
+                        let p = c.attr("text:style-name").map(|s| self.st.props("text", s, "text")).unwrap_or_default();
+                        stack.push(p);
+                        self.inline(c, base, col, stack);
+                        stack.pop();
+                    }
+                    "text:a" => {
+                        let href = c.attr("xlink:href").map(str::to_string);
+                        let p = c
+                            .attr("text:style-name")
+                            .map(|s| self.st.props("text", s, "text"))
+                            .unwrap_or_default();
+                        stack.push(p);
+                        let was = std::mem::replace(&mut col.link, href);
+                        self.inline(c, base, col, stack);
+                        col.link = was;
+                        stack.pop();
+                    }
+                    "text:s" => {
+                        let n = c.attr("text:c").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1);
+                        col.exact(&" ".repeat(n), &self.look(base, stack));
+                    }
+                    "text:tab" => col.exact("\t", &self.look(base, stack)),
+                    "text:line-break" => col.exact("\n", &self.look(base, stack)),
+                    "text:page-number" => col.exact(&PAGE_MARK.to_string(), &self.look(base, stack)),
+                    "text:page-count" => col.exact(&PAGES_MARK.to_string(), &self.look(base, stack)),
+                    // Fields and marks whose shown text is in them
+                    "text:date" | "text:time" | "text:title" | "text:subject" | "text:author-name"
+                    | "text:file-name" | "text:sheet-name" | "text:initial-creator" | "text:creator"
+                    | "text:description" | "text:keywords" | "text:text-input" | "text:variable-set"
+                    | "text:variable-get" | "text:user-defined" | "text:expression" | "text:sequence"
+                    | "text:chapter" | "text:bookmark-ref" | "text:reference-ref" | "text:sequence-ref"
+                    | "text:word-count" | "text:character-count" | "text:paragraph-count"
+                    | "text:modification-date" | "text:creation-date" | "text:print-date"
+                    | "text:conditional-text" | "text:hidden-text"
+                    | "text:database-display" | "text:meta-field" | "text:ruby" | "text:ruby-base" => {
+                        self.inline(c, base, col, stack)
+                    }
+                    "loext:content-control" | "text:meta" | "text:variable-input" | "text:bibliography-mark"
+                    | "text:toc-mark" | "text:toc-mark-start" | "text:alphabetical-index-mark" => self.inline(c, base, col, stack),
+                    "draw:a" => self.inline(c, base, col, stack),
+                    "text:placeholder" => {}
+                    "text:note" | "text:annotation" | "text:annotation-end" => {
+                        if c.name == "text:note" {
+                            self.rep.note("footnotes and endnotes are not read yet");
+                        }
+                    }
+                    "text:bookmark" | "text:bookmark-start" | "text:bookmark-end" | "text:soft-page-break"
+                    | "text:reference-mark" | "text:reference-mark-start" | "text:reference-mark-end"
+                    | "text:change-start" | "text:change-end" | "text:change" | "text:ruby-text"
+                    | "office:annotation" | "office:annotation-end" => {}
+                    other if other.starts_with("draw:") => self.draw(c, col),
+                    "text:p" | "text:h" => {}
+                    other => {
+                        self.rep.note(&format!("{other} in a paragraph is not read"));
+                        self.inline(c, base, col, stack)
+                    }
+                },
+            }
+        }
+    }
+
+    /// A frame, a picture or a shape in a paragraph. A picture goes into the
+    /// paragraph; the text of a text box or a shape follows the paragraph (it
+    /// is not placed on the page yet)
+    fn draw(&mut self, n: &Node, col: &mut Collector) {
+        let size = |n: &Node, k: &str| n.attr(k).and_then(len_mm);
+        match n.name.as_str() {
+            "draw:frame" => {
+                let (w, h) = (size(n, "svg:width").unwrap_or(0.0), size(n, "svg:height").unwrap_or(0.0));
+                for c in n.nodes() {
+                    match c.name.as_str() {
+                        "draw:image" => {
+                            let href = c.attr("xlink:href").unwrap_or_default();
+                            if let Some(bytes) = self.media.get(href.trim_start_matches("./")).cloned() {
+                                let off = col.len();
+                                col.images.push((off, InlineImage {
+                                    bytes, shape: None, w_mm: w, h_mm: h, tex: None, src: None, off,
+                                    fill: None, parts: Vec::new(),
+                                }));
+                            } else if let Some(t) = c.child("draw:text-box") {
+                                self.text_box(t);
+                            } else {
+                                self.rep.note("a picture with no data is not read");
+                            }
+                        }
+                        "draw:text-box" => self.text_box(c),
+                        "draw:object" | "draw:object-ole" | "draw:plugin" | "draw:applet" | "draw:floating-frame" => {
+                            self.rep.note("embedded objects are not read yet")
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            "draw:g" | "draw:a" => {
+                for c in n.nodes() {
+                    self.draw(c, col);
+                }
+            }
+            "draw:custom-shape" | "draw:rect" | "draw:ellipse" | "draw:circle" | "draw:line" | "draw:polygon"
+            | "draw:polyline" | "draw:path" | "draw:connector" | "draw:caption" | "draw:measure" | "draw:control" => {
+                self.rep.note("the lines and fills of shapes are not drawn yet");
+                let mut b = Vec::new();
+                self.blocks_in_shape(n, &mut b);
+                self.extra.append(&mut b);
+            }
+            "draw:text-box" => self.text_box(n),
+            _ => {}
+        }
+    }
+
+    fn text_box(&mut self, t: &Node) {
+        // The text of a box belongs to its own paragraphs
+        let saved = std::mem::take(&mut self.extra);
+        let mut b = Vec::new();
+        self.blocks(t, &Ctx::default(), &mut b);
+        self.extra = saved;
+        self.extra.append(&mut b);
+    }
+
+    fn blocks_in_shape(&mut self, n: &Node, out: &mut Vec<Block>) {
+        let saved = std::mem::take(&mut self.extra);
+        for c in n.nodes() {
+            match c.name.as_str() {
+                "text:p" | "text:h" | "text:list" => {
+                    let one = Node { name: n.name.clone(), attrs: Vec::new(), kids: vec![Kid::Node(c.clone())] };
+                    self.blocks(&one, &Ctx::default(), out);
+                }
+                "draw:text-box" => self.blocks(c, &Ctx::default(), out),
+                _ => {}
+            }
+        }
+        self.extra = saved;
+    }
+
+    /// The text properties in force: the paragraph style's, then each open span
+    fn look(&self, base: &Props, stack: &[Props]) -> Props {
+        let mut p = base.clone();
+        for s in stack {
+            for (k, v) in s {
+                let v = if matches!(k.as_str(), "fo:font-size" | "style:font-size-asian" | "style:font-size-complex") {
+                    percent_of(v, p.get(k))
+                } else {
+                    v.clone()
+                };
+                p.insert(k.clone(), v);
+            }
+        }
+        p
+    }
+
+    fn face(&self, tp: &Props, asian: bool) -> Option<String> {
+        let (name, fam) = if asian {
+            ("style:font-name-asian", "style:font-family-asian")
+        } else {
+            ("style:font-name", "fo:font-family")
+        };
+        tp.get(name)
+            .map(|n| self.st.font_family(n))
+            .or_else(|| tp.get(fam).map(|f| f.trim().trim_matches('\'').trim_matches('"').to_string()))
+            .filter(|f| !f.is_empty())
+    }
+
+    fn size_of(&self, tp: &Props, asian: bool) -> Option<f32> {
+        let k = if asian { "style:font-size-asian" } else { "fo:font-size" };
+        tp.get(k).or_else(|| tp.get("fo:font-size")).and_then(|v| len_pt(v))
+    }
+
+    /// The run format of a set of text properties, for Latin or East Asian text
+    fn char_fmt(&self, tp: &Props, asian: bool) -> CharFormat {
+        let (w, s) = if asian { ("style:font-weight-asian", "style:font-style-asian") } else { ("fo:font-weight", "fo:font-style") };
+        let weight = tp.get(w).or_else(|| tp.get("fo:font-weight")).map(String::as_str);
+        let style = tp.get(s).or_else(|| tp.get("fo:font-style")).map(String::as_str);
+        let on = |k: &str| tp.get(k).is_some_and(|v| v != "none");
+        let mut f = CharFormat {
+            bold: matches!(weight, Some("bold")) || weight.and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| v >= 600),
+            italic: matches!(style, Some("italic") | Some("oblique")),
+            underline: on("style:text-underline-style"),
+            strike: on("style:text-line-through-style"),
+            caps: tp.get("fo:text-transform").map(String::as_str) == Some("uppercase"),
+            color: tp.get("fo:color").and_then(|v| color_of(v)),
+            ..Default::default()
+        };
+        if let Some(v) = tp.get("style:text-position") {
+            let first = v.split_whitespace().next().unwrap_or("");
+            match first {
+                "super" => f.superscript = true,
+                "sub" => f.subscript = true,
+                x => {
+                    if let Some(pc) = x.strip_suffix('%').and_then(|n| n.parse::<f32>().ok()) {
+                        f.superscript = pc > 0.0;
+                        f.subscript = pc < 0.0;
+                    }
+                }
+            }
+        }
+        if let Some(v) = tp.get("fo:letter-spacing").and_then(|v| len_pt(v)) {
+            f.spacing_pt = v;
+        }
+        f
+    }
+
+    // ---- tables ---------------------------------------------------------
+
+    fn table(&mut self, n: &Node, ctx: &Ctx) -> Option<Table> {
+        let sname = n.attr("table:style-name").unwrap_or_default();
+        let tprops = self.st.props("table", sname, "table");
+        let mut t = Table { borders: kumihan::TableBorders::nashi(), ..Default::default() };
+        if let Some(w) = tprops.get("style:width").and_then(|v| len_mm(v)) {
+            t.width_mm = Some(w);
+        }
+        if let Some(m) = tprops.get("fo:margin-left").and_then(|v| len_mm(v)) {
+            t.indent_mm = m;
+        }
+        // Columns
+        let mut heads = 0usize;
+        let mut rows_src: Vec<(&Node, bool)> = Vec::new();
+        fn walk<'a>(n: &'a Node, header: bool, cols: &mut Vec<&'a Node>, rows: &mut Vec<(&'a Node, bool)>) {
+            for c in n.nodes() {
+                match c.name.as_str() {
+                    "table:table-column" => cols.push(c),
+                    "table:table-columns" | "table:table-header-columns" => walk(c, header, cols, rows),
+                    "table:table-row" => rows.push((c, header)),
+                    "table:table-header-rows" => walk(c, true, cols, rows),
+                    "table:table-row-group" | "table:table-rows" => walk(c, header, cols, rows),
+                    _ => {}
+                }
+            }
+        }
+        let mut cols: Vec<&Node> = Vec::new();
+        walk(n, false, &mut cols, &mut rows_src);
+        for c in cols {
+            let rep = c.attr("table:number-columns-repeated").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).min(256);
+            let cp = c.attr("table:style-name").map(|s| self.st.props("table-column", s, "col")).unwrap_or_default();
+            let w = cp.get("style:column-width").and_then(|v| len_mm(v)).unwrap_or(20.0);
+            for _ in 0..rep {
+                t.col_mm.push(w);
+            }
+        }
+        // Rows. A cell that a row span covers is a continuing cell
+        let ncols = t.col_mm.len();
+        let mut open: Vec<usize> = vec![0; ncols.max(1)];
+        for (r, header) in rows_src {
+            if header {
+                heads += 1;
+            }
+            let rp = r.attr("table:style-name").map(|s| self.st.props("table-row", s, "row")).unwrap_or_default();
+            let h = rp.get("style:row-height").or_else(|| rp.get("style:min-row-height")).and_then(|v| len_mm(v));
+            let exact = rp.contains_key("style:row-height") && rp.get("style:use-optimal-row-height").map(String::as_str) != Some("true");
+            let reprow = r.attr("table:number-rows-repeated").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).min(128);
+            let mut cells: Vec<Cellbox> = Vec::new();
+            let mut col = 0usize;
+            for c in r.nodes() {
+                match c.name.as_str() {
+                    "table:table-cell" => {
+                        let span = c.attr("table:number-columns-spanned").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1);
+                        let rs = c.attr("table:number-rows-spanned").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1);
+                        let rep = c.attr("table:number-columns-repeated").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).min(64);
+                        for _ in 0..rep {
+                            let mut cb = self.cell(c, ctx);
+                            cb.col_span = span.min(255) as u8;
+                            if rs > 1 {
+                                cb.v_merge = VMerge::Start;
+                                for k in col..(col + span).min(open.len()) {
+                                    open[k] = rs - 1;
+                                }
+                            }
+                            cells.push(cb);
+                            col += span;
+                        }
+                    }
+                    "table:covered-table-cell" => {
+                        let rep = c.attr("table:number-columns-repeated").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).min(64);
+                        for _ in 0..rep {
+                            // Covered by a row span from above: a continuing cell
+                            // (the first column of a span only; the rest is its span)
+                            if col < open.len() && open[col] > 0 {
+                                let mut cb = Cellbox { paragraphs: vec![Paragraph::default()], ..Default::default() };
+                                cb.v_merge = VMerge::Continue;
+                                // The column span of the cell above
+                                cb.col_span = 1;
+                                open[col] -= 1;
+                                cells.push(cb);
+                            }
+                            col += 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            // A spanning cell above spans several columns: the covered cells
+            // below it count each column, so merge a run of continuing cells
+            // of one span into one cell
+            let cells = merge_continuing(cells);
+            for _ in 0..reprow {
+                t.rows.push(cells.clone());
+                t.row_mm.push(h.unwrap_or(0.0));
+                t.row_exact.push(exact && h.is_some());
+                t.row_keep.push(false);
+            }
+        }
+        t.header_row = heads > 0;
+        if t.rows.is_empty() {
+            return None;
+        }
+        // The page break of a table
+        if tprops.get("fo:break-before").map(String::as_str) == Some("page") {
+            self.rep.note("a page break before a table is not read yet");
+        }
+        Some(t)
+    }
+
+    fn cell(&mut self, n: &Node, ctx: &Ctx) -> Cellbox {
+        let cp = n.attr("table:style-name").map(|s| self.st.props("table-cell", s, "cell")).unwrap_or_default();
+        let mut cb = Cellbox::default();
+        let mut inner: Vec<Block> = Vec::new();
+        self.blocks(n, &Ctx { lists: ctx.lists.clone() }, &mut inner);
+        for b in inner {
+            match b {
+                Block::Para(p) => cb.paragraphs.push(p),
+                Block::Table(t) => cb.paragraphs.push(Paragraph { nested: Some(Box::new(t)), ..Default::default() }),
+            }
+        }
+        if cb.paragraphs.is_empty() {
+            cb.paragraphs.push(Paragraph::default());
+        }
+        if let Some(c) = cp.get("fo:background-color").and_then(|v| color_of(v)) {
+            cb.shade = Some(c);
+            cb.shade_itta = true;
+        }
+        cb.valign = match cp.get("style:vertical-align").map(String::as_str) {
+            Some("middle") => book::VAlign::Middle,
+            Some("bottom") => book::VAlign::Bottom,
+            _ => book::VAlign::Top,
+        };
+        cb.valign_itta = cp.contains_key("style:vertical-align");
+        // Borders
+        let side = |k: &str| -> Option<(bool, f32, Option<[u8; 3]>)> {
+            let v = cp.get(&format!("fo:border-{k}")).or_else(|| cp.get("fo:border"))?;
+            Some(border_of(v))
+        };
+        let mut b = kumihan::CellBorders::default();
+        if let Some((on, pt, rgb)) = side("top") {
+            b.top = Some(on);
+            b.top_pt = pt;
+            b.top_rgb = rgb;
+        }
+        if let Some((on, pt, rgb)) = side("bottom") {
+            b.bottom = Some(on);
+            b.bottom_pt = pt;
+            b.bottom_rgb = rgb;
+        }
+        if let Some((on, _, rgb)) = side("left") {
+            b.left = Some(on);
+            b.left_rgb = rgb;
+        }
+        if let Some((on, _, rgb)) = side("right") {
+            b.right = Some(on);
+            b.right_rgb = rgb;
+        }
+        cb.borders = b;
+        // Padding
+        let pad = |k: &str| cp.get(&format!("fo:padding-{k}")).or_else(|| cp.get("fo:padding")).and_then(|v| len_mm(v));
+        if let (Some(t), Some(r), Some(bo), Some(l)) = (pad("top"), pad("right"), pad("bottom"), pad("left")) {
+            cb.mar_mm = Some([t, r, bo, l]);
+        }
+        cb
+    }
+
+    // ---- page -----------------------------------------------------------
+
+    fn page_setup(&mut self, name: Option<String>) {
+        let master = name
+            .as_ref()
+            .and_then(|n| self.st.masters.iter().find(|m| &m.name == n))
+            .or_else(|| self.st.masters.first())
+            .cloned();
+        let Some(m) = master else { return };
+        let Some(l) = self.st.layouts.get(&m.layout).cloned() else { return };
+        let mut pg = PageSetup::default();
+        let mm = |k: &str| l.props.get(k).and_then(|v| len_mm(v));
+        if let Some(v) = mm("fo:page-width") {
+            pg.w_mm = v;
+        }
+        if let Some(v) = mm("fo:page-height") {
+            pg.h_mm = v;
+        }
+        let (mt, mb, ml, mr) = (mm("fo:margin-top"), mm("fo:margin-bottom"), mm("fo:margin-left"), mm("fo:margin-right"));
+        pg.left_mm = ml.unwrap_or(pg.left_mm);
+        pg.right_mm = mr.unwrap_or(pg.right_mm);
+        let top = mt.unwrap_or(pg.top_mm);
+        let bottom = mb.unwrap_or(pg.bottom_mm);
+        pg.top_mm = top;
+        pg.bottom_mm = bottom;
+        pg.header_mm = top;
+        pg.footer_mm = bottom;
+        // Header and footer: LibreOffice puts them inside the page margin;
+        // the body starts under the header and its spacing
+        let hf = |p: &Props, key: &str| p.get(key).and_then(|v| len_mm(v)).unwrap_or(0.0);
+        let (hdr, ftr) = (m.header.clone(), m.footer.clone());
+        if let Some(h) = hdr {
+            let blocks = self.hf_blocks(&h);
+            let height = hf(&l.header, "fo:min-height").max(hf(&l.header, "svg:height"));
+            pg.top_mm = top + height + hf(&l.header, "fo:margin-bottom");
+            self.doc.header = HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() };
+        }
+        if let Some(f) = ftr {
+            let blocks = self.hf_blocks(&f);
+            let height = hf(&l.footer, "fo:min-height").max(hf(&l.footer, "svg:height"));
+            pg.bottom_mm = bottom + height + hf(&l.footer, "fo:margin-top");
+            self.doc.footer = HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() };
+        }
+        self.doc.page = Some(pg);
+    }
+
+    /// The master page of the first paragraph or table that names one
+    fn first_master(&self, n: &Node) -> Option<String> {
+        for k in n.nodes() {
+            match k.name.as_str() {
+                "text:p" | "text:h" => {
+                    return k.attr("text:style-name").and_then(|s| self.st.find("paragraph", s, |st| st.master_page.clone()));
+                }
+                "table:table" => {
+                    return k.attr("table:style-name").and_then(|s| self.st.find("table", s, |st| st.master_page.clone()));
+                }
+                "text:section" | "text:list" | "text:list-item" => {
+                    if let Some(m) = self.first_master(k) {
+                        return Some(m);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    fn hf_blocks(&mut self, n: &Node) -> Vec<Block> {
+        let mut out = Vec::new();
+        self.blocks(n, &Ctx::default(), &mut out);
+        out
+    }
+}
+
+fn paras_of(blocks: &[Block]) -> Vec<Paragraph> {
+    blocks.iter().filter_map(|b| if let Block::Para(p) = b { Some(p.clone()) } else { None }).collect()
+}
+
+/// A run of continuing cells that belong to one cell above that spans
+/// columns is one cell
+fn merge_continuing(cells: Vec<Cellbox>) -> Vec<Cellbox> {
+    let mut out: Vec<Cellbox> = Vec::new();
+    for c in cells {
+        match out.last_mut() {
+            Some(last) if c.v_merge == VMerge::Continue && last.v_merge == VMerge::Continue => {
+                last.col_span = last.col_span.max(1).saturating_add(1);
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+// ---- collecting the text of a paragraph ------------------------------------
+
+/// The text of a paragraph in runs of one look. White space is collapsed
+/// (ODF 1.3, 6.1.2): a run of white space is one space, and none stands at
+/// the start of the paragraph or after a break; `text:s`, a tab and a line
+/// break are kept as they are.
+#[derive(Default)]
+struct Collector {
+    parts: Vec<(Props, String, Option<String>)>,
+    at_start: bool,
+    last_space: bool,
+    started: bool,
+    link: Option<String>,
+    /// Pictures with the byte offset in the text they stand at
+    images: Vec<(usize, InlineImage)>,
+}
+
+impl Collector {
+    /// The bytes of text so far
+    fn len(&self) -> usize {
+        self.parts.iter().map(|(_, t, _)| t.len()).sum()
+    }
+
+    fn push(&mut self, look: &Props, s: &str) {
+        match self.parts.last_mut() {
+            Some((p, t, l)) if p == look && *l == self.link => t.push_str(s),
+            _ => self.parts.push((look.clone(), s.to_string(), self.link.clone())),
+        }
+    }
+
+    fn text(&mut self, t: &str, look: &Props) {
+        if !self.started {
+            self.started = true;
+            self.at_start = true;
+        }
+        let mut out = String::new();
+        for ch in t.chars() {
+            if matches!(ch, ' ' | '\t' | '\n' | '\r') {
+                if !self.at_start && !self.last_space {
+                    out.push(' ');
+                    self.last_space = true;
+                }
+            } else {
+                out.push(ch);
+                self.last_space = false;
+                self.at_start = false;
+            }
+        }
+        if !out.is_empty() {
+            self.push(look, &out);
+        }
+    }
+
+    fn exact(&mut self, t: &str, look: &Props) {
+        self.started = true;
+        self.push(look, t);
+        self.last_space = false;
+        // After a line break or a tab, spaces at the start are dropped again
+        self.at_start = t == "\n" || t == "\t";
+    }
+
+    /// The runs, with the East Asian and the other text apart
+    fn finish(mut self, c: &Conv) -> Vec<Run> {
+        // A collapsed space at the end of the paragraph goes
+        if self.last_space {
+            if let Some((_, t, _)) = self.parts.last_mut() {
+                if t.ends_with(' ') {
+                    t.pop();
+                }
+            }
+        }
+        let mut runs = Vec::new();
+        for (look, text, link) in self.parts {
+            if text.is_empty() {
+                continue;
+            }
+            for (piece, asian) in split_script(&text) {
+                let mut fmt = c.char_fmt(&look, asian);
+                fmt.link = link.clone();
+                runs.push(Run { text: piece, size_pt: c.size_of(&look, asian), font: c.face(&look, asian), fmt });
+            }
+        }
+        runs
+    }
+}
+
+/// Cut a text into stretches of East Asian letters and the others. A space,
+/// a tab or a line break goes with the stretch before it
+fn split_script(t: &str) -> Vec<(String, bool)> {
+    let mut out: Vec<(String, bool)> = Vec::new();
+    for ch in t.chars() {
+        let asian = kumihan::font::east_asian_slot(ch, false);
+        let neutral = matches!(ch, ' ' | '\t' | '\n');
+        match out.last_mut() {
+            Some((s, a)) if *a == asian || neutral => s.push(ch),
+            _ => out.push((ch.to_string(), asian)),
+        }
+    }
+    out
+}
+
+fn percent_of(v: &str, base: Option<&String>) -> String {
+    if let (Some(p), Some(b)) = (v.strip_suffix('%'), base.and_then(|b| len_pt(b))) {
+        if let Ok(p) = p.trim().parse::<f32>() {
+            return format!("{}pt", b * p / 100.0);
+        }
+    }
+    v.to_string()
+}
+
+/// `#rrggbb` as `RRGGBB`; `transparent` and the automatic colour are none
+fn color_of(v: &str) -> Option<String> {
+    let h = v.strip_prefix('#')?;
+    (h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit())).then(|| h.to_ascii_uppercase())
+}
+
+/// `0.5pt solid #000000` as (drawn, width in pt, colour)
+fn border_of(v: &str) -> (bool, f32, Option<[u8; 3]>) {
+    let mut w = 0.0f32;
+    let mut on = true;
+    let mut rgb = None;
+    for part in v.split_whitespace() {
+        if part == "none" || part == "hidden" {
+            on = false;
+        } else if let Some(pt) = len_pt(part) {
+            w = pt;
+        } else if let Some(h) = color_of(part) {
+            let n = u32::from_str_radix(&h, 16).unwrap_or(0);
+            rgb = Some([(n >> 16) as u8, (n >> 8) as u8, n as u8]);
+        }
+    }
+    (on && w > 0.0, w, rgb)
+}
+
+fn num_fmt(v: &str) -> ListNumFmt {
+    match v {
+        "a" => ListNumFmt::LowerLetter,
+        "A" => ListNumFmt::UpperLetter,
+        "i" => ListNumFmt::LowerRoman,
+        "I" => ListNumFmt::UpperRoman,
+        _ => ListNumFmt::Decimal,
+    }
+}
+
+#[cfg(test)]
+mod tests;

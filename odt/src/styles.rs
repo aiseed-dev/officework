@@ -1,0 +1,339 @@
+//! The styles of an odt: the named styles of `styles.xml` and the automatic
+//! ones of `content.xml`, the default styles, the list styles, the fonts and
+//! the page layouts.
+//!
+//! A style is a set of properties in groups (`style:paragraph-properties`,
+//! `style:text-properties`, …) and a parent. The effective properties of a
+//! style are the family's default style, then the parents from the root
+//! down, then the style itself: the later layer wins (ODF 1.3, 16.2 and the
+//! way `SvXMLStylesContext` builds an item set). A percent font size is of
+//! the parent's size.
+
+use std::collections::BTreeMap;
+
+use crate::xml::Node;
+
+pub type Props = BTreeMap<String, String>;
+
+/// The property groups an element name opens
+fn group_of(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "style:paragraph-properties" => "para",
+        "style:text-properties" => "text",
+        "style:table-properties" => "table",
+        "style:table-column-properties" => "col",
+        "style:table-row-properties" => "row",
+        "style:table-cell-properties" => "cell",
+        "style:section-properties" => "section",
+        "style:graphic-properties" => "graphic",
+        "style:list-level-properties" => "listlevel",
+        _ => return None,
+    })
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Style {
+    pub family: String,
+    pub name: String,
+    pub parent: Option<String>,
+    /// `style:master-page-name`: a paragraph or table of this style starts
+    /// a page of that master page
+    pub master_page: Option<String>,
+    pub list_style: Option<String>,
+    /// `style:default-outline-level` of a paragraph style
+    pub outline: Option<u8>,
+    pub groups: BTreeMap<&'static str, Props>,
+    /// `style:tab-stops` of the paragraph properties
+    pub tabs: Option<Node>,
+}
+
+/// One level of a list style
+#[derive(Debug, Clone, Default)]
+pub struct ListLevel {
+    pub level: usize,
+    /// `bullet`, `number` or `image`
+    pub kind: String,
+    pub attrs: Props,
+    pub props: Props,
+    pub text: Props,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PageLayout {
+    pub props: Props,
+    pub header: Props,
+    pub footer: Props,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct MasterPage {
+    pub name: String,
+    pub layout: String,
+    pub header: Option<Node>,
+    pub footer: Option<Node>,
+}
+
+#[derive(Debug, Default)]
+pub struct Styles {
+    styles: BTreeMap<(String, String), Style>,
+    defaults: BTreeMap<String, Style>,
+    pub lists: BTreeMap<String, Vec<ListLevel>>,
+    /// `style:font-name` → the family it stands for
+    pub faces: BTreeMap<String, String>,
+    pub layouts: BTreeMap<String, PageLayout>,
+    pub masters: Vec<MasterPage>,
+}
+
+impl Styles {
+    /// Add the styles found under `root` (a parsed `styles.xml` or
+    /// `content.xml`)
+    pub fn add(&mut self, root: &Node) {
+        let Some(top) = root.nodes().next() else { return };
+        if let Some(d) = top.child("office:font-face-decls") {
+            for f in d.nodes().filter(|n| n.name == "style:font-face") {
+                if let (Some(n), Some(fam)) = (f.attr("style:name"), f.attr("svg:font-family")) {
+                    self.faces.insert(n.to_string(), unquote(fam));
+                }
+            }
+        }
+        for part in ["office:styles", "office:automatic-styles"] {
+            let Some(sec) = top.child(part) else { continue };
+            for n in sec.nodes() {
+                match n.name.as_str() {
+                    "style:style" => {
+                        let s = read_style(n);
+                        self.styles.insert((s.family.clone(), s.name.clone()), s);
+                    }
+                    "style:default-style" => {
+                        let s = read_style(n);
+                        self.defaults.insert(s.family.clone(), s);
+                    }
+                    "text:list-style" => {
+                        if let Some(name) = n.attr("style:name") {
+                            self.lists.insert(name.to_string(), read_list(n));
+                        }
+                    }
+                    "style:page-layout" => {
+                        if let Some(name) = n.attr("style:name") {
+                            self.layouts.insert(name.to_string(), read_layout(n));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if let Some(ms) = top.child("office:master-styles") {
+            for m in ms.nodes().filter(|n| n.name == "style:master-page") {
+                self.masters.push(MasterPage {
+                    name: m.attr("style:name").unwrap_or_default().to_string(),
+                    layout: m.attr("style:page-layout-name").unwrap_or_default().to_string(),
+                    header: m.child("style:header").cloned(),
+                    footer: m.child("style:footer").cloned(),
+                });
+            }
+        }
+    }
+
+    pub fn style(&self, family: &str, name: &str) -> Option<&Style> {
+        self.styles.get(&(family.to_string(), name.to_string()))
+    }
+
+    /// The chain from the root parent down to the style itself, behind the
+    /// family's default style
+    fn chain(&self, family: &str, name: &str) -> Vec<&Style> {
+        let mut up: Vec<&Style> = Vec::new();
+        let mut at = Some(name.to_string());
+        while let Some(n) = at {
+            let Some(s) = self.style(family, &n) else { break };
+            if up.len() > 24 || up.iter().any(|p| p.name == s.name) {
+                break;
+            }
+            at = s.parent.clone();
+            up.push(s);
+        }
+        let mut out: Vec<&Style> = self.defaults.get(family).into_iter().collect();
+        out.extend(up.into_iter().rev());
+        out
+    }
+
+    /// The effective properties of a group of a style
+    pub fn props(&self, family: &str, name: &str, group: &str) -> Props {
+        let mut out = Props::new();
+        for s in self.chain(family, name) {
+            let Some(g) = s.groups.get(group) else { continue };
+            for (k, v) in g {
+                let v = if group == "text" && is_size(k) { relative_size(v, out.get(k)) } else { v.clone() };
+                out.insert(k.clone(), v);
+            }
+        }
+        out
+    }
+
+    /// The effective tab stops: the nearest style that has any
+    pub fn tabs(&self, family: &str, name: &str) -> Option<&Node> {
+        self.chain(family, name).into_iter().rev().find_map(|s| s.tabs.as_ref())
+    }
+
+    /// The first style up the chain, itself included, for which `f` finds a value
+    pub fn find<T>(&self, family: &str, name: &str, f: impl Fn(&Style) -> Option<T>) -> Option<T> {
+        self.chain(family, name).into_iter().rev().find_map(f)
+    }
+
+    pub fn font_family(&self, face: &str) -> String {
+        self.faces.get(face).cloned().unwrap_or_else(|| face.to_string())
+    }
+}
+
+fn is_size(k: &str) -> bool {
+    matches!(k, "fo:font-size" | "style:font-size-asian" | "style:font-size-complex")
+}
+
+/// `150%` of the size above it, or the value itself
+fn relative_size(v: &str, base: Option<&String>) -> String {
+    if let (Some(p), Some(b)) = (v.strip_suffix('%'), base.and_then(|b| len_pt(b))) {
+        if let Ok(p) = p.trim().parse::<f32>() {
+            return format!("{}pt", b * p / 100.0);
+        }
+    }
+    v.to_string()
+}
+
+fn unquote(s: &str) -> String {
+    s.trim().trim_matches('\'').trim_matches('"').to_string()
+}
+
+fn read_style(n: &Node) -> Style {
+    let mut s = Style {
+        family: n.attr("style:family").unwrap_or_default().to_string(),
+        name: n.attr("style:name").unwrap_or_default().to_string(),
+        parent: n.attr("style:parent-style-name").map(str::to_string),
+        master_page: n.attr("style:master-page-name").filter(|m| !m.is_empty()).map(str::to_string),
+        list_style: n.attr("style:list-style-name").map(str::to_string),
+        outline: n.attr("style:default-outline-level").and_then(|v| v.parse().ok()),
+        ..Default::default()
+    };
+    for c in n.nodes() {
+        if let Some(g) = group_of(&c.name) {
+            let e = s.groups.entry(g).or_default();
+            for (k, v) in &c.attrs {
+                e.insert(k.clone(), v.clone());
+            }
+            if g == "para" {
+                if let Some(t) = c.child("style:tab-stops") {
+                    s.tabs = Some(t.clone());
+                }
+            }
+        }
+    }
+    s
+}
+
+fn read_list(n: &Node) -> Vec<ListLevel> {
+    let mut out = Vec::new();
+    for l in n.nodes() {
+        let kind = match l.name.as_str() {
+            "text:list-level-style-number" => "number",
+            "text:list-level-style-bullet" => "bullet",
+            "text:list-level-style-image" => "image",
+            _ => continue,
+        };
+        let mut lv = ListLevel {
+            level: l.attr("text:level").and_then(|v| v.parse().ok()).unwrap_or(1),
+            kind: kind.into(),
+            attrs: l.attrs.iter().cloned().collect(),
+            ..Default::default()
+        };
+        if let Some(p) = l.child("style:list-level-properties") {
+            lv.props = p.attrs.iter().cloned().collect();
+            // The label alignment mode keeps the indents in a child
+            if let Some(a) = p.child("style:list-level-label-alignment") {
+                for (k, v) in &a.attrs {
+                    lv.props.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        if let Some(t) = l.child("style:text-properties") {
+            lv.text = t.attrs.iter().cloned().collect();
+        }
+        out.push(lv);
+    }
+    out
+}
+
+fn read_layout(n: &Node) -> PageLayout {
+    let mut l = PageLayout::default();
+    for c in n.nodes() {
+        match c.name.as_str() {
+            "style:page-layout-properties" => l.props = c.attrs.iter().cloned().collect(),
+            "style:header-style" | "style:footer-style" => {
+                if let Some(p) = c.child("style:header-footer-properties") {
+                    let m: Props = p.attrs.iter().cloned().collect();
+                    if c.name == "style:header-style" {
+                        l.header = m;
+                    } else {
+                        l.footer = m;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    l
+}
+
+/// A length in points: `12pt`, `0.5cm`, `1in`, `3mm`, `10px`
+pub fn len_pt(s: &str) -> Option<f32> {
+    len_mm(s).map(|mm| mm * 72.0 / 25.4)
+}
+
+/// A length in millimetres
+pub fn len_mm(s: &str) -> Option<f32> {
+    let s = s.trim();
+    let end = s.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+')).unwrap_or(s.len());
+    let v: f32 = s[..end].parse().ok()?;
+    Some(match s[end..].trim() {
+        "mm" => v,
+        "cm" => v * 10.0,
+        "in" => v * 25.4,
+        "pt" => v * 25.4 / 72.0,
+        "pc" => v * 25.4 / 6.0,
+        "px" => v * 25.4 / 96.0,
+        "" => v * 25.4 / 72.0,
+        _ => return None,
+    })
+}
+
+pub fn len_twips(s: &str) -> Option<i32> {
+    len_pt(s).map(|pt| (pt * 20.0).round() as i32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lengths_become_millimetres_points_and_twips() {
+        assert_eq!(len_mm("2.5cm"), Some(25.0));
+        assert!((len_pt("1in").unwrap() - 72.0).abs() < 0.001);
+        assert_eq!(len_twips("12pt"), Some(240));
+        assert_eq!(len_twips("-0.5cm"), Some(-283));
+        assert_eq!(len_mm("x"), None);
+    }
+
+    #[test]
+    fn a_style_takes_its_parents_and_the_default_and_a_percent_size_is_of_the_parent() {
+        let mut st = Styles::default();
+        st.add(&crate::xml::parse(
+            r##"<office:document-styles>
+<office:styles>
+<style:default-style style:family="paragraph"><style:text-properties fo:font-size="10pt" fo:color="#111111"/></style:default-style>
+<style:style style:name="A" style:family="paragraph"><style:text-properties fo:font-size="20pt"/></style:style>
+<style:style style:name="B" style:family="paragraph" style:parent-style-name="A"><style:text-properties fo:font-size="50%" fo:font-weight="bold"/></style:style>
+</office:styles></office:document-styles>"##,
+        ));
+        let p = st.props("paragraph", "B", "text");
+        assert_eq!(p.get("fo:font-size").map(String::as_str), Some("10pt"));
+        assert_eq!(p.get("fo:color").map(String::as_str), Some("#111111"));
+        assert_eq!(p.get("fo:font-weight").map(String::as_str), Some("bold"));
+    }
+}
