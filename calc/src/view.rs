@@ -55,7 +55,7 @@ impl EntityInputHandler for Calc {
             if let Some(Value::Bool(b)) =
                 self.sheet().get(self.cursor).map(|c| c.value.clone())
             {
-                if self.sheet().protected {
+                if self.sheet().protected || self.part_ro() {
                     self.status =
                         ui::t!("sheet_protected_protection_tab").into();
                 } else {
@@ -74,6 +74,10 @@ impl EntityInputHandler for Calc {
                 cx.notify();
                 return;
             }
+        }
+        // A read-only part takes no typing
+        if self.part_ro() {
+            return;
         }
         // キーヒントが出ている間、打った字は**札への返事**(セルへは行かない)
         if self.key_hint.is_some() {
@@ -101,6 +105,9 @@ impl EntityInputHandler for Calc {
     fn replace_and_mark_text_in_range(&mut self, r: Option<Range<usize>>, text: &str,
                                       sel: Option<Range<usize>>, _w: &mut Window,
                                       cx: &mut Context<Self>) {
+        if self.part_ro() {
+            return;
+        }
         // キーヒントが出ている間は**変換中の字もセルへ入れない。**
         // かな入力のまま Alt を押した人が、札を打とうとしてセルに
         // 「ち」を書き込んでしまうのを止める(札を辿るには直接入力が要る —
@@ -192,6 +199,10 @@ impl gpui::Element for InputSink {
         _: Option<&gpui::InspectorElementId>, bounds: Bounds<gpui::Pixels>,
         _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
         let focus = self.view.read(cx).focus.clone();
+        // The part of the grid the person can see: a part with its headers
+        // hidden is drawn shifted and clipped, and a press on the hidden strip
+        // belongs to whatever is there
+        let clip = window.content_mask().bounds;
         // 格子の面の場所を控える。リボンを押した窓の座標を、一覧を置く
         // 格子の面の座標に直すのに要る(pop_anchor が読む)
         self.view.read(cx).pane_box.set((
@@ -206,6 +217,7 @@ impl gpui::Element for InputSink {
             if phase != gpui::DispatchPhase::Bubble
                 || e.button != gpui::MouseButton::Left
                 || !bounds.contains(&e.position)
+                || !clip.contains(&e.position)
             {
                 return;
             }
@@ -288,6 +300,7 @@ impl gpui::Element for InputSink {
             if phase != gpui::DispatchPhase::Bubble
                 || e.button != gpui::MouseButton::Right
                 || !bounds.contains(&e.position)
+                || !clip.contains(&e.position)
             {
                 return;
             }
@@ -378,8 +391,19 @@ impl Render for Calc {
         // 見当違いの所を押したりする(2026-08-08 一巡点検で踏んだ)
         self.btn_box.borrow_mut().clear();
         // 窓の大きさを控える(見える行数・列数がこれに追従する)
-        self.view_w_px = f32::from(window.viewport_size().width);
-        self.view_h_px = f32::from(window.viewport_size().height);
+        // A part (Flet's OfficeworkSheet) takes the size of its own grid pane
+        let part = self.part.is_some();
+        let size_was = (self.view_w_px, self.view_h_px);
+        if part {
+            self.part_size(window);
+            if size_was != (self.view_w_px, self.view_h_px) {
+                // The room is known only after a frame is laid out: draw once more
+                cx.notify();
+            }
+        } else {
+            self.view_w_px = f32::from(window.viewport_size().width);
+            self.view_h_px = f32::from(window.viewport_size().height);
+        }
         // The on-screen text size (Ctrl+= / Ctrl+-, View tab). The text and buttons of the
         // ribbon, formula bar, menus, headings and status bar follow it. Separate from the
         // grid zoom
@@ -5227,7 +5251,7 @@ impl Render for Calc {
         });
 
         // 左右のパネル(2026-08-15)。格子の面に重ねる
-        let (left_panel, right_panel) = self.panels(window, cx);
+        let (left_panel, right_panel) = if part { (None, None) } else { self.panels(window, cx) };
         let pick_panel = self.pick.as_ref().map(|(_, (vx, vy))| {
             let (vx, vy) = (*vx, *vy);
             // 絞り込みつきなら、いま出すのは**絞り込み後**の並び(打つほど減る)
@@ -5342,6 +5366,60 @@ impl Render for Calc {
         };
 
         let me: Entity<Calc> = cx.entity();
+        // Where the grid pane sits. In a part with the headers hidden, the pane
+        // is drawn shifted up and left by the headers' size inside a box that
+        // clips it, so every coordinate stays the one with the headers
+        let shift_headers = self.part.as_ref().is_some_and(|p| p.hide_headers);
+        let wheel = cx.listener(|this, e: &gpui::ScrollWheelEvent, _, cx| {
+                       // Ctrl+ホイール = 格子の拡大縮小(Excel と同じ)
+                       if e.modifiers.control {
+                           let up = match e.delta {
+                               gpui::ScrollDelta::Pixels(p) => f32::from(p.y) > 0.0,
+                               gpui::ScrollDelta::Lines(l) => l.y > 0.0,
+                           };
+                           this.run_cmd(if up { "zoom-in" } else { "zoom-out" }, cx);
+                           cx.notify();
+                           return;
+                       }
+                       let (dx, dy) = match e.delta {
+                           gpui::ScrollDelta::Pixels(p) =>
+                               (-f32::from(p.x) / COL_W, -f32::from(p.y) / ROW_H),
+                           gpui::ScrollDelta::Lines(l) => (-l.x, -l.y * 3.0),
+                       };
+                       this.wheel.0 += dy;
+                       this.wheel.1 += dx;
+                       let dr = this.wheel.0.trunc() as i32;
+                       let dc = this.wheel.1.trunc() as i32;
+                       this.wheel.0 -= dr as f32;
+                       this.wheel.1 -= dc as f32;
+                       if dr != 0 || dc != 0 {
+                           // 分割しているときは、**指している側**を動かす。
+                           // 上の帯の上でホイールを回せば上の帯が動く(Excel と同じ)
+                           let (top, left, right_align) = this.split_edge();
+                           let (mx, my) = {
+                               let (bx, by, _, _) = this.pane_box.get();
+                               (f32::from(e.position.x) - bx, f32::from(e.position.y) - by)
+                           };
+                           let band_top = top.is_some_and(|y| my < y)
+                               || left.is_some_and(|x| if right_align { mx > x } else { mx < x });
+                           let to = if band_top {
+                               &mut this.split_view
+                           } else {
+                               &mut this.view
+                           };
+                           to.row = (to.row as i32 + dr).clamp(0, 9999) as u32;
+                           to.col = (to.col as i32 + dc).clamp(0, 255) as u32;
+                           cx.notify();
+                       }
+                   });
+        let (pane_outer, pane_base) = if shift_headers {
+            (
+                Some(div().flex_1().min_w(px(0.0)).overflow_hidden().relative().on_scroll_wheel(wheel)),
+                div().absolute().left(px(-HEAD_W)).top(px(-ROW_H)).right(px(0.0)).bottom(px(0.0)),
+            )
+        } else {
+            (None, div().flex_1().min_w(px(0.0)).overflow_hidden().relative().on_scroll_wheel(wheel))
+        };
         div().size_full().flex().flex_col().bg(rgb(0xF3F5F7)).relative()
             .key_context("jo_sheet")
             .track_focus(&self.focus)
@@ -5354,7 +5432,8 @@ impl Render for Calc {
                 |this, e: &gpui::ModifiersChangedEvent, _, cx| {
                     if e.modifiers.alt {
                         // 他の修飾と一緒なら数えない(Ctrl+Alt などは別の鍵)
-                        this.alt_armed = !e.modifiers.control
+                        this.alt_armed = this.part.is_none()
+                            && !e.modifiers.control
                             && !e.modifiers.shift
                             && !e.modifiers.platform;
                     } else if std::mem::take(&mut this.alt_armed) {
@@ -5443,8 +5522,8 @@ impl Render for Calc {
             .on_action(cx.listener(Calc::a_jump))
             .on_action(cx.listener(Calc::a_select_col))
             .on_action(cx.listener(Calc::a_select_row))
-            .child(bar)
-            .children((self.tab != 0 && self.show_formula_bar).then_some(formula_bar))
+            .children((!part).then_some(bar))
+            .children((!part && self.tab != 0 && self.show_formula_bar).then_some(formula_bar))
             // 左右のパネルは**場所を取る**(重ねない)。格子が細くなるだけで
             // 行番号も A 列も隠れない(2026-08-15 実機 — 重ねたら A・B 列が
             // 消え、右は面の overflow_hidden に切られて出てこなかった)
@@ -5453,50 +5532,8 @@ impl Render for Calc {
                    // **min_w(0) が要る。** flex の既定(min-width: auto)だと
                    // 格子は中身の幅より縮まず、右のパネルが枠の外へ押し出されて
                    // 消える(2026-08-15 実機 — 左だけ出て右が出なかった)
-                   .child(div().flex_1().min_w(px(0.0)).overflow_hidden().relative()
-                   // ホイールで窓を動かす(下に回すと先の行が見える)
-                   .on_scroll_wheel(cx.listener(|this, e: &gpui::ScrollWheelEvent, _, cx| {
-                       // Ctrl+ホイール = 格子の拡大縮小(Excel と同じ)
-                       if e.modifiers.control {
-                           let up = match e.delta {
-                               gpui::ScrollDelta::Pixels(p) => f32::from(p.y) > 0.0,
-                               gpui::ScrollDelta::Lines(l) => l.y > 0.0,
-                           };
-                           this.run_cmd(if up { "zoom-in" } else { "zoom-out" }, cx);
-                           cx.notify();
-                           return;
-                       }
-                       let (dx, dy) = match e.delta {
-                           gpui::ScrollDelta::Pixels(p) =>
-                               (-f32::from(p.x) / COL_W, -f32::from(p.y) / ROW_H),
-                           gpui::ScrollDelta::Lines(l) => (-l.x, -l.y * 3.0),
-                       };
-                       this.wheel.0 += dy;
-                       this.wheel.1 += dx;
-                       let dr = this.wheel.0.trunc() as i32;
-                       let dc = this.wheel.1.trunc() as i32;
-                       this.wheel.0 -= dr as f32;
-                       this.wheel.1 -= dc as f32;
-                       if dr != 0 || dc != 0 {
-                           // 分割しているときは、**指している側**を動かす。
-                           // 上の帯の上でホイールを回せば上の帯が動く(Excel と同じ)
-                           let (top, left, right_align) = this.split_edge();
-                           let (mx, my) = {
-                               let (bx, by, _, _) = this.pane_box.get();
-                               (f32::from(e.position.x) - bx, f32::from(e.position.y) - by)
-                           };
-                           let band_top = top.is_some_and(|y| my < y)
-                               || left.is_some_and(|x| if right_align { mx > x } else { mx < x });
-                           let to = if band_top {
-                               &mut this.split_view
-                           } else {
-                               &mut this.view
-                           };
-                           to.row = (to.row as i32 + dr).clamp(0, 9999) as u32;
-                           to.col = (to.col as i32 + dc).clamp(0, 255) as u32;
-                           cx.notify();
-                       }
-                   }))
+                   .child({
+                   let pane = pane_base
                    .child(grid)
                    .children(merge_overlays)
                    .children(fill_handle_overlay)
@@ -5717,16 +5754,21 @@ impl Render for Calc {
                    .children(shape_panel)
                    .children(slicer_panels)
                    .children(slicer_cfg_panel)
-                   .children(comment_panel))
+                   .children(comment_panel);
+                   match pane_outer {
+                       Some(o) => o.child(pane),
+                       None => pane,
+                   }
+                   })
                    .children(right_panel))
             // 端末のパネル(表示 > ターミナル)。格子の下、シートのタブの上
-            .children(self.terminal_open.then(|| {
+            .children((self.terminal_open && !part).then(|| {
                 div().flex_none().h(px(us * 240.0)).border_t_1().border_color(th_line)
                     .children(self.terminal.clone())
             }))
-            .children(watch_bar)
-            .child(sheets_bar)
-            .children(notes)
+            .children(watch_bar.filter(|_| !part))
+            .children((!part).then_some(sheets_bar))
+            .children(notes.filter(|_| !part))
             // **The list and the border palette go at the root of the window**
             // (2026-08-15). Inside the grid area they were clipped by `overflow_hidden`,
             // so a list opened from the ribbon always came out at the top edge of the
@@ -5738,7 +5780,7 @@ impl Render for Calc {
             .children(border_palette)
             .children(pick_panel)
             // 窓の縁のつかみ(最後に描く = 最初にマウスを受ける)
-            .children(ui::resize_edges(window))
+            .children(if part { Vec::new() } else { ui::resize_edges(window) })
     }
 }
 

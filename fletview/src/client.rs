@@ -17,7 +17,7 @@ use crate::message::{
 };
 use crate::msgpack::Value;
 use crate::tree::{ControlId, Tree};
-use crate::wire::{read_packet, write_message, Packet};
+use crate::wire::{read_packet, write_data, write_message, Packet};
 
 enum Stream {
     Tcp(TcpStream),
@@ -92,6 +92,15 @@ impl Sender {
     /// Sends an event of a control (`name` without `on_`)
     pub fn send_event(&self, target: ControlId, name: &str, data: Value) -> io::Result<()> {
         self.send(Message::new(Action::ControlEvent, ControlEvent { target, name: name.to_string(), data }.to_value()))
+    }
+
+    /// Sends bytes on a data channel (the client's end of what Python reads
+    /// with `get_data_channel(id).on_bytes`). It goes out in order with the
+    /// messages: a table sent here before a method's answer reaches Python
+    /// before the answer does.
+    pub fn send_data(&self, channel: u32, bytes: &[u8]) -> io::Result<()> {
+        let mut s = self.0.lock().map_err(|_| io::Error::other("送る側の錠が壊れています"))?;
+        write_data(&mut *s, channel, bytes)
     }
 
     /// Writes properties the client changed back to Python's control. The
@@ -219,5 +228,44 @@ pub fn apply(tree: &mut Tree, incoming: &Incoming) -> Result<Option<Vec<ControlI
     match incoming {
         Incoming::Patch(p) => tree.apply_patch(p.id, &p.patch).map(Some),
         _ => Ok(None),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::wire::Packet;
+
+    /// A table sent on a data channel and the message that follows arrive in
+    /// that order, the way Python's `write_df` and `read_df` rely on
+    #[test]
+    fn data_and_messages_keep_their_order_on_the_socket() {
+        let (a, mut b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let sender = Sender(Arc::new(Mutex::new(Stream::Unix(a))));
+        sender.send_data(9, b"arrow bytes").unwrap();
+        sender
+            .send_event(4, "data_channel_open", Value::map(vec![("channel_name", Value::str("arrow")), ("channel_id", Value::Int(9))]))
+            .unwrap();
+        sender.send_data(9, &[]).unwrap();
+        match read_packet(&mut b).unwrap() {
+            Packet::Data { channel, bytes } => {
+                assert_eq!(channel, 9);
+                assert_eq!(bytes, b"arrow bytes");
+            }
+            other => panic!("{other:?}"),
+        }
+        match read_packet(&mut b).unwrap() {
+            Packet::Message(v) => {
+                let m = Message::from_value(v).unwrap();
+                assert_eq!(m.action, Action::ControlEvent);
+                assert_eq!(m.body.get("name").and_then(Value::as_str), Some("data_channel_open"));
+                assert_eq!(m.body.get("data").and_then(|d| d.get("channel_id")).and_then(Value::as_i64), Some(9));
+            }
+            other => panic!("{other:?}"),
+        }
+        match read_packet(&mut b).unwrap() {
+            Packet::Data { channel, bytes } => assert_eq!((channel, bytes.len()), (9, 0)),
+            other => panic!("{other:?}"),
+        }
     }
 }

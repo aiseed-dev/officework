@@ -509,6 +509,7 @@ impl Calc {
             open_dialog_request: false,
             find_book: false,
             embedded: false,
+            part: None,
             tool: None,
             ink_cur: None,
         };
@@ -1299,7 +1300,11 @@ impl Calc {
     /// visible, with the parts that are not content (ribbon, formula bar, sheet tabs,
     /// status bar) subtracted
     pub(crate) fn rows_snug(&self) -> u32 {
-        self.rows_fit_in(self.view_h_px - 270.0)
+        // The application's ribbon, formula bar, tabs and status bar take about
+        // 270; a part has the grid pane only (its header row and a row that may
+        // be cut off are left out)
+        let chrome = if self.part.is_some() { 2.0 * ROW_H } else { 270.0 };
+        self.rows_fit_in(self.view_h_px - chrome)
     }
 
     /// 窓に入る列数(rows_fit と同じ役割)
@@ -2309,6 +2314,10 @@ impl Calc {
     /// (Excel の「範囲の編集を許可」と同じ意味。xlsx の protectedRanges)。
     /// 範囲の外は、セルのロックの設定どおりに止めます。
     pub(crate) fn cell_locked(&self, p: Pos) -> bool {
+        // A read-only part (the Flet control's `read_only`) refuses every cell
+        if self.part_ro() {
+            return true;
+        }
         if !self.sheet().protected {
             return false;
         }
@@ -2330,7 +2339,7 @@ impl Calc {
 
     /// 選んでいる範囲に、保護で書けないセルが1つでもあるか
     pub(crate) fn sel_locked(&self) -> bool {
-        if !self.sheet().protected {
+        if !self.sheet().protected && !self.part_ro() {
             return false;
         }
         let (a, b) = self.sel_rect();

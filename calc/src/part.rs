@@ -1,0 +1,429 @@
+//! **The sheet as a part of another program's window** (the Flet control
+//! `OfficeworkSheet`; docs/sekkei/flet-client.ja.adoc, "表計算と文書の部品",
+//! 2026-10-18).
+//!
+//! In this form the view draws only the grid: no title bar, ribbon, formula
+//! bar, side panels, sheet tabs or status bar, and it takes its size from
+//! the room its parent gives it, not from the window. Everything inside the
+//! grid works as in the application (selecting, typing, the IME, copy and
+//! paste, the context menu, undo). The program that owns the window reads
+//! what happened through [`Calc::part_poll`] and drives the sheet through
+//! `ops::Host` (`ops::handle` with `get`, `set`, `save`).
+//!
+//! The standalone calc and the integrated application never set this up,
+//! so they are as they were.
+
+use crate::*;
+
+/// What `OfficeworkSheet` sets on the view
+#[derive(Clone, Debug)]
+pub struct PartOptions {
+    /// Typing and every other change from the keyboard and the mouse is refused
+    pub read_only: bool,
+    /// Row numbers and column letters
+    pub show_headers: bool,
+    /// Grid lines
+    pub show_grid: bool,
+    pub zoom: f32,
+    /// The range `on_change` is reported for ("A2:F500"); None is the whole sheet
+    pub watch: Option<String>,
+}
+
+impl Default for PartOptions {
+    fn default() -> Self {
+        PartOptions { read_only: false, show_headers: true, show_grid: true, zoom: 1.0, watch: None }
+    }
+}
+
+/// What the program should be told after the view was used
+#[derive(Debug, Default, PartialEq)]
+pub struct PartEvents {
+    /// The cells in `watch` whose content changed, as the range that holds
+    /// them all ("C5", "B2:D9")
+    pub changed: Option<String>,
+    /// The selection, when it differs from the one last reported and the
+    /// caller asked for it
+    pub selected: Option<String>,
+}
+
+/// What a cell holds as far as the program is concerned: the formula, or
+/// the value of a cell without one. A recalculated result is not a change
+/// the person made.
+#[derive(Clone, Debug, PartialEq)]
+enum Sig {
+    Formula(String),
+    Value(Value),
+}
+
+fn sig_of(c: &Cell) -> Option<Sig> {
+    match (&c.formula, &c.value) {
+        (Some(f), _) => Some(Sig::Formula(f.clone())),
+        (None, Value::Empty) => None,
+        (None, v) => Some(Sig::Value(v.clone())),
+    }
+}
+
+/// The view's state as a part
+pub(crate) struct Part {
+    pub(crate) read_only: bool,
+    /// The headers are drawn but pushed out of view, and every coordinate keeps
+    /// the headers in it (the application's own `show_headers` switches the
+    /// hit tests only, and is left alone)
+    pub(crate) hide_headers: bool,
+    watch: Option<(Pos, Pos)>,
+    /// The watched cells as they were when the program last heard of them
+    snap: HashMap<Pos, Sig>,
+    snap_sheet: usize,
+    /// (edits, undo steps, redo steps, sheet): changes when the cells may have
+    stamp: (u64, usize, usize, usize),
+    /// The selection last reported
+    sel_sent: Option<String>,
+}
+
+fn parse_range(t: &str) -> Option<(Pos, Pos)> {
+    let t = t.trim();
+    let mut it = t.split(':');
+    let a = Pos::parse(it.next()?)?;
+    let b = match it.next() {
+        Some(x) => Pos::parse(x)?,
+        None => a,
+    };
+    Some((Pos::new(a.row.min(b.row), a.col.min(b.col)), Pos::new(a.row.max(b.row), a.col.max(b.col))))
+}
+
+/// "C5" for one cell, "B2:D9" for more
+fn range_text(a: Pos, b: Pos) -> String {
+    if a == b {
+        a.a1()
+    } else {
+        format!("{}:{}", a.a1(), b.a1())
+    }
+}
+
+impl Calc {
+    /// Turns the view into a part. Call once, right after [`Calc::new`].
+    pub fn enter_part(&mut self) {
+        // The application's own file switching is off in a part: a request to
+        // open a file lands in `open_request` and nobody reads it
+        self.embedded = true;
+        self.show_formula_bar = false;
+        self.part = Some(Part {
+            read_only: false,
+            hide_headers: false,
+            watch: None,
+            snap: HashMap::new(),
+            snap_sheet: usize::MAX,
+            stamp: (0, 0, 0, 0),
+            sel_sent: None,
+        });
+        self.part_rebase();
+    }
+
+    /// Applies the control's properties
+    pub fn part_options(&mut self, o: &PartOptions) {
+        let Some(p) = self.part.as_mut() else { return };
+        let watch = o.watch.as_deref().and_then(parse_range);
+        let watch_changed = p.watch != watch;
+        p.read_only = o.read_only;
+        p.hide_headers = !o.show_headers;
+        p.watch = watch;
+        self.gridlines = o.show_grid;
+        self.zoom = o.zoom.clamp(0.1, 4.0);
+        if watch_changed {
+            self.part_rebase();
+        }
+    }
+
+    /// Opens the file the control names (None: an empty book) and shows the
+    /// sheet by that name when there is one. Returns what went wrong, if
+    /// anything: the file could not be read, or the sheet is not in it.
+    pub fn part_open(&mut self, path: Option<&std::path::Path>, sheet: Option<&str>) -> Result<(), String> {
+        if let Some(p) = path {
+            if !p.is_file() {
+                return Err(format!("{} が開けません", p.display()));
+            }
+            self.open_path(p.to_path_buf());
+            if self.opened_path() != Some(p) {
+                return Err(self.status.to_string());
+            }
+        } else {
+            self.new_book();
+        }
+        self.part_show_sheet(sheet)?;
+        self.part_rebase();
+        Ok(())
+    }
+
+    /// Shows the sheet of this name (the first when None)
+    pub fn part_show_sheet(&mut self, sheet: Option<&str>) -> Result<(), String> {
+        let at = match sheet {
+            None | Some("") => 0,
+            Some(n) => self
+                .book
+                .sheets
+                .iter()
+                .position(|s| s.name == n)
+                .ok_or_else(|| format!("シート「{n}」がありません"))?,
+        };
+        if at != self.active {
+            self.show_sheet(at);
+            // The formula bar's text (what the selected cell shows while it is
+            // being edited) is the new sheet's, not the old one's
+            self.sync_input();
+        }
+        Ok(())
+    }
+
+    /// The view is read only
+    pub(crate) fn part_ro(&self) -> bool {
+        self.part.as_ref().is_some_and(|p| p.read_only)
+    }
+
+    fn part_stamp(&self) -> (u64, usize, usize, usize) {
+        (self.edits, self.undo_stack.len(), self.redo_stack.len(), self.active)
+    }
+
+    /// The watched cells now
+    fn part_cells(&self) -> HashMap<Pos, Sig> {
+        let w = self.part.as_ref().and_then(|p| p.watch);
+        self.sheet()
+            .cells
+            .iter()
+            .filter(|(pos, _)| w.is_none_or(|(a, b)| pos.row >= a.row && pos.row <= b.row && pos.col >= a.col && pos.col <= b.col))
+            .filter_map(|(pos, c)| sig_of(c).map(|s| (*pos, s)))
+            .collect()
+    }
+
+    /// Takes what the cells are now as the state the program knows. Call
+    /// after the program itself wrote (`set`, `write_df`), so that its own
+    /// writes are not reported back to it.
+    pub fn part_rebase(&mut self) {
+        let snap = self.part_cells();
+        let stamp = self.part_stamp();
+        let active = self.active;
+        let sel = self.part_selection();
+        if let Some(p) = self.part.as_mut() {
+            p.snap = snap;
+            p.snap_sheet = active;
+            p.stamp = stamp;
+            p.sel_sent = Some(sel);
+        }
+    }
+
+    /// The selected range as text
+    pub fn part_selection(&self) -> String {
+        let (a, b) = self.sel_rect();
+        range_text(a, b)
+    }
+
+    /// What changed since the last call, for the program to be told.
+    /// `want_select`: whether a selection change is wanted (a handler is set).
+    pub fn part_poll(&mut self, want_select: bool) -> PartEvents {
+        let mut ev = PartEvents::default();
+        let Some(p) = self.part.as_ref() else { return ev };
+        let stamp = self.part_stamp();
+        if stamp != p.stamp {
+            if p.snap_sheet != self.active {
+                // Another sheet is on view: nothing to compare with
+                self.part_rebase();
+            } else {
+                let now = self.part_cells();
+                let p = self.part.as_mut().expect("a part");
+                let mut box_: Option<(Pos, Pos)> = None;
+                let mut note = |at: Pos| {
+                    box_ = Some(match box_ {
+                        None => (at, at),
+                        Some((a, b)) => (
+                            Pos::new(a.row.min(at.row), a.col.min(at.col)),
+                            Pos::new(b.row.max(at.row), b.col.max(at.col)),
+                        ),
+                    });
+                };
+                for (at, s) in &now {
+                    if p.snap.get(at) != Some(s) {
+                        note(*at);
+                    }
+                }
+                for at in p.snap.keys() {
+                    if !now.contains_key(at) {
+                        note(*at);
+                    }
+                }
+                p.snap = now;
+                p.stamp = stamp;
+                ev.changed = box_.map(|(a, b)| range_text(a, b));
+            }
+        }
+        if want_select {
+            let sel = self.part_selection();
+            let p = self.part.as_mut().expect("a part");
+            if p.sel_sent.as_deref() != Some(sel.as_str()) {
+                p.sel_sent = Some(sel.clone());
+                ev.selected = Some(sel);
+            }
+        }
+        ev
+    }
+
+    /// Records the grid's size, which the view takes in place of the
+    /// window's (set while drawing, from where the grid was last laid out)
+    pub(crate) fn part_size(&mut self, window: &Window) {
+        let (_, _, w, h) = self.pane_box.get();
+        if w > 0.0 && h > 0.0 {
+            // pane_box is the grid's pane, headers included: the same room the
+            // window's size stood for
+            self.view_w_px = w;
+            self.view_h_px = h;
+        } else {
+            self.view_w_px = f32::from(window.viewport_size().width);
+            self.view_h_px = f32::from(window.viewport_size().height);
+        }
+    }
+
+    /// Releases the file lock the application would hold
+    pub fn part_close(&mut self) {
+        self.release_lock();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::*;
+
+    fn part(cx: &mut gpui::TestAppContext) -> gpui::Entity<Calc> {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, _| this.enter_part());
+        c
+    }
+
+    /// A typed value is reported as the cell it went into, once
+    #[gpui::test]
+    fn a_confirmed_edit_is_reported_as_its_cell(cx: &mut gpui::TestAppContext) {
+        let c = part(cx);
+        c.update(cx, |this, _| {
+            assert_eq!(this.part_poll(false), PartEvents::default(), "nothing happened yet");
+            this.cursor = Pos::new(4, 2);
+            this.input = Editor::new("7");
+            assert!(this.commit());
+            assert_eq!(this.part_poll(false).changed.as_deref(), Some("C5"));
+            assert_eq!(this.part_poll(false).changed, None, "reported twice");
+        });
+    }
+
+    /// Cells changed together are reported as the range that holds them
+    #[gpui::test]
+    fn several_cells_are_reported_as_one_range(cx: &mut gpui::TestAppContext) {
+        let c = part(cx);
+        c.update(cx, |this, _| {
+            this.checkpoint();
+            for p in [Pos::new(1, 1), Pos::new(2, 3)] {
+                this.sheet_mut().set(p, Cell::input("x"));
+            }
+            assert_eq!(this.part_poll(false).changed.as_deref(), Some("B2:D3"));
+            // Undo is a change too
+            this.undo_sheet();
+            assert_eq!(this.part_poll(false).changed.as_deref(), Some("B2:D3"));
+        });
+    }
+
+    /// Only the watched range is reported; the whole sheet when there is none
+    #[gpui::test]
+    fn only_the_watched_range_is_reported(cx: &mut gpui::TestAppContext) {
+        let c = part(cx);
+        c.update(cx, |this, _| {
+            this.part_options(&PartOptions { watch: Some("A1:B2".into()), ..Default::default() });
+            this.checkpoint();
+            this.sheet_mut().set(Pos::new(4, 2), Cell::input("outside"));
+            assert_eq!(this.part_poll(false).changed, None, "a change outside the range");
+            this.checkpoint();
+            this.sheet_mut().set(Pos::new(1, 1), Cell::input("inside"));
+            assert_eq!(this.part_poll(false).changed.as_deref(), Some("B2"));
+            // A formula result that moves is not an edit; the formula text is
+            this.checkpoint();
+            this.sheet_mut().set(Pos::new(0, 0), Cell::input("=B2"));
+            assert_eq!(this.part_poll(false).changed.as_deref(), Some("A1"));
+        });
+    }
+
+    /// What the program writes itself is not reported back to it
+    #[gpui::test]
+    fn the_programs_own_writes_are_not_reported_back(cx: &mut gpui::TestAppContext) {
+        let c = part(cx);
+        c.update(cx, |this, _| {
+            let a = ops::handle(this, r#"{"cmd":"set","a1":"B2","values":[[1,"=A1+1"],["x",null]]}"#);
+            assert!(a.contains("\"ok\":true"), "{a}");
+            this.part_rebase();
+            assert_eq!(this.part_poll(false).changed, None);
+            // and the next edit is reported as itself
+            this.cursor = Pos::new(0, 0);
+            this.input = Editor::new("3");
+            assert!(this.commit());
+            assert_eq!(this.part_poll(false).changed.as_deref(), Some("A1"));
+        });
+    }
+
+    /// The selection is reported only when asked for, and only when it moved
+    #[gpui::test]
+    fn the_selection_is_reported_when_asked_for(cx: &mut gpui::TestAppContext) {
+        let c = part(cx);
+        c.update(cx, |this, _| {
+            this.cursor = Pos::new(1, 1);
+            assert_eq!(this.part_poll(false).selected, None, "not asked for");
+            assert_eq!(this.part_poll(true).selected.as_deref(), Some("B2"));
+            assert_eq!(this.part_poll(true).selected, None, "reported twice");
+            this.anchor = Some(Pos::new(3, 3));
+            assert_eq!(this.part_poll(true).selected.as_deref(), Some("B2:D4"));
+        });
+    }
+
+    /// A read-only part refuses typing and pasting, and every command that
+    /// changes cells
+    #[gpui::test]
+    fn a_read_only_part_refuses_changes(cx: &mut gpui::TestAppContext) {
+        let c = part(cx);
+        c.update(cx, |this, cx| {
+            this.sheet_mut().set(Pos::new(0, 0), Cell::input("keep"));
+            this.part_rebase();
+            this.part_options(&PartOptions { read_only: true, ..Default::default() });
+            this.cursor = Pos::new(0, 0);
+            this.input = Editor::new("changed");
+            assert!(!this.commit(), "the edit was accepted");
+            assert_eq!(this.sheet().value(Pos::new(0, 0)), Value::Text("keep".into()));
+            this.run_cmd("clear", cx);
+            assert_eq!(this.sheet().value(Pos::new(0, 0)), Value::Text("keep".into()), "a command changed the cell");
+            assert_eq!(this.part_poll(false).changed, None);
+        });
+    }
+
+    /// The program may still write to a read-only part (`read_only` is about
+    /// the person typing)
+    #[gpui::test]
+    fn a_read_only_part_still_takes_the_programs_writes(cx: &mut gpui::TestAppContext) {
+        let c = part(cx);
+        c.update(cx, |this, _| {
+            this.part_options(&PartOptions { read_only: true, ..Default::default() });
+            let a = ops::handle(this, r#"{"cmd":"set","a1":"A1","values":[["by program"]]}"#);
+            assert!(a.contains("\"ok\":true"), "{a}");
+            assert_eq!(this.sheet().value(Pos::new(0, 0)), Value::Text("by program".into()));
+        });
+    }
+
+    /// Showing another sheet brings its own text into the edit line, so that
+    /// the cell under the cursor never shows (or commits) the other sheet's
+    #[gpui::test]
+    fn another_sheet_shows_its_own_cell_text(cx: &mut gpui::TestAppContext) {
+        let c = part(cx);
+        c.update(cx, |this, _| {
+            this.sheet_mut().set(Pos::new(0, 0), Cell::input("first"));
+            this.sync_input();
+            let mut second = book::Sheet::default();
+            second.name = "Second".into();
+            second.set(Pos::new(0, 0), Cell::input("second"));
+            this.book.sheets.push(second);
+            assert_eq!(this.input.text(), "first");
+            this.part_show_sheet(Some("Second")).unwrap();
+            assert_eq!(this.input.text(), "second");
+            assert!(this.part_show_sheet(Some("Nope")).is_err());
+        });
+    }
+}

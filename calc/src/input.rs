@@ -444,7 +444,7 @@ impl Calc {
             cx.notify();
             return;
         }
-        if self.sheet().protected {
+        if self.sheet().protected || self.part_ro() {
             self.status =
                 ui::t!("sheet_protected_protection_tab").into();
             cx.notify();
@@ -863,17 +863,27 @@ impl Calc {
     /// Ctrl+P = 印刷。**こちらは紙に出す口を持たないので PDF にする** —
     /// 「印刷しました」と言って何も出ないより、出来た物を渡す
     pub(crate) fn a_print(&mut self, _: &ui::Print, _: &mut Window, cx: &mut Context<Self>) {
+        // A part has no file dialogs and no window of its own to change
+        if self.part.is_some() {
+            return;
+        }
         self.run_cmd("pdf", cx);
         cx.notify();
     }
     /// F11 = 全画面(帳票を広く見る)
     pub(crate) fn a_fullscreen(&mut self, _: &ui::FullScreen, window: &mut Window, cx: &mut Context<Self>) {
+        if self.part.is_some() {
+            return;
+        }
         window.toggle_fullscreen();
         self.status = ui::t!("toggled_full_screen_f11").into();
         cx.notify();
     }
     /// Ctrl+Shift+S = 名前を付けて保存
     pub(crate) fn a_save_as(&mut self, _: &ui::SaveAs, _: &mut Window, cx: &mut Context<Self>) {
+        if self.part.is_some() {
+            return;
+        }
         self.save_as(cx);
         cx.notify();
     }
@@ -1277,7 +1287,7 @@ impl Calc {
         // **ロックそのものの掛け外しは書式ではない** — これを禁じると
         // 保護を解かないと記入欄を作れなくなる(卵と鶏)ので、保護中の
         // ロック操作は run_cmd 側で断る
-        if self.sheet().protected && !self.sheet().protect_allow.format_cells {
+        if self.part_ro() || (self.sheet().protected && !self.sheet().protect_allow.format_cells) {
             self.status = Self::protected_msg().into();
             return;
         }

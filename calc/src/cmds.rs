@@ -966,11 +966,13 @@ impl Calc {
         if ui::appcmd::run(self, id) {
             return;
         }
-        if self.sheet().protected && !Self::PROTECTED_OK.contains(&id) {
+        if (self.sheet().protected || self.part_ro()) && !Self::PROTECTED_OK.contains(&id) {
             // **一律に断らない。** 保護のときに何を許すかはシートごとに
             // 決められる(Excel の「許可する操作」)。許した分は通す
             let a = self.sheet().protect_allow.clone();
             let allowed = match id {
+                // A read-only part allows nothing that changes the cells
+                _ if self.part_ro() => false,
                 // ロックの掛け外しは**保護を解いてから**。保護中に許すと
                 // 「保護されたシートで自分のロックを外して書く」ができる
                 "cell-lock" => false,

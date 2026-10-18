@@ -1141,6 +1141,11 @@ impl Calc {
             cx.notify();
             return;
         }
+        // A part saves to the file it was opened from, and only when it may
+        // be changed; it has no file dialog (`save` would ask for a name)
+        if self.part.is_some() && (self.part_ro() || self.path.is_none()) {
+            return;
+        }
         self.save(false, cx); cx.notify();
     }
     pub(crate) fn a_open(&mut self, _: &ui::Open, _: &mut Window, cx: &mut Context<Self>) {
@@ -1204,6 +1209,10 @@ impl Calc {
     }
 
     pub(crate) fn a_quit(&mut self, _: &ui::Quit, _: &mut Window, cx: &mut Context<Self>) {
+        // The window belongs to the program that owns the part
+        if self.part.is_some() {
+            return;
+        }
         self.request_quit(cx);
     }
 

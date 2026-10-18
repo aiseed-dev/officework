@@ -60,6 +60,9 @@ mod view;
 mod input;
 mod objects;
 mod state;
+/// The sheet as a part of another program's window (Flet's `OfficeworkSheet`)
+mod part;
+pub use part::{PartEvents, PartOptions};
 #[cfg(test)]
 mod tests;
 
@@ -578,6 +581,9 @@ pub struct Calc {
     /// フォルダ全体は別の道(`find_in_folder`)です
     pub(crate) find_book: bool,
     pub(crate) embedded: bool,
+    /// Set when the view is a part of another program's window (src/part.rs):
+    /// only the grid is drawn, sized by its parent. `None` in the application.
+    pub(crate) part: Option<crate::part::Part>,
     /// 描画の道具(0=ペン 1=蛍光ペン 2=消しゴム)。writer と同じ形
     tool: Option<u8>,
     /// 描きかけの線(ドラッグ中)
