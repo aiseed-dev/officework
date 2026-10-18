@@ -765,14 +765,24 @@ impl Writer {
     /// Ctrl+P = 印刷(こちらは PDF に出す)。F11 = 全画面。
     /// Ctrl+Shift+S = 名前を付けて保存。**calc と両方に置く**
     pub(crate) fn do_print(&mut self, _: &ui::Print, _: &mut Window, cx: &mut Context<Self>) {
+        // A part has no file dialogs and no window of its own to change
+        if self.part.is_some() {
+            return;
+        }
         self.run_cmd("pdf", cx);
         cx.notify();
     }
     pub(crate) fn do_fullscreen(&mut self, _: &ui::FullScreen, window: &mut Window, cx: &mut Context<Self>) {
+        if self.part.is_some() {
+            return;
+        }
         window.toggle_fullscreen();
         cx.notify();
     }
     pub(crate) fn do_save_as_key(&mut self, _: &ui::SaveAs, _: &mut Window, cx: &mut Context<Self>) {
+        if self.part.is_some() {
+            return;
+        }
         self.save_as(cx);
         cx.notify();
     }
@@ -1198,6 +1208,11 @@ impl Writer {
         }
     }
     pub(crate) fn do_save(&mut self, _: &ui::Save, _: &mut Window, cx: &mut Context<Self>) {
+        // A part saves to the file it was opened from, and only when it may
+        // be changed; it has no file dialog (`save` would ask for a name)
+        if self.part.is_some() && (self.part_ro() || self.path.is_none()) {
+            return;
+        }
         self.save(false, cx);
         cx.notify();
     }
@@ -1221,6 +1236,10 @@ impl Writer {
     }
 
     pub(crate) fn do_quit(&mut self, _: &ui::Quit, _: &mut Window, cx: &mut Context<Self>) {
+        // The window belongs to the program that owns the part
+        if self.part.is_some() {
+            return;
+        }
         self.request_quit(cx);
     }
 

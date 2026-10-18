@@ -395,6 +395,12 @@ pub struct Writer {
     /// **窓の論理の大きさ**(点検用)。物理との比が倍率 —
     /// 道具が目分量で当てると半分の位置を押す(2026-08-17 に踏んだ)
     win_wh: std::cell::Cell<(f32, f32)>,
+    /// Set when the view is a part of another program's window (src/part.rs):
+    /// only the pages are drawn, sized by their parent. `None` in the application.
+    pub(crate) part: Option<part::Part>,
+    /// The page pane as last laid out (x, y, width, height); a part takes its
+    /// size from it
+    pub(crate) pane_box: std::cell::Cell<(f32, f32, f32, f32)>,
     /// **フォルダから探す**(2026-08-17 発注者。SFIND の写真)。
     /// ファイルの面の3つ目の中身。探す字・場所・絞りと、当たりの一覧
     fd_term: Editor,
@@ -941,7 +947,7 @@ impl Writer {
     /// 文書の保護の種類(docx の `w:documentProtection` の `w:edit`)。
     /// `None` は保護なし。値は readOnly / comments / trackedChanges / forms
     pub(crate) fn prot_mode(&self) -> Option<&str> {
-        if self.view_only {
+        if self.view_only || self.part_ro() {
             return Some("readOnly");
         }
         self.doc.protection.as_deref()
@@ -960,7 +966,7 @@ impl Writer {
 
     /// The message to show in the status bar when protection blocked the edit
     pub(crate) fn protection_message(&self) -> &'static str {
-        if self.view_only {
+        if self.view_only || self.part_ro() {
             return ui::t!("docx_view_only");
         }
         match self.prot_mode() {
@@ -1550,6 +1556,9 @@ pub mod rpc;
 mod text;
 mod pages;
 mod code;
+/// The document as a part of another program's window (Flet's `OfficeworkDoc`)
+mod part;
+pub use part::PartOptions;
 
 #[cfg(test)]
 mod tests;

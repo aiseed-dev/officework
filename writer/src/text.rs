@@ -1246,7 +1246,9 @@ impl Writer {
     /// (テンプレートの `区切り = "なし"`)と縦書きと見開きは、1枚の長い紙です
     pub(crate) fn sheets(&self) -> bool {
         let endless = self.setting().endless();
-        !endless && !self.page.vertical && !self.multipage
+        // A part shown as one continuous page (the Flet control's `pages=False`)
+        let one_page = self.part.as_ref().is_some_and(|p| !p.pages);
+        !endless && !one_page && !self.page.vertical && !self.multipage
     }
 
     pub(crate) fn content_mm(&self) -> f32 {

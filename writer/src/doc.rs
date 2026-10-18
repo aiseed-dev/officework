@@ -141,6 +141,8 @@ impl Writer {
             ui_dump_last: Default::default(),
             rp_drawn: Default::default(),
             win_wh: Default::default(),
+            part: None,
+            pane_box: Default::default(),
             fd_term: Editor::new(""),
             fd_glob: Editor::new(""),
             fd_dir: None,
@@ -1406,7 +1408,7 @@ impl Writer {
 
     /// 読み取り専用の保護が掛かっているか(保護タブの「保護」で入切)
     pub(crate) fn protected(&self) -> bool {
-        self.view_only || self.doc.protection.is_some()
+        self.view_only || self.part_ro() || self.doc.protection.is_some()
     }
 
     /// Whether a docx opens to be shown only (the default), or for editing

@@ -25,12 +25,23 @@ impl Render for Writer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let us = self.ui_scale;
         let me: Entity<Writer> = cx.entity();
-        // 画面の倍率(紙のミリは変えず、画素への写像だけ変える)
-        let pxmm = PX_PER_MM * self.zoom;
         // 編集領域の高さを実測しておく(キャレット追従・スクロールの止めに使う)。
         // リボンのぶん(約110px)を引いた近似で足りる
-        self.view_h_px = (f32::from(window.viewport_size().height) - 136.0).max(100.0);
-        self.view_w_px = f32::from(window.viewport_size().width).max(200.0);
+        // A part (Flet's OfficeworkDoc) takes the size of its own page pane
+        let part = self.part.is_some();
+        let size_was = (self.view_h_px, self.view_w_px, self.zoom);
+        if part {
+            self.part_size(window);
+            if size_was != (self.view_h_px, self.view_w_px, self.zoom) {
+                // The room is known only after a frame is laid out: draw once more
+                cx.notify();
+            }
+        } else {
+            self.view_h_px = (f32::from(window.viewport_size().height) - 136.0).max(100.0);
+            self.view_w_px = f32::from(window.viewport_size().width).max(200.0);
+        }
+        // 画面の倍率(紙のミリは変えず、画素への写像だけ変える)
+        let pxmm = PX_PER_MM * self.zoom;
         self.win_wh.set((
             f32::from(window.viewport_size().width),
             f32::from(window.viewport_size().height),
@@ -1922,9 +1933,9 @@ impl Render for Writer {
             .on_action(cx.listener(Writer::do_page_break))
             .on_action(cx.listener(Writer::do_font_bigger))
             .on_action(cx.listener(Writer::do_font_smaller))
-            .child(bar)
+            .children((!part).then_some(bar))
             // **ファイルのタブはリボンのすぐ下**(Zed と同じ位置)
-            .children(files_bar)
+            .children(files_bar.filter(|_| !part))
             .child(if let Some(fp) = filepage {
                 fp
             } else {
@@ -1933,7 +1944,7 @@ impl Render for Writer {
                 // 紙の側に min_w(0) が要る(flex の既定 min-width:auto だと
                 // 紙が縮まず、右のパネルが枠の外へ押し出されて消える)
                 div().flex_1().overflow_hidden().flex().flex_row()
-                .children(nav_panel)
+                .children(nav_panel.filter(|_| !part))
                 .child(div().flex_1().min_w(px(us * 0.0)).relative().overflow_hidden()
                     .on_scroll_wheel(cx.listener(|this, e: &gpui::ScrollWheelEvent, _, cx| {
                         // 上に回すと delta は正 → 紙は頭の方へ戻る
@@ -2016,19 +2027,19 @@ impl Render for Writer {
                     }))
                     .child(InputSink { view: me })
                     .children(menu))
-                .children(code_pane)
-                .children(rp_panel)
+                .children(code_pane.filter(|_| !part))
+                .children(rp_panel.filter(|_| !part))
             })
             // 端末のパネル(表示 > ターミナル)。本文の下、文書のタブの上
-            .children(self.terminal_open.then(|| {
+            .children((self.terminal_open && !part).then(|| {
                 div().flex_none().h(px(us * 240.0)).border_t_1().border_color(th_cmd_border)
                     .children(self.terminal.clone())
             }))
             // **紙の束と文書のタブはステータスバーの上**(calc のシートの
             // タブと同じ位置)。用紙が変わる文書は束のタブが先に来ます
-            .children(papers_bar)
-            .children(docs_bar)
-            .children(self.show_statusbar.then_some(statusbar))
+            .children(papers_bar.filter(|_| !part))
+            .children(docs_bar.filter(|_| !part))
+            .children((self.show_statusbar && !part).then_some(statusbar))
             // 窓の縁のつかみ(最後に描く = 最初にマウスを受ける)。
             // GNOME の Wayland は外枠を付けないので、これが無いと
             // 大きさを変えられない(calc と共通 — ui::resize_edges)
@@ -2044,7 +2055,7 @@ impl Render for Writer {
             .children(user_font_panel)
             .children(date_panel)
             .children(export_panel)
-            .children(ui::resize_edges(window))
+            .children(if part { Vec::new() } else { ui::resize_edges(window) })
     }
 }
 
@@ -2211,6 +2222,13 @@ impl gpui::Element for InputSink {
         cx: &mut App,
     ) {
         let focus = self.view.read(cx).focus.clone();
+        // The pane the pages are drawn in; a part takes its size from it
+        self.view.read(cx).pane_box.set((
+            f32::from(bounds.origin.x),
+            f32::from(bounds.origin.y),
+            f32::from(bounds.size.width),
+            f32::from(bounds.size.height),
+        ));
         window.handle_input(
             &focus,
             ElementInputHandler::new(bounds, self.view.clone()),
