@@ -21,5 +21,9 @@ polars = { version = "0.55", default-features = false, features = [
     "sql",        # 表の道具の問い合わせ(table_query。2026-09-04)
 ] }
 
+# Tables to and from Arrow (src/arrow.rs). The crate polars already carries,
+# with its IPC reader and writer on (no new crate is needed)
+polars-arrow = { version = "0.55", default-features = false, features = ["io_ipc"] }
+
 [dev-dependencies]
 pyrun = { path = "../pyrun" }

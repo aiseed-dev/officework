@@ -2813,6 +2813,9 @@ fn _sheet(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // A table read from a sheet; polars and pyarrow take it through
     // `__arrow_c_stream__`
     m.add_class::<arrow::PyFrame>()?;
+    // The same table as the bytes of an Arrow IPC stream (the Flet window's data channel)
+    m.add_function(wrap_pyfunction!(arrow::frame_to_ipc, m)?)?;
+    m.add_function(wrap_pyfunction!(arrow::frame_from_ipc, m)?)?;
     // Cell functions written in Python
     m.add_function(wrap_pyfunction!(register, m)?)?;
     m.add_function(wrap_pyfunction!(unregister, m)?)?;

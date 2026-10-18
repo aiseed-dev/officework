@@ -23,6 +23,10 @@
 use polars::prelude::*;
 use std::collections::BTreeMap;
 
+/// Tables to and from Arrow (columns, IPC bytes), shared by the Python module
+/// and the Flet window
+pub mod arrow;
+
 /// 大きな表を polars の物として扱う道具(table_schema / table_head / table_query)
 pub mod table;
 
