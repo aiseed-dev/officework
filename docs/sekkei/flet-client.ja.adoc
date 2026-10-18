@@ -453,7 +453,8 @@ DataFrame は msgpack に入れず、Arrow の IPC(stream の形)のバイト列
   TextField の並びが出て、Python を止めると窓が閉じるのを撮って確かめた)
 . 描く: Page / View / Column / Row / Text / Button / TextField を gpui で。
   イベントと UPDATE_CONTROL_PROPS(2026-10-17。途中。下の「段 3 の状態と引き継ぎ」)
-. 表計算と文書の部品(名前と属性は 2026-10-18 に決めた。上の「表計算と文書の部品(段 4)」)
+. 表計算と文書の部品(名前と属性は 2026-10-18 に決めた。上の「表計算と文書の部品(段 4)」。
+  同じ日に作った。済み。下の「段 4 の状態と引き継ぎ」)
 . builder の 20 へ広げる。見積もりは Opus の指摘どおり、試験を含めて 1.5 倍を見込む
 
 == 参考
@@ -595,4 +596,126 @@ DataFrame は msgpack に入れず、Arrow の IPC(stream の形)のバイト列
    `item_extent` と `prototype_item`、`first_item_prototype`、`scroll_to` などのメソッド。
 . *4 つの定型のうち 3 と 4*(見出し + `ListView`、`expand` の入れ子)は、上の `ListView` と
   1 の `expand` の直しで、見出し + `ListView` まで確かめた。`expand` の入れ子はこれから。
-. 段 4(表計算の部品の名前と属性)と段 5(builder の 20 へ)。
+. 段 5(builder の 20 へ)。
+
+== 段 4 の状態と引き継ぎ(2026-10-18。Sonnet)
+
+発注者「実装まで一気にやる」。`Sheet` と `Doc` の宣言、イベント、メソッド、DataFrame の
+やり取りを作り、この Mac(Linux、XWayland)で動かして確かめました。
+
+=== できていること
+
+* Python の側は `pysheet/officework/flet.py` です。`Sheet`(`_c` は `OfficeworkSheet`)と
+  `Doc`(`OfficeworkDoc`)を宣言し、属性・イベント・メソッドは上の表のとおりです。
+  `src` は `before_update` で絶対パスにして送ります。試験は `pysheet/test_flet.py` です。
+  Flet が無い機械では、IPC の往復だけを見て、部品の試験は飛ばします。
+* 表と Arrow の変換のうち、Python を使わない部分は `pivot/src/arrow.rs` に移しました
+  (`Frame`、`write`、`read`、`to_ipc`、`from_ipc`)。`pysheet/src/arrow.rs` に残るのは、
+  `__arrow_c_stream__` から表を取り出す所と、`Frame` クラスと、`frame_to_ipc`・
+  `frame_from_ipc` だけです。新しい crate は作らず、polars が入っている `pivot` に置きました
+  (ワークスペースの `Cargo.toml` を書き換えないためです)。IPC の読み書きは
+  `polars-arrow` の `io_ipc` で、新しい依存は増えていません。
+* 画面の側の部品は、アプリの `calc::Calc` と `writer::Writer` を、そのまま「部品」の形にして
+  使います。形は `Calc::enter_part` と `Writer::enter_part` で切り替えます(`calc/src/part.rs`、
+  `writer/src/part.rs`)。この形では、タイトルバー・リボン・数式バー・左右のパネル・シートの
+  見出し・状態行を出さず、大きさは窓ではなく、格子や紙を描く枠から取ります。窓に出ている
+  アプリは、この形を使わないので、描き方も動きも変わりません。
+* `officework/src/flet/parts.rs` が、部品の木の部品ごとに `Calc` か `Writer` を 1 つ持ち、
+  属性が変わったら当て直し、INVOKE_METHOD に答えます。`Sheet` は `Doc` と同じく、親が与える
+  余地いっぱいに広がります。余地が決まらない所(大きさの無い Column の中など)では、
+  幅 320、高さ 240 を下限にします。ファイルが開けないときは、格子の代わりに
+  「Error displaying OfficeworkSheet」と理由を出します。
+* キーボードは、部品を押すと部品が受け取り、他の部品(TextField やボタン)を押すと返します。
+  今までの `set_focus` に部品を足したので、TextField の `focus` と `blur` は今までどおり
+  送られます。部品の中では、アプリの割り当て(`jo_sheet`、`jo_doc`)がそのまま効きます。
+
+=== イベントの送り方
+
+* `Sheet.on_change`: 部品は、`watch` の範囲のセルの中身(式があれば式、無ければ値)を覚えて
+  おきます。編集の回数、元に戻す・やり直しの段数が変わったら、覚えているものと比べ、
+  違うセルをすべて含む最小の範囲を `e.data` にして 1 回送ります(`"C5"`、`"B2:D4"`)。
+  数式の結果が変わっただけでは送りません。Python 自身の `set`・`write_df` は、
+  書いた後で覚え直すので、送り返しません。`watch` の外の変更も送りません。
+* `Sheet.on_select`: ハンドラーがあるときだけ、選択の範囲が前に送ったものと違うときに送ります。
+* `Doc.on_change`: 組み直した回数が変わってから 1 秒、続けて変わらず、そのときの AsciiDoc の
+  字が前に送った時と違えば 1 回送ります(データは付きません)。`set_adoc` は送りません。
+* `data_channel_open`: 部品の木に `Sheet` が入ったとき、通り道の番号(1 から、接続の中で
+  重複しない)を決めて送ります。Python が `on_data_channel_open` を持っているときだけです。
+
+=== メソッド
+
+* `get`・`set`・`save`(Sheet)は、アプリの `ops::handle` の `get`・`set`・`save` に渡します。
+  意味は ops と同じです(`set` の `=` は数式、書式は据え置き、1 回が 1 手)。`get` の数は、
+  整数なら int、小数なら float で返ります。
+* `read_df`・`write_df` は `pivot::arrow` で表と Arrow を行き来し、バイト列を通り道で運びます。
+  `write_df` は `set` と同じく、保護中のシートには書かず、1 手で戻せます。
+* `Doc.get_adoc` は `kumihan::adoc::write`、`set_adoc` は `adoc::parse_full` で文書を置き替えます
+  (1 手で戻せます)。`save` は、パスが無ければ開いたファイルに保存します。
+* `read_only` は、Sheet ではシートの保護と同じ道(セルのロックの判定)で、Doc では文書の
+  保護(読み取り専用)と同じ道で打鍵を断ります。Python からの `set`・`set_adoc` は通ります。
+  `read_only` は、人が打つのを止めるための属性だからです。
+
+=== アプリに足した決め(部品の形のときだけ)
+
+* 保存・名前を付けて保存・印刷・全画面・終了のキーは何もしません。保存のキーは、開いた
+  ファイルがあって `read_only` でないときだけ、そのファイルに保存します(名前を聞く
+  ダイアログは出しません)。Alt だけを押して出るキーヒントも出しません。
+* 文書の定規は出しません。紙の幅が枠より広いときは、幅に合わせて縮めます(1.0 を超えては
+  広げません)。`pages=False` のときは、紙を 1 枚の長い紙として出します(テンプレートの
+  「区切り = なし」と同じ出し方です)。
+* `show_headers=False` は、見出しを描いてから、見出しの分だけ枠の外へずらして隠します。
+  座標はどれも見出しがあるときのものです。アプリの表示タブの「見出し」(`show_headers`)は、
+  当たり判定だけが見出し無しの座標になり、描き方は変わらないので、部品には使いませんでした
+  (アプリ側の今までの不具合です。直していません)。
+
+=== 実際に動かして確かめたこと
+
+Linux の XWayland で、天気の venv の Flet 1.0.4 から起動しました。Python の `officework` は
+デバッグの組みの wheel です(速さの数字もデバッグの組みのものです)。
+
+* `Sheet`: 小さな xlsx が格子で出ます。セルを押して `99` と打ち、Enter で `on_change` が
+  `"D3"` で 1 回届き、数式の列(金額)が計算し直されました。範囲を選んで Delete すると
+  `"B2:B4"` が 1 回、Ctrl+Z でもう 1 回届きました。`watch` の外の F1 を打っても届きません。
+  Python からの `set` は、`watch` の中でも届きません。選択を動かすと `on_select` が
+  `"B2"`、`"B2:B3"` と届きます。
+* `get("A1:E3")` は行の並びで返り、`set("G1", …)` は 4 セル書けて、数式 `=A2+1` も計算
+  されました。`save(パス)` で書いたファイルは、`officework.sheet` で開き直せます。
+* `write_df` で 2,000 行 × 20 列(見出しを入れて 2,001 行)を書き、`read_df` で読み戻すと、
+  polars の `equals` が真でした。時間は書き込みが 0.127 秒、読み込みが 0.075 秒です
+  (デバッグの組み。Python の側から見た、往復の全部の時間です)。
+* `show_headers=False`、`show_grid=False`、`zoom=1.5`、`sheet="Second"` は、見た目が変わり、
+  見出しを隠しても押したセルが合います。`read_only=True` では、打っても Delete しても
+  変わらず、`on_change` も届きません。`src` と `sheet` を後から変えると、開き直して
+  シートが替わります。存在しないシート名と、存在しないファイルは、赤い枠で理由が出ます。
+* `Doc`: adoc の文書が紙の形で出ます。打つと、約 1 秒後に `on_change` が 1 回届きます
+  (最後の打鍵の約 1.3 秒後。デバッグの組みで組み直しに時間がかかるぶんを含みます)。
+  `get_adoc` は打った字を含む AsciiDoc を返し、`set_adoc` で文書が替わり(届かない)、
+  `save` で書いたファイルが読めます。`read_only=True` では打てません。
+* 1 つの窓に `TextField`、`Sheet`、`Doc` を並べ、押した部品にだけ打鍵が届くこと
+  (TextField の `focus`・`blur` も)を確かめました。
+* Python を終えると窓も終わり、開いていた xlsx の `.~lock` も消えます(文書では確かめていません)。
+* アプリの通常の窓(表と文章)は、作業用の HOME で起動し、リボン・数式バー・シート見出しが
+  今までどおり出ることを見ました。
+* 試験: `calc` と `writer` の `part::` の試験(あわせて 12 件)、`fletview` の
+  データの通り道の順序の試験、`pivot::arrow` の往復の試験、`pysheet/test_flet.py`、
+  workspace 全体の `cargo check --all-targets` が通りました。
+  `calc` の全試験は 322 件が通り、5 件が落ちました。この 5 件は、`.venv` に matplotlib と scipy が
+  無いための今までの失敗です。
+
+=== 残っていること
+
+. *日本語の入力(IME)は確かめていません。* 打鍵は ASCII だけを XTEST で送りました。部品の
+  入力はアプリの入力の仕組みと同じです。
+. *リリースの組みでの速さは測っていません。* リリースの組みは LTO で長くかかるためです。
+. *docx は、アプリの既定のとおり、表示だけです。* アプリは、docx を設定 `docx_edit = "1"` が
+  あるときだけ編集できるようにしています。そのため `Doc(src="….docx")` は、`read_only=False`
+  でも打てず、`save` も断られます(`on_change` も届きません)。部品では docx を編集できる
+  ようにするか、設定に従うかは、発注者の決めが要ります。
+. *表の部品は 1 シートだけを見せます。* シートの切り替えは `sheet` 属性で行い、シートの見出しは
+  出しません。
+. 本物の Flet の画面側(Dart)の部品は、まだ作っていません。本物では「OfficeworkSheet
+  (未対応)」と出ます。
+. パスワード付きのファイルは確かめていません。開けないファイルは、理由を出して終わります。
+. `Cargo.lock` は、別のセッションの変更が入っているので、この段のコミットに入れていません。
+  `pivot` が `polars-arrow` を直接使い、`officework` が `book` と `pivot` を使う分の行が
+  ワークツリーの `Cargo.lock` に入っています。
