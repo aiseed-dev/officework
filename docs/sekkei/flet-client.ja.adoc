@@ -41,6 +41,47 @@ Python を起動し、Python が起動する `flet` は小さな中継にして�
 URL を渡します(Opus の指摘)。最初は `FLET_VIEW_PATH` で officework 自身を起動する
 形で進め、中継はその後に作ります。
 
+=== 入り口 `run(main)`(2026-10-21 発注者)
+
+利用者のプログラムは、`ft.run(main)` の代わりに `officework.flet.run(main)` を呼びます。
+`FLET_VIEW_PATH` に `flet` という名前の実行ファイルを置く方法は、開発の間だけの手順で、
+他の人には使えません。`run` は、次の 2 つの理由でこの方法を使いません。
+
+* `ft.run` の既定の画面は `flet-desktop` で、入っていないと PyPI から自動で入れます。
+  利用者が知らないうちにダウンロードが起きます。
+* 画面の見つけ方が OS ごとに違います。Linux は `flet`、Windows は `flet.exe`、mac は
+  `.app` を `open` で開きます。
+
+`run` は次の順で動きます(`pysheet/officework/flet.py`)。
+
+. aiseed office の実行ファイルを `officework.app` の `_exe` で探します。探す順は、
+  環境変数 `OFFICEWORK_OFFICEWORK`、ソースの木の `target/release`、PATH、mac の
+  `/Applications/officework.app` です。見つからなければ、`officework` コマンドと同じ
+  入れ方の説明を出して終わります。このとき Flet は起動しません。
+. Flet のソケットサーバーを、画面なし(`view=None`)で起動します。`flet/app.py` の
+  `run_async` は、画面なしのときは `flet-desktop` を使わず、終了の合図を待ちます。
+  `ft.run` ではなく `run_async` を直接呼ぶのは、窓が終わったときにサーバーのタスクを
+  止めるために、イベントループを自分で持つためです。
+. 住所は `run` が決めます。Linux と mac は、新しいフォルダーの中の Unix ソケット
+  (環境変数 `FLET_SERVER_UDS_PATH`)です。Windows は空いている TCP ポート
+  (`tcp://localhost:ポート`)です。`flet_socket_server.py` の `start()` が、この 2 つの
+  使い分けを決めています。
+. ソケットが待ち受けを始めたら、`[実行ファイル, ページの URL, pid ファイル]` の形で
+  画面を起動します。`officework/src/flet.rs` の `parse` が、この形を受け付けます。
+. 窓が閉じる(または落ちる)と、サーバーのタスクを取り消します。`run_async` が
+  接続を閉じて、`run` が戻ります。窓が 0 以外の終了コードで終わったときは、その値を
+  標準エラーに出します。
+. Python が先に終わると、ソケットが閉じるので、窓は EOF で終わります。窓が 3 秒で
+  終わらないときだけ、`run` が terminate します。
+. Ctrl+C は `run_async` が受けます。サーバーが終わり、窓も EOF で終わります。`run` は
+  終わるときに、元のシグナルの処理を戻します。
+
+`before_main`・`name`・`assets_dir`・`upload_dir` は `run_async` に渡します。`view`・`host`・
+`port` は `run` が決めるので受け付けません。環境変数 `FLET_SERVER_PORT` は、住所を変えて
+しまうので、`run` の間だけ外します。`FLET_FORCE_WEB_SERVER` と、Linux で `DISPLAY` が無い
+ときは、Flet がウェブのサーバーを起動するので、ソケットが現れません。`run` は 15 秒待って、
+そのことを書いた理由を出して終わります。
+
 == 通信
 
 === 枠
@@ -721,3 +762,45 @@ Linux の XWayland で、天気の venv の Flet 1.0.4 から起動しました�
 . `Cargo.lock` は、別のセッションの変更が入っているので、この段のコミットに入れていません。
   `pivot` が `polars-arrow` を直接使い、`officework` が `book` と `pivot` を使う分の行が
   ワークツリーの `Cargo.lock` に入っています。
+
+== 入り口 `run(main)` の状態(2026-10-21。Sonnet)
+
+=== できていること
+
+* `officework.flet.run(main)`。実行ファイルを探す処理は `officework.app` と共通にしました
+  (`_exe`、新しく `_libs_message`)。mac の `.app` の中を見る探し方を `_exe` に足しました。
+* 画面が無くても動く試験 `pysheet/test_flet_run.py`: 画面が無いときの説明と、そのとき Flet を
+  起動しないこと、住所の選び方(Linux は Unix ソケット、Windows は TCP を、判定の関数を
+  差し替えて確かめる)、環境変数での指定、窓の代わりのスクリプトで窓が先に終わる場合と
+  Ctrl+C の場合に `run` が戻ること、`flet_desktop` を読み込まないこと、
+  一時フォルダーと SIGINT の処理が元に戻ること。
+
+=== 実際に動かして確かめたこと
+
+Linux の XWayland で、天気の venv の Flet 1.0.4 から、`FLET_VIEW_PATH` なしで起動しました。
+`OFFICEWORK_OFFICEWORK` にデバッグの組みの officework を指定し、Python は
+ソースの木の `pysheet`(`PYTHONPATH`)から読みました。
+
+* `Text`・`Button`・`Sheet` の窓が開きました。ボタンを押すと Python に届き、文字が替わりました。
+* 窓を閉じる要求を送ると、`run` が戻り、Python は終了コード 0 で終わりました。
+  トレースバックは出ません。窓は gpui の X11 の部分が panic で終了コード 101 で落ちたので、
+  標準エラーにその値が出ました。同じ panic は、`FLET_VIEW_PATH` の従来の起動でも起きます
+  (この `run` の変更とは関係ありません)。
+* Python を `kill -9` で落とすと、窓は閉じました。Python に SIGINT を送ると、窓が閉じて
+  終了コード 0 で終わりました。
+* 終わりのときの `sys.modules` に `flet_desktop` はありません。`flet-desktop` の
+  ダウンロードも起きていません。
+* 正常に終わった後は一時フォルダーが残りません。`kill -9` で落としたときは、
+  `/tmp/ow-*` が残ります。
+
+=== 残っていること
+
+. *Windows と mac では動かしていません。* Windows の TCP の経路(ポートの選択と、接続の
+  確認)と、mac の `.app` の探し方は、Flet のソースと、`make-macos.sh` の作りから
+  読んで書いたものです。Windows の接続の確認は、サーバーに空の接続を 1 回張って
+  閉じます。
+. 窓を閉じるとき、gpui の X11 の panic で窓が終了コード 101 になります。別の問題として
+  直す必要があります。
+. wheel の再ビルドと入れ直しはしていません。Python の側の変更だけなので、`PYTHONPATH` で
+  ソースの木を読んで確かめました。
+. 利用者向けの手引きは、まだ書いていません。

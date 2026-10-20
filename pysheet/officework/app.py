@@ -61,8 +61,18 @@ def _exe(app=APP):
         p = os.path.join(root, "target", "release", name)
         if os.path.exists(p):
             return p
-    # (3) PATH(deb / dmg / setup.exe / Flatpak で入れた物はここに出ます)
-    return shutil.which(name)
+    # (3) PATH(deb / Flatpak / setup.exe で入れた物はここに出ます)
+    found = shutil.which(name)
+    if found:
+        return found
+    # (4) macOS: PATH に出ない .dmg の中身(packaging/make-macos.sh の
+    # `officework.app/Contents/MacOS/officework`)
+    if sys.platform == "darwin" and app == APP:
+        for base in ("/Applications", os.path.expanduser("~/Applications")):
+            p = os.path.join(base, app + ".app", "Contents", "MacOS", app)
+            if os.path.exists(p):
+                return p
+    return None
 
 
 # **入れ方**。無いものを「無い」とだけ言って終わらせません
@@ -104,20 +114,28 @@ def _missing_libs(exe):
     return [l.split("=>")[0].strip() for l in out.splitlines() if "not found" in l]
 
 
+def _libs_message(exe):
+    """見つからない共有ライブラリがあるときの説明。無ければ None"""
+    lack = _missing_libs(exe)
+    if not lack:
+        return None
+    return (
+        "画面を出すのに要るライブラリがこの機械にありません:\n"
+        "  " + "\n  ".join(lack) + "\n\n"
+        "pip では入れられないので、機械の側で入れてください。\n"
+        "Debian / Ubuntu なら:\n"
+        "  sudo apt install " + _APT + "\n"
+        "(他の配り物では名前が違います。日本語のフォントも要ります)"
+    )
+
+
 def _run(argv):
     exe = _exe()
     if not exe:
         sys.exit(_HOWTO)
-    lack = _missing_libs(exe)
-    if lack:
-        sys.exit(
-            "画面を出すのに要るライブラリがこの機械にありません:\n"
-            "  " + "\n  ".join(lack) + "\n\n"
-            "pip では入れられないので、機械の側で入れてください。\n"
-            "Debian / Ubuntu なら:\n"
-            "  sudo apt install " + _APT + "\n"
-            "(他の配り物では名前が違います。日本語のフォントも要ります)"
-        )
+    msg = _libs_message(exe)
+    if msg:
+        sys.exit(msg)
     # **待たない。** アプリは窓を開けて動き続けるので、端末は返す
     if sys.platform == "win32":
         subprocess.Popen([exe] + argv)

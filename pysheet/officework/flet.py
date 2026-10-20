@@ -1,7 +1,7 @@
 """The spreadsheet and the document as controls of a Flet program.
 
     import flet as ft
-    from officework.flet import Sheet, Doc
+    from officework.flet import Sheet, Doc, run
 
     def main(page: ft.Page):
         sh = Sheet(src="orders.xlsx", sheet="Orders", expand=True,
@@ -10,6 +10,8 @@
 
     async def changed(e):
         df = await e.control.read_df("A1:F500")
+
+    run(main)       # instead of ft.run(main): the window is officework
 
 The window that draws them is officework (the client side of Flet's
 protocol); the Flet client from the Flutter project does not know these
@@ -29,14 +31,19 @@ installed (the Arrow-exporting `Frame` otherwise), as `Sheet.read_df` of
 """
 
 import asyncio
+import contextlib
 import os
+import shutil
+import socket
+import sys
+import tempfile
 from typing import Any, Optional
 
 import flet as ft
 
 from . import _sheet as _engine
 
-__all__ = ["Sheet", "Doc"]
+__all__ = ["Sheet", "Doc", "run"]
 
 # How long a DataFrame call waits for the window to open the data channel
 # (it opens when the control is shown)
@@ -265,3 +272,182 @@ class Doc(ft.LayoutControl):
         return await self._invoke_method(
             "save", {"path": _absolute(path) if path else None}
         )
+
+
+# ── the entry point: officework as the window of the program ────────────────
+#
+# `ft.run(main)` starts Flet's own window (the `flet-desktop` package, which
+# `ft.run` installs from PyPI when it is missing, and which is found in a
+# different way on each OS). `run(main)` does not use it. It runs Flet's
+# socket server without a window (`view=None`, `flet/app.py` `run_async`:
+# `is_socket_server` is true, no desktop package is touched, and the call
+# waits on `terminate`) at an address chosen here, and starts the installed
+# officework as `[exe, page_url, pid_file]`, the form that
+# `officework/src/flet.rs` `parse` recognises.
+
+# How long to wait for Flet's server to listen before giving up
+_SERVER_WAIT = 15.0
+# How long the window gets to end by itself after Flet closed the socket
+_EXIT_WAIT = 3.0
+
+
+def _is_windows() -> bool:
+    return sys.platform == "win32"
+
+
+def _free_tcp_port() -> int:
+    """A port the OS has just given out on the loopback address"""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _choose_address():
+    """Where Flet's server listens, decided here so that the page URL is known
+    before the server starts. Returns `(page_url, port, uds_path)`.
+
+    `flet/messaging/flet_socket_server.py` `start()`: TCP on Windows or when
+    `port > 0` (`page_url` is `tcp://localhost:<port>`), a Unix socket
+    otherwise (`page_url` is the path in `FLET_SERVER_UDS_PATH`, which
+    `flet/app.py` reads in `__run_socket_server`).
+    """
+    if _is_windows():
+        port = _free_tcp_port()
+        return f"tcp://localhost:{port}", port, None
+    # A fresh folder, so that the path is new and nobody else can put a file
+    # there first (the folder is private to the user). Kept short: a socket
+    # path is limited to about 100 characters on macOS.
+    path = os.path.join(tempfile.mkdtemp(prefix="ow-"), "flet.sock")
+    return path, 0, path
+
+
+def _listening(page_url: str) -> bool:
+    """True once Flet's server accepts connections.
+
+    A Unix socket: the file exists. Flet binds and listens in the same turn
+    of the event loop (asyncio's `create_unix_server`), and this check runs
+    in that loop too, so the file is never seen between the two. TCP: a
+    connection is tried and closed again at once; the server finds that no
+    client registered and goes on waiting.
+    """
+    if page_url.startswith("tcp://"):
+        host, _, port = page_url[len("tcp://"):].rpartition(":")
+        try:
+            socket.create_connection((host, int(port)), timeout=1).close()
+            return True
+        except OSError:
+            return False
+    return os.path.exists(page_url)
+
+
+@contextlib.contextmanager
+def _environ(**changes):
+    """Sets (or, with None, removes) environment variables for a block"""
+    saved = {k: os.environ.get(k) for k in changes}
+    try:
+        for k, v in changes.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        yield
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+async def _serve(main, exe, page_url, port, pid_file, kw) -> None:
+    """Runs Flet's server and the window, until either ends"""
+    server = asyncio.ensure_future(ft.run_async(main, view=None, port=port, **kw))
+    proc = None
+    try:
+        waited = 0.0
+        while not _listening(page_url):
+            if server.done():
+                await server  # failed to start: raises why
+                return
+            if waited >= _SERVER_WAIT:
+                raise RuntimeError(
+                    "Flet's server did not start listening at " + page_url + ". "
+                    "Flet starts a web server instead when FLET_FORCE_WEB_SERVER "
+                    "is set or, on Linux, when DISPLAY is not set."
+                )
+            await asyncio.sleep(0.05)
+            waited += 0.05
+        proc = await asyncio.create_subprocess_exec(exe, page_url, pid_file)
+        window = asyncio.ensure_future(proc.wait())
+        await asyncio.wait({server, window}, return_when=asyncio.FIRST_COMPLETED)
+        if not server.done():
+            # The window was closed (or died): end Flet as Ctrl+C does.
+            # Cancelling the task makes `await terminate.wait()` in
+            # `run_async` raise, and its `finally` closes the connection.
+            if window.result() != 0:
+                print(f"officework: the window ended with code {window.result()}", file=sys.stderr)
+            server.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await server
+        else:
+            await server  # Ctrl+C or an error; raises the error
+    finally:
+        if not server.done():
+            server.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await server
+        if proc is not None and proc.returncode is None:
+            # Flet closed the socket, which ends the window (it exits on EOF)
+            try:
+                await asyncio.wait_for(proc.wait(), _EXIT_WAIT)
+            except asyncio.TimeoutError:
+                proc.terminate()
+                await proc.wait()
+
+
+def run(main, **kw) -> None:
+    """Runs a Flet program with officework as its window; use it in place of
+    `ft.run(main)`.
+
+        run(main)
+
+    Returns when the window is closed (the program's `main` and the Flet
+    server end with it) or when Ctrl+C is pressed (the window closes).
+
+    `kw` goes to Flet's `run_async`: `before_main`, `name`, `assets_dir`,
+    `upload_dir`. The address and the window are chosen here, so `view`,
+    `host` and `port` are not accepted.
+
+    When officework (aiseed office) is not installed, the way to install it
+    is printed and the program ends before Flet starts.
+    """
+    for k in ("view", "host", "port"):
+        if k in kw:
+            raise TypeError(f"run() does not take '{k}': the window is officework")
+    from .app import _HOWTO, _exe, _libs_message
+
+    exe = _exe()
+    if not exe:
+        sys.exit(_HOWTO)
+    lacking = _libs_message(exe)
+    if lacking:
+        sys.exit(lacking)
+
+    page_url, port, uds_path = _choose_address()
+    folder = tempfile.mkdtemp(prefix="ow-")
+    pid_file = os.path.join(folder, "window.pid")
+    # `run_async` replaces the SIGINT and SIGTERM handlers and leaves its own
+    # in place; put the program's back when it returns
+    import signal
+
+    saved = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        with _environ(FLET_SERVER_UDS_PATH=uds_path, FLET_SERVER_PORT=None):
+            asyncio.run(_serve(main, exe, page_url, port, pid_file, kw))
+    finally:
+        for s, h in saved.items():
+            with contextlib.suppress(ValueError):  # not the main thread
+                signal.signal(s, h)
+        shutil.rmtree(folder, ignore_errors=True)
+        if uds_path:
+            shutil.rmtree(os.path.dirname(uds_path), ignore_errors=True)
