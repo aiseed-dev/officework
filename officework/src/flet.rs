@@ -96,11 +96,12 @@ const TEXT_LINE: f32 = 1.43;
 /// The fonts Flutter draws text with on Linux: the Helsinki typography's
 /// `fontFamilyFallback` (`typography.dart`), those that are installed, in
 /// order, and the system's fallback for the language, which draws the
-/// characters none of them has (kana and kanji).
+/// characters none of them has (kana and kanji). Each comes with the family
+/// name gpui knows it by.
 #[cfg(target_os = "linux")]
 struct LineFonts {
-    chain: Vec<kumihan::font::MetricFace>,
-    fallback: Option<kumihan::font::MetricFace>,
+    chain: Vec<(String, kumihan::font::MetricFace)>,
+    fallback: Option<(String, kumihan::font::MetricFace)>,
 }
 
 #[cfg(target_os = "linux")]
@@ -108,14 +109,45 @@ fn line_fonts() -> &'static LineFonts {
     static FONTS: std::sync::OnceLock<LineFonts> = std::sync::OnceLock::new();
     FONTS.get_or_init(|| {
         const CHAIN: [&str; 7] = ["Roboto", "Ubuntu", "Adwaita Sans", "Cantarell", "DejaVu Sans", "Liberation Sans", "Arial"];
-        let chain = CHAIN
-            .iter()
-            .filter_map(|n| kumihan::font::resolve(n))
-            .filter_map(kumihan::font::MetricFace::open)
-            .collect();
-        let fallback = kumihan::font::fallback().and_then(kumihan::font::MetricFace::open);
+        let open = |f: &kumihan::font::Family| kumihan::font::MetricFace::open(f).map(|m| (f.ascii.clone(), m));
+        let chain = CHAIN.iter().filter_map(|n| kumihan::font::resolve(n)).filter_map(open).collect();
+        let fallback = kumihan::font::fallback().and_then(open);
         LineFonts { chain, fallback }
     })
+}
+
+/// The font families a Flet page draws its text with: the first installed
+/// family of Flutter's list is the font, and the rest of the list and the
+/// system's fallback for the language come after it, for the characters the
+/// first one lacks (kana and kanji). `None` where Flutter's list does not
+/// apply (off Linux) or none of the families is installed; the text then
+/// uses gpui's default font.
+#[cfg(target_os = "linux")]
+fn page_font() -> Option<gpui::Font> {
+    use gpui::{FontFallbacks, FontFeatures, FontStyle};
+    let f = line_fonts();
+    let mut names: Vec<String> = f.chain.iter().map(|(n, _)| n.clone()).collect();
+    names.extend(f.fallback.iter().map(|(n, _)| n.clone()));
+    names.dedup();
+    let family = names.first()?.clone();
+    let rest = names.split_off(1);
+    Some(gpui::Font {
+        family: family.into(),
+        features: FontFeatures::default(),
+        fallbacks: (!rest.is_empty()).then(|| FontFallbacks::from_fonts(rest)),
+        weight: FontWeight::NORMAL,
+        style: FontStyle::Normal,
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn page_font() -> Option<gpui::Font> {
+    None
+}
+
+fn page_font_cached() -> Option<gpui::Font> {
+    static FONT: std::sync::OnceLock<Option<gpui::Font>> = std::sync::OnceLock::new();
+    FONT.get_or_init(page_font).clone()
 }
 
 /// The line height Flutter gives a Text when its characters come from more
@@ -135,13 +167,13 @@ fn mixed_line_height(text: &str, size: f32) -> Option<f32> {
     }
     let mut used = vec![false; f.chain.len() + 1];
     for c in text.chars().filter(|c| !c.is_control()) {
-        let at = f.chain.iter().position(|m| m.has_glyph(c)).unwrap_or(f.chain.len());
+        let at = f.chain.iter().position(|(_, m)| m.has_glyph(c)).unwrap_or(f.chain.len());
         used[at] = true;
     }
     let h = size * TEXT_LINE;
     let (mut asc, mut desc, mut n) = (f32::MIN, f32::MIN, 0);
     for (i, _) in used.iter().enumerate().filter(|(_, u)| **u) {
-        let Some(m) = f.chain.get(i).or(f.fallback.as_ref()) else { continue };
+        let Some((_, m)) = f.chain.get(i).or(f.fallback.as_ref()) else { continue };
         let span = size * (m.ascent_em - m.descent_em);
         asc = asc.max((h + span) / 2.0);
         desc = desc.max((h - span) / 2.0);
@@ -153,6 +185,51 @@ fn mixed_line_height(text: &str, size: f32) -> Option<f32> {
 
 #[cfg(not(target_os = "linux"))]
 fn mixed_line_height(_text: &str, _size: f32) -> Option<f32> {
+    None
+}
+
+/// The text of a bold Text as runs, each in the font Flutter draws it with
+/// (the first font of the list that has the character, else the system's
+/// fallback), so that Japanese characters take the bold face of the fallback
+/// family. gpui takes the weight of a fallback from the first font's face,
+/// which is not bold when that font is a variable one (Cantarell), so the
+/// weight does not reach the fallback otherwise. `None` when the first font
+/// draws all of it, or off Linux.
+#[cfg(target_os = "linux")]
+fn font_runs(text: &str, weight: FontWeight, italic: bool, color: gpui::Hsla) -> Option<Vec<gpui::TextRun>> {
+    use gpui::{Font, FontFeatures, FontStyle, TextRun};
+    let f = line_fonts();
+    let at = |c: char| f.chain.iter().position(|(_, m)| m.has_glyph(c)).unwrap_or(f.chain.len());
+    let mut runs: Vec<(usize, usize)> = Vec::new(); // (font index, bytes)
+    for c in text.chars() {
+        let i = if c.is_control() { runs.last().map_or(0, |r| r.0) } else { at(c) };
+        match runs.last_mut() {
+            Some(r) if r.0 == i => r.1 += c.len_utf8(),
+            _ => runs.push((i, c.len_utf8())),
+        }
+    }
+    // Text the first font draws all by itself needs no runs
+    if runs.iter().all(|r| r.0 == 0) {
+        return None;
+    }
+    let style = if italic { FontStyle::Italic } else { FontStyle::Normal };
+    runs.into_iter()
+        .map(|(i, len)| {
+            let family = f.chain.get(i).or(f.fallback.as_ref()).map(|(n, _)| n.clone())?;
+            Some(TextRun {
+                len,
+                font: Font { family: family.into(), features: FontFeatures::default(), fallbacks: None, weight, style },
+                color,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            })
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn font_runs(_: &str, _: FontWeight, _: bool, _: gpui::Hsla) -> Option<Vec<gpui::TextRun>> {
     None
 }
 
@@ -721,21 +798,35 @@ impl FletView {
         let size = c.get_f64("size").map(|s| s as f32);
         // A wrapped Text keeps one height for all its lines
         let mixed = mixed_line_height(&value, size.unwrap_or(TEXT_PX));
-        let mut d = div().child(SharedString::from(value));
+        let k = self.scheme();
+        let w = c.get_str("weight").map(weight);
+        let italic = c.get_bool("italic") == Some(true);
+        let own = c.get_str("color").and_then(|s| color(s, k));
+        // A bold Text is drawn in runs, which need the colour spelled out;
+        // inside a Button the label's colour is the Text's
+        let ink = own.unwrap_or_else(|| match self.icon_theme.get() {
+            Some((_, ink)) => ink,
+            None => gpui::rgb(k.on_surface),
+        });
+        let runs = w.filter(|w| w.0 >= FontWeight::SEMIBOLD.0).and_then(|w| font_runs(&value, w, italic, ink.into()));
+        let mut d = div();
+        d = match runs {
+            Some(runs) => d.child(gpui::StyledText::new(SharedString::from(value)).with_runs(runs)),
+            None => d.child(SharedString::from(value)),
+        };
         if let Some(s) = size {
             d = d.text_size(px(s));
         }
         if let Some(h) = mixed {
             d = d.line_height(px(h));
         }
-        if let Some(w) = c.get_str("weight") {
-            d = d.font_weight(weight(w));
+        if let Some(w) = w {
+            d = d.font_weight(w);
         }
-        if c.get_bool("italic") == Some(true) {
+        if italic {
             d = d.italic();
         }
-        let k = self.scheme();
-        if let Some(col) = c.get_str("color").and_then(|s| color(s, k)) {
+        if let Some(col) = own {
             d = d.text_color(col);
         }
         if let Some(bg) = c.get_str("bgcolor").and_then(|s| color(s, k)) {
@@ -1283,6 +1374,7 @@ impl Render for FletView {
             .bg(self.page_bg())
             .text_color(gpui::rgb(k.on_surface))
             .text_size(px(TEXT_PX))
+            .when_some(page_font_cached(), |d, f| d.font(f))
             // Material 3's bodyMedium: the line is 1.43 times the font size,
             // for every size (Flet's Text keeps this multiplier when it sets `size`)
             .line_height(gpui::relative(TEXT_LINE))
