@@ -516,6 +516,33 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
         }
         w.write_event(Event::End(BytesEnd::new("w:tblCellMar"))).unwrap();
     }
+    // **Which conditions of the table style apply** (`w:tblLook`, ECMA-376
+    // 17.4.56; `w:val` is the bitmask of Part 4 14.4.11). After
+    // `w:tblCellMar` in the order of CT_TblPrBase. It was never written, so a
+    // saved table lost its header row, first column and banding settings, and
+    // the rules and fills the style draws for them (2026-10-21: 6 of the 38
+    // documents whose ruled lines were missing after saving). A table with no
+    // condition on is the default of the element, so nothing is written.
+    let lk = t.look;
+    if lk.first_row || lk.last_row || lk.first_col || lk.last_col || lk.no_h_band || lk.no_v_band {
+        let bits = [
+            (lk.first_row, 0x0020u32), (lk.last_row, 0x0040), (lk.first_col, 0x0080),
+            (lk.last_col, 0x0100), (lk.no_h_band, 0x0200), (lk.no_v_band, 0x0400),
+        ]
+        .iter()
+        .filter(|(on, _)| *on)
+        .fold(0, |a, (_, b)| a | b);
+        let mut e = BS::new("w:tblLook");
+        e.push_attribute(("w:val", format!("{bits:04X}").as_str()));
+        for (name, on) in [
+            ("w:firstRow", lk.first_row), ("w:lastRow", lk.last_row),
+            ("w:firstColumn", lk.first_col), ("w:lastColumn", lk.last_col),
+            ("w:noHBand", lk.no_h_band), ("w:noVBand", lk.no_v_band),
+        ] {
+            e.push_attribute((name, if on { "1" } else { "0" }));
+        }
+        w.write_event(Event::Empty(e)).unwrap();
+    }
     w.write_event(Event::End(BytesEnd::new("w:tblPr"))).unwrap();
     // 列幅を返す(読んだものを捨てると、保存で表の形が変わる)。
     // tblGrid は ECMA-376 の必須部品 — 幅の指定が無い(等分)表でも
@@ -583,14 +610,20 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
                 .sum();
             let cb = cell.borders;
             let naname = cb.diag_down || cb.diag_up;
-            // **セルが自分で言った辺**(`w:tcBorders`)。
-            // 言っていない辺(`None`)は書きません — 書くと表の
-            // 指定やスタイルを黙って上書きします
+            // The edges the cell names itself (`w:tcBorders`, ECMA-376
+            // 17.4.66). An edge it does not name (`None`) is not written: it
+            // would silently override the table's or the style's rule. Each
+            // edge also carries what the model holds of its pen: the width
+            // and line count of the top and bottom edges, the colour of all
+            // four. The left and right widths and the line styles other than
+            // single, double and triple (17.18.2 ST_Border) are not held.
             let hen = [
-                ("top", cb.top), ("left", cb.left),
-                ("bottom", cb.bottom), ("right", cb.right),
+                ("top", cb.top, cb.top_pt, cb.top_lines, cb.top_rgb),
+                ("left", cb.left, 0.0, 1, cb.left_rgb),
+                ("bottom", cb.bottom, cb.bottom_pt, cb.bottom_lines, cb.bottom_rgb),
+                ("right", cb.right, 0.0, 1, cb.right_rgb),
             ];
-            let kei = hen.iter().any(|(_, v)| v.is_some());
+            let kei = hen.iter().any(|(_, v, ..)| v.is_some());
             if cell.col_span > 1
                 || cell.v_merge != VMerge::None
                 || cell.valign != book::VAlign::Top
@@ -630,34 +663,52 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
                     }
                     VMerge::None => {}
                 }
-                // **セルの罫線**(`w:tcBorders`)。四方の辺と斜線です。
-                // 並びは CT_TcBorders のとおり top → left → bottom →
-                // right → tl2br → tr2bl
+                // The cell's borders (`w:tcBorders`, ECMA-376 17.4.66): the four
+                // edges and the diagonals, in the order of CT_TcBorders
+                // (top, left, bottom, right, tl2br, tr2bl)
                 if kei || naname {
                     w.write_event(Event::Start(BS::new("w:tcBorders"))).unwrap();
-                    let kaku = |w: &mut quick_xml::Writer<_>, na: &str, hiku: bool| {
+                    let kaku = |w: &mut quick_xml::Writer<_>, na: &str, hiku: bool,
+                                pt: f32, lines: u8, rgb: Option<[u8; 3]>| {
                         let tag = format!("w:{na}");
                         let mut e = BS::new(tag.as_str());
                         if hiku {
-                            e.push_attribute(("w:val", "single"));
-                            e.push_attribute(("w:sz", "4"));
-                            e.push_attribute(("w:color", "000000"));
+                            // `pt` is the space all the lines take together
+                            // (3 times `w:sz` for double, 5 for triple, as the
+                            // reader makes it); 0 is the ordinary 0.5pt
+                            let lines = lines.clamp(1, 3);
+                            let sz = if pt > 0.0 {
+                                (pt * 8.0 / (2 * lines - 1) as f32).round().clamp(2.0, 96.0) as u32
+                            } else {
+                                4
+                            };
+                            e.push_attribute(("w:val", match lines {
+                                2 => "double",
+                                3 => "triple",
+                                _ => "single",
+                            }));
+                            e.push_attribute(("w:sz", sz.to_string().as_str()));
+                            let color = rgb
+                                .map(|c| format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2]))
+                                .unwrap_or_else(|| "auto".to_string());
+                            e.push_attribute(("w:color", color.as_str()));
                         } else {
-                            // **「引かない」と明に言います**(表の
-                            // 罫線と同じ理由 — 黙ると表やスタイルの
-                            // 指定が出てきます)
+                            // **Say "no line" outright** (as for the table's
+                            // borders): silence lets the table's or the
+                            // style's rule through
                             e.push_attribute(("w:val", "nil"));
                         }
                         w.write_event(Event::Empty(e)).unwrap();
                     };
-                    for (na, v) in hen {
+                    for (na, v, pt, lines, rgb) in hen {
                         if let Some(hiku) = v {
-                            kaku(w, na, hiku);
+                            kaku(w, na, hiku, pt, lines, rgb);
                         }
                     }
+                    // The pen of a diagonal line is not held: single, 0.5pt
                     for (na, hiku) in [("tl2br", cb.diag_down), ("tr2bl", cb.diag_up)] {
                         if hiku {
-                            kaku(w, na, true);
+                            kaku(w, na, true, 0.0, 1, None);
                         }
                     }
                     w.write_event(Event::End(BytesEnd::new("w:tcBorders"))).unwrap();
@@ -1562,22 +1613,38 @@ pub(super) fn write_document_full(doc: &Document) -> (String, Vec<std::sync::Arc
         }
     }
 
-    // 節の設定を原文のまま返す(用紙・余白・ヘッダーの参照)。
-    // このアプリで足したヘッダー・フッターの参照が無ければ差し込む
-    // (参照が無いと、部品を書いても表示されない)
+    // The section properties of the last section, as the file had them
+    // (paper, margins, header and footer references). A reference to a header
+    // or footer this app made is added when the section names none (without
+    // a reference the part is not shown).
+    //
+    // A header or footer part that comes from the file (`word/header1.xml`)
+    // is not referenced again: it belongs to an earlier section, and a section
+    // that names no header "inherits it from the previous section"
+    // (ECMA-376 17.10.5 headerReference, 17.10.2 footerReference). The reader
+    // gives the last section the inherited part for editing, so a reference
+    // written here would point to a relationship the writer does not make.
+    // Only a part of our own (`johdr`/`joftr`, or one not named yet) gets its
+    // relationship from this writer.
     let mut sect = doc.sect_raw.clone();
     {
         let cur = sect.as_deref().unwrap_or("");
         let mut refs = String::new();
-        // 透かしはヘッダーに入るので、透かしがあればヘッダーの参照も要る
-        // (編集できないヘッダー(表入り)には差し込まないので、そこは除く)
+        let own = |p: &Option<String>| {
+            p.as_deref().map_or(true, |n| n.starts_with("word/johdr") || n.starts_with("word/joftr"))
+        };
+        // A watermark lives in the header, so it needs the header reference
+        // (a header that cannot be edited, one with a table, gets none)
         let need_hdr = !doc.header.paragraphs.is_empty()
             || (doc.watermark.as_deref().is_some_and(|t| !t.is_empty())
                 && !(doc.header.paragraphs.is_empty() && doc.header.part.is_some()));
-        if need_hdr && hf_ref(cur, "headerReference").is_none() {
+        if need_hdr && own(&doc.header.part) && hf_ref(cur, "headerReference").is_none() {
             refs.push_str(r#"<w:headerReference w:type="default" r:id="rIdJOhdr"/>"#);
         }
-        if !doc.footer.paragraphs.is_empty() && hf_ref(cur, "footerReference").is_none() {
+        if !doc.footer.paragraphs.is_empty()
+            && own(&doc.footer.part)
+            && hf_ref(cur, "footerReference").is_none()
+        {
             refs.push_str(r#"<w:footerReference w:type="default" r:id="rIdJOftr"/>"#);
         }
         if !refs.is_empty() {
@@ -1837,17 +1904,119 @@ fn style_props_xml(s: &kumihan::StyleInfo) -> String {
     out
 }
 
-/// **原本のスタイルの性質を書き戻す。**
+/// The children of a `w:style`, in the order of the CT_Style sequence
+/// (ECMA-376 17.7.4.17)
+const STYLE_ORDER: &[&str] = &[
+    "name", "aliases", "basedOn", "next", "link", "autoRedefine", "hidden", "uiPriority",
+    "semiHidden", "unhideWhenUsed", "qFormat", "locked", "personal", "personalCompose",
+    "personalReply", "rsid", "pPr", "rPr", "tblPr", "trPr", "tcPr", "tblStylePr",
+];
+
+/// The children of a style's `w:pPr`, in the order of CT_PPrBase followed by
+/// `pPrChange` (CT_PPrGeneral, ECMA-376 17.3.1.26)
+const PPR_ORDER: &[&str] = &[
+    "pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr",
+    "suppressLineNumbers", "pBdr", "shd", "tabs", "suppressAutoHyphens", "kinsoku", "wordWrap",
+    "overflowPunct", "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd",
+    "snapToGrid", "spacing", "ind", "contextualSpacing", "mirrorIndents", "suppressOverlap",
+    "jc", "textDirection", "textAlignment", "textboxTightWrap", "outlineLvl", "divId",
+    "cnfStyle", "pPrChange",
+];
+
+/// The top-level child elements of `inner` (the text between a parent's start
+/// and end tag) as (qualified name, source text). None when `inner` holds
+/// anything but elements and blank text, or does not parse: the caller then
+/// leaves the parent as it is.
+fn split_children(inner: &str) -> Option<Vec<(String, String)>> {
+    use quick_xml::events::Event;
+    let mut r = quick_xml::Reader::from_str(inner);
+    let mut out = Vec::new();
+    let (mut depth, mut start, mut name) = (0usize, 0usize, String::new());
+    loop {
+        let at = r.buffer_position() as usize;
+        match r.read_event().ok()? {
+            Event::Start(e) => {
+                if depth == 0 {
+                    start = at;
+                    name = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+                }
+                depth += 1;
+            }
+            Event::End(_) => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    out.push((name.clone(), inner[start..r.buffer_position() as usize].to_string()));
+                }
+            }
+            Event::Empty(e) => {
+                if depth == 0 {
+                    let n = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+                    out.push((n, inner[at..r.buffer_position() as usize].to_string()));
+                }
+            }
+            Event::Text(t) if depth == 0 => {
+                if !t.iter().all(|b| b.is_ascii_whitespace()) {
+                    return None;
+                }
+            }
+            Event::Text(_) => {}
+            Event::Eof => break,
+            _ if depth == 0 => return None,
+            _ => {}
+        }
+    }
+    (depth == 0).then_some(out)
+}
+
+/// Puts `children` in the order of `order` (by local name). An element the
+/// list does not know stays behind the element before it, so extension
+/// elements keep their place. The sort is stable.
+fn sort_children(children: &mut Vec<(String, String)>, order: &[&str]) {
+    let mut last = 0usize;
+    let mut keyed: Vec<(usize, (String, String))> = std::mem::take(children)
+        .into_iter()
+        .map(|c| {
+            let local = c.0.rsplit(':').next().unwrap_or("");
+            // Extension elements (another prefix than `w:`) are not in the list
+            let known = c.0.starts_with("w:").then(|| order.iter().position(|o| *o == local)).flatten();
+            if let Some(k) = known {
+                last = k;
+            }
+            (known.unwrap_or(last), c)
+        })
+        .collect();
+    keyed.sort_by_key(|(k, _)| *k);
+    children.extend(keyed.into_iter().map(|(_, c)| c));
+}
+
+/// **Writes the properties of the original styles back.**
 ///
-/// 据え置きが基本なので、`doc.styles` の中身が読んだときと変わっている
-/// スタイルだけを差し替えます。触っていないスタイルは1字も動きません。
+/// Styles stay as they are. Only a style whose properties differ from what the
+/// reader made of the original is rewritten; an untouched style does not
+/// change by a byte.
 ///
-/// 差し替えるのは `w:name` の後ろの性質(`w:basedOn` `w:uiPriority`
-/// `w:semiHidden` `w:unhideWhenUsed` `w:qFormat` `w:locked`)だけで、
-/// 見た目(`w:rPr` `w:pPr`)には触りません。
-fn patch_style_props(xml: &str, doc: &Document) -> String {
-    // 読み直して、変わっている物を拾う
-    let moto = crate::read::parse_styles(xml);
+/// `before` is the styles of the original as `ooxml::read` read them
+/// (numbering included). They are compared with `doc.styles`, which the same
+/// reader made, so a style that names `w:numPr` is not counted as changed. It
+/// used to be read again without the numbering tables, and every such style
+/// differed (2026-10-21: 290 styles in 40 files lost their `w:numPr`).
+///
+/// What is replaced is `w:basedOn` `w:uiPriority` `w:semiHidden`
+/// `w:unhideWhenUsed` `w:qFormat` `w:locked`, and `w:pPr` when the paragraph
+/// look changed. In that `w:pPr` only the elements the model holds
+/// (`w:jc` `w:spacing` `w:ind` `w:shd`) are replaced; `w:numPr` and the rest
+/// stay. `w:rPr` is never touched. The children of the style are put in the
+/// order of CT_Style (ECMA-376 17.7.4.17) and those of `w:pPr` in the order of
+/// CT_PPrGeneral (17.3.1.26), so `w:rsid` and `w:next` stay before `w:pPr`.
+fn patch_style_props(xml: &str, doc: &Document, before: Option<&[kumihan::StyleInfo]>) -> String {
+    let reread;
+    let moto: &[kumihan::StyleInfo] = match before {
+        Some(b) => b,
+        None => {
+            reread = crate::read::parse_styles(xml);
+            &reread
+        }
+    };
     let kawatta: Vec<&kumihan::StyleInfo> = doc
         .styles
         .iter()
@@ -1870,68 +2039,53 @@ fn patch_style_props(xml: &str, doc: &Document) -> String {
     let mut out = xml.to_string();
     for s in kawatta {
         let Some(i) = out.find(&format!("w:styleId=\"{}\"", esc(&s.id))) else { continue };
-        // この `<w:style` の中身の始まりと終わり
-        let Some(hajime) = out[..i].rfind("<w:style ") else { continue };
+        // Where the content of this `<w:style>` starts and ends
         let Some(atama) = out[i..].find('>').map(|e| i + e + 1) else { continue };
+        if out[..atama].ends_with("/>") {
+            continue;
+        }
         let Some(owari) = out[atama..].find("</w:style>").map(|e| atama + e) else { continue };
-        let naka = &out[atama..owari];
-        // `w:name` は残し、性質だけ入れ替える
-        let namae = naka
-            .find("<w:name")
-            .and_then(|n| naka[n..].find('>').map(|e| naka[n..n + e + 1].to_string()))
-            .unwrap_or_default();
-        let mut nokori = naka.to_string();
-        for tag in ["w:basedOn", "w:uiPriority", "w:semiHidden", "w:unhideWhenUsed",
-                    "w:qFormat", "w:locked"] {
-            nokori = drop_empty_tag(&nokori, tag);
-        }
-        if !namae.is_empty() {
-            nokori = nokori.replacen(&namae, "", 1);
-        }
-        // 段落の見た目を触っていれば、古い `w:pPr` を落として書き直します。
-        // **字の見た目(`w:rPr`)には触りません** — 据え置きが基本です
+        let Some(mut kids) = split_children(&out[atama..owari]) else { continue };
         let moto_para = moto.iter().find(|m| m.id == s.id).map(|m| &m.para);
-        if moto_para != Some(&s.para) {
-            nokori = drop_block(&nokori, "w:pPr");
+        let para_changed = moto_para != Some(&s.para);
+        // Drop what is written again from the model
+        kids.retain(|(n, _)| {
+            !matches!(n.as_str(), "w:basedOn" | "w:uiPriority" | "w:semiHidden"
+                | "w:unhideWhenUsed" | "w:qFormat" | "w:locked")
+        });
+        let Some(props) = split_children(&style_props_xml(s)) else { continue };
+        kids.extend(props);
+        if para_changed {
+            let old = kids.iter().position(|(n, _)| n == "w:pPr");
+            let mut ppr: Vec<(String, String)> = Vec::new();
+            if let Some(k) = old {
+                let (_, chunk) = &kids[k];
+                // An empty `<w:pPr/>` has no children
+                if !chunk.ends_with("/>") {
+                    let (Some(a), Some(b)) = (chunk.find('>'), chunk.rfind("</w:pPr>")) else { continue };
+                    let Some(c) = split_children(&chunk[a + 1..b]) else { continue };
+                    ppr = c;
+                }
+                ppr.retain(|(n, _)| !matches!(n.as_str(), "w:jc" | "w:spacing" | "w:ind" | "w:shd"));
+                kids.remove(k);
+            }
+            let mi = style_look_xml_with(&kumihan::StyleLook::default(), &s.para);
+            if !mi.is_empty() {
+                let (Some(a), Some(b)) = (mi.find('>'), mi.rfind("</w:pPr>")) else { continue };
+                let Some(c) = split_children(&mi[a + 1..b]) else { continue };
+                ppr.extend(c);
+            }
+            if !ppr.is_empty() {
+                sort_children(&mut ppr, PPR_ORDER);
+                let inner: String = ppr.into_iter().map(|(_, c)| c).collect();
+                kids.push(("w:pPr".to_string(), format!("<w:pPr>{inner}</w:pPr>")));
+            }
         }
-        let mi = if moto_para != Some(&s.para) {
-            style_look_xml_with(&kumihan::StyleLook::default(), &s.para)
-        } else {
-            String::new()
-        };
-        let atarashii = format!("{namae}{}{mi}{nokori}", style_props_xml(s));
+        sort_children(&mut kids, STYLE_ORDER);
+        let atarashii: String = kids.into_iter().map(|(_, c)| c).collect();
         out.replace_range(atama..owari, &atarashii);
-        let _ = hajime;
     }
     out
-}
-
-/// `<w:pPr>…</w:pPr>` を丸ごと1つ落とす
-fn drop_block(xml: &str, tag: &str) -> String {
-    let hiraki = format!("<{tag}");
-    let toji = format!("</{tag}>");
-    let Some(i) = xml.find(&hiraki) else { return xml.to_string() };
-    let Some(e) = xml[i..].find('>').map(|e| i + e) else { return xml.to_string() };
-    // 空要素(`<w:pPr/>`)なら、そこまでで終わり
-    if xml[..e].ends_with('/') {
-        return format!("{}{}", &xml[..i], &xml[e + 1..]);
-    }
-    match xml[e..].find(&toji) {
-        Some(j) => format!("{}{}", &xml[..i], &xml[e + j + toji.len()..]),
-        None => xml.to_string(),
-    }
-}
-
-/// `<w:qFormat/>` や `<w:uiPriority w:val="9"/>` を1つ落とす
-fn drop_empty_tag(xml: &str, tag: &str) -> String {
-    let t = format!("<{tag}");
-    match xml.find(&t) {
-        Some(i) => match xml[i..].find('>') {
-            Some(e) => format!("{}{}", &xml[..i], &xml[i + e + 1..]),
-            None => xml.to_string(),
-        },
-        None => xml.to_string(),
-    }
 }
 
 fn styles_new_xml(doc: &Document, existing: &str) -> String {
@@ -2112,7 +2266,7 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
                     let s0 = String::from_utf8_lossy(&buf).to_string();
                     // 原本のスタイルは据え置きですが、**性質を触った物だけ**は
                     // 書き戻します(2026-08-28)。触っていない物は1字も動きません
-                    let mut s = patch_style_props(&s0, doc);
+                    let mut s = patch_style_props(&s0, doc, before.as_ref().map(|d| d.styles.as_slice()));
                     let add = styles_new_xml(doc, &s);
                     if !add.is_empty() {
                         if let Some(pnt) = s.rfind("</w:styles>") {

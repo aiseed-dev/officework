@@ -163,6 +163,88 @@ def feature_summary(out, report):
     return {f: g for f, g in agg.items() if g["before"] or g["after"]}
 
 
+def pen_losses(out, report):
+    """What the saved file lost of three things the check once found (2026-10-21):
+      * a header or footer reference that names no relationship or no part,
+      * a style that had w:numPr in the original and has none in the saved file (and a style written
+        out of the order of CT_Style, ECMA-376 17.7.4.17),
+      * a cell border side (w:tcBorders) whose w:val, w:sz or w:color differs from the original's.
+    Returns {name: [files, count]}."""
+    W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+    order = ["name", "aliases", "basedOn", "next", "link", "autoRedefine", "hidden", "uiPriority", "semiHidden",
+             "unhideWhenUsed", "qFormat", "locked", "personal", "personalCompose", "personalReply", "rsid", "pPr",
+             "rPr", "tblPr", "trPr", "tcPr", "tblStylePr"]
+    res = collections.defaultdict(lambda: [set(), 0])
+
+    def note(k, d, n=1):
+        res[k][0].add(d)
+        res[k][1] += n
+
+    def dangling(z):
+        """References in the body to a header/footer with no relationship or no part"""
+        try:
+            doc = ET.fromstring(z["word/document.xml"])
+            rels = ET.fromstring(z["word/_rels/document.xml.rels"])
+        except (KeyError, ET.ParseError):
+            return 0
+        targets = {r.get("Id"): r.get("Target") for r in rels}
+        n = 0
+        for tag in ("headerReference", "footerReference"):
+            for e in doc.iter(W + tag):
+                t = targets.get(e.get(R + "id"))
+                if t is None or (t.lstrip("/") if t.startswith("/") else "word/" + t) not in z:
+                    n += 1
+        return n
+
+    def styles(z):
+        try:
+            root = ET.fromstring(z["word/styles.xml"])
+        except (KeyError, ET.ParseError):
+            return {}
+        out_ = {}
+        for st in root.iter(W + "style"):
+            kids = [c.tag.replace(W, "") for c in st]
+            idx = [order.index(k) for k in kids if k in order]
+            out_[st.get(W + "styleId")] = (st.find(W + "pPr/" + W + "numPr") is not None, idx == sorted(idx))
+        return out_
+
+    def sides(z):
+        try:
+            root = ET.fromstring(z["word/document.xml"])
+        except (KeyError, ET.ParseError):
+            return []
+        rows = []
+        for tc in root.iter(W + "tc"):
+            b = tc.find(W + "tcPr/" + W + "tcBorders")
+            rows.append({c.tag.replace(W, ""): (c.get(W + "val"), c.get(W + "sz"), (c.get(W + "color") or "auto").upper())
+                         for c in b} if b is not None else {})
+        return rows
+
+    for x in report:
+        if "error" in x:
+            continue
+        d = x["dir"]
+        zo = read_zip(os.path.join(out, d, "orig.docx"))
+        zs = read_zip(os.path.join(out, d, "saved.docx"))
+        if dangling(zs) > dangling(zo):
+            note("dangling header/footer reference", d, dangling(zs) - dangling(zo))
+        so, ss = styles(zo), styles(zs)
+        for k, (num, ok) in so.items():
+            if k in ss and num and not ss[k][0]:
+                note("style lost w:numPr", d)
+            if k in ss and ok and not ss[k][1]:
+                note("style children out of order", d)
+        bo, bs = sides(zo), sides(zs)
+        if len(bo) == len(bs):
+            for a, b in zip(bo, bs):
+                for side, v in a.items():
+                    w = b.get(side)
+                    if w and v != w and not (v[0] in ("nil", "none") and w[0] == "nil"):
+                        note("cell border side changed", d)
+    return {k: [len(v[0]), v[1]] for k, v in res.items()}
+
+
 def integrity(path):
     """Problems that would make Word refuse the file: a part that is not XML, a relationship id used
     in a part but missing from its .rels, a relationship to a part that is not in the zip, a part
@@ -274,6 +356,8 @@ def main():
         print("  ", x["dir"], sorted(set(x["integrity_after"]) - set(x["integrity_before"]))[:3])
     for f, g in feature_summary(out, report).items():
         print(f"{f:26} files {g['files']:3}  lost in {g['lost']:3}  gained in {g['gained']:3}  total {g['before']} -> {g['after']}  worst {g['worst']}")
+    for k, (files, n) in sorted(pen_losses(out, report).items()):
+        print(f"{k:34} files {files:3}  count {n}")
     print(len(report), "files")
 
 

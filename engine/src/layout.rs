@@ -3333,7 +3333,12 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                         };
                         let mut tmp = Sheet::default();
                         // 中の表の番号。本文の表と重ならない所から振る
-                        let no = usize::MAX / 2 + table_no * 64 + hyou_no.len();
+                        // (wrapping: a table nested twice starts from a number past
+                        // `usize::MAX / 2` already, and a debug build panicked on the
+                        // overflow where a release build wraps)
+                        let no = (usize::MAX / 2)
+                            .wrapping_add(table_no.wrapping_mul(64))
+                            .wrapping_add(hyou_no.len());
                         let owari = layout_table(naka, m, &fr, BASE_UP_MM, &mut tmp, no, hyphenate, notes,
                                                  base, doc, pitch, tsume, moji, list_counts);
                         hyou_no.push((ls.len(), tmp, (owari - BASE_UP_MM).max(0.0)));
