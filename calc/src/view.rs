@@ -137,9 +137,9 @@ impl EntityInputHandler for Calc {
         Some(Bounds::new(
             gpui::point(
                 bounds.origin.x
-                    + px(HEAD_W + self.col_x(self.cursor.col) - self.col_x(self.view.col)),
+                    + px(self.head_w() + self.col_x(self.cursor.col) - self.col_x(self.view.col)),
                 bounds.origin.y
-                    + px(2.0 * ROW_H
+                    + px(self.head_h() + ROW_H
                         + (self.view.row..self.cursor.row)
                             .map(|r| self.row_px(r))
                             .sum::<f32>()),
@@ -199,10 +199,6 @@ impl gpui::Element for InputSink {
         _: Option<&gpui::InspectorElementId>, bounds: Bounds<gpui::Pixels>,
         _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
         let focus = self.view.read(cx).focus.clone();
-        // The part of the grid the person can see: a part with its headers
-        // hidden is drawn shifted and clipped, and a press on the hidden strip
-        // belongs to whatever is there
-        let clip = window.content_mask().bounds;
         // 格子の面の場所を控える。リボンを押した窓の座標を、一覧を置く
         // 格子の面の座標に直すのに要る(pop_anchor が読む)
         self.view.read(cx).pane_box.set((
@@ -217,7 +213,6 @@ impl gpui::Element for InputSink {
             if phase != gpui::DispatchPhase::Bubble
                 || e.button != gpui::MouseButton::Left
                 || !bounds.contains(&e.position)
-                || !clip.contains(&e.position)
             {
                 return;
             }
@@ -300,7 +295,6 @@ impl gpui::Element for InputSink {
             if phase != gpui::DispatchPhase::Bubble
                 || e.button != gpui::MouseButton::Right
                 || !bounds.contains(&e.position)
-                || !clip.contains(&e.position)
             {
                 return;
             }
@@ -1092,10 +1086,10 @@ impl Render for Calc {
         let mut spill_from: std::collections::HashSet<Pos> = Default::default();
         let mut spill_texts: Vec<gpui::Div> = Vec::new();
         if !self.show_formulas {
-            let mut y = ROW_H;
+            let mut y = self.head_h();
             for r in self.visible_rows() {
                 let rh = self.row_px(r);
-                let mut x = HEAD_W;
+                let mut x = self.head_w();
                 for (ci, &c) in vis_cols.iter().enumerate() {
                     let w = self.col_px(c);
                     let p = Pos::new(r, c);
@@ -1224,7 +1218,7 @@ impl Render for Calc {
                     // 描く下地は文字の幅しかないので中心が左へずれる(2026-08-14)
                     let right_ext = avail - w - left_ext;
                     let (lx, wd) = spill_band(x0, w, need, left_ext, right_ext, both, to_left);
-                    let lx = lx.max(HEAD_W);
+                    let lx = lx.max(self.head_w());
                     let mut d = div().absolute()
                         .left(px(lx)).top(px(y))
                         .w(px(wd)).h(px(rh))
@@ -1324,7 +1318,12 @@ impl Render for Calc {
                         .cursor_col_resize()
                 })));
         }
-        grid = grid.child(head);
+        // With the headings hidden (View > Headings, or the Flet control's
+        // `show_headers=False`) the corner box, the column letters and the row
+        // numbers are not drawn, and the grid starts at the pane's top-left
+        if self.show_headers {
+            grid = grid.child(head);
+        }
 
         // 当たり判定(cell_at)と同じ並びを使う — ずれるとクリックが別のセルに入る
         let visible: Vec<u32> = self.visible_rows();
@@ -1337,7 +1336,7 @@ impl Render for Calc {
                     r > f.range.0.row && r <= f.range.1.row
                 });
             let mut row = div().flex().flex_row().flex_none()
-                .child(div().flex_none().w(px(HEAD_W)).h(px(rh))
+                .children(self.show_headers.then(|| div().flex_none().w(px(HEAD_W)).h(px(rh))
                     .bg(if row_on { rgb(0xCFE6D8) } else { th_head })
                     .border_r_1().border_b_1()
                     .border_color(rgb(0xD5DBE0))
@@ -1401,7 +1400,7 @@ impl Render for Calc {
                                     cx.notify()
                                 })))
                         })
-                    }));
+                    })));
             for c in self.visible_cols() {
                 let p = Pos::new(r, c);
                 let cell = self.sheet().get(p);
@@ -1873,7 +1872,7 @@ impl Render for Calc {
                 let anchor = self
                     .cell_origin_px(Pos::new(a.row, col))
                     .map(|(x, y)| (x, y + hrh))
-                    .unwrap_or((HEAD_W + 16.0, ROW_H + 16.0));
+                    .unwrap_or((self.head_w() + 16.0, self.head_h() + 16.0));
                 let px_x = anchor.0.min((self.view_w_px - 250.0).max(8.0));
                 let mut panel = div().id("filter-panel")
                     .absolute().left(px(px_x)).top(px(anchor.1))
@@ -2377,7 +2376,7 @@ impl Render for Calc {
             let h_est: f32 = entries.iter()
                 .map(|e| if e.0.is_empty() && e.1.is_empty() { sep_h } else { item_h })
                 .sum::<f32>() + 10.0;
-            let grid_w = HEAD_W
+            let grid_w = self.head_w()
                 + self.visible_cols()
                     .iter()
                     .map(|c| self.col_px(*c))
@@ -2385,7 +2384,7 @@ impl Render for Calc {
             let grid_h = if self.view_h_px > 0.0 {
                 self.view_h_px - 120.0
             } else {
-                ROW_H + ROWS as f32 * ROW_H
+                self.head_h() + ROWS as f32 * ROW_H
             };
             let mx = mx.min((grid_w - 250.0).max(0.0));
             let my = my.min((grid_h - h_est).max(0.0));
@@ -5366,10 +5365,6 @@ impl Render for Calc {
         };
 
         let me: Entity<Calc> = cx.entity();
-        // Where the grid pane sits. In a part with the headers hidden, the pane
-        // is drawn shifted up and left by the headers' size inside a box that
-        // clips it, so every coordinate stays the one with the headers
-        let shift_headers = self.part.as_ref().is_some_and(|p| p.hide_headers);
         let wheel = cx.listener(|this, e: &gpui::ScrollWheelEvent, _, cx| {
                        // Ctrl+ホイール = 格子の拡大縮小(Excel と同じ)
                        if e.modifiers.control {
@@ -5412,14 +5407,7 @@ impl Render for Calc {
                            cx.notify();
                        }
                    });
-        let (pane_outer, pane_base) = if shift_headers {
-            (
-                Some(div().flex_1().min_w(px(0.0)).overflow_hidden().relative().on_scroll_wheel(wheel)),
-                div().absolute().left(px(-HEAD_W)).top(px(-ROW_H)).right(px(0.0)).bottom(px(0.0)),
-            )
-        } else {
-            (None, div().flex_1().min_w(px(0.0)).overflow_hidden().relative().on_scroll_wheel(wheel))
-        };
+        let pane_base = div().flex_1().min_w(px(0.0)).overflow_hidden().relative().on_scroll_wheel(wheel);
         div().size_full().flex().flex_col().bg(rgb(0xF3F5F7)).relative()
             .key_context("jo_sheet")
             .track_focus(&self.focus)
@@ -5533,7 +5521,7 @@ impl Render for Calc {
                    // 格子は中身の幅より縮まず、右のパネルが枠の外へ押し出されて
                    // 消える(2026-08-15 実機 — 左だけ出て右が出なかった)
                    .child({
-                   let pane = pane_base
+                   pane_base
                    .child(grid)
                    .children(merge_overlays)
                    .children(fill_handle_overlay)
@@ -5754,11 +5742,7 @@ impl Render for Calc {
                    .children(shape_panel)
                    .children(slicer_panels)
                    .children(slicer_cfg_panel)
-                   .children(comment_panel);
-                   match pane_outer {
-                       Some(o) => o.child(pane),
-                       None => pane,
-                   }
+                   .children(comment_panel)
                    })
                    .children(right_panel))
             // 端末のパネル(表示 > ターミナル)。格子の下、シートのタブの上

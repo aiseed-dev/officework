@@ -73,7 +73,7 @@ impl Calc {
                 }
             }
             let (nx, ny) = (ox + mx, oy + my);
-            if let (Some(c), Some(r)) = (self.col_at(nx.max(HEAD_W)), self.row_at(ny.max(ROW_H))) {
+            if let (Some(c), Some(r)) = (self.col_at(nx.max(self.head_w())), self.row_at(ny.max(self.head_h()))) {
                 let at = Pos::new(r, c);
                 if let Some((cx0, cy0)) = self.cell_origin_px(at) {
                     let (dx, dy) = ((nx - cx0).max(0.0), (ny - cy0).max(0.0));
@@ -331,7 +331,7 @@ impl Calc {
     /// 図形を格子の絶対 px の位置へ置き直す(アンカーのセル+ずらしに直す)。
     /// 整列・分布が使う。置き先が画面に無ければ動かさない(黙って飛ばさない)
     pub(crate) fn place_shape_px(&mut self, i: usize, nx: f32, ny: f32) -> bool {
-        if let (Some(c), Some(r)) = (self.col_at(nx.max(HEAD_W)), self.row_at(ny.max(ROW_H))) {
+        if let (Some(c), Some(r)) = (self.col_at(nx.max(self.head_w())), self.row_at(ny.max(self.head_h()))) {
             let at = Pos::new(r, c);
             if let Some((cx0, cy0)) = self.cell_origin_px(at) {
                 let sp = &mut self.sheet_mut().shapes_new[i];

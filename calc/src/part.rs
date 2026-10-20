@@ -66,10 +66,6 @@ fn sig_of(c: &Cell) -> Option<Sig> {
 /// The view's state as a part
 pub(crate) struct Part {
     pub(crate) read_only: bool,
-    /// The headers are drawn but pushed out of view, and every coordinate keeps
-    /// the headers in it (the application's own `show_headers` switches the
-    /// hit tests only, and is left alone)
-    pub(crate) hide_headers: bool,
     watch: Option<(Pos, Pos)>,
     /// The watched cells as they were when the program last heard of them
     snap: HashMap<Pos, Sig>,
@@ -109,7 +105,6 @@ impl Calc {
         self.show_formula_bar = false;
         self.part = Some(Part {
             read_only: false,
-            hide_headers: false,
             watch: None,
             snap: HashMap::new(),
             snap_sheet: usize::MAX,
@@ -125,8 +120,9 @@ impl Calc {
         let watch = o.watch.as_deref().and_then(parse_range);
         let watch_changed = p.watch != watch;
         p.read_only = o.read_only;
-        p.hide_headers = !o.show_headers;
         p.watch = watch;
+        // The same switch as View > Headings in the application
+        self.show_headers = o.show_headers;
         self.gridlines = o.show_grid;
         self.zoom = o.zoom.clamp(0.1, 4.0);
         if watch_changed {
@@ -270,8 +266,8 @@ impl Calc {
     pub(crate) fn part_size(&mut self, window: &Window) {
         let (_, _, w, h) = self.pane_box.get();
         if w > 0.0 && h > 0.0 {
-            // pane_box is the grid's pane, headers included: the same room the
-            // window's size stood for
+            // pane_box is the grid's pane (the headers are inside it when they
+            // are shown): the same room the window's size stood for
             self.view_w_px = w;
             self.view_h_px = h;
         } else {

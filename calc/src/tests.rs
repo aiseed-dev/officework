@@ -9206,3 +9206,84 @@ mod ods_open_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+mod headings_tests {
+    use crate::*;
+
+    /// Presses near the top-left corner of cell `p`'s rectangle and returns the
+    /// cursor and whether the press selected a whole column or row
+    fn press_in(this: &mut Calc, p: Pos) -> (Pos, Option<Pos>) {
+        let (x, y) = this.cell_origin_px(p).expect("the cell is on screen");
+        this.anchor = None;
+        this.cursor = Pos::new(40, 9);
+        this.mouse_down_at(x + 1.0, y + 1.0, false, false, 1);
+        this.mouse_up();
+        (this.cursor, this.anchor)
+    }
+
+    /// The headings take room only while they are shown: the grid starts at
+    /// (HEAD_W, ROW_H), or at the pane's top-left when they are hidden, and a
+    /// press at the drawn position of a cell selects that cell either way
+    #[gpui::test]
+    fn the_grid_starts_where_it_is_drawn_with_headings_shown_and_hidden(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            this.view_w_px = 1000.0;
+            this.view_h_px = 700.0;
+            // Shown
+            assert!(this.show_headers);
+            assert_eq!((this.head_w(), this.head_h()), (HEAD_W, ROW_H));
+            assert_eq!(this.cell_origin_px(Pos::new(0, 0)), Some((HEAD_W, ROW_H)));
+            assert_eq!(this.cell_at(HEAD_W + 1.0, ROW_H + 1.0), Some(Pos::new(0, 0)));
+            assert_eq!(this.cell_at(1.0, 1.0), None, "the corner is not a cell");
+            for p in [Pos::new(0, 0), Pos::new(3, 2), Pos::new(10, 5)] {
+                let (cur, anchor) = press_in(this, p);
+                assert_eq!((cur, anchor), (p, None), "shown: {}", p.a1());
+            }
+            // The column letters and the row numbers are hit as headings
+            this.mouse_down_at(HEAD_W + 1.0, 3.0, false, false, 1);
+            this.mouse_up();
+            assert!(this.anchor.is_some(), "a press on a column letter selects the column");
+
+            // Hidden: the same switch the View > Headings button toggles
+            this.run_cmd("show-headings", cx);
+            assert!(!this.show_headers);
+            assert_eq!((this.head_w(), this.head_h()), (0.0, 0.0));
+            assert_eq!(this.cell_origin_px(Pos::new(0, 0)), Some((0.0, 0.0)));
+            assert_eq!(this.cell_at(0.0, 0.0), Some(Pos::new(0, 0)));
+            assert_eq!(this.cell_at(1.0, 1.0), Some(Pos::new(0, 0)));
+            for p in [Pos::new(0, 0), Pos::new(3, 2), Pos::new(10, 5)] {
+                let (cur, anchor) = press_in(this, p);
+                assert_eq!((cur, anchor), (p, None), "hidden: {}", p.a1());
+            }
+            // Where the column letters were is now the first row, and the
+            // strip where the row numbers were is now the first column
+            this.anchor = None;
+            this.mouse_down_at(HEAD_W + 1.0, 3.0, false, false, 1);
+            this.mouse_up();
+            assert_eq!(this.anchor, None, "no whole-column selection without headings");
+            assert_eq!(this.cursor.row, 0);
+            this.mouse_down_at(3.0, ROW_H + 1.0, false, false, 1);
+            this.mouse_up();
+            assert_eq!(this.anchor, None, "no whole-row selection without headings");
+            assert_eq!(this.cursor, Pos::new(1, 0));
+            // The column and row edges cannot be grabbed (they live on the headings)
+            let w0 = this.col_px(0);
+            assert_eq!(this.size_grip_at(w0, 3.0), None);
+            assert_eq!(this.size_grip_at(3.0, this.row_px(0)), None);
+
+            // The drawing's rectangles follow the same origin as the hit test
+            let (x0, y0, x1, y1) = this.range_px(Pos::new(0, 0), Pos::new(1, 1)).unwrap();
+            assert_eq!((x0, y0), (0.0, 0.0));
+            assert_eq!(x1, this.col_px(0) + this.col_px(1));
+            assert_eq!(y1, this.row_px(0) + this.row_px(1));
+
+            // Back
+            this.run_cmd("show-headings", cx);
+            assert!(this.show_headers);
+            assert_eq!(this.cell_origin_px(Pos::new(0, 0)), Some((HEAD_W, ROW_H)));
+        });
+    }
+}

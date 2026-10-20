@@ -1303,7 +1303,7 @@ impl Calc {
         // The application's ribbon, formula bar, tabs and status bar take about
         // 270; a part has the grid pane only (its header row and a row that may
         // be cut off are left out)
-        let chrome = if self.part.is_some() { 2.0 * ROW_H } else { 270.0 };
+        let chrome = if self.part.is_some() { self.head_h() + ROW_H } else { 270.0 };
         self.rows_fit_in(self.view_h_px - chrome)
     }
 
@@ -1326,7 +1326,7 @@ impl Calc {
     }
 
     pub(crate) fn cols_snug(&self) -> u32 {
-        self.cols_fit_in(self.view_w_px - HEAD_W - 24.0)
+        self.cols_fit_in(self.view_w_px - self.head_w() - 24.0)
     }
 
     /// **最終版の札が付いているか**(2026-08-22。台帳の [小])。
@@ -1742,7 +1742,7 @@ impl Calc {
             return;
         }
         // 見出しのクリック = 列・行の選択(Excel の作法)。撫でれば複数列・行
-        if y < ROW_H && x >= HEAD_W {
+        if y < self.head_h() && x >= self.head_w() {
             if let Some(c) = self.col_at(x) {
                 if !self.commit() {
                     return;
@@ -1758,7 +1758,7 @@ impl Calc {
             }
             return;
         }
-        if x < HEAD_W && y >= ROW_H {
+        if x < self.head_w() && y >= self.head_h() {
             if let Some(r) = self.row_at(y) {
                 if !self.commit() {
                     return;
@@ -1774,7 +1774,7 @@ impl Calc {
             return;
         }
         // 左上の角 = 使われている範囲の全選択(Ctrl+A と同じ)
-        if x < HEAD_W && y < ROW_H {
+        if x < self.head_w() && y < self.head_h() {
             if !self.commit() {
                 return;
             }
@@ -2096,7 +2096,7 @@ impl Calc {
         }
         // 見出しの右クリック = その列・行を選んでからメニュー(Excel の作法)。
         // 既に選択の中なら選び直さない(複数列への操作を保つ)
-        if y < ROW_H && x >= HEAD_W {
+        if y < self.head_h() && x >= self.head_w() {
             if let Some(c) = self.col_at(x) {
                 let (a, b) = self.sel_rect();
                 if !(self.anchor.is_some() && (a.col..=b.col).contains(&c)) {
@@ -2111,7 +2111,7 @@ impl Calc {
             }
             return;
         }
-        if x < HEAD_W && y >= ROW_H {
+        if x < self.head_w() && y >= self.head_h() {
             if let Some(r) = self.row_at(y) {
                 let (a, b) = self.sel_rect();
                 if !(self.anchor.is_some() && (a.row..=b.row).contains(&r)) {
@@ -2170,20 +2170,20 @@ impl Calc {
         let rtl = self.sheet().rtl;
         let y = (sp.row > 0).then(|| {
             let rows = self.visible_rows();
-            ROW_H + rows.iter().take(sp.row as usize).map(|&r| self.row_px(r)).sum::<f32>()
+            self.head_h() + rows.iter().take(sp.row as usize).map(|&r| self.row_px(r)).sum::<f32>()
         });
         let x = (sp.col > 0).then(|| {
             let cols = self.visible_cols();
             let just_before = if rtl { cols.len().saturating_sub(sp.col as usize) } else { 0 };
             let n = if rtl { just_before } else { sp.col as usize };
-            HEAD_W + cols.iter().take(n).map(|&c| self.col_px(c)).sum::<f32>()
+            self.head_w() + cols.iter().take(n).map(|&c| self.col_px(c)).sum::<f32>()
         });
         (y, x, rtl)
     }
 
     pub(crate) fn range_px(&self, a: Pos, b: Pos) -> Option<(f32, f32, f32, f32)> {
         let (mut x0, mut x1) = (None, None);
-        let mut x = HEAD_W;
+        let mut x = self.head_w();
         for c in self.visible_cols() {
             let w = self.col_px(c);
             if c >= a.col && c <= b.col {
@@ -2195,7 +2195,7 @@ impl Calc {
             x += w;
         }
         let (mut y0, mut y1) = (None, None);
-        let mut y = ROW_H;
+        let mut y = self.head_h();
         for r in self.visible_rows() {
             let h = self.row_px(r);
             if r >= a.row && r <= b.row {
