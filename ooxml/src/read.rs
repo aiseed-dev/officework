@@ -4695,6 +4695,8 @@ pub(super) fn parse_document_rels_num(
                                 // 後で [`hyou_no_kei`] が上書きします
                                 borders: b.borders.unwrap_or_else(kumihan::TableBorders::nashi),
                                 style_borders_unset: b.borders.is_none(),
+                                // Filled in by [`hyou_no_kei`] when the style has borders
+                                read_borders: b.borders.is_none().then(kumihan::TableBorders::nashi),
                                 col_mm: b.col_mm,
                                 width_mm: b.width_mm,
                                 // どの行にも指定が無ければ、持たないのと同じ
@@ -5020,6 +5022,9 @@ fn hyou_no_kei(doc: &mut Document, styxml: &str) {
             }
             if let Some(bd) = t.style.as_deref().and_then(|id| kei_of(styxml, id)) {
                 t.borders = bd;
+                // Remember the style's borders, so that saving can tell
+                // "not touched" from "edited" (see `Table::read_borders`)
+                t.read_borders = Some(bd);
             }
         }
     }

@@ -1247,6 +1247,14 @@ pub struct Table {
     /// (`ooxml` が読んだ後で当てます)。AsciiDoc の表と新しく作る表は
     /// 自分で言っているので false です
     pub style_borders_unset: bool,
+    /// The borders this table had when it was read with no direct
+    /// `w:tblBorders` of its own (the table style's, else none). Set by
+    /// `ooxml` together with `style_borders_unset`. Saving a docx leaves
+    /// `w:tblBorders` out while `borders` still equals this, because a direct
+    /// table property is applied after the table style (ECMA-376 17.7.2) and
+    /// would change how the style's conditional formatting shows. `None` for
+    /// a table that was not read from a docx.
+    pub read_borders: Option<TableBorders>,
     /// 列の幅(mm)。docx の `w:gridCol`。空なら等分
     pub col_mm: Vec<f32>,
     /// **行の高さ(mm)**。docx の `w:trPr/w:trHeight`。空なら中身なり。

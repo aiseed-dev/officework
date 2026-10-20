@@ -475,6 +475,15 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
     // 6辺とも書いていたので、下線だけの様式を開いて保存すると
     // 枠だらけになりました
     let bd = t.borders;
+    // A table that said nothing of its own about borders and still has the
+    // borders it got from its table style gets no `w:tblBorders`: a direct
+    // table property is applied after the style (ECMA-376 17.7.2, style
+    // hierarchy; 17.4.38 tblBorders is such a property), so writing the
+    // style's values back would change how the style's conditional
+    // formatting (first row, banding) shows in Word. An edited border, or a
+    // table of our own, is written.
+    let from_style = t.style_borders_unset && t.read_borders == Some(bd);
+    if !from_style {
     w.write_event(Event::Start(BS::new("w:tblBorders"))).unwrap();
     for (i, (side, hiku)) in [
         ("top", bd.top), ("left", bd.left), ("bottom", bd.bottom),
@@ -497,6 +506,7 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
         w.write_event(Event::Empty(e)).unwrap();
     }
     w.write_event(Event::End(BytesEnd::new("w:tblBorders"))).unwrap();
+    }
     // 列幅の固定。既定(autofit)は書かない — docx の既定と同じ
     if t.fixed_layout {
         let mut e = BS::new("w:tblLayout");

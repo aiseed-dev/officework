@@ -243,7 +243,7 @@ fn a_cell_border_with_no_colour_is_written_auto() {
 fn a_tables_style_conditions_are_written_back() {
     // ECMA-376 17.4.56 tblLook, in the order of CT_TblPrBase: after tblCellMar
     let document = format!(
-        r#"<w:document xmlns:w="{W}"><w:body><w:tbl><w:tblPr><w:tblStyle w:val="T1"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"#
+        r#"<w:document xmlns:w="{W}"><w:body><w:tbl><w:tblPr><w:tblStyle w:val="T1"/><w:tblBorders><w:top w:val="single" w:sz="4" w:color="000000"/></w:tblBorders><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"#
     );
     let src = package(&base_parts(document, String::new()));
     let (doc, _) = ooxml::read(Cursor::new(&src)).expect("not read");
@@ -255,4 +255,86 @@ fn a_tables_style_conditions_are_written_back() {
     let at = |t: &str| xml.find(t).unwrap_or_else(|| panic!("{t} missing in {xml}"));
     assert!(at("<w:tblBorders") < at("<w:tblLook"), "{xml}");
     assert!(at("<w:tblLook") < at("</w:tblPr>"), "{xml}");
+}
+
+fn table_doc(tbl_pr: &str) -> (Vec<u8>, String) {
+    // A table style with its own borders (17.7.6 style, 17.4.38 tblBorders)
+    let styles = format!(
+        r#"<w:styles xmlns:w="{W}"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="table" w:styleId="T1"><w:name w:val="T1"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="8" w:color="FF0000"/><w:bottom w:val="single" w:sz="8" w:color="FF0000"/><w:insideH w:val="single" w:sz="4" w:color="00FF00"/></w:tblBorders></w:tblPr></w:style></w:styles>"#
+    );
+    let document = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:tbl><w:tblPr><w:tblStyle w:val="T1"/>{tbl_pr}</w:tblPr><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"#
+    );
+    let mut parts = base_parts(document, format!(r#"<Relationship Id="rId1" Type="{REL}/styles" Target="styles.xml"/>"#));
+    parts.push(("word/styles.xml", styles.clone()));
+    (package(&parts), styles)
+}
+
+fn first_table(doc: &mut kumihan::Document) -> &mut kumihan::Table {
+    match &mut doc.blocks[0] {
+        kumihan::Block::Table(t) => t,
+        _ => panic!("not a table"),
+    }
+}
+
+/// ECMA-376 17.7.2: a direct table property is applied after the table
+/// style, so the style's borders must not be written back as direct ones
+#[test]
+fn borders_that_come_from_the_table_style_are_not_written_as_direct() {
+    let (src, _) = table_doc("");
+    let (mut doc, _) = ooxml::read(Cursor::new(&src)).expect("not read");
+    let t = first_table(&mut doc);
+    // The reader still draws the style's borders
+    assert!(t.borders.top && t.borders.bottom && t.borders.inside_h && !t.borders.left);
+    let xml = part(&save(&doc, &src), "word/document.xml").unwrap();
+    assert!(!xml.contains("<w:tblBorders"), "{xml}");
+    assert!(xml.contains(r#"<w:tblStyle w:val="T1"/>"#), "{xml}");
+}
+
+#[test]
+fn a_table_with_no_style_borders_and_none_of_its_own_gets_no_tbl_borders() {
+    let document = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"#
+    );
+    let src = package(&base_parts(document, String::new()));
+    let (doc, _) = ooxml::read(Cursor::new(&src)).expect("not read");
+    let xml = part(&save(&doc, &src), "word/document.xml").unwrap();
+    assert!(!xml.contains("<w:tblBorders"), "{xml}");
+}
+
+#[test]
+fn direct_table_borders_are_kept() {
+    let (src, _) = table_doc(r#"<w:tblBorders><w:top w:val="single" w:sz="12" w:color="0000FF"/><w:insideV w:val="single" w:sz="4" w:color="000000"/></w:tblBorders>"#);
+    let (doc, _) = ooxml::read(Cursor::new(&src)).expect("not read");
+    let xml = part(&save(&doc, &src), "word/document.xml").unwrap();
+    assert!(xml.contains("<w:tblBorders>"), "{xml}");
+    assert!(xml.contains(r#"<w:top w:val="single" w:sz="12" w:color="0000FF"/>"#), "{xml}");
+    assert!(xml.contains(r#"<w:left w:val="nil"/>"#), "{xml}");
+}
+
+#[test]
+fn an_edited_border_of_a_table_that_took_the_style_s_is_written() {
+    let (src, _) = table_doc("");
+    let (mut doc, _) = ooxml::read(Cursor::new(&src)).expect("not read");
+    first_table(&mut doc).borders.left = true;
+    let xml = part(&save(&doc, &src), "word/document.xml").unwrap();
+    assert!(xml.contains("<w:tblBorders>"), "{xml}");
+    assert!(xml.contains(r#"<w:left w:val="single""#), "{xml}");
+    // The edited table is read again with the edit as its own
+    let (back, _) = ooxml::read(Cursor::new(&save(&doc, &src))).expect("not read");
+    let mut back = back;
+    assert!(first_table(&mut back).borders.left);
+    assert!(!first_table(&mut back).style_borders_unset);
+}
+
+#[test]
+fn a_table_made_by_the_app_is_written_with_its_borders() {
+    let mut doc = kumihan::Document::default();
+    let cell = kumihan::Cellbox::default();
+    doc.blocks.push(kumihan::Block::Table(kumihan::Table { rows: vec![vec![cell]], ..Default::default() }));
+    let mut out = Vec::new();
+    ooxml::write(&doc, Cursor::new(&mut out)).unwrap();
+    let xml = part(&out, "word/document.xml").unwrap();
+    assert!(xml.contains("<w:tblBorders>"), "{xml}");
+    assert!(xml.contains(r#"<w:top w:val="single""#), "{xml}");
 }
