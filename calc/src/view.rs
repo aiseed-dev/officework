@@ -133,19 +133,7 @@ impl EntityInputHandler for Calc {
     fn bounds_for_range(&mut self, _r: Range<usize>, bounds: Bounds<gpui::Pixels>,
                         _w: &mut Window, _cx: &mut Context<Self>)
         -> Option<Bounds<gpui::Pixels>> {
-        // IME の候補窓は選択中のセルの下に出す
-        Some(Bounds::new(
-            gpui::point(
-                bounds.origin.x
-                    + px(self.head_w() + self.col_x(self.cursor.col) - self.col_x(self.view.col)),
-                bounds.origin.y
-                    + px(self.head_h() + ROW_H
-                        + (self.view.row..self.cursor.row)
-                            .map(|r| self.row_px(r))
-                            .sum::<f32>()),
-            ),
-            size(px(self.col_px(self.cursor.col)), px(ROW_H)),
-        ))
+        Some(self.ime_rect(bounds))
     }
     fn character_index_for_point(&mut self, _p: gpui::Point<gpui::Pixels>,
                                  _w: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
@@ -153,6 +141,27 @@ impl EntityInputHandler for Calc {
     }
     fn text_length_utf16(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
         Some(handler::text_len_utf16(self))
+    }
+}
+
+impl Calc {
+    /// The candidate window goes under the left edge of the selected cell.
+    /// The rectangle is that left edge, one pixel wide: X11 puts the window at
+    /// the rectangle's bottom right corner, and macOS under it. `bounds` is the
+    /// input area (the grid) in the window.
+    fn ime_rect(&self, bounds: Bounds<gpui::Pixels>) -> Bounds<gpui::Pixels> {
+        Bounds::new(
+            gpui::point(
+                bounds.origin.x
+                    + px(self.head_w() + self.col_x(self.cursor.col) - self.col_x(self.view.col)),
+                bounds.origin.y
+                    + px(self.head_h()
+                        + (self.view.row..self.cursor.row)
+                            .map(|r| self.row_px(r))
+                            .sum::<f32>()),
+            ),
+            size(px(1.0), px(self.row_px(self.cursor.row))),
+        )
     }
 }
 
@@ -206,6 +215,12 @@ impl gpui::Element for InputSink {
             f32::from(bounds.size.width), f32::from(bounds.size.height),
         ));
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.view.clone()), cx);
+        // Tell the platform where the candidate window goes, when the cell moved
+        let v = self.view.read(cx);
+        let at = v.ime_rect(bounds);
+        if v.ime_told.replace(Some(at)) != Some(at) {
+            window.invalidate_character_coordinates();
+        }
         // マウスは窓のレベルで受けて、座標からセルを逆算する(writer と同じ方式)。
         // セルごとのホバー判定に頼ると、ドラッグ中の移動を取り逃すことがある
         let view = self.view.clone();

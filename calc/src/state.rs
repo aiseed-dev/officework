@@ -343,6 +343,7 @@ impl Calc {
             rec_sel: None,
             fill_drag: None,
             pane_box: std::cell::Cell::new((0.0, 0.0, 0.0, 0.0)),
+            ime_told: std::cell::Cell::new(None),
             pop_at: None,
             menu_direct: false,
             edits: 0,

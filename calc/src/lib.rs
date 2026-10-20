@@ -189,6 +189,10 @@ pub struct Calc {
     /// 格子の面の窓の中での位置と大きさ(x, y, 幅, 高さ px)。描くたびに書く。
     /// リボンを押した窓の座標を、格子の面の座標に直すのに要る
     pub(crate) pane_box: std::cell::Cell<(f32, f32, f32, f32)>,
+    /// Where the IME candidate window was last placed (the selected cell's
+    /// left edge in the window). It is set again only when the cell moves:
+    /// asking the input method again while it is composing ends the composition.
+    pub(crate) ime_told: std::cell::Cell<Option<Bounds<gpui::Pixels>>>,
     /// **いま開こうとしている一覧を出す場所。** リボンのボタンを押した
     /// ときだけ入り、run_cmd を抜けたら消える。None ならセルの下に出す
     pub(crate) pop_at: Option<(f32, f32)>,

@@ -387,6 +387,11 @@ struct FletView {
     data_in: HashMap<u32, Vec<u8>>,
     /// The id of the next data channel (unique over the connection)
     next_channel: u32,
+    /// Where the focused TextField's caret was drawn in the window, written
+    /// while it is painted: the IME's candidate window is placed there
+    caret: std::rc::Rc<std::cell::Cell<Option<Bounds<gpui::Pixels>>>>,
+    /// The caret position the platform was last told about
+    caret_told: std::cell::Cell<Option<Bounds<gpui::Pixels>>>,
 }
 
 impl FletView {
@@ -407,6 +412,8 @@ impl FletView {
             parts: HashMap::new(),
             data_in: HashMap::new(),
             next_channel: 1,
+            caret: Default::default(),
+            caret_told: Default::default(),
         }
     }
 
@@ -1029,7 +1036,20 @@ impl FletView {
             // The text with the caret; an empty field shows the hint after the caret
             line = line.child(div().text_color(gpui::rgb(k.on_surface)).child(SharedString::from(before.to_string())));
             if focused && !read_only {
-                line = line.child(div().w(px(2.0)).h(px(20.0)).bg(gpui::rgb(k.primary)));
+                // Painted by hand so that its place in the window is known
+                let at = self.caret.clone();
+                let ink = gpui::rgb(k.primary);
+                line = line.child(
+                    gpui::canvas(
+                        |bounds, _, _| bounds,
+                        move |bounds, _, window, _| {
+                            at.set(Some(bounds));
+                            window.paint_quad(gpui::fill(bounds, ink));
+                        },
+                    )
+                    .w(px(2.0))
+                    .h(px(20.0)),
+                );
             }
             line = line.child(div().text_color(gpui::rgb(k.on_surface)).child(SharedString::from(after.to_string())));
             if shown.is_empty() && !hint.is_empty() {
@@ -1315,7 +1335,8 @@ impl EntityInputHandler for FletView {
     }
 
     fn bounds_for_range(&mut self, _r: Range<usize>, bounds: Bounds<gpui::Pixels>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<Bounds<gpui::Pixels>> {
-        Some(bounds)
+        // The IME puts its candidate window at the caret of the focused field
+        Some(self.caret.get().unwrap_or(bounds))
     }
 
     fn character_index_for_point(&mut self, _p: gpui::Point<gpui::Pixels>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
@@ -1355,7 +1376,13 @@ impl gpui::Element for Ime {
     }
     fn prepaint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: Bounds<gpui::Pixels>, _: &mut (), _: &mut Window, _: &mut App) {}
     fn paint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, bounds: Bounds<gpui::Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
-        if let Some(focus) = self.view.read(cx).focused_handle() {
+        let view = self.view.read(cx);
+        if let Some(focus) = view.focused_handle() {
+            // The platform learns the caret's place only when asked
+            let at = view.caret.get();
+            if view.caret_told.replace(at) != at {
+                window.invalidate_character_coordinates();
+            }
             window.handle_input(&focus, ElementInputHandler::new(bounds, self.view.clone()), cx);
         }
     }
@@ -1364,6 +1391,8 @@ impl gpui::Element for Ime {
 impl Render for FletView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_window_title(&self.title);
+        // Painting writes it again for the focused field
+        self.caret.set(None);
         self.report_size(window);
         self.report_brightness(window);
         let root = self.tree.root;
