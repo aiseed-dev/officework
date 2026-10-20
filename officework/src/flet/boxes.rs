@@ -42,24 +42,24 @@ pub(super) fn elevation_shadows(z: f32, color: gpui::Rgba) -> Vec<gpui::BoxShado
 }
 
 /// A number property
-fn num(p: &Prop, key: &str) -> Option<f64> {
+pub(super) fn num(p: &Prop, key: &str) -> Option<f64> {
     p.get(key).and_then(Prop::as_value).and_then(Value::as_f64)
 }
 
 /// A text property
-fn text<'a>(p: &'a Prop, key: &str) -> Option<&'a str> {
+pub(super) fn text<'a>(p: &'a Prop, key: &str) -> Option<&'a str> {
     p.get(key).and_then(Prop::as_value).and_then(Value::as_str)
 }
 
 /// A corner radius value: a number, or `{x, y}` (the elliptical radius is
 /// drawn round with `x`)
-fn radius_value(p: &Prop) -> f32 {
+pub(super) fn radius_value(p: &Prop) -> f32 {
     p.as_value().and_then(Value::as_f64).or_else(|| num(p, "x")).unwrap_or(0.0) as f32
 }
 
 /// `border_radius`: one number, or `{top_left, top_right, bottom_left,
 /// bottom_right}` → top-left, top-right, bottom-right, bottom-left
-fn corner_radii(p: &Prop) -> [f32; 4] {
+pub(super) fn corner_radii(p: &Prop) -> [f32; 4] {
     if p.as_value().is_some() {
         return [radius_value(p); 4];
     }

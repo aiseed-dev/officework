@@ -1239,8 +1239,177 @@ Radio は 32 x 32 で、直径 16 の輪の縁に 2 の線を引くので、見�
 . *Checkbox・Switch・Radio*。`border_side`、`overlay_color`、`splash_radius`、
   `visual_density`、`mouse_cursor`、`semantics_label`、`autofocus`、`shape`、`thumb_icon`、
   Radio の `toggleable` と `inner_radius`、Cupertino 版と `adaptive`。
-. `VerticalDivider` は作っていません(「未対応」と出ます)。
 . mac と Windows では動かしていません。値が mac・Windows の Flutter で替わる所
   (タップ範囲、密度)は、Linux の本物で測りました。
 . 日本語の入力(IME)で、Checkbox などがキーボードを持っているときに文字を打つ場合は
   確かめていません(何も起きない作りです)。
+
+== 段 5 の状態 その 2(2026-10-21。Sonnet): VerticalDivider・ListTile・Dropdown・DataTable
+
+置き場は、`officework/src/flet/tile.rs`(VerticalDivider・ListTile)、`dropdown.rs`、
+`table.rs` です。`flet.rs` には、部品の振り分け、幅と高さの決め方の足し分、Tab の移動、
+メニューを開いている Dropdown の状態だけを足しました。
+
+比べ方は前の節と同じです。同じ Python のプログラムを本物の Flet 1.0.4 の画面側と
+officework の窓でそれぞれ動かし、800 x 600 の窓を撮って重ねました。明るい配色と
+暗い配色の両方で見ました。残る違いは、字の描き方の差(字間、中太の字の太さ、縁の
+滑らかさ)です。
+
+=== 共通の変更
+
+* ListTile(`on_click` があるもの)と Dropdown は、Tab で止まる部品に入りました。
+  ホバーとキーボードの色は、押している間の色を除いて本物と同じです。
+* DataTable は、文字の幅で列の幅が決まるため、自分の幅を持ちます。本物と同じに、
+  非数値の列がちょうど 1 つあるとき、その列が余りを取るので、幅が決まった親の
+  中では表が親の幅いっぱいになります。Row の中にあるときは、親の幅が決まらないので、
+  列の幅のままです。
+* 字の大きさと行の高さは、ListTile の中の Text と同じく、親が決めます。Text が
+  `size` を持たないときは、ListTile の題名(16)や副題(14)の大きさになります。
+
+=== VerticalDivider
+
+幅 16、線の太さ 1、色は outline-variant です(`divider.dart` の `VerticalDivider` と
+`_DividerDefaultsM3`)。`width`・`thickness`・`color`・`leading_indent`(線の上の空き)・
+`trailing_indent`(線の下の空き)・`radius` を読みます。
+
+高さは、親が決めた高さいっぱいです。Row に `height` か `expand` が無いと、Flutter では
+高さが 0 になり、何も見えません。こちらも同じにしました。線の位置は (幅 − 太さ) / 2 で、
+Divider と同じに、端数にかかる列を半分の濃さで描きます。
+
+=== ListTile
+
+Material 3 の ListTile です(`list_tile.dart` の `_RenderListTile` と
+`_LisTileDefaultsM3`)。デスクトップの密度(compact)では、高さは 1 行が 48、2 行が 64、
+3 行が 80 です(`dense` は 40・56・68)。`min_height` はこの高さを替えます。
+
+* `content_padding` は、前が 16、後ろが 24、上下は 0 です。中身の外側に足されるので、
+  上下に値があると高さが増えます(4 を指定すると 8 増えます)。
+* 題名は 16(on-surface)、副題は 14(on-surface-variant)、`leading` と `trailing` の
+  文字は 11(on-surface-variant)、アイコンは 24(on-surface-variant)です。`dense` では
+  題名が 13、副題が 12 になります。行の高さは、題名が 1.5 倍、副題が 20 / 14 倍です。
+* `leading` は 24 以上の幅を取り、題名との間は 12 です。`trailing` は 32 以上の幅を
+  取り、その手前に 12 の間があります。3 行のときは、上から `min_vertical_padding`(8)
+  の所に置き、それ以外は中央です。
+* 題名と副題の縦の位置は、`_computeSizes` と同じ式で決めます。基準線は、先頭の
+  書体の ascent と descent から求めます。2 行の副題は、字数から折り返しを見積もります。
+  題名と副題が目標の高さに収まらない場合(副題が 2 行以上の 3 行の tile、副題が長くて
+  折り返すとき、`dense` の 2 行)は、高さが上下 8 の余白と題名と副題の高さの合計になり、
+  目標の高さにはなりません。本物と同じです。
+* 選ばれている(`selected`)と、字とアイコンが primary になります。`selected_color`・
+  `selected_tile_color`・`text_color`・`icon_color`・`bgcolor` を読みます。
+  disabled は、テーマの無効の色(明るい配色は黒、暗い配色は白の 38%)です。
+* `on_click` があると、ホバーでテーマの hoverColor(明るい配色は黒、暗い配色は白の
+  4%)、キーボードを持っているとき focusColor(12%)を重ねます。ポインターは指の形に
+  なります。Space と Enter は、押したことになります。`click` を送ります。
+  Container の `on_click` の中にあるときは、ListTile だけが押されます。
+* `title_text_style`・`subtitle_text_style`・`leading_and_trailing_text_style` の
+  `size`・`weight`・`color`、`horizontal_spacing`・`min_leading_width`・
+  `min_vertical_padding`・`hover_color`・`dense`・`is_three_line` を読みます。
+
+=== Dropdown
+
+Flet 1.0 の Dropdown は、Material 3 の `DropdownMenu` です(`DropdownButton` ではありません)。
+Dart 側は `dropdown_menu.dart` で、選ぶと `select` のイベントが届きます(`change` では
+ありません)。
+
+* 欄は、高さ 48、1 の線(outline、ホバーで on-surface)、角 4、左右 16、文字 16(on-surface)
+  です。右の矢印は 24(on-surface-variant)で、右から 4 の所にある直径 40 の円の中に
+  あります。`text_size` を替えると、高さは `text_size` x 1.5 + 24 になります。
+* `label` は、値が無いときは欄の中にあり、値があるときは上の線の上に移って 12 になります。
+  `hint_text` は、`label` が無く値も無いときに出ます。`leading_icon` は左に 24 で出ます。
+  disabled は、線が on-surface の 12%、文字と矢印が 38% です。`border_color`・
+  `border_width`・`border_radius`・`filled`・`fill_color`・`color` を読みます。
+* `width` が無いとき、幅は、112、最長の選択肢の幅 + 42、`label` の幅 + 55、`hint_text` の
+  幅 + 63 のうち最大のものに 17 を足した値です。本物の画面側が描く幅を測って当てはめた
+  値で、`_RenderDropdownMenuBody` の式を読み解いたものではありません。
+* 欄を押すか、Tab で矢印にキーボードが来て Space か Enter を押すと、メニューが開きます。
+  メニューは欄の下の端から始まり、surface-container(`bgcolor` で替わります)、角 4、
+  高さ 3 の影(`elevation_shadows`)、上下の余白 8、幅は欄と同じ(`menu_width`)です。
+  選択肢は高さ 48、字は 14(中太)で、左から 16 の所に始まります。`leading_icon`・
+  `trailing_icon`・`content` を持てます。
+* 選ばれている選択肢と、キーボードが止まっている選択肢は、on-surface の 12% の地になります。
+  ポインターが乗っている選択肢には、さらに 10% を重ねます。ポインターが乗っているときの
+  濃さは 8% ではなく 10% で、本物の画面側を測って合わせました。
+* 高さは、選択肢の高さの合計と、`menu_height` と、窓の高さのうち最小です。足りないと中で
+  スクロールし(ホイール)、右に幅 8 のつまみ(on-surface の 10%)が出ます。窓に収まらない
+  ときは、窓の端に寄せます。開くときに、選ばれている選択肢が見える所まで動かします。
+* 選ぶと、Python の部品の `value`(選択肢の `key`)と `text`(表示名)が替わり、`select` が
+  `key` を持って届きます。本物と同じ操作(クリックと、Down・Up・Enter・Escape)で、
+  イベントの並びと値が同じことを確かめました。
+* キーボード: 開いている間は、Down と Up が動かして、欄にその選択肢の文字を出します。
+  Enter で選び、Escape で閉じます。Escape で閉じたときは、欄の文字がそのまま残り、
+  次の Enter でそれが選ばれます(本物と同じ動きです)。メニューの外を押す、Tab で動く
+  と、選ばずに閉じます。欄の文字にキーボードがあるときは、Tab が先に矢印に移ります。
+
+=== DataTable
+
+Material の DataTable です(`data_table.dart`)。見出しの行は高さ 56、データの行は 48 で、
+データの行の上に outline-variant の 1 の区切り線があります。
+左右の余白は 24、列の間は 56 で、文字は 14(見出しは中太)です。列の幅は、いちばん広い
+セルで決まります。非数値の列がちょうど 1 つあるときは、その列が余りを取ります。数値の
+列(`numeric`)は右に寄せます。
+
+* 表は表示だけです。`selected`・`sort_column_index`・`sort_ascending` を自分では替えません。
+  見出しを押すと DataColumn に `sort`(`column_index` と `ascending` を持つ)が、行か
+  その checkbox を押すと DataRow に `select_change`(新しい状態の真偽値)が、見出しの
+  checkbox を押すと表に `select_all` が届きます。Python が値を替えると、描き直されます。
+  `ascending` は、押された列が今の並べ替えの列で昇順なら偽、それ以外は真です。
+* `sort` を持つ列は、題名の後ろに 16 の矢印(arrow_upward、降順は arrow_downward)と
+  2 の余白の場所を取ります(数値の列は題名の前です)。矢印は、並べ替えの列にだけ出ます。
+* `show_checkbox_column` が真で、どこかの行が `on_select_change` を持つとき、左に
+  checkbox の列(24 + 18 + 12)が付きます。見出しの checkbox は、全部が選ばれていれば
+  チェック、一部なら横線、無ければ空です。押すと、一部か無しのときは全部を選び、全部の
+  ときは全部をはずします。`on_select_all` が無いときは、各行の `select_change` を送ります。
+* 選ばれている行は、primary の 8% の地になります。`data_row_color`・`heading_row_color`・
+  DataRow の `color` は、色の文字か、状態ごとの辞書(`selected`・`default`)で読みます。
+  行に `on_select_change` があると、行の全体がホバーで黒(暗い配色は白)の 4% になり、
+  押せます。DataCell の `on_tap` は、そのセルだけが押せて、`tap` が届きます。
+* `border` は、4 辺それぞれの太さと色で、表の外側に足されます(表がその分大きくなります)。
+  `border_radius` は、その角です。`vertical_lines` は列の間に引きます。`horizontal_lines` は、
+  本物も描かない(行の区切り線が描かれるだけ)ので、描きません。`show_bottom_border` と
+  `divider_thickness` も読みます。
+* `column_spacing`・`horizontal_margin`・`checkbox_horizontal_margin`・`heading_row_height`・
+  `data_row_min_height`・`data_text_style`・`heading_text_style`・`bgcolor` を読みます。
+  セルの `content` は字か部品で、`placeholder` のセルは不透明度 0.6 です。
+
+=== 実際に動かして確かめたこと
+
+* ListTile は、1 行・2 行・3 行・`dense`・折り返す副題・`leading` と `trailing`・`min_height`・
+  `horizontal_spacing`・`min_leading_width`・`min_vertical_padding` を組み合わせた 14 個で、
+  高さが本物と同じ(1 画素の差も無し)でした。日本語の題名でも同じです。`dense` の 2 行の字だけ、
+  本物より 1 画素上です。ホバーとフォーカスの色は、明るい配色と暗い配色の両方で一致しました。
+  クリック・Tab・Enter のイベントも同じでした。
+* VerticalDivider は、既定、`width`・`thickness`・`color`・インデント、幅 0、高さの無い Row の中で
+  本物と同じでした(高さの無い Row の中では、どちらも何も出ません)。
+* Dropdown は、閉じている欄(値あり・なし、label・hint、disabled、`leading_icon`、
+  `text_size`、`border_color`、`filled`)、幅の無い場合の幅(4 通り)、開いたメニュー(選ばれた
+  選択肢、ホバー、キーボードの移動、30 個の選択肢で `menu_height` がある場合と無い場合、
+  窓の端に寄る場合)を、明るい配色と暗い配色で重ねました。違いは字の描き方だけです。
+  イベントは、クリック・Tab・Down・Up・Enter・Escape・外を押す、の並びで、本物と同じ値が
+  届きました。
+* DataTable は、既定、`border` と `border_radius`、`vertical_lines`、`show_bottom_border`、
+  `divider_thickness`、行と見出しの色、並べ替えの矢印、checkbox の列、`column_spacing` などの
+  寸法、日本語、部品のセル(Checkbox・Row)、`placeholder` を重ねました。表の幅は、字間の差で
+  本物より 1〜3 画素狭くなります。`sort`・`select_change`・`select_all`・`tap` のイベントは、
+  同じ操作で同じ値が届きました。
+
+=== 残っていること
+
+. *ListTile*。`on_long_press`、`toggle_inputs`、`url`、`shape`、`visual_density`、波紋、押している間の
+  色、`title_alignment` の `top`・`center`・`bottom`・`titleHeight`(`threeLine` だけ)。副題の
+  折り返しは、字数からの見積もりです(幅が分からないときは窓の幅から 20 を引きます)。
+  題名が折り返す場合の位置の式は、1 行として計算します。
+. *Dropdown*。`editable`・`enable_filter`・`enable_search`(字を打って絞る)・`on_text_change`、
+  `error_text`・`helper_text`、`border` の状態ごとの指定、`trailing_icon`・
+  `selected_trailing_icon`、`menu_style`、`expanded_insets`、`selected_suffix`、`input_filter`、
+  `capitalization`。つまみは見た目だけで、つかめません。ホイール 1 回のスクロール量が本物と
+  違います(本物 53、こちら約 69)。メニューを開いている間にキーボードを押すと、ポインターの
+  ホバーの色が消えます(gpui がキー入力でホバーの状態を捨てるためです)。
+. *DataTable*。親の幅が表より狭いとき、本物は列を縮めて字を折り返しますが、こちらは
+  縮めずに、はみ出します。行の高さは `data_row_min_height` のままで、`data_row_max_height` が
+  大きいときの行ごとの高さの違いは出ません。`on_long_press`(行)・`on_double_tap`・
+  `on_tap_down`・`show_edit_icon`・`heading_row_alignment`・`gradient`・`clip_behavior`・`tooltip`。
+  列の最小幅が本物と違うので、幅が足りないときの縮み方も違います。
+. Row の中の Column の中の表は、Row が幅を決めないので、列の幅のままです。Container の
+  `width` や Column の `width` で幅が決まるときは、決まった幅の中で余りを取ります。
+. mac と Windows では動かしていません。

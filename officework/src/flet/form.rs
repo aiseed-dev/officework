@@ -18,7 +18,7 @@ use super::*;
 use fletview::Prop;
 
 
-fn rgb_a(rgb: u32, a: f32) -> gpui::Rgba {
+pub(super) fn rgb_a(rgb: u32, a: f32) -> gpui::Rgba {
     alpha(gpui::rgb(rgb), a)
 }
 
@@ -26,7 +26,7 @@ fn rgb_a(rgb: u32, a: f32) -> gpui::Rgba {
 /// or a map from state name (`selected`, `disabled`, …, `default`) to colour
 /// (`ControlStateValue`). The first entry whose state is in `states` wins,
 /// then `default`.
-fn state_color(c: &Control, prop: &str, states: &[&str], k: &Scheme) -> Option<gpui::Rgba> {
+pub(super) fn state_color(c: &Control, prop: &str, states: &[&str], k: &Scheme) -> Option<gpui::Rgba> {
     match c.get(prop)? {
         Prop::Value(v) => v.as_str().and_then(|s| color(s, k)),
         Prop::Map(m) => {
@@ -44,7 +44,7 @@ fn plain_color(c: &Control, prop: &str, k: &Scheme) -> Option<gpui::Rgba> {
 
 /// The tick of a checked Checkbox, or the dash of an indeterminate one, in an
 /// 18 x 18 box (`_CheckboxPainter._drawCheck`, `_drawDash`): a 2px stroke
-fn mark(dash: bool, ink: gpui::Rgba) -> gpui::Canvas<()> {
+pub(super) fn mark(dash: bool, ink: gpui::Rgba) -> gpui::Canvas<()> {
     gpui::canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
@@ -497,7 +497,7 @@ impl FletView {
 
     /// Gives a focus handle to every Checkbox, Switch and Radio that has none
     pub(super) fn sync_toggles(&mut self, cx: &mut Context<Self>) {
-        let ids: Vec<ControlId> = self.tree.controls().filter(|c| matches!(c.ctype.as_str(), "Checkbox" | "Switch" | "Radio")).map(|c| c.id).collect();
+        let ids: Vec<ControlId> = self.tree.controls().filter(|c| matches!(c.ctype.as_str(), "Checkbox" | "Switch" | "Radio" | "ListTile" | "Dropdown")).map(|c| c.id).collect();
         self.toggles.retain(|id, _| ids.contains(id));
         for id in ids {
             self.toggles.entry(id).or_insert_with(|| cx.focus_handle());
@@ -550,6 +550,7 @@ impl FletView {
                 self.set_value(group, Value::str(&value));
                 self.event(group, "change", Value::str(&value));
             }
+            "ListTile" => self.event(id, "click", Value::Nil),
             _ => return,
         }
         cx.notify();
@@ -563,7 +564,8 @@ impl FletView {
             for prop in ["controls", "content"] {
                 for child in this.tree.children(id, prop) {
                     let Some(c) = this.tree.get(child) else { continue };
-                    if matches!(c.ctype.as_str(), "TextField" | "Checkbox" | "Switch" | "Radio") && !this.is_disabled(c) {
+                    let takes = matches!(c.ctype.as_str(), "TextField" | "Checkbox" | "Switch" | "Radio" | "Dropdown") || (c.ctype == "ListTile" && c.has_event("click"));
+                    if takes && !this.is_disabled(c) {
                         out.push(child);
                     }
                     walk(this, child, out);
@@ -622,6 +624,14 @@ impl FletView {
         if self.focused.is_some_and(|id| self.parts.contains_key(&id)) {
             return false;
         }
+        // In a Dropdown's text the first Tab goes to its arrow button
+        if self.drop_text_focus && !back && self.focused.is_some_and(|id| self.tree.get(id).is_some_and(|c| c.ctype == "Dropdown")) {
+            self.drop_text_focus = false;
+            self.focus_visible = true;
+            self.drop_open = None;
+            cx.notify();
+            return true;
+        }
         let order = self.focus_order();
         if order.is_empty() {
             return false;
@@ -633,6 +643,7 @@ impl FletView {
             (None, false) => order[0],
             (None, true) => order[order.len() - 1],
         };
+        self.focus_visible = true;
         self.set_focus(Some(to), window, cx);
         true
     }

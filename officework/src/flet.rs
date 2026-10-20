@@ -33,8 +33,11 @@ use kumihan::Editor;
 use ui::{handler, HasEditor};
 
 mod boxes;
+mod dropdown;
 mod form;
 mod parts;
+mod table;
+mod tile;
 
 use fletview::client::{apply, page_props};
 use fletview::message::RegisterResponse;
@@ -402,6 +405,23 @@ struct FletView {
     parts: HashMap<ControlId, parts::Part>,
     /// The keyboard focus of each Checkbox, Switch and Radio (form.rs)
     toggles: HashMap<ControlId, FocusHandle>,
+    /// The Dropdown whose menu is open
+    drop_open: Option<dropdown::DropOpen>,
+    /// The option the keyboard stopped on when the menu closed without a choice
+    /// (Escape or a click elsewhere): the field keeps showing it and Enter then
+    /// chooses it
+    drop_kept: Option<(ControlId, usize)>,
+    /// Whether the keyboard is in the field's text (after the menu was opened or closed)
+    /// and not on the arrow button: Tab then goes to the button first
+    drop_text_focus: bool,
+    /// Set when Enter chose an option: the click gpui sends when Enter is released
+    /// must not open the menu again
+    drop_skip_click: bool,
+    /// The scroll position of each Dropdown's menu
+    drop_scroll: std::cell::RefCell<HashMap<ControlId, gpui::ScrollHandle>>,
+    /// Whether the keyboard (not the pointer) gave the focus to the control that has it:
+    /// a Dropdown then shows it on its arrow
+    focus_visible: bool,
     /// What has the keyboard when no control does, so that Tab reaches the window's own key handler
     root_focus: FocusHandle,
     /// The last bytes that arrived on each data channel
@@ -432,6 +452,12 @@ impl FletView {
             lists: std::cell::RefCell::new(HashMap::new()),
             parts: HashMap::new(),
             toggles: HashMap::new(),
+            drop_open: None,
+            drop_skip_click: false,
+            drop_kept: None,
+            drop_text_focus: false,
+            drop_scroll: std::cell::RefCell::new(HashMap::new()),
+            focus_visible: false,
             root_focus,
             data_in: HashMap::new(),
             next_channel: 1,
@@ -534,6 +560,14 @@ impl FletView {
     fn set_focus(&mut self, to: Option<ControlId>, window: &mut Window, cx: &mut Context<Self>) {
         if self.focused == to {
             return;
+        }
+        // The menu of a Dropdown closes when the keyboard goes elsewhere
+        if self.drop_open.is_some_and(|o| Some(o.id) != to) {
+            self.close_dropdown();
+        }
+        self.drop_text_focus = false;
+        if self.drop_kept.is_some_and(|k| Some(k.0) != to) {
+            self.drop_kept = None;
         }
         if let Some(old) = self.focused.take() {
             self.event(old, "blur", Value::Nil);
@@ -649,6 +683,10 @@ impl FletView {
             "TextField" => self.text_field(c, cx),
             "Icon" => self.icon(c, cx),
             "Divider" => self.divider(c),
+            "VerticalDivider" => self.vertical_divider(c),
+            "ListTile" => self.list_tile(c, cx),
+            "Dropdown" => self.dropdown(c, cx),
+            "DataTable" => self.data_table(c, cx),
             "Container" => self.container(c, parent, cx),
             "Card" => self.card(c, parent, cx),
             "Checkbox" => self.checkbox(c, cx),
@@ -675,7 +713,8 @@ impl FletView {
     fn wants_full_width(&self, c: &Control) -> bool {
         let tight = c.get_bool("tight").unwrap_or(false);
         match c.ctype.as_str() {
-            "View" | "ListView" | "Divider" => true,
+            "View" | "ListView" | "Divider" | "ListTile" => true,
+            "DataTable" => self.table_flex_column(c).is_some() && self.table_width_bounded(c),
             "Container" | "Card" => self.box_wants_full(c, true),
             "RadioGroup" => self.tree.child(c.id, "content").and_then(|k| self.tree.get(k)).is_some_and(|k| self.wants_full_width(k)),
             "Checkbox" | "Radio" => self.toggle_fills_width(c),
@@ -695,6 +734,8 @@ impl FletView {
         let tight = c.get_bool("tight").unwrap_or(false);
         match c.ctype.as_str() {
             "View" | "ListView" => true,
+            // As high as the Row it is in, when that Row has a height
+            "VerticalDivider" => self.row_height_bounded(c),
             "Container" | "Card" => self.box_wants_full(c, false),
             "RadioGroup" => self.tree.child(c.id, "content").and_then(|k| self.tree.get(k)).is_some_and(|k| self.wants_full_height(k)),
             // The same for `height`: a Row of Sheets 200 high is 200 high
@@ -722,6 +763,10 @@ impl FletView {
         }
         if parent.bounds_width() && self.wants_full_width(c) {
             d = d.w_full();
+        }
+        // A table is as wide as its columns are, even where that is more than it is offered
+        if c.ctype == "DataTable" {
+            d = d.flex_shrink_0();
         }
         if parent.bounds_height() && self.wants_full_height(c) {
             d = d.h_full();
