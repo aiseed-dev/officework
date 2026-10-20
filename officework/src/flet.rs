@@ -621,7 +621,7 @@ impl FletView {
             "Button" => self.button(c, cx),
             "TextField" => self.text_field(c, cx),
             "Icon" => self.icon(c, cx),
-            "OfficeworkSheet" | "OfficeworkDoc" => self.part_element(c, cx),
+            "OfficeworkSheet" | "OfficeworkDoc" => self.part_element(c, parent, cx),
             other => div()
                 .px_2()
                 .py_1()
@@ -641,7 +641,9 @@ impl FletView {
     fn wants_full_width(&self, c: &Control) -> bool {
         let tight = c.get_bool("tight").unwrap_or(false);
         match c.ctype.as_str() {
-            "View" | "ListView" | "OfficeworkSheet" | "OfficeworkDoc" => true,
+            "View" | "ListView" => true,
+            // A Sheet or a Doc with a `width` is that wide, not the room offered
+            "OfficeworkSheet" | "OfficeworkDoc" => c.get_f64("width").is_none(),
             "Row" => !tight,
             // 300 wide unless it expands (`textfield.dart`)
             "TextField" => expand_of(c).is_some(),
@@ -655,7 +657,9 @@ impl FletView {
     fn wants_full_height(&self, c: &Control) -> bool {
         let tight = c.get_bool("tight").unwrap_or(false);
         match c.ctype.as_str() {
-            "View" | "ListView" | "OfficeworkSheet" | "OfficeworkDoc" => true,
+            "View" | "ListView" => true,
+            // The same for `height`: a Row of Sheets 200 high is 200 high
+            "OfficeworkSheet" | "OfficeworkDoc" => c.get_f64("height").is_none(),
             "Column" => !tight,
             "Row" => self.tree.children(c.id, "controls").iter().any(|k| self.tree.get(*k).is_some_and(|k| self.wants_full_height(k))),
             _ => false,

@@ -215,10 +215,12 @@ impl gpui::Element for InputSink {
             f32::from(bounds.size.width), f32::from(bounds.size.height),
         ));
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.view.clone()), cx);
-        // Tell the platform where the candidate window goes, when the cell moved
+        // Tell the platform where the candidate window goes, when the cell
+        // moved or the view got the keyboard (an unfocused view has no input
+        // handler to ask)
         let v = self.view.read(cx);
-        let at = v.ime_rect(bounds);
-        if v.ime_told.replace(Some(at)) != Some(at) {
+        let at = focus.is_focused(window).then(|| v.ime_rect(bounds));
+        if v.ime_told.replace(at) != at && at.is_some() {
             window.invalidate_character_coordinates();
         }
         // マウスは窓のレベルで受けて、座標からセルを逆算する(writer と同じ方式)。
@@ -233,6 +235,9 @@ impl gpui::Element for InputSink {
             }
             let rel = e.position - bounds.origin;
             view.update(cx, |c, cx| {
+                // The input method may have started after the first paint, so
+                // tell it where the cell is again once the user clicks in
+                c.ime_told.set(None);
                 c.mouse_down_at(
                     f32::from(rel.x),
                     f32::from(rel.y),

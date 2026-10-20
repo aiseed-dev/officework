@@ -2337,6 +2337,29 @@ mod marker_tests {
         });
     }
 
+    /// The IME's candidate window goes under the caret: its rectangle is one
+    /// pixel wide, starts at the caret's left edge in the window and moves with
+    /// the caret and the scroll.
+    #[gpui::test]
+    fn the_candidate_window_rectangle_follows_the_caret(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            this.doc = kumihan::Document::plain("abcdef");
+            this.relayout();
+            let pane = gpui::Bounds::new(gpui::point(px(10.0), px(300.0)), size(px(500.0), px(200.0)));
+            this.ed.move_to(0, false);
+            let first = this.ime_rect(pane);
+            this.ed.move_to(3, false);
+            let moved = this.ime_rect(pane);
+            assert_eq!(f32::from(moved.size.width), 1.0);
+            assert!(f32::from(moved.origin.x) > f32::from(first.origin.x), "the rectangle did not follow the caret");
+            assert_eq!(moved.origin.y, first.origin.y);
+            let (x, _, _) = this.caret_xy();
+            let want = 10.0 + 28.0 + x * PX_PER_MM * this.zoom;
+            assert!((f32::from(moved.origin.x) - want).abs() < 0.01, "{} against {want}", f32::from(moved.origin.x));
+        });
+    }
+
     /// **表のセルの中でもカーソルが立つ**(2026-09-21 発注者「カーソルが
     /// 表の中では消えてしまう」)。セルの行が引けないと、カーソルは本文の
     /// 左端へ逃げます。セルの箱の中に立つことを見ます

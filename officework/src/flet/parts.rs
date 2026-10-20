@@ -317,10 +317,14 @@ impl FletView {
         }
     }
 
-    /// Draws a Sheet or a Doc: the view in the control's room (at least 320 by
-    /// 240, so that a control in a Column or a Row with no size is still
-    /// something), or the reason it could not be shown
-    pub(super) fn part_element(&self, c: &Control, cx: &mut Context<Self>) -> AnyElement {
+    /// Draws a Sheet or a Doc: the view in exactly the room the layout gives
+    /// the control (`width`, `height`, `expand`, or what the parent offers),
+    /// clipped to it. Only on an axis where nothing gives a size (no `width`
+    /// or `height`, no `expand` along it, and a parent that leaves the axis
+    /// unbounded) it is at least 320 by 240, so that a control in a Column or
+    /// a Row with no size is still something. Or the reason it could not be
+    /// shown.
+    pub(super) fn part_element(&self, c: &Control, parent: Parent, cx: &mut Context<Self>) -> AnyElement {
         let id = c.id;
         let (view, error): (AnyElement, Option<&String>) = match self.parts.get(&id) {
             Some(Part::Sheet(p)) => (p.calc.clone().into_any_element(), p.error.as_ref()),
@@ -330,12 +334,15 @@ impl FletView {
         if let Some(why) = error {
             return error_box(&c.ctype, why);
         }
-        div()
-            .id(name("part", id))
-            .size_full()
-            .min_w(px(320.0))
-            .min_h(px(240.0))
-            .overflow_hidden()
+        let expands = |axis: Parent| parent.expand_axis() == Some(axis) && super::expand_of(c).is_some();
+        let mut d = div().id(name("part", id)).size_full().overflow_hidden();
+        if !parent.bounds_width() && c.get_f64("width").is_none() && !expands(Parent::Row) {
+            d = d.min_w(px(320.0));
+        }
+        if !parent.bounds_height() && c.get_f64("height").is_none() && !expands(Parent::Column) {
+            d = d.min_h(px(240.0));
+        }
+        d
             // The press goes to the view first (it takes the keyboard); the
             // window's own handler, which would take the keyboard away, does
             // not see it

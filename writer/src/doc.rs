@@ -143,6 +143,7 @@ impl Writer {
             win_wh: Default::default(),
             part: None,
             pane_box: Default::default(),
+            ime_told: Default::default(),
             fd_term: Editor::new(""),
             fd_glob: Editor::new(""),
             fd_dir: None,

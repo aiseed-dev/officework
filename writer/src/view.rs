@@ -8,7 +8,7 @@ use crate::*;
 /// カーソルの上端(文字の大きさに対する割合。ベースラインからの上向き)と高さ。
 /// **画面で測って決めた値です**(2026-08-17)。gpui が文字を箱の中で下寄りに
 /// 置くぶんを含んでいます。文字の描画位置を変えたら、ここも測り直してください。
-const CARET_TOP: f32 = 0.53;
+pub(crate) const CARET_TOP: f32 = 0.53;
 const CARET_H: f32 = 1.00;
 /// The same for the page pictures. Their letters stand on the true baseline
 /// (the print's), about 0.4 of a letter above where gpui puts its text box,
@@ -2234,6 +2234,14 @@ impl gpui::Element for InputSink {
             ElementInputHandler::new(bounds, self.view.clone()),
             cx,
         );
+        // Tell the platform where the candidate window goes, only when the
+        // caret moved or the view got the keyboard (an unfocused view has no
+        // input handler to ask)
+        let v = self.view.read(cx);
+        let at = focus.is_focused(window).then(|| v.ime_rect(bounds));
+        if v.ime_told.replace(at) != at && at.is_some() {
+            window.invalidate_character_coordinates();
+        }
         // クリックでカーソルを置く。編集領域の座標を知っているのはここだけ
         let view = self.view.clone();
         window.on_mouse_event(move |e: &gpui::MouseDownEvent, phase, _w, cx| {
@@ -2249,6 +2257,9 @@ impl gpui::Element for InputSink {
             // Ctrl+クリックは図形を選択に足す・外す(表の画面と同じ)
             let ctrl = e.modifiers.control;
             view.update(cx, |w, cx| {
+                // The input method may have started after the first paint, so
+                // tell it where the caret is again once the user clicks in
+                w.ime_told.set(None);
                 if w.tab == 0 {
                     // ファイルのページ。紙は無いのでキャレットも筆も動かさない
                     return;

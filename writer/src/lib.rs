@@ -401,6 +401,11 @@ pub struct Writer {
     /// The page pane as last laid out (x, y, width, height); a part takes its
     /// size from it
     pub(crate) pane_box: std::cell::Cell<(f32, f32, f32, f32)>,
+    /// The candidate window position the platform was last told about (None
+    /// while the view has no keyboard focus). It is told again only when the
+    /// caret moves, the view gets the keyboard, or the user clicks: asking
+    /// fcitx5 on every frame ends a composition
+    pub(crate) ime_told: std::cell::Cell<Option<Bounds<gpui::Pixels>>>,
     /// **フォルダから探す**(2026-08-17 発注者。SFIND の写真)。
     /// ファイルの面の3つ目の中身。探す字・場所・絞りと、当たりの一覧
     fd_term: Editor,
@@ -1507,16 +1512,7 @@ impl EntityInputHandler for Writer {
         _w: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<gpui::Pixels>> {
-        // IME の候補窓をキャレットの下に出す(スクロールと倍率を織り込む)
-        let pxmm = PX_PER_MM * self.zoom;
-        let (x, y, pt) = self.caret_xy();
-        Some(Bounds::new(
-            gpui::point(
-                bounds.origin.x + px(28.0 + x * pxmm),
-                bounds.origin.y + px(14.0 + (y - self.scroll_mm) * pxmm),
-            ),
-            size(px(2.0), px(pt * 96.0 / 72.0 * self.zoom)),
-        ))
+        Some(self.ime_rect(bounds))
     }
     fn character_index_for_point(
         &mut self,
@@ -1528,6 +1524,25 @@ impl EntityInputHandler for Writer {
     }
     fn text_length_utf16(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
         Some(handler::text_len_utf16(self))
+    }
+}
+
+impl Writer {
+    /// Where the IME puts its candidate window: the caret as drawn (scroll and
+    /// zoom included). `bounds` is the input area, the pane the pages are in.
+    /// The rectangle is one pixel wide, because X11 puts the window at its
+    /// bottom right corner and macOS under it.
+    pub(crate) fn ime_rect(&self, bounds: Bounds<gpui::Pixels>) -> Bounds<gpui::Pixels> {
+        let pxmm = PX_PER_MM * self.zoom;
+        let (x, y, pt) = self.caret_xy();
+        let sz = pt * 96.0 / 72.0 * self.zoom;
+        Bounds::new(
+            gpui::point(
+                bounds.origin.x + px(28.0 + x * pxmm),
+                bounds.origin.y + px(14.0 + (y - self.scroll_mm) * pxmm - sz * view::CARET_TOP),
+            ),
+            size(px(1.0), px(sz)),
+        )
     }
 }
 
