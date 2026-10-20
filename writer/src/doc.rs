@@ -1436,6 +1436,12 @@ impl Writer {
     /// 名前つき記入欄への記入(macro_script 参照)。戻すのは Ctrl+Z の1手
     pub(crate) fn run_macro_file(&mut self, py_file: PathBuf, cx: &mut Context<Self>) {
         self.flush_target();
+        // The copy the macro works on is a docx written from the document, so
+        // a document with tracked changes is refused here as it is on saving
+        if self.doc.tracked_changes {
+            self.refuse_tracked_changes();
+            return;
+        }
         let user_code = match std::fs::read_to_string(&py_file) {
             Ok(c) => c,
             Err(e) => {
@@ -4245,6 +4251,26 @@ impl Writer {
         .detach();
     }
 
+    /// Says why a docx with tracked changes is not saved: in the status bar,
+    /// and in a part (which has none) in the notice drawn over the pages
+    pub(crate) fn refuse_tracked_changes(&mut self) {
+        let msg: SharedString = ui::t!("tracked_changes_not_saved").into();
+        self.status = msg.clone();
+        if let Some(p) = self.part.as_mut() {
+            p.notice = Some(msg);
+        }
+    }
+
+    /// Whether saving to `p` is a docx write that is refused because the
+    /// document has tracked changes (the text forms and the .adoc are not)
+    pub(crate) fn refuses_tracked_changes(&self, p: &std::path::Path) -> bool {
+        self.doc.tracked_changes
+            && !p
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| is_native_ext(e) || is_plain_ext(e))
+    }
+
     pub(crate) fn save_to(&mut self, p: PathBuf) {
         // A docx or workbook shown only is not written back (Ctrl+S and the
         // socket come here without the ribbon's check)
@@ -4347,6 +4373,13 @@ impl Writer {
             return;
         }
         self.flush_target();
+        // A document read with tracked changes is not written as a docx: the
+        // model cannot keep the changes, and saving would accept them all.
+        // Nothing is touched, not even the version history
+        if self.doc.tracked_changes {
+            self.refuse_tracked_changes();
+            return;
+        }
         // 元のファイルの部品(画像・スタイル・ヘッダー等)を持ち越す。
         // 上書き保存では読み終えてから書く(同じファイルを同時に開かない)
         let original: Option<std::io::Cursor<Vec<u8>>> =

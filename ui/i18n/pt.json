@@ -2396,5 +2396,6 @@
  "ods_opened_save_as": "{}: {} folhas / {} células. Este ods tem partes que ainda não podem ser guardadas, por isso não é substituído. Use Guardar como para manter as alterações",
  "ods_cannot_save_yet": "Um ods não pode ser guardado com palavra-passe. Guarde-o como xlsx",
  "ods_not_written_listed": " (o que o ods não pôde conter está listado abaixo)",
- "excel_tables": "Tabelas"
+ "excel_tables": "Tabelas",
+ "tracked_changes_not_saved": "Não foi guardado. Este documento tem alterações controladas e o officework não as consegue mostrar. Aceite ou rejeite primeiro as alterações no Word e abra o ficheiro novamente."
 }

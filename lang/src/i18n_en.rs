@@ -2248,4 +2248,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "An ods cannot be saved with a password. Save it as xlsx instead"),
     ("ods_not_written_listed", " (what the ods could not hold is listed below)"),
     ("excel_tables", "Tables"),
+    ("tracked_changes_not_saved", "Not saved. This document has tracked changes, and officework cannot show them. Accept or reject the changes in Word first, then open the file again."),
 ];

@@ -121,6 +121,99 @@ fn part_media<R: Read + Seek>(
     out
 }
 
+/// The elements of tracked changes (ECMA-376 Part 1, 17.13.5 "Revisions";
+/// `numberingChange` is in the Transitional schema, in `CT_NumPr` and
+/// `CT_FldChar`). All of them are in the WordprocessingML namespace.
+const REVISION_ELEMENTS: &[&[u8]] = &[
+    b"ins", b"del", b"moveFrom", b"moveTo",
+    b"moveFromRangeStart", b"moveFromRangeEnd", b"moveToRangeStart", b"moveToRangeEnd",
+    b"cellIns", b"cellDel", b"cellMerge",
+    b"customXmlInsRangeStart", b"customXmlInsRangeEnd",
+    b"customXmlDelRangeStart", b"customXmlDelRangeEnd",
+    b"customXmlMoveFromRangeStart", b"customXmlMoveFromRangeEnd",
+    b"customXmlMoveToRangeStart", b"customXmlMoveToRangeEnd",
+    b"pPrChange", b"rPrChange", b"sectPrChange", b"tblGridChange", b"tblPrChange",
+    b"tblPrExChange", b"tcPrChange", b"trPrChange", b"numberingChange",
+];
+
+/// Whether one XML part holds an element of a tracked change. The element is
+/// told by its namespace, not by its prefix.
+pub fn xml_has_tracked_changes(xml: &str) -> bool {
+    use quick_xml::name::ResolveResult;
+    use quick_xml::reader::NsReader;
+    const NS: [&[u8]; 2] = [
+        b"http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+        b"http://purl.oclc.org/ooxml/wordprocessingml/main",
+    ];
+    // Most parts have none: do not parse what cannot hold one
+    if !REVISION_ELEMENTS.iter().any(|n| {
+        let n = std::str::from_utf8(n).unwrap_or("");
+        xml.contains(&format!(":{n}")) || xml.contains(&format!("<{n}"))
+    }) {
+        return false;
+    }
+    let mut r = NsReader::from_str(xml);
+    let mut buf = Vec::new();
+    loop {
+        match r.read_resolved_event_into(&mut buf) {
+            Ok((ResolveResult::Bound(ns), Event::Start(e) | Event::Empty(e))) => {
+                if NS.contains(&ns.as_ref()) && REVISION_ELEMENTS.contains(&e.local_name().as_ref()) {
+                    return true;
+                }
+            }
+            Ok((_, Event::Eof)) | Err(_) => return false,
+            _ => {}
+        }
+        buf.clear();
+    }
+}
+
+/// Whether any part of the package that holds WordprocessingML has tracked
+/// changes: the body, headers, footers, footnotes, endnotes, comments, the
+/// numbering and the styles (2026-10-21). Parts are told by their place,
+/// `word/*.xml`; a part in another namespace (a theme, a chart) is passed
+/// over by [`xml_has_tracked_changes`].
+fn package_has_tracked_changes<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> bool {
+    let names: Vec<String> = zip
+        .file_names()
+        .filter(|n| n.starts_with("word/") && n.ends_with(".xml"))
+        .map(str::to_string)
+        .collect();
+    for n in names {
+        let mut xml = String::new();
+        if let Ok(mut f) = zip.by_name(&n) {
+            if f.read_to_string(&mut xml).is_err() {
+                continue;
+            }
+        }
+        if xml_has_tracked_changes(&xml) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The attributes of a `w:tblpPr` (ECMA-376 17.4.57) as the file states them.
+/// A value the schema does not know (ST_VAnchor, ST_HAnchor, ST_XAlign,
+/// ST_YAlign) is taken as not stated.
+fn float_pos_of(e: &BytesStart) -> kumihan::FloatPos {
+    let tw = |k: &str| attr(e, k).and_then(|v| v.trim().parse::<i32>().ok());
+    let one_of = |k: &str, ok: &[&str]| attr(e, k).filter(|v| ok.contains(&v.as_str()));
+    kumihan::FloatPos {
+        left_from_text: tw("leftFromText"),
+        right_from_text: tw("rightFromText"),
+        top_from_text: tw("topFromText"),
+        bottom_from_text: tw("bottomFromText"),
+        vert_anchor: one_of("vertAnchor", &["text", "margin", "page"]),
+        horz_anchor: one_of("horzAnchor", &["text", "margin", "page"]),
+        x_spec: one_of("tblpXSpec", &["left", "center", "right", "inside", "outside"]),
+        x: tw("tblpX"),
+        y_spec: one_of("tblpYSpec", &["inline", "top", "center", "bottom", "inside", "outside"]),
+        y: tw("tblpY"),
+        no_overlap: false,
+    }
+}
+
 /// docx を読む。返るのは文書と、読めなかったものの帳簿。
 pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
     let mut zip = zip::ZipArchive::new(src).map_err(|e| format!("zipを開けません: {e}"))?;
@@ -254,6 +347,9 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
     // このアプリのペン(joink)は原文控えから筆へ読み戻す
     extract_ink(&mut doc);
     extract_shapes(&mut doc);
+    // Every part is looked at, not only the body: a change kept in a footnote
+    // or a header is lost just the same (2026-10-21)
+    doc.tracked_changes = package_has_tracked_changes(&mut zip);
     if !styxml.is_empty() {
         doc.styles = parse_styles_num(&styxml, &shirushi, &sagari);
         hyou_no_kei(&mut doc, &styxml);
@@ -785,6 +881,10 @@ pub(super) struct TblBuild {
     /// 浮かぶ表(`w:tblpPr`)の縦のずれ(mm)。無ければ普通の表
     float_y: Option<f32>,
     float_x: Option<kumihan::FloatX>,
+    /// The attributes of `w:tblpPr` as stated, and `w:tblOverlap`
+    float_pos: Option<kumihan::FloatPos>,
+    /// `w:tblOverlap w:val="never"` (it may come before or after `w:tblpPr`)
+    overlap_never: bool,
     /// 見出しの行(`w:trPr/w:tblHeader`)が最初の行に付いていたか
     header_row: bool,
     /// **入れ子の表を読む間、外側のセルと行の読みかけ**(2026-09-09)。
@@ -3059,6 +3159,13 @@ pub(super) fn parse_document_rels_num(
                               before_itta = false;
                               after_itta = false;
                               page_break_before = std::mem::take(&mut tsugi_kaipeji);
+                              // `w:keepNext` and `w:widowControl` belong to the paragraph
+                              // that states them (ECMA-376 17.3.1.15, 17.3.1.44). They
+                              // were not reset here, so every paragraph after one that
+                              // had them read as having them too; found when saving
+                              // started to write them (2026-10-21)
+                              keep_next = false;
+                              widow_control = None;
                               shade = None; boxed = false;
                               para_border = kumihan::ParaBorder::default();
                               pstyle = ParaStyle::Body; pstyle_id = None; ilvl = 0;
@@ -3339,7 +3446,11 @@ pub(super) fn parse_document_rels_num(
                     // **浮かぶ表**(`w:tblpPr`)。縦のずれ(`w:tblpY`。twip)を持つ。
                     // 用紙や余白に対する位置(`vertAnchor` が page / margin)はまだ
                     // 解かないので、ずれ 0 の浮かぶ表として扱う
+                    b"tblOverlap" if in_tblpr => if let Some(b) = stack.last_mut() {
+                        b.overlap_never = attr(&e, "val").as_deref() == Some("never");
+                    },
                     b"tblpPr" if in_tblpr => if let Some(b) = stack.last_mut() {
+                        b.float_pos = Some(float_pos_of(&e));
                         let text = !matches!(attr(&e, "vertAnchor").as_deref(), Some("page") | Some("margin"));
                         let y = attr(&e, "tblpY").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
                         b.float_y = Some(if text { twip_mm(y) } else { 0.0 });
@@ -3638,11 +3749,14 @@ pub(super) fn parse_document_rels_num(
                         // ここから中身。以後の run に欄の印が付く
                         sdt_cur = sdt_now.take().map(Box::new);
                     }
-                    // 既にある変更履歴。挿入(w:ins)の中の字は本文として読み、
-                    // 削除(w:del)の中(w:delText)は読まない = 確定後の姿。
-                    // **保存すると履歴そのものは消える**ので、そう言う
+                    // Tracked changes the file already has. The text inside an
+                    // insertion (`w:ins`) is read as body text and the text inside
+                    // a deletion (`w:del`, `w:delText`) is not: the document is
+                    // shown as if the changes were accepted. The model cannot keep
+                    // them, so `Document::tracked_changes` is set (from every part,
+                    // in `read`) and the document is not saved as a docx
                     b"ins" | b"del" => {
-                        rep.note("変更履歴(表示は確定後の姿。保存で履歴は確定される)");
+                        rep.note("変更履歴(確定後の姿で表示。変更履歴のある文書は docx に保存できない)");
                     }
                     // ページの色(w:background。root 直下)
                     b"background" => {
@@ -4198,7 +4312,11 @@ pub(super) fn parse_document_rels_num(
                     // **浮かぶ表**(`w:tblpPr`)。縦のずれ(`w:tblpY`。twip)を持つ。
                     // 用紙や余白に対する位置(`vertAnchor` が page / margin)はまだ
                     // 解かないので、ずれ 0 の浮かぶ表として扱う
+                    b"tblOverlap" if in_tblpr => if let Some(b) = stack.last_mut() {
+                        b.overlap_never = attr(&e, "val").as_deref() == Some("never");
+                    },
                     b"tblpPr" if in_tblpr => if let Some(b) = stack.last_mut() {
+                        b.float_pos = Some(float_pos_of(&e));
                         let text = !matches!(attr(&e, "vertAnchor").as_deref(), Some("page") | Some("margin"));
                         let y = attr(&e, "tblpY").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
                         b.float_y = Some(if text { twip_mm(y) } else { 0.0 });
@@ -4726,6 +4844,11 @@ pub(super) fn parse_document_rels_num(
                                 indent_mm: b.ind_twips.map(twip_mm).unwrap_or(0.0),
                                 float_y_mm: b.float_y,
                                 float_x: b.float_x,
+                                // `w:tblOverlap` counts only for a floating table (17.4.56)
+                                float_pos: b.float_pos.map(|mut f| {
+                                    f.no_overlap = b.overlap_never;
+                                    f
+                                }),
                             };
                             if stack.is_empty() {
                                 doc.blocks.push(Block::Table(tb));

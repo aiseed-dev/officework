@@ -440,6 +440,44 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
         e.push_attribute(("w:val", st.as_str()));
         w.write_event(Event::Empty(e)).unwrap();
     }
+    // **A floating table** (`w:tblpPr`, ECMA-376 17.4.57) and whether other
+    // floating tables may overlap it (`w:tblOverlap`, 17.4.56), next after the
+    // style in CT_TblPrBase. The attributes are written as the file stated
+    // them; 14 tables of 8 files lost them on saving, and with them the
+    // position of the table and the text that flows around it (2026-10-21).
+    // An omitted `w:tblOverlap` means "overlap", so only `never` is written
+    if let Some(fp) = &t.float_pos {
+        let mut e = BS::new("w:tblpPr");
+        for (name, v) in [
+            ("w:leftFromText", fp.left_from_text), ("w:rightFromText", fp.right_from_text),
+            ("w:topFromText", fp.top_from_text), ("w:bottomFromText", fp.bottom_from_text),
+        ] {
+            if let Some(v) = v {
+                e.push_attribute((name, v.to_string().as_str()));
+            }
+        }
+        for (name, v) in [("w:vertAnchor", &fp.vert_anchor), ("w:horzAnchor", &fp.horz_anchor),
+                          ("w:tblpXSpec", &fp.x_spec)] {
+            if let Some(v) = v {
+                e.push_attribute((name, v.as_str()));
+            }
+        }
+        if let Some(v) = fp.x {
+            e.push_attribute(("w:tblpX", v.to_string().as_str()));
+        }
+        if let Some(v) = &fp.y_spec {
+            e.push_attribute(("w:tblpYSpec", v.as_str()));
+        }
+        if let Some(v) = fp.y {
+            e.push_attribute(("w:tblpY", v.to_string().as_str()));
+        }
+        w.write_event(Event::Empty(e)).unwrap();
+        if fp.no_overlap {
+            let mut o = BS::new("w:tblOverlap");
+            o.push_attribute(("w:val", "never"));
+            w.write_event(Event::Empty(o)).unwrap();
+        }
+    }
     // **幅の割合**(`w:tblW w:type="pct"`)。docx は 1/50 % で書きます
     if let Some(pct) = t.width_pct {
         let mut e = BS::new("w:tblW");
@@ -527,7 +565,7 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
         w.write_event(Event::End(BytesEnd::new("w:tblCellMar"))).unwrap();
     }
     // **Which conditions of the table style apply** (`w:tblLook`, ECMA-376
-    // 17.4.56; `w:val` is the bitmask of Part 4 14.4.11). After
+    // 17.4.55; `w:val` is the bitmask of Part 4 14.4.11). After
     // `w:tblCellMar` in the order of CT_TblPrBase. It was never written, so a
     // saved table lost its header row, first column and banding settings, and
     // the rules and fills the style draws for them (2026-10-21: 6 of the 38
@@ -854,7 +892,27 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             // 入っていないのを見て気づきました)
             || SARA.with(|c| c.get())
             || !p.tab_stops.is_empty()
-            || p.style_id.is_some();
+            || p.style_id.is_some()
+            // The properties below are held by the model and were written
+            // only when something else made a `w:pPr` (2026-10-21, ECMA-376
+            // 17.3.1: keepNext .15, jc .13, widowControl .44, snapToGrid
+            // .32, spacing .33, ind .12, pBdr .24, numPr .19)
+            || p.keep_next
+            || p.widow_control.is_some()
+            || p.no_grid
+            || p.align_itta
+            || p.ind_itta
+            || p.left_twips != 0
+            || p.right_twips != 0
+            || p.first_line_chars.is_some()
+            || p.border.aru()
+            || p.auto_before.is_some()
+            || p.auto_after.is_some()
+            || p.before_itta
+            || p.after_itta
+            || p.auto_space_de.is_some()
+            || p.auto_space_dn.is_some()
+            || p.list_off;
         if has_ppr {
             w.write_event(Event::Start(BS::new("w:pPr"))).unwrap();
             // 段落のスタイル(pPr の先頭に置く — スキーマの並び)。
@@ -895,30 +953,27 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                     ParaStyle::Body => {}
                 }
             }
+            // Keep with the next paragraph (`w:keepNext`, ECMA-376 17.3.1.15). Read
+            // and held in the model, and never written: 314 places of 4 files
+            // lost it on saving (2026-10-21). The order of the children of
+            // `w:pPr` is that of CT_PPrBase (17.3.1.26): pStyle, keepNext,
+            // keepLines, pageBreakBefore, framePr, widowControl, numPr, pBdr,
+            // shd, tabs, autoSpaceDE, autoSpaceDN, snapToGrid, spacing, ind, jc,
+            // outlineLvl, then sectPr
+            if p.keep_next {
+                w.write_event(Event::Empty(BS::new("w:keepNext"))).unwrap();
+            }
             if p.page_break_before {
                 w.write_event(Event::Empty(BS::new("w:pageBreakBefore"))).unwrap();
             }
-            // 囲み枠(4辺とも同じ細線)
-            if p.boxed {
-                w.write_event(Event::Start(BS::new("w:pBdr"))).unwrap();
-                for side in ["top", "left", "bottom", "right"] {
-                    let tag = format!("w:{side}");
-                    let mut b = BS::new(tag.as_str());
-                    b.push_attribute(("w:val", "single"));
-                    b.push_attribute(("w:sz", "4"));
-                    b.push_attribute(("w:space", "4"));
-                    b.push_attribute(("w:color", "000000"));
-                    w.write_event(Event::Empty(b)).unwrap();
+            // `w:widowControl` (17.3.1.44): on is the default of Word, and a paragraph
+            // that says it either way is written back as it said
+            if let Some(v) = p.widow_control {
+                let mut e = BS::new("w:widowControl");
+                if !v {
+                    e.push_attribute(("w:val", "0"));
                 }
-                w.write_event(Event::End(BytesEnd::new("w:pBdr"))).unwrap();
-            }
-            // 背景色
-            if let Some(c) = &p.shade {
-                let mut sh = BS::new("w:shd");
-                sh.push_attribute(("w:val", "clear"));
-                sh.push_attribute(("w:color", "auto"));
-                sh.push_attribute(("w:fill", c.as_str()));
-                w.write_event(Event::Empty(sh)).unwrap();
+                w.write_event(Event::Empty(e)).unwrap();
             }
             if p.list != ListKind::None {
                 w.write_event(Event::Start(BS::new("w:numPr"))).unwrap();
@@ -926,7 +981,13 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 lv.push_attribute(("w:val", p.indent.min(8).to_string().as_str()));
                 w.write_event(Event::Empty(lv)).unwrap();
                 let mut id = BS::new("w:numId");
-                id.push_attribute(("w:val", if p.list == ListKind::Number { "2" } else { "1" }));
+                // The list the paragraph read, when the package keeps the
+                // numbering it was read from; else the two this writer makes
+                let nid = match p.list_id {
+                    Some(n) if ORIG_NUM.with(|c| c.get()) => n.to_string(),
+                    _ => (if p.list == ListKind::Number { "2" } else { "1" }).to_string(),
+                };
+                id.push_attribute(("w:val", nid.as_str()));
                 w.write_event(Event::Empty(id)).unwrap();
                 w.write_event(Event::End(BytesEnd::new("w:numPr"))).unwrap();
             } else if p.list_off {
@@ -938,6 +999,45 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 id.push_attribute(("w:val", "0"));
                 w.write_event(Event::Empty(id)).unwrap();
                 w.write_event(Event::End(BytesEnd::new("w:numPr"))).unwrap();
+            }
+            // Paragraph borders (`w:pBdr`, 17.3.1.24): the sides the model holds with
+            // its one width and one space. The colour and the line style are not
+            // held, so a side is `single` and `auto`. A paragraph that is only
+            // `boxed` (the screen's switch) gets the four sides
+            let sides = if p.border.aru() {
+                Some(p.border)
+            } else if p.boxed {
+                Some(kumihan::ParaBorder { space_pt: 4.0, w_pt: 0.5, ..kumihan::ParaBorder::kakomi() })
+            } else {
+                None
+            };
+            if let Some(bd) = sides {
+                w.write_event(Event::Start(BS::new("w:pBdr"))).unwrap();
+                // CT_PBdr: top, left, bottom, right, between
+                for (side, on) in [("top", bd.top), ("left", bd.left), ("bottom", bd.bottom),
+                                   ("right", bd.right), ("between", bd.between)] {
+                    if !on {
+                        continue;
+                    }
+                    let tag = format!("w:{side}");
+                    let mut b = BS::new(tag.as_str());
+                    b.push_attribute(("w:val", "single"));
+                    if bd.w_pt > 0.0 {
+                        b.push_attribute(("w:sz", ((bd.w_pt * 8.0).round() as i64).max(2).to_string().as_str()));
+                    }
+                    b.push_attribute(("w:space", (bd.space_pt.round() as i64).max(0).to_string().as_str()));
+                    b.push_attribute(("w:color", if p.border.aru() { "auto" } else { "000000" }));
+                    w.write_event(Event::Empty(b)).unwrap();
+                }
+                w.write_event(Event::End(BytesEnd::new("w:pBdr"))).unwrap();
+            }
+            // Background colour (`w:shd`, 17.3.1.31)
+            if let Some(c) = &p.shade {
+                let mut sh = BS::new("w:shd");
+                sh.push_attribute(("w:val", "clear"));
+                sh.push_attribute(("w:color", "auto"));
+                sh.push_attribute(("w:fill", c.as_str()));
+                w.write_event(Event::Empty(sh)).unwrap();
             }
             // **The paragraph's own tab stops** (`w:tabs`, ECMA-376 17.3.1.38),
             // after `w:shd` and before `w:spacing` and `w:ind` in the order of
@@ -981,23 +1081,11 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                     w.write_event(Event::Empty(e)).unwrap();
                 }
             }
-            if p.indent > 0 || p.left_twips > 0 || p.first_line_twips != 0 {
-                let mut ind = BS::new("w:ind");
-                // **読んだ twip をそのまま返します**(2026-08-30)。段数へ
-                // 丸めてから書き戻すと、開いて保存しただけで字下げが
-                // 動きます(1文字が2文字になる)
-                if p.left_twips > 0 {
-                    ind.push_attribute(("w:left", p.left_twips.to_string().as_str()));
-                } else if p.indent > 0 {
-                    ind.push_attribute(("w:left", (p.indent as u32 * 420).to_string().as_str()));
-                }
-                // 1行目の字下げ(twip のまま往復)。負はぶら下げ
-                if p.first_line_twips > 0 {
-                    ind.push_attribute(("w:firstLine", p.first_line_twips.to_string().as_str()));
-                } else if p.first_line_twips < 0 {
-                    ind.push_attribute(("w:hanging", (-p.first_line_twips).to_string().as_str()));
-                }
-                w.write_event(Event::Empty(ind)).unwrap();
+            // Do not snap to the document grid (`w:snapToGrid` 0, 17.3.1.32)
+            if p.no_grid {
+                let mut e = BS::new("w:snapToGrid");
+                e.push_attribute(("w:val", "0"));
+                w.write_event(Event::Empty(e)).unwrap();
             }
             // 行間と**段落の前後の空き**。前は w:line だけ書いていたので、
             // Word の文書を開いて保存すると before / after が黙って消えていた
@@ -1026,14 +1114,24 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 (lh * 72.0 * 20.0 / 25.4).round() as u32
             });
             if has_line_spacing || before > 0 || after > 0 || gyou_tw.is_some()
-                || p.line_pt.is_some()
+                || p.line_pt.is_some() || p.before_itta || p.after_itta
+                || p.auto_before.is_some() || p.auto_after.is_some()
             {
                 let mut sp = BS::new("w:spacing");
-                if before > 0 {
+                // A `w:before` or `w:after` of 0 the paragraph stated takes away the
+                // style's space, so it is written too
+                if before > 0 || p.before_itta {
                     sp.push_attribute(("w:before", before.to_string().as_str()));
                 }
-                if after > 0 {
+                if after > 0 || p.after_itta {
                     sp.push_attribute(("w:after", after.to_string().as_str()));
+                }
+                // Word's "automatic" space (17.3.1.33 beforeAutospacing and
+                // afterAutospacing), in the three states the model holds
+                for (name, v) in [("w:beforeAutospacing", p.auto_before), ("w:afterAutospacing", p.auto_after)] {
+                    if let Some(v) = v {
+                        sp.push_attribute((name, if v { "1" } else { "0" }));
+                    }
                 }
                 if let Some((pt, chodo)) = p.line_pt {
                     sp.push_attribute(("w:line", ((pt * 20.0).round() as i64).to_string().as_str()));
@@ -1050,6 +1148,43 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                     sp.push_attribute(("w:lineRule", "auto"));
                 }
                 w.write_event(Event::Empty(sp)).unwrap();
+            }
+            if p.indent > 0 || p.left_twips != 0 || p.right_twips != 0 || p.first_line_twips != 0
+                || p.first_line_chars.is_some() || p.ind_itta
+            {
+                let mut ind = BS::new("w:ind");
+                // The twips as they were read (2026-08-30). Rounded to steps
+                // first, saving alone would move the indent (one character
+                // becoming two)
+                if p.left_twips != 0 {
+                    ind.push_attribute(("w:left", p.left_twips.to_string().as_str()));
+                } else if p.indent > 0 {
+                    ind.push_attribute(("w:left", (p.indent as u32 * 420).to_string().as_str()));
+                }
+                // The right indent (`w:right`, 17.3.1.12)
+                if p.right_twips != 0 {
+                    ind.push_attribute(("w:right", p.right_twips.to_string().as_str()));
+                }
+                // The first line, in characters when the file said so (100 = one
+                // character): the twips were worked out from the characters, and
+                // writing both would make a reader take the twips and lose them.
+                // Else in twips, a negative one is a hanging indent
+                if let Some(c) = p.first_line_chars {
+                    let (name, v) = if c >= 0.0 { ("w:firstLineChars", c) } else { ("w:hangingChars", -c) };
+                    ind.push_attribute((name, (v.round() as i64).to_string().as_str()));
+                } else if p.first_line_twips > 0 {
+                    ind.push_attribute(("w:firstLine", p.first_line_twips.to_string().as_str()));
+                } else if p.first_line_twips < 0 {
+                    ind.push_attribute(("w:hanging", (-p.first_line_twips).to_string().as_str()));
+                }
+                // The paragraph said `w:ind` and every value is 0: say so, or the
+                // style's indent comes back (the model drops the style's whole
+                // indent for a paragraph that states one)
+                if ind.attributes().next().is_none() {
+                    ind.push_attribute(("w:left", "0"));
+                    ind.push_attribute(("w:firstLine", "0"));
+                }
+                w.write_event(Event::Empty(ind)).unwrap();
             }
             if p.align != Align::Left || p.align_itta {
                 let mut jc = BS::new("w:jc");
@@ -1549,6 +1684,14 @@ thread_local! {
     /// 開いた元がある文書では触りません — 原本を壊さないためです
     /// (2026-08-29。下の `GYOU` の説明を見てください)。
     static SARA: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+thread_local! {
+    /// **The original package has its own `word/numbering.xml`.** Then a
+    /// paragraph names the list it read (`Paragraph::list_id`); otherwise the
+    /// two definitions this writer makes are all there are (1: bullets,
+    /// 2: numbers), and a number from another file would name nothing.
+    static ORIG_NUM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub(super) fn write_document_full(doc: &Document) -> (String, Vec<std::sync::Arc<Vec<u8>>>, Vec<Comment>) {
@@ -2117,6 +2260,11 @@ fn styles_new_xml(doc: &Document, existing: &str) -> String {
     out
 }
 
+/// Why a document with tracked changes is not saved as a docx. The model
+/// has nowhere to keep the changes (ECMA-376 17.13.5), and saving would
+/// accept them all without the user knowing (2026-10-21).
+pub const TRACKED_CHANGES_REFUSED: &str = "この文書には変更履歴があります。officework は変更履歴を表示できないので、docx に保存しません。先に Word で変更履歴を承諾するか元に戻してから、開き直してください。";
+
 pub fn write_with<R: Read + Seek, W: Write + Seek>(
     doc: &Document,
     original: Option<R>,
@@ -2138,6 +2286,12 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
     theme: Option<&kumihan::theme::Theme>,
     dst: W,
 ) -> Result<(), String> {
+    // A document read with tracked changes is not saved: nothing is written
+    // to `dst`. The callers that open the file first check
+    // `Document::tracked_changes` themselves, so the file is not touched.
+    if doc.tracked_changes {
+        return Err(TRACKED_CHANGES_REFUSED.to_string());
+    }
     // **The header and footer as the original holds them**, to tell whether
     // this document changed them. Filling a template changes the body only,
     // and writing an unchanged header again from the model loses what the
@@ -2167,8 +2321,20 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
     // 出るので、知っている側へ移しました
     // 開いた元があるかを、段落を書く所へ伝えます(行の高さの決めに使います)
     SARA.with(|c| c.set(original.is_none()));
+    // Whether the original package keeps its numbering: only then do the
+    // paragraphs name the lists they read
+    let orig_num = original.as_mut().is_some_and(|r| {
+        let has = r.seek(std::io::SeekFrom::Start(0)).is_ok()
+            && zip::ZipArchive::new(&mut *r).is_ok_and(|z| {
+                z.file_names().any(|n| n.starts_with("word/numbering") && n.ends_with(".xml"))
+            });
+        let _ = r.seek(std::io::SeekFrom::Start(0));
+        has
+    });
+    ORIG_NUM.with(|c| c.set(orig_num));
     let (body, new_media, cmts_out) = write_document_full(doc);
     SARA.with(|c| c.set(false));
+    ORIG_NUM.with(|c| c.set(false));
     // 今回こちらが作り直す部品の名前(これ以外の joimg は既存画像として持ち越す)
     let regen_media: Vec<String> = new_media.iter().enumerate()
         .map(|(i, m)| {

@@ -921,6 +921,28 @@ pub enum FloatX {
     At(f32),
 }
 
+/// **The position of a floating table** as the file states it: the attributes
+/// of `w:tblpPr` (ECMA-376 17.4.57) and `w:tblOverlap` (17.4.56). Lengths are
+/// in twips; the anchors and alignments are the values of the schema
+/// (ST_VAnchor and ST_HAnchor: `text`, `margin`, `page`; ST_XAlign: `left`,
+/// `center`, `right`, `inside`, `outside`; ST_YAlign: `inline`, `top`,
+/// `center`, `bottom`, `inside`, `outside`), and `None` is "not stated".
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FloatPos {
+    pub left_from_text: Option<i32>,
+    pub right_from_text: Option<i32>,
+    pub top_from_text: Option<i32>,
+    pub bottom_from_text: Option<i32>,
+    pub vert_anchor: Option<String>,
+    pub horz_anchor: Option<String>,
+    pub x_spec: Option<String>,
+    pub x: Option<i32>,
+    pub y_spec: Option<String>,
+    pub y: Option<i32>,
+    /// `w:tblOverlap w:val="never"`: other floating tables may not overlap it
+    pub no_overlap: bool,
+}
+
 /// 縦のセル結合(docx の w:vMerge)。
 /// **日本の様式は結合で見出しを作る**ので、読めないと枠がずれて出る。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -1314,6 +1336,11 @@ pub struct Table {
     pub float_y_mm: Option<f32>,
     /// 浮かぶ表の横の置き方(docx の `w:tblpXSpec` / `w:tblpX`)。`None` は左
     pub float_x: Option<FloatX>,
+    /// **The attributes of `w:tblpPr` as the file stated them**, and
+    /// `w:tblOverlap` (ECMA-376 17.4.57 and 17.4.56). `Some` for a floating
+    /// table. `float_y_mm` and `float_x` are what the layout makes of them;
+    /// this is what is written back (2026-10-21)
+    pub float_pos: Option<FloatPos>,
     /// 表の置き方(docx の tblPr の `w:jc`)。None は指定なし(左)。
     /// 使うのは Left / Center / Right だけ(表の置き方に両端揃えは無い)
     pub align: Option<Align>,
@@ -1732,6 +1759,15 @@ pub struct Document {
     /// 縦書き(docx の sectPr の textDirection=tbRl)。
     /// 組みは fold_vertical が行を右からの列へ写す(K4)
     pub vertical: bool,
+    /// **The file this document was read from has tracked changes**
+    /// (ECMA-376 17.13.5: `w:ins`, `w:del`, `w:moveFrom`, `w:moveTo`, the
+    /// `*PrChange` elements, the cell and numbering marks and the custom XML
+    /// markers). The reader sets it from every part of the package, not only
+    /// the body. The document shows the text as if the changes were accepted
+    /// and has nowhere to keep them, so saving it as a docx is refused
+    /// (`ooxml::write_with_theme`, and the callers that save before they
+    /// get there). 2026-10-21
+    pub tracked_changes: bool,
 }
 
 /// スタイルの名乗り(styles.xml の w:style の id・名前・種類)と、その見た目。

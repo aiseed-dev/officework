@@ -133,7 +133,10 @@ FEATURES = ["w:drawing", "mc:AlternateContent", "wps:wsp", "wpg:wgp", "w:pict", 
             "w:hyperlink", "w:smartTag", "w:customXml", "m:oMath", "w:pStyle", "w:rStyle", "w:numPr", "w:tab",
             "w:br", "w:sym", "w:lastRenderedPageBreak", "w:cnfStyle", "w:tblLook", "w:tblDescription",
             "w:tblCaption", "w:ruby", "w:fitText", "w:eastAsianLayout", "w:textDirection", "w:cols",
-            "w:docGrid", "w:titlePg", "w:object", "w:control", "w:framePr"]
+            "w:docGrid", "w:titlePg", "w:object", "w:control", "w:framePr",
+            # paragraph and table properties the model holds (2026-10-21)
+            "w:keepNext", "w:widowControl", "w:snapToGrid", "w:pBdr", "w:tblpPr", "w:tblOverlap",
+            "w:autoSpaceDE", "w:autoSpaceDN", "w:pageBreakBefore"]
 KINDS = ("word/document.xml", "header", "footer", "footnotes", "endnotes", "comments")
 
 
@@ -161,6 +164,67 @@ def feature_summary(out, report):
             g["before"] += ca[f]
             g["after"] += cb[f]
     return {f: g for f, g in agg.items() if g["before"] or g["after"]}
+
+
+# What the saved file may not have fewer of, by the name used in the design document
+# (docs/sekkei/flet-client.ja.adoc, "部品の docx の保存の確認"). A file counts for a name
+# when the saved file has fewer of any of its elements than the original
+LOSS_TAGS = {
+    "content control": ["w:sdt", "w:dataBinding", "w:lock", "w:showingPlcHdr", "w:placeholder"],
+    "floating table": ["w:tblpPr", "w:tblOverlap"],
+    "bookmark": ["w:bookmarkStart"], "gridAfter": ["w:gridAfter"], "cantSplit": ["w:cantSplit"],
+    "hideMark": ["w:hideMark"], "jp typography flags": ["w:kinsoku", "w:wordWrap", "w:overflowPunct"],
+    "field dropped": ["w:fldChar", "w:instrText"], "hyperlink": ["w:hyperlink"],
+    "keepNext": ["w:keepNext"], "textDirection": ["w:textDirection"], "rtl": ["w:bidi", "w:rtl"],
+    "fitText": ["w:fitText", "w:eastAsianLayout"], "tracked change": ["w:ins", "w:del", "w:rPrChange"],
+    # paragraph properties the model holds (2026-10-21)
+    "widowControl": ["w:widowControl"], "snapToGrid": ["w:snapToGrid"], "autoSpace": ["w:autoSpaceDE", "w:autoSpaceDN"],
+}
+
+
+def loss_union(out, report):
+    """{name: set of dirs} for LOSS_TAGS, over the files that were saved (a refused file is not saved)"""
+    cat = collections.defaultdict(set)
+    for x in report:
+        if "error" in x or x.get("refused"):
+            continue
+        d = os.path.join(out, x["dir"])
+        za, zb = read_zip(os.path.join(d, "orig.docx")), read_zip(os.path.join(d, "saved.docx"))
+        ca, cb = collections.Counter(), collections.Counter()
+        for src, c in ((za, ca), (zb, cb)):
+            for n in src:
+                if n.startswith("word/") and n.endswith(".xml") and any(k in n for k in KINDS) and "/_rels" not in n:
+                    c.update(count(src[n])[0])
+        for name, tags in LOSS_TAGS.items():
+            if any(cb[t] < ca[t] for t in tags):
+                cat[name].add(x["dir"])
+        pa, pb = prop_counts(os.path.join(d, "orig.docx")), prop_counts(os.path.join(d, "saved.docx"))
+        for name, keys in {"spacing before/after": ["pPr/spacing@before", "pPr/spacing@after"],
+                           "indent": ["pPr/ind@right"], "alignment": ["pPr/jc"]}.items():
+            if any(pb[k] < pa[k] for k in keys):
+                cat[name].add(x["dir"])
+    return cat
+
+
+def files_with_loss(out, report):
+    """Directories where some feature tag or property element has fewer in the saved file"""
+    bad = set()
+    for x in report:
+        if "error" in x or x.get("refused"):
+            continue
+        d = os.path.join(out, x["dir"])
+        a, b = prop_counts(os.path.join(d, "orig.docx")), prop_counts(os.path.join(d, "saved.docx"))
+        if any(b[k] < a[k] for k in a):
+            bad.add(x["dir"])
+        za, zb = read_zip(os.path.join(d, "orig.docx")), read_zip(os.path.join(d, "saved.docx"))
+        ca, cb = collections.Counter(), collections.Counter()
+        for src, c in ((za, ca), (zb, cb)):
+            for n in src:
+                if n.startswith("word/") and n.endswith(".xml") and any(k in n for k in KINDS) and "/_rels" not in n:
+                    c.update(count(src[n])[0])
+        if any(cb[f] < ca[f] for f in FEATURES):
+            bad.add(x["dir"])
+    return bad
 
 
 def pen_losses(out, report):
@@ -243,6 +307,70 @@ def pen_losses(out, report):
                     if w and v != w and not (v[0] in ("nil", "none") and w[0] == "nil"):
                         note("cell border side changed", d)
     return {k: [len(v[0]), v[1]] for k, v in res.items()}
+
+
+REVISIONS = {"ins", "del", "moveFrom", "moveTo", "moveFromRangeStart", "moveFromRangeEnd", "moveToRangeStart",
+             "moveToRangeEnd", "cellIns", "cellDel", "cellMerge", "customXmlInsRangeStart", "customXmlInsRangeEnd",
+             "customXmlDelRangeStart", "customXmlDelRangeEnd", "customXmlMoveFromRangeStart",
+             "customXmlMoveFromRangeEnd", "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd", "pPrChange",
+             "rPrChange", "sectPrChange", "tblGridChange", "tblPrChange", "tblPrExChange", "tcPrChange",
+             "trPrChange", "numberingChange"}
+
+
+def has_tracked_changes(path):
+    """Whether any word/*.xml part holds an element of ECMA-376 17.13.5 (tracked changes)"""
+    z = read_zip(path)
+    for n, v in z.items():
+        if n.startswith("word/") and n.endswith(".xml"):
+            try:
+                for e in ET.fromstring(v).iter():
+                    if e.tag.startswith(W) and e.tag[len(W):] in REVISIONS:
+                        return True
+            except ET.ParseError:
+                pass
+    return False
+
+
+# Property elements under these parents, and which attributes they carry
+PROP_PARENTS = {"pPr", "tblPr", "trPr", "tcPr", "sectPr", "tblPrEx"}
+
+
+def prop_counts(path):
+    c = collections.Counter()
+    z = read_zip(path)
+    for n, v in z.items():
+        if n.startswith("word/") and n.endswith(".xml") and any(k in n for k in KINDS):
+            try:
+                root = ET.fromstring(v)
+            except ET.ParseError:
+                continue
+            for par in root.iter():
+                if par.tag.startswith(W) and par.tag[len(W):] in PROP_PARENTS:
+                    p = par.tag[len(W):]
+                    for ch in par:
+                        t = ch.tag.split("}")[-1]
+                        c[f"{p}/{t}"] += 1
+                        for a in ch.attrib:
+                            c[f"{p}/{t}@{a.split('}')[-1]}"] += 1
+    return c
+
+
+def prop_losses(out, report, top=40):
+    """Every property element (and attribute) under pPr, tblPr, trPr, tcPr, sectPr that the saved file
+    has fewer of than the original: {name: [before, after, files with a loss]}"""
+    tot = collections.defaultdict(lambda: [0, 0, 0])
+    for x in report:
+        if "error" in x or x.get("refused"):
+            continue
+        d = os.path.join(out, x["dir"])
+        a, b = prop_counts(os.path.join(d, "orig.docx")), prop_counts(os.path.join(d, "saved.docx"))
+        for k in set(a) | set(b):
+            t = tot[k]
+            t[0] += a[k]
+            t[1] += b[k]
+            t[2] += b[k] < a[k]
+    lost = {k: v for k, v in tot.items() if v[2]}
+    return dict(sorted(lost.items(), key=lambda kv: kv[1][1] - kv[1][0])[:top])
 
 
 def integrity(path):
@@ -335,6 +463,10 @@ def main():
         except Exception as e:  # a broken zip
             r = {"error": repr(e)}
         r.update(dir=d, src=src, status=status)
+        # A document with tracked changes is refused: the test records the error and the
+        # saved file stays the copy of the original
+        r["tracked"] = has_tracked_changes(os.path.join(dd, "orig.docx"))
+        r["refused"] = "save: Err" in status and ("変更履歴" in status or "tracked changes" in status)
         if "error" not in r:
             r["integrity_before"] = integrity(os.path.join(dd, "orig.docx"))
             r["integrity_after"] = integrity(os.path.join(dd, "saved.docx"))
@@ -346,6 +478,12 @@ def main():
         report.append(r)
     if args.json:
         json.dump(report, open(args.json, "w"), ensure_ascii=False, indent=1)
+    print("with tracked changes:", sum(x["tracked"] for x in report), " refused (not saved):",
+          sum(x["refused"] for x in report), " tracked but saved:",
+          sum(x["tracked"] and not x["refused"] for x in report))
+    # The refused files are left out of the comparison below (their saved file is the original)
+    report_all = report
+    report = [x for x in report if not x["refused"]]
     ok = [x for x in report if "text_ok" in x]
     print("opened and saved:", sum("save: Ok" in x["status"] for x in report))
     print("text equal to the original plus the typed character:", sum(x["text_ok"] for x in ok))
@@ -358,7 +496,15 @@ def main():
         print(f"{f:26} files {g['files']:3}  lost in {g['lost']:3}  gained in {g['gained']:3}  total {g['before']} -> {g['after']}  worst {g['worst']}")
     for k, (files, n) in sorted(pen_losses(out, report).items()):
         print(f"{k:34} files {files:3}  count {n}")
-    print(len(report), "files")
+    lost = prop_losses(out, report)
+    for k, (a, b, files) in lost.items():
+        print(f"prop {k:40} {a:7} -> {b:7}  lost in {files} files")
+    cat = loss_union(out, report)
+    for name, dirs in sorted(cat.items(), key=lambda kv: -len(kv[1])):
+        print(f"lost: {name:22} in {len(dirs)} files")
+    pen = pen_losses(out, report)
+    print("files with at least one of the lost items above:", len(set().union(*cat.values())) if cat else 0)
+    print(len(report), "files compared,", len(report_all), "files in all")
 
 
 if __name__ == "__main__":

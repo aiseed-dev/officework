@@ -43,6 +43,9 @@ pub(crate) struct Part {
     changed_at: Option<std::time::Instant>,
     /// A hash of the document as the program last heard of it
     hash: u64,
+    /// What to tell the user over the pages: the view has no status bar. Set
+    /// when a save is refused; a click on it takes it away
+    pub(crate) notice: Option<SharedString>,
 }
 
 fn hash_of(text: &str) -> u64 {
@@ -61,7 +64,7 @@ impl Writer {
         self.code_open = false;
         // The rulers are an application's chrome
         self.ruler = false;
-        self.part = Some(Part { read_only: false, pages: true, gen_seen: 0, changed_at: None, hash: 0 });
+        self.part = Some(Part { read_only: false, pages: true, gen_seen: 0, changed_at: None, hash: 0, notice: None });
         self.part_rebase();
     }
 
@@ -135,6 +138,12 @@ impl Writer {
             .map(|p| p.to_path_buf())
             .or_else(|| self.path.clone())
             .ok_or_else(|| "保存先がありません(path を渡してください)".to_string())?;
+        // Refused whether or not the document was changed: the control's
+        // `save()` must not say it saved when it wrote nothing
+        if self.refuses_tracked_changes(&p) {
+            self.refuse_tracked_changes();
+            return Err(self.status.to_string());
+        }
         self.save_to(p.clone());
         if self.dirty {
             return Err(self.status.to_string());
@@ -387,5 +396,101 @@ mod tests {
             assert!(this.part_open(None).is_ok());
             assert_eq!(this.part_get_adoc().trim(), "");
         });
+    }
+
+    /// A copy of sample/報告書.docx with a tracked insertion (`w:ins`,
+    /// ECMA-376 17.13.5.18) in its first paragraph
+    fn docx_with_a_tracked_change(dst: &std::path::Path) {
+        use std::io::{Read, Write};
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sample/報告書.docx");
+        let mut zin = zip::ZipArchive::new(std::fs::File::open(src).unwrap()).unwrap();
+        let mut zout = zip::ZipWriter::new(std::fs::File::create(dst).unwrap());
+        let o: zip::write::FileOptions<'_, ()> = Default::default();
+        for i in 0..zin.len() {
+            let mut f = zin.by_index(i).unwrap();
+            let name = f.name().to_string();
+            let mut b = Vec::new();
+            f.read_to_end(&mut b).unwrap();
+            if name == "word/document.xml" {
+                let x = String::from_utf8(b).unwrap();
+                let at = x.find("</w:p>").unwrap();
+                let x = format!(
+                    "{}<w:ins w:id=\"9001\" w:author=\"t\" w:date=\"2026-10-21T00:00:00Z\"><w:r><w:t>追加</w:t></w:r></w:ins>{}",
+                    &x[..at], &x[at..]
+                );
+                b = x.into_bytes();
+            }
+            zout.start_file(name, o).unwrap();
+            zout.write_all(&b).unwrap();
+        }
+        zout.finish().unwrap();
+    }
+
+    /// A docx with tracked changes is shown but not saved: `save()` of the
+    /// control returns the reason, whether or not the document was changed,
+    /// the file and its history are not touched, and the notice is drawn over
+    /// the pages (the part has no status bar). A save to an .adoc still works.
+    #[gpui::test]
+    fn a_part_does_not_save_a_docx_with_tracked_changes(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("ow-part-track-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("t.docx");
+        docx_with_a_tracked_change(&src);
+        let before = std::fs::read(&src).unwrap();
+        let w = part(cx);
+        w.update(cx, |this, _| {
+            this.part_options(&PartOptions { read_only: false, pages: true });
+            this.part_open(Some(&src)).unwrap();
+            assert!(this.doc.tracked_changes, "the changes were not noticed");
+            // Shown as accepted: the inserted text is in the body
+            assert!(this.doc.body_text().contains("追加"));
+            // Not edited yet: the save is refused all the same, with the reason
+            let reason = this.part_save(None).unwrap_err();
+            assert_eq!(reason, ui::t!("tracked_changes_not_saved"));
+            assert!(this.part.as_ref().unwrap().notice.is_some(), "no notice over the pages");
+            // Edited: the same
+            ui::handler::replace(this, None, "字");
+            assert!(this.dirty);
+            assert_eq!(this.part_save(None).unwrap_err(), ui::t!("tracked_changes_not_saved"));
+            assert!(this.dirty, "the document was taken for saved");
+            // Ctrl+S goes the same way (save_to) and says it in the status
+            this.status = "".into();
+            this.save_to(src.clone());
+            assert_eq!(this.status.to_string(), ui::t!("tracked_changes_not_saved"));
+            // To another docx: refused too
+            assert!(this.part_save(Some(&dir.join("other.docx"))).is_err());
+            assert!(!dir.join("other.docx").exists());
+            // The text forms are not docx writes
+            assert!(this.part_save(Some(&dir.join("t.adoc"))).is_ok());
+            assert!(dir.join("t.adoc").exists());
+        });
+        assert_eq!(std::fs::read(&src).unwrap(), before, "the docx was written");
+        assert!(!dir.join(".jo-history").exists(), "a version was kept for a save that did not happen");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The application's save (Ctrl+S, Save As) refuses in the same way, and the
+    /// notice goes to the status bar
+    #[gpui::test]
+    fn the_application_does_not_save_a_docx_with_tracked_changes(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("ow-app-track-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("t.docx");
+        docx_with_a_tracked_change(&src);
+        let before = std::fs::read(&src).unwrap();
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _| {
+            this.open(src.clone());
+            assert!(this.doc.tracked_changes);
+            ui::handler::replace(this, None, "字");
+            this.save_to(src.clone());
+            assert_eq!(this.status.to_string(), ui::t!("tracked_changes_not_saved"));
+            assert!(this.dirty);
+            this.save_to(dir.join("copy.docx"));
+            assert!(!dir.join("copy.docx").exists());
+        });
+        assert_eq!(std::fs::read(&src).unwrap(), before, "the docx was written");
+        assert!(!dir.join(".jo-history").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

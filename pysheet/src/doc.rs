@@ -517,6 +517,11 @@ impl PyDoc {
             return ops::pdf::doc(&g.doc, None, std::path::Path::new(path))
                 .map_err(|e| PyIOError::new_err(format!("{path}: PDF にできない: {e}")));
         }
+        // A document read with tracked changes is not written as a docx: the
+        // model cannot keep the changes. The file is not touched (2026-10-21)
+        if g.doc.tracked_changes {
+            return Err(PyIOError::new_err(format!("{path}: {}", ooxml::TRACKED_CHANGES_REFUSED)));
+        }
         // **図形はそのページの段落へ結び付けてから書きます。** docx は
         // 「何ページ目か」を持てないので、組み上がりを見ないと置き場が
         // 決まりません(2026-08-29)

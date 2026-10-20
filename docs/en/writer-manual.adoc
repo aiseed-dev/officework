@@ -274,7 +274,7 @@ Tools that work on a document in a shared folder:
 
 * *Collaboration mode*: checks who holds the lock (`.~lock.document.docx#`), by name; if the previous holder has left, takes over editing rights. While someone else holds it, overwrite-save is blocked (first come, first served; later arrivals read — an honest arrangement)
 * *Comments*: add/remove/toggle per paragraph (docx comments.xml; Word shows them as balloons)
-* *Track changes*: start/stop recording. While recording, changed paragraphs get an orange bar in the margin. *On save* they become real Word tracked changes (insertions/deletions with author). Saving finalizes the recording (the app tells you so)
+* *Track changes*: start/stop recording. While recording, changed paragraphs get an orange bar in the margin. *On save* they become real Word tracked changes (insertions/deletions with author). Saving finalizes the recording (the app tells you so). A docx that already has tracked changes (including one saved from here) opens as if they were accepted and is *not saved as a docx*: officework cannot show them, so accept or reject them in Word first
 * *Chat*: appends named messages to a file next to the document (`document.docx.chat.txt`). Not live — messages passed through files
 * *Version history*: every overwrite-save keeps a copy under `.jo-history/ `(9 generations). Selecting one opens it as an *untitled copy* — to restore, save it yourself under the same name (nothing is written back silently)
 
@@ -446,6 +446,7 @@ A `:template:` that names no `.docx` or `.xlsx` is the template of the look, as 
 A `.docx` opens with its pages shown as they print, to be looked at: you can scroll, zoom, find, copy and write its PDF.
 Nothing changes the file — typing, the buttons that edit, and saving are refused, and no caret is shown.
 To edit docx files on their pages as before, write `docx_edit = "1"` in `~/.config/officework/settings.toml`.
+A docx that has tracked changes is refused even then: saving stops with the reason (see *Track changes* below), and the file is not touched.
 
 A `.xlsx` opens the same way, as the pages it prints, across the whole window. The PDF button writes the same pages.
 To edit xlsx files on the spreadsheet screen as before, write `xlsx_edit = "1"` in `~/.config/officework/settings.toml`.

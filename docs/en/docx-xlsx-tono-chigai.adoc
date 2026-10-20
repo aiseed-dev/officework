@@ -292,7 +292,9 @@ you open anything.
 Saving writes back from there, so *you do not get a byte-identical file
 back*.
 
-Tracked changes are accepted, and bookmarks and footnote marks that sit
+A docx that has tracked changes opens as if they were accepted, but it is
+not saved as a docx: officework cannot show or keep the changes, so accept
+or reject them in Word first. Bookmarks and footnote marks that sit
 outside a paragraph are lost. What could not be read is listed under the
 right-click item
 link:../ja/commands/右クリック/この版で読み飛ばしたもの.adoc[この版で読み飛ばしたもの].

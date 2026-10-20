@@ -2248,4 +2248,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "Eine ods kann nicht mit Kennwort gespeichert werden. Bitte als xlsx speichern"),
     ("ods_not_written_listed", " (was die ods nicht aufnehmen konnte, steht unten)"),
     ("excel_tables", "Tabellen"),
+    ("tracked_changes_not_saved", "Nicht gespeichert. Dieses Dokument enthält Änderungsnachverfolgung, und officework kann sie nicht anzeigen. Nehmen Sie die Änderungen zuerst in Word an oder lehnen Sie sie ab, und öffnen Sie die Datei dann erneut."),
 ];

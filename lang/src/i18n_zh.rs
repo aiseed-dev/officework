@@ -2248,4 +2248,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "ods 不能加密码保存。请另存为 xlsx"),
     ("ods_not_written_listed", "(ods 无法容纳的内容列在下方)"),
     ("excel_tables", "表格"),
+    ("tracked_changes_not_saved", "未保存。此文档含有修订，officework 无法显示修订。请先在 Word 中接受或拒绝修订，然后重新打开文件。"),
 ];

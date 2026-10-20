@@ -2248,4 +2248,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "ods parolayla kaydedilemez. xlsx olarak kaydedin"),
     ("ods_not_written_listed", " (ods’nin tutamadıkları aşağıda listelendi)"),
     ("excel_tables", "Tablolar"),
+    ("tracked_changes_not_saved", "Kaydedilmedi. Bu belgede izlenen değişiklikler var ve officework bunları gösteremez. Önce değişiklikleri Word'de kabul edin veya reddedin, sonra dosyayı yeniden açın."),
 ];

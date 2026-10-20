@@ -655,6 +655,8 @@ t.frame(sql, limit=200)                   # 同じ答えを polars の DataFrame
 
 === python-docx の書き方(officework.doc)
 
+変更履歴のある docx は、読めます。本文は変更履歴を承諾した姿です。ただし docx への `save` は `OSError` で断り、何も書きません。officework は変更履歴を表示できず、持つこともできないためです。先に Word で変更履歴を承諾するか元に戻してください。
+
 [source,python]
 ----
 from officework import doc

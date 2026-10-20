@@ -1975,6 +1975,22 @@ impl Render for Writer {
                     .children(fm_panel)
                     .children(lk_panel)
                     .children(proof_panel)
+                    // What a part has to say over its pages (it has no status
+                    // bar): a refused save. A click takes it away
+                    .children(self.part.as_ref().and_then(|p| p.notice.clone()).map(|m| {
+                        div().absolute().top(px(us * 8.0)).left(px(us * 8.0)).right(px(us * 8.0))
+                            .p_2().rounded_md().bg(rgb(0xFFF4CE)).border_1()
+                            .border_color(rgb(0xC9A227)).shadow_md()
+                            .text_size(px(us * 12.0)).text_color(rgb(0x1B1B1B))
+                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(p) = this.part.as_mut() {
+                                    p.notice = None;
+                                }
+                                cx.notify();
+                            }))
+                            .child(m)
+                    }))
                     // 終了確認のパネル(窓の中の中央。rfd はスクリーン中央に出て遠い)
                     .children(self.quit_ask.then(|| {
                         let btn = |id: &'static str, label: String, primary: bool| {

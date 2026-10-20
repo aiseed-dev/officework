@@ -311,3 +311,47 @@ with tempfile.TemporaryDirectory() as t:
     f3 = [f["name"] for pg in b3.draw_list()["pages"] for f in pg["fields"]]
     check("経歴.3.内容" in f3, f"別紙の欄が無い: {f3}")
 print("fill_form: ok")
+
+# --- 変更履歴のある docx は保存を断る(2026-10-21)---------------------------
+# 変更履歴(ECMA-376 17.13.5)は模型に持てないので、docx への保存は理由を言って断る。
+# 読んで見せるのは今までどおり(挿入は本文、削除は見せない)。ファイルには触らない
+if os.path.exists(SAMPLE):
+    with tempfile.TemporaryDirectory() as t:
+        tracked = os.path.join(t, "tracked.docx")
+        with zipfile.ZipFile(SAMPLE) as zin, zipfile.ZipFile(tracked, "w") as zout:
+            for item in zin.infolist():
+                data = zin.read(item.filename)
+                if item.filename == "word/document.xml":
+                    x = data.decode("utf-8")
+                    at = x.index("</w:p>")
+                    x = (x[:at] + '<w:ins w:id="9001" w:author="t"><w:r><w:t>追加の字</w:t></w:r></w:ins>'
+                         '<w:del w:id="9002" w:author="t"><w:r><w:delText>消えた字</w:delText></w:r></w:del>' + x[at:])
+                    data = x.encode("utf-8")
+                zout.writestr(item, data)
+        d = doc.Doc.open(tracked)
+        check("追加の字" in d.text and "消えた字" not in d.text, "変更履歴のある文書が確定後の姿で読めない")
+        check(any("変更履歴" in str(u) for u in d.unsupported), f"変更履歴が読めなかった物に出ない: {d.unsupported}")
+        out = os.path.join(t, "out.docx")
+        try:
+            d.save(out)
+            check(False, "変更履歴のある文書が docx に保存できた")
+        except OSError as e:
+            msg = str(e)
+            check("変更履歴" in msg and "Word" in msg, f"断る理由が言われない: {msg}")
+        check(not os.path.exists(out), "断ったのにファイルができた")
+        # 元のファイルへの上書きも断り、中身を変えない
+        before = open(tracked, "rb").read()
+        try:
+            d.save(tracked)
+            check(False, "変更履歴のある文書が上書きできた")
+        except OSError:
+            pass
+        check(open(tracked, "rb").read() == before, "断ったのに元のファイルが変わった")
+        # docx 以外への書き出しは今までどおり
+        d.save(os.path.join(t, "out.adoc"))
+        check(os.path.exists(os.path.join(t, "out.adoc")), "adoc に書き出せない")
+        # 変更履歴の無い文書は保存できる
+        d2 = doc.Doc.open(SAMPLE)
+        d2.save(out)
+        check(os.path.exists(out), "変更履歴の無い文書が保存できない")
+print("tracked changes: ok")

@@ -2248,4 +2248,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "ods는 암호를 붙여 저장할 수 없습니다. xlsx로 저장하세요"),
     ("ods_not_written_listed", "(ods에 담지 못한 것은 아래에 표시했습니다)"),
     ("excel_tables", "표"),
+    ("tracked_changes_not_saved", "저장하지 않았습니다. 이 문서에는 변경 내용 추적 기록이 있으며 officework는 이를 표시할 수 없습니다. 먼저 Word에서 변경 내용을 수락하거나 거부한 다음 파일을 다시 여세요."),
 ];
