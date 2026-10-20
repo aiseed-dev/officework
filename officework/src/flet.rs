@@ -14,6 +14,10 @@
 //! with UPDATE_CONTROL_PROPS; the window's size is written to the Page. A
 //! control of any other type is drawn as its name, so that a program using
 //! one sees what is missing rather than nothing.
+//!
+//! Step 5 added ListView and Icon, the Sheet and Doc controls (`parts.rs`),
+//! Divider, Container and Card (`boxes.rs`), and Checkbox, Switch, Radio and
+//! RadioGroup with the keyboard moving between them (`form.rs`).
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -28,6 +32,8 @@ use gpui_platform::application;
 use kumihan::Editor;
 use ui::{handler, HasEditor};
 
+mod boxes;
+mod form;
 mod parts;
 
 use fletview::client::{apply, page_props};
@@ -331,19 +337,30 @@ enum Parent {
     View,
     Column,
     Row,
+    /// The child of a Container or a Card: bounded or not on each axis (width,
+    /// height) as the box's own parent leaves it, and no `expand`
+    Box(bool, bool),
 }
 
 impl Parent {
     fn bounds_width(self) -> bool {
-        self != Parent::Row
+        match self {
+            Parent::Row => false,
+            Parent::Box(w, _) => w,
+            _ => true,
+        }
     }
     fn bounds_height(self) -> bool {
-        self != Parent::Column
+        match self {
+            Parent::Column => false,
+            Parent::Box(_, h) => h,
+            _ => true,
+        }
     }
     /// The axis `expand` grows along
     fn expand_axis(self) -> Option<Parent> {
         match self {
-            Parent::Bounded => None,
+            Parent::Bounded | Parent::Box(..) => None,
             Parent::View | Parent::Column => Some(Parent::Column),
             Parent::Row => Some(Parent::Row),
         }
@@ -383,6 +400,10 @@ struct FletView {
     lists: std::cell::RefCell<HashMap<ControlId, (gpui::ScrollHandle, Vec<ControlId>)>>,
     /// The views of the Sheet and Doc controls (parts.rs)
     parts: HashMap<ControlId, parts::Part>,
+    /// The keyboard focus of each Checkbox, Switch and Radio (form.rs)
+    toggles: HashMap<ControlId, FocusHandle>,
+    /// What has the keyboard when no control does, so that Tab reaches the window's own key handler
+    root_focus: FocusHandle,
     /// The last bytes that arrived on each data channel
     data_in: HashMap<u32, Vec<u8>>,
     /// The id of the next data channel (unique over the connection)
@@ -395,7 +416,7 @@ struct FletView {
 }
 
 impl FletView {
-    fn new(dark: bool) -> FletView {
+    fn new(dark: bool, root_focus: FocusHandle) -> FletView {
         FletView {
             tree: Tree::new(),
             sender: None,
@@ -410,6 +431,8 @@ impl FletView {
             icon_theme: std::cell::Cell::new(None),
             lists: std::cell::RefCell::new(HashMap::new()),
             parts: HashMap::new(),
+            toggles: HashMap::new(),
+            root_focus,
             data_in: HashMap::new(),
             next_channel: 1,
             caret: Default::default(),
@@ -499,6 +522,7 @@ impl FletView {
         if let Some(t) = self.tree.root.and_then(|r| self.tree.get(r)).and_then(|p| p.get_str("title")) {
             self.title = t.to_string();
         }
+        self.sync_toggles(cx);
         self.sync_fields(cx);
         self.sync_parts(cx);
         cx.notify();
@@ -516,8 +540,11 @@ impl FletView {
         }
         let handle = to.and_then(|id| match self.fields.get(&id) {
             Some(f) => Some((id, f.focus.clone())),
-            // A Sheet or a Doc keeps the keyboard in its own view
-            None => self.part_focus(id, cx).map(|h| (id, h)),
+            None => match self.toggles.get(&id) {
+                Some(h) => Some((id, h.clone())),
+                // A Sheet or a Doc keeps the keyboard in its own view
+                None => self.part_focus(id, cx).map(|h| (id, h)),
+            },
         });
         match handle {
             Some((id, handle)) => {
@@ -525,7 +552,7 @@ impl FletView {
                 self.focused = Some(id);
                 self.event(id, "focus", Value::Nil);
             }
-            None => window.blur(),
+            None => window.focus(&self.root_focus, cx),
         }
         cx.notify();
     }
@@ -538,7 +565,7 @@ impl FletView {
             .filter(|c| c.ctype == "TextField")
             .map(|c| (c.id, c.get_str("value").unwrap_or("").to_string()))
             .collect();
-        if self.focused.is_some_and(|id| !ids.iter().any(|(i, _)| *i == id) && !self.parts.contains_key(&id)) {
+        if self.focused.is_some_and(|id| !ids.iter().any(|(i, _)| *i == id) && !self.parts.contains_key(&id) && !self.toggles.contains_key(&id)) {
             self.focused = None;
         }
         for (id, value) in ids {
@@ -621,6 +648,13 @@ impl FletView {
             "Button" => self.button(c, cx),
             "TextField" => self.text_field(c, cx),
             "Icon" => self.icon(c, cx),
+            "Divider" => self.divider(c),
+            "Container" => self.container(c, parent, cx),
+            "Card" => self.card(c, parent, cx),
+            "Checkbox" => self.checkbox(c, cx),
+            "Switch" => self.switch(c, cx),
+            "Radio" => self.radio(c, cx),
+            "RadioGroup" => self.radio_group(c, parent, cx),
             "OfficeworkSheet" | "OfficeworkDoc" => self.part_element(c, parent, cx),
             other => div()
                 .px_2()
@@ -641,7 +675,10 @@ impl FletView {
     fn wants_full_width(&self, c: &Control) -> bool {
         let tight = c.get_bool("tight").unwrap_or(false);
         match c.ctype.as_str() {
-            "View" | "ListView" => true,
+            "View" | "ListView" | "Divider" => true,
+            "Container" | "Card" => self.box_wants_full(c, true),
+            "RadioGroup" => self.tree.child(c.id, "content").and_then(|k| self.tree.get(k)).is_some_and(|k| self.wants_full_width(k)),
+            "Checkbox" | "Radio" => self.toggle_fills_width(c),
             // A Sheet or a Doc with a `width` is that wide, not the room offered
             "OfficeworkSheet" | "OfficeworkDoc" => c.get_f64("width").is_none(),
             "Row" => !tight,
@@ -658,6 +695,8 @@ impl FletView {
         let tight = c.get_bool("tight").unwrap_or(false);
         match c.ctype.as_str() {
             "View" | "ListView" => true,
+            "Container" | "Card" => self.box_wants_full(c, false),
+            "RadioGroup" => self.tree.child(c.id, "content").and_then(|k| self.tree.get(k)).is_some_and(|k| self.wants_full_height(k)),
             // The same for `height`: a Row of Sheets 200 high is 200 high
             "OfficeworkSheet" | "OfficeworkDoc" => c.get_f64("height").is_none(),
             "Column" => !tight,
@@ -671,6 +710,16 @@ impl FletView {
     /// it is offered on an axis only when that room is bounded
     fn layout(&self, mut d: gpui::Div, c: &Control, parent: Parent) -> gpui::Div {
         d = d.flex().flex_col();
+        // The margin is room around the control: padding of the wrapper, which
+        // also widens an explicit size by it (a Card has 4 unless it says so)
+        let m = match c.get("margin") {
+            Some(p) => edge_insets(p),
+            None if c.ctype == "Card" => [4.0; 4],
+            None => [0.0; 4],
+        };
+        if m != [0.0; 4] {
+            d = d.pt(px(m[0])).pr(px(m[1])).pb(px(m[2])).pl(px(m[3]));
+        }
         if parent.bounds_width() && self.wants_full_width(c) {
             d = d.w_full();
         }
@@ -678,10 +727,10 @@ impl FletView {
             d = d.h_full();
         }
         if let Some(w) = c.get_f64("width") {
-            d = d.w(px(w as f32)).flex_shrink_0();
+            d = d.w(px(w as f32 + m[1] + m[3])).flex_shrink_0();
         }
         if let Some(h) = c.get_f64("height") {
-            d = d.h(px(h as f32)).flex_shrink_0();
+            d = d.h(px(h as f32 + m[0] + m[2])).flex_shrink_0();
         }
         if parent.expand_axis().is_some() {
             if let Some(n) = expand_of(c) {
@@ -691,7 +740,11 @@ impl FletView {
         if let Some(o) = c.get_f64("opacity") {
             d = d.opacity(o as f32);
         }
-        if c.get_bool("disabled") == Some(true) {
+        // `disabled` is inherited. A Button and a TextField look disabled by being
+        // dimmed (an approximation of Material's disabled colours); the other
+        // controls draw their own disabled look (Checkbox, Switch, Radio) or have
+        // none (a Column, a Container, a Text), and they are not dimmed
+        if matches!(c.ctype.as_str(), "Button" | "TextField") && self.is_disabled(c) {
             d = d.opacity(0.5);
         }
         d
@@ -703,7 +756,7 @@ impl FletView {
 
     /// A View: the page's root column, padded (10 by default)
     fn view(&self, c: &Control, cx: &mut Context<Self>) -> AnyElement {
-        let pad = c.get("padding").and_then(|p| p.as_value()).map(edge_insets).unwrap_or([10.0; 4]);
+        let pad = c.get("padding").map(edge_insets).unwrap_or([10.0; 4]);
         let spacing = c.get_f64("spacing").unwrap_or(10.0) as f32;
         let mut d = div()
             .id(name("view", c.id))
@@ -761,7 +814,7 @@ impl FletView {
         let horizontal = c.get_bool("horizontal").unwrap_or(false);
         let spacing = c.get_f64("spacing").unwrap_or(0.0) as f32;
         let thickness = c.get_f64("divider_thickness").unwrap_or(0.0) as f32;
-        let pad = c.get("padding").and_then(|p| p.as_value()).map(edge_insets).unwrap_or([0.0; 4]);
+        let pad = c.get("padding").map(edge_insets).unwrap_or([0.0; 4]);
         let items = self.tree.children(c.id, "controls");
         let handle = {
             let mut lists = self.lists.borrow_mut();
@@ -884,7 +937,7 @@ impl FletView {
             .px(px(24.0))
             .rounded_full()
             .bg(bg)
-            .shadow(elevation_1())
+            .shadow(boxes::elevation_shadows(1.0, gpui::rgb(0x000000)))
             .text_color(fg)
             .text_size(px(14.0))
             .font_weight(FontWeight::MEDIUM)
@@ -892,7 +945,9 @@ impl FletView {
             .cursor_pointer();
         if !disabled {
             let hover = mix(bg, gpui::rgb(k.primary), 0.08);
-            d = d.hover(move |s| s.bg(hover)).on_click(cx.listener(move |this, _ev, _window, _cx| {
+            d = d.hover(move |s| s.bg(hover)).on_click(cx.listener(move |this, _ev, _window, cx| {
+                // A Container with `on_click` around the button does not get this press
+                cx.stop_propagation();
                 this.event(id, "click", Value::Nil);
             }));
         }
@@ -1135,11 +1190,11 @@ fn cross_axis(d: gpui::Stateful<gpui::Div>, a: Option<&str>) -> gpui::Stateful<g
 }
 
 /// `{"left", "top", "right", "bottom"}` or one number → top, right, bottom, left
-fn edge_insets(v: &Value) -> [f32; 4] {
-    if let Some(n) = v.as_f64() {
+fn edge_insets(p: &fletview::Prop) -> [f32; 4] {
+    if let Some(n) = p.as_value().and_then(Value::as_f64) {
         return [n as f32; 4];
     }
-    let g = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+    let g = |k: &str| p.get(k).and_then(fletview::Prop::as_value).and_then(Value::as_f64).unwrap_or(0.0) as f32;
     [g("top"), g("right"), g("bottom"), g("left")]
 }
 
@@ -1205,16 +1260,9 @@ fn mix(a: gpui::Rgba, b: gpui::Rgba, t: f32) -> gpui::Rgba {
     gpui::Rgba { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: a.a }
 }
 
-/// Material's shadow for elevation 1 (`kElevationToShadow[1]`)
-fn elevation_1() -> Vec<gpui::BoxShadow> {
-    let shadow = |y: f32, blur: f32, spread: f32, alpha: u32| gpui::BoxShadow {
-        color: gpui::rgba(alpha).into(),
-        offset: gpui::point(px(0.0), px(y)),
-        blur_radius: px(blur),
-        spread_radius: px(spread),
-        inset: false,
-    };
-    vec![shadow(2.0, 1.0, -1.0, 0x00000033), shadow(1.0, 1.0, 0.0, 0x00000024), shadow(1.0, 3.0, 0.0, 0x0000001F)]
+/// `c` with its alpha replaced by `a` (Flutter's `withOpacity` on an opaque colour)
+fn alpha(c: gpui::Rgba, a: f32) -> gpui::Rgba {
+    gpui::Rgba { a, ..c }
 }
 
 /// A Flet colour: `#RRGGBB`, `#AARRGGBB`, one of Material's names, or a
@@ -1404,6 +1452,7 @@ impl Render for FletView {
         let mut d = div()
             .relative()
             .size_full()
+            .track_focus(&self.root_focus)
             .bg(self.page_bg())
             .text_color(gpui::rgb(k.on_surface))
             .text_size(px(TEXT_PX))
@@ -1413,7 +1462,14 @@ impl Render for FletView {
             .line_height(gpui::relative(TEXT_LINE))
             // A press outside every field takes the keyboard away, as Flutter
             // does on the desktop (`_EditableTextTapOutsideAction`)
-            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _ev, window, cx| this.set_focus(None, window, cx)));
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _ev, window, cx| this.set_focus(None, window, cx)))
+            // Tab and Shift+Tab move the keyboard between the controls that take it
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                let k = &ev.keystroke;
+                if k.key == "tab" && !k.modifiers.control && !k.modifiers.alt && !k.modifiers.platform && this.focus_step(k.modifiers.shift, window, cx) {
+                    cx.stop_propagation();
+                }
+            }));
         if let Some(r) = root {
             // The first view is the page being shown; routes come later
             if let Some(v) = self.tree.children(r, "views").into_iter().next() {
@@ -1494,7 +1550,7 @@ pub fn run(args: Args) {
                 listen(args.url.clone(), queue.clone(), dark);
                 let view = cx.new(|cx: &mut Context<FletView>| {
                     cx.observe_window_appearance(window, |_this, _window, cx| cx.notify()).detach();
-                    FletView::new(dark)
+                    FletView::new(dark, cx.focus_handle())
                 });
                 // Every 30 ms, what the socket thread queued is applied on the
                 // main thread (the same rule as calc's inlet)
@@ -1520,6 +1576,8 @@ pub fn run(args: Args) {
                     quit_later(cx);
                     true
                 });
+                let root = view.read(cx).root_focus.clone();
+                window.focus(&root, cx);
                 view
             },
         )
