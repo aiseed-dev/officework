@@ -1053,7 +1053,12 @@ fn main() {
                         false
                     });
                     if close {
-                        cx.quit();
+                        // The X11 client is borrowed while this callback runs, and
+                        // quitting needs it: quit from a task that runs afterwards
+                        cx.spawn(async move |cx| {
+                            let _ = cx.update(|cx| cx.quit());
+                        })
+                        .detach();
                     }
                     close
                 });

@@ -486,7 +486,7 @@ impl FletView {
                 self.status = why;
                 self.close_parts(cx);
                 // Flet's own client closes with the program; so does this window
-                cx.quit();
+                quit_later(cx);
             }
         }
         if let Some(t) = self.tree.root.and_then(|r| self.tree.get(r)).and_then(|p| p.get_str("title")) {
@@ -1419,6 +1419,17 @@ fn listen(url: String, queue: Queue, dark: bool) {
     });
 }
 
+/// Quits the application from a task that runs after the current event is
+/// handled. The X11 client of gpui is borrowed while it calls the
+/// should-close callback, and quitting needs it, so quitting inside the
+/// callback panics with "RefCell already borrowed".
+fn quit_later(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let _ = cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
+
 /// Starts as the client of the page and runs until the program ends
 pub fn run(args: Args) {
     if let Err(e) = std::fs::write(&args.pid_file, std::process::id().to_string()) {
@@ -1473,7 +1484,7 @@ pub fn run(args: Args) {
                 })
                 .detach();
                 window.on_window_should_close(cx, move |_, cx| {
-                    cx.quit();
+                    quit_later(cx);
                     true
                 });
                 view
