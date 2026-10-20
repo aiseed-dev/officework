@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""Checks what saving a docx from the Flet Doc control (an editable part) loses.
+
+For each docx listed in LIST (one path per line) the ignored test
+`writer::part::tests::docx_save_check` opens a copy the way the control does,
+types one character at the start of the body and saves in place. This script
+then compares the original and the saved zip:
+
+  * parts added, removed and changed (byte-identical or not),
+  * element counts by tag in every XML part, and the counts of the
+    attributes that matter (styles, numbering ids, relationship ids),
+  * the text: the saved text must be the original's plus the typed character.
+
+Optional: --pdf converts both files with LibreOffice (a separate profile
+folder, so the owner's settings and windows are untouched).
+
+Usage:
+  python3 tools/docx_save_check.py LIST OUT [--run] [--pdf] [--json FILE]
+
+  --run   run the test first (it needs the built writer test binary; the
+          test is started with a scratch HOME so settings.toml is not touched)
+"""
+import argparse
+import collections
+import difflib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import zipfile
+import xml.etree.ElementTree as ET
+
+NS = {
+    "http://schemas.openxmlformats.org/wordprocessingml/2006/main": "w",
+    "http://schemas.openxmlformats.org/drawingml/2006/main": "a",
+    "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing": "wp",
+    "http://schemas.openxmlformats.org/drawingml/2006/picture": "pic",
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingShape": "wps",
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup": "wpg",
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas": "wpc",
+    "http://schemas.openxmlformats.org/markup-compatibility/2006": "mc",
+    "http://schemas.openxmlformats.org/officeDocument/2006/math": "m",
+    "urn:schemas-microsoft-com:vml": "v",
+    "urn:schemas-microsoft-com:office:office": "o",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships": "r",
+    "http://schemas.openxmlformats.org/package/2006/relationships": "rel",
+    "http://schemas.microsoft.com/office/word/2010/wordml": "w14",
+    "http://schemas.microsoft.com/office/word/2012/wordml": "w15",
+    "http://schemas.openxmlformats.org/drawingml/2006/chart": "c",
+    "http://schemas.openxmlformats.org/drawingml/2006/diagram": "dgm",
+    "http://schemas.openxmlformats.org/package/2006/content-types": "ct",
+}
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+# Attributes whose values are worth comparing as multisets
+ATTRS = {"w:pStyle": "w:val", "w:rStyle": "w:val", "w:tblStyle": "w:val", "w:numId": "w:val",
+         "w:ilvl": "w:val", "w:instrText": None, "a:blip": "r:embed", "v:imagedata": "r:id",
+         "w:hyperlink": "r:id", "w:headerReference": "r:id", "w:footerReference": "r:id"}
+
+
+def q(tag):
+    if tag.startswith("{"):
+        uri, local = tag[1:].split("}", 1)
+        return NS.get(uri, uri) + ":" + local
+    return tag
+
+
+def count(xml):
+    """Counter of tags and of (tag, attr, value) for the attributes that matter."""
+    tags, attrs, text = collections.Counter(), collections.Counter(), []
+    root = ET.fromstring(xml)
+    for e in root.iter():
+        t = q(e.tag)
+        tags[t] += 1
+        if t in ATTRS:
+            if ATTRS[t] is None:
+                attrs[(t, (e.text or "").strip())] += 1
+            else:
+                for k, v in e.attrib.items():
+                    if q(k) == ATTRS[t]:
+                        attrs[(t, q(k), v)] += 1
+        if e.tag in (W + "t", W + "delText") and e.text:
+            text.append(e.text)
+    return tags, attrs, "".join(text)
+
+
+def read_zip(path):
+    with zipfile.ZipFile(path) as z:
+        return {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
+
+
+def is_xml(name):
+    return name.endswith((".xml", ".rels", ".vml")) or name == "[Content_Types].xml"
+
+
+def compare(orig, saved):
+    a, b = read_zip(orig), read_zip(saved)
+    r = {"removed": sorted(set(a) - set(b)), "added": sorted(set(b) - set(a)), "changed": [], "same": 0,
+         "tag_diffs": {}, "attr_diffs": {}}
+    for n in sorted(set(a) & set(b)):
+        if a[n] == b[n]:
+            r["same"] += 1
+            continue
+        r["changed"].append(n)
+        if is_xml(n):
+            try:
+                ta, aa, _ = count(a[n])
+                tb, ab, _ = count(b[n])
+            except ET.ParseError:
+                continue
+            d = {t: [ta[t], tb[t]] for t in set(ta) | set(tb) if ta[t] != tb[t]}
+            if d:
+                r["tag_diffs"][n] = d
+            d = {"|".join(k): [aa[k], ab[k]] for k in set(aa) | set(ab) if aa[k] != ab[k]}
+            if d:
+                r["attr_diffs"][n] = d
+    # Text of the body: saved == original + the typed character
+    ta = count(a["word/document.xml"])[2] if "word/document.xml" in a else ""
+    tb = count(b["word/document.xml"])[2] if "word/document.xml" in b else ""
+    r["text_ok"] = tb != ta and ta.replace("字", "") == tb.replace("字", "") and tb.count("字") == ta.count("字") + 1
+    if not r["text_ok"]:
+        sm = difflib.SequenceMatcher(None, ta, tb, autojunk=False)
+        r["text_diff"] = [(op, ta[i1:i2][:40], tb[j1:j2][:40]) for op, i1, i2, j1, j2 in sm.get_opcodes() if op != "equal"][:6]
+    # Everything the edit may not touch: tags other than the ones an inserted character changes
+    return r
+
+
+FEATURES = ["w:drawing", "mc:AlternateContent", "wps:wsp", "wpg:wgp", "w:pict", "v:shape", "w:txbxContent",
+            "pic:pic", "a:blip", "w:tbl", "w:sdt", "w:dataBinding", "w:fldChar", "w:fldSimple", "w:instrText",
+            "w:bookmarkStart", "w:commentRangeStart", "w:commentReference", "w:ins", "w:del", "w:rPrChange",
+            "w:footnoteReference", "w:endnoteReference", "w:sectPr", "w:headerReference", "w:footerReference",
+            "w:hyperlink", "w:smartTag", "w:customXml", "m:oMath", "w:pStyle", "w:rStyle", "w:numPr", "w:tab",
+            "w:br", "w:sym", "w:lastRenderedPageBreak", "w:cnfStyle", "w:tblLook", "w:tblDescription",
+            "w:tblCaption", "w:ruby", "w:fitText", "w:eastAsianLayout", "w:textDirection", "w:cols",
+            "w:docGrid", "w:titlePg", "w:object", "w:control", "w:framePr"]
+KINDS = ("word/document.xml", "header", "footer", "footnotes", "endnotes", "comments")
+
+
+def feature_summary(out, report):
+    """Per tag: files that have it, files where the saved count is lower or higher, totals, biggest loss."""
+    agg = {f: dict(files=0, lost=0, gained=0, before=0, after=0, worst=None) for f in FEATURES}
+    for x in report:
+        if "error" in x or "text_ok" not in x:
+            continue
+        d = os.path.join(out, x["dir"])
+        a, b = read_zip(os.path.join(d, "orig.docx")), read_zip(os.path.join(d, "saved.docx"))
+        ca, cb = collections.Counter(), collections.Counter()
+        for src, c in ((a, ca), (b, cb)):
+            for n in src:
+                if n.startswith("word/") and n.endswith(".xml") and any(k in n for k in KINDS) and "/_rels" not in n:
+                    c.update(count(src[n])[0])
+        for f in FEATURES:
+            g = agg[f]
+            g["files"] += ca[f] > 0
+            if cb[f] < ca[f]:
+                g["lost"] += 1
+                if g["worst"] is None or ca[f] - cb[f] > g["worst"][1]:
+                    g["worst"] = (x["dir"], ca[f] - cb[f])
+            g["gained"] += cb[f] > ca[f]
+            g["before"] += ca[f]
+            g["after"] += cb[f]
+    return {f: g for f, g in agg.items() if g["before"] or g["after"]}
+
+
+def integrity(path):
+    """Problems that would make Word refuse the file: a part that is not XML, a relationship id used
+    in a part but missing from its .rels, a relationship to a part that is not in the zip, a part
+    with no content type."""
+    z = read_zip(path)
+    bad = []
+    rid = re.compile(r'r:(?:id|embed|link|pict)="([^"]+)"')
+    for n, v in z.items():
+        if is_xml(n):
+            try:
+                ET.fromstring(v)
+            except ET.ParseError as e:
+                bad.append(f"not XML: {n}: {e}")
+    for n, v in z.items():
+        if n.startswith("word/") and n.endswith(".xml") and "/_rels/" not in n:
+            rels = z.get(os.path.dirname(n) + "/_rels/" + os.path.basename(n) + ".rels", b"").decode("utf8", "replace")
+            ids = set(re.findall(r'Id="([^"]+)"', rels))
+            for m in set(rid.findall(v.decode("utf8", "replace"))):
+                if m not in ids:
+                    bad.append(f"{n}: {m} is not in its rels")
+        if n.endswith(".rels"):
+            base = os.path.dirname(os.path.dirname(n))
+            for m in re.finditer(r'<Relationship [^>]*>', v.decode("utf8", "replace")):
+                tag = m.group(0)
+                if 'TargetMode="External"' in tag:
+                    continue
+                t = re.search(r'Target="([^"]+)"', tag).group(1)
+                full = t.lstrip("/") if t.startswith("/") else os.path.normpath(os.path.join(base, t))
+                if full not in z:
+                    bad.append(f"{n}: target {t} is not in the zip")
+    ct = z.get("[Content_Types].xml", b"").decode("utf8", "replace")
+    defaults = set(re.findall(r'<Default Extension="([^"]+)"', ct))
+    overrides = set(re.findall(r'<Override PartName="/([^"]+)"', ct))
+    for n in z:
+        if n != "[Content_Types].xml" and n not in overrides and n.rsplit(".", 1)[-1].lower() not in {d.lower() for d in defaults}:
+            bad.append(f"no content type: {n}")
+    return bad
+
+
+def soffice_pdf(docx, outdir, profile):
+    os.makedirs(outdir, exist_ok=True)
+    subprocess.run(["soffice", f"-env:UserInstallation=file://{profile}", "--headless", "--convert-to", "pdf",
+                    "--outdir", outdir, docx], capture_output=True, timeout=180)
+    p = os.path.join(outdir, os.path.splitext(os.path.basename(docx))[0] + ".pdf")
+    return p if os.path.exists(p) else None
+
+
+def pages(pdf):
+    try:
+        out = subprocess.run(["pdfinfo", pdf], capture_output=True, text=True).stdout
+        return int(re.search(r"Pages:\s+(\d+)", out).group(1))
+    except Exception:
+        return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("list")
+    ap.add_argument("out")
+    ap.add_argument("--run", action="store_true")
+    ap.add_argument("--pdf", action="store_true")
+    ap.add_argument("--json")
+    args = ap.parse_args()
+    out = os.path.abspath(args.out)
+    if args.run:
+        # Build with the real HOME (rustup needs it), run with a scratch HOME
+        # so the test does not write the owner's recent-files list
+        built = subprocess.run(["cargo", "test", "-p", "writer", "--no-run", "--message-format", "json"],
+                               capture_output=True, text=True, check=True).stdout
+        exes = [json.loads(l).get("executable") for l in built.splitlines() if l.startswith("{")]
+        exes = [e for e in exes if e and os.path.basename(e).startswith("writer-")]
+        home = os.path.join(out, "home")
+        os.makedirs(home, exist_ok=True)
+        env = dict(os.environ, HOME=home, OW_SAVE_CHECK_LIST=os.path.abspath(args.list), OW_SAVE_CHECK_OUT=out)
+        for exe in exes:
+            listing = subprocess.run([exe, "--list"], capture_output=True, text=True).stdout
+            if "docx_save_check" in listing:
+                subprocess.run([exe, "docx_save_check", "--ignored"], env=env, cwd="writer", check=True)
+    report = []
+    for d in sorted(os.listdir(out)):
+        dd = os.path.join(out, d)
+        if not re.fullmatch(r"\d{3}", d) or not os.path.exists(os.path.join(dd, "saved.docx")):
+            continue
+        src = open(os.path.join(dd, "src.txt")).read()
+        status = open(os.path.join(dd, "status.txt")).read()
+        try:
+            r = compare(os.path.join(dd, "orig.docx"), os.path.join(dd, "saved.docx"))
+        except Exception as e:  # a broken zip
+            r = {"error": repr(e)}
+        r.update(dir=d, src=src, status=status)
+        if "error" not in r:
+            r["integrity_before"] = integrity(os.path.join(dd, "orig.docx"))
+            r["integrity_after"] = integrity(os.path.join(dd, "saved.docx"))
+        if args.pdf and "error" not in r:
+            prof = os.path.join(out, "lo-profile")
+            pa = soffice_pdf(os.path.join(dd, "orig.docx"), os.path.join(dd, "pdf-orig"), prof)
+            pb = soffice_pdf(os.path.join(dd, "saved.docx"), os.path.join(dd, "pdf-saved"), prof)
+            r["lo"] = {"orig_pages": pages(pa) if pa else None, "saved_pages": pages(pb) if pb else None}
+        report.append(r)
+    if args.json:
+        json.dump(report, open(args.json, "w"), ensure_ascii=False, indent=1)
+    ok = [x for x in report if "text_ok" in x]
+    print("opened and saved:", sum("save: Ok" in x["status"] for x in report))
+    print("text equal to the original plus the typed character:", sum(x["text_ok"] for x in ok))
+    print("parts removed in", sum(bool(x["removed"]) for x in ok), "files, added in", sum(bool(x["added"]) for x in ok))
+    new = [x for x in ok if set(x["integrity_after"]) - set(x["integrity_before"])]
+    print("files whose saved zip has problems the original did not:", len(new))
+    for x in new[:10]:
+        print("  ", x["dir"], sorted(set(x["integrity_after"]) - set(x["integrity_before"]))[:3])
+    for f, g in feature_summary(out, report).items():
+        print(f"{f:26} files {g['files']:3}  lost in {g['lost']:3}  gained in {g['gained']:3}  total {g['before']} -> {g['after']}  worst {g['worst']}")
+    print(len(report), "files")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

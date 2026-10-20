@@ -271,6 +271,113 @@ mod tests {
         });
     }
 
+    /// In a part only the control's `read_only` decides whether a docx can be
+    /// typed into and saved; in the application settings.toml decides
+    /// (`docx_edit`), and by default a docx is shown only (2026-10-21)
+    #[gpui::test]
+    fn a_docx_in_a_part_follows_read_only(cx: &mut gpui::TestAppContext) {
+        assert!(Writer::docx_view_only_for(false, true, None), "the app opens a docx view only by default");
+        assert!(Writer::docx_view_only_for(false, true, Some("0")));
+        assert!(!Writer::docx_view_only_for(false, true, Some("1")), "docx_edit = 1 edits in the app");
+        assert!(!Writer::docx_view_only_for(true, true, None), "a part follows read_only, not settings.toml");
+        assert!(!Writer::docx_view_only_for(false, false, None), "the tests edit docx files");
+
+        let dir = std::env::temp_dir().join(format!("ow-part-docx-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("r.docx");
+        std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sample/報告書.docx"), &src).unwrap();
+        let w = part(cx);
+        w.update(cx, |this, cx| {
+            this.part_options(&PartOptions { read_only: false, pages: true });
+            this.part_open(Some(&src)).unwrap();
+            assert!(!this.view_only, "a docx in a part with read_only=False is view only");
+            assert!(!this.typing_blocked(false));
+            let text = this.doc.body_text();
+            ui::handler::replace(this, None, "字");
+            assert_ne!(this.doc.body_text(), text, "typing did not reach the docx");
+            assert!(this.dirty);
+            // The change is reported once, after the quiet second
+            assert!(!this.part_poll());
+            std::thread::sleep(std::time::Duration::from_millis(1100));
+            assert!(this.part_poll(), "the edit of a docx was not reported");
+            // Saving writes a docx that opens again with the typed character
+            this.part_save(None).unwrap();
+            assert!(!this.dirty);
+            let (back, _) = ooxml::read(std::io::Cursor::new(std::fs::read(&src).unwrap())).unwrap();
+            assert_eq!(back.body_text(), this.doc.body_text());
+            // A command that edits goes through too
+            this.run_cmd("selectall", cx);
+            this.run_cmd("bold", cx);
+            assert_ne!(this.status.to_string(), ui::t!("docx_view_only"), "a command was refused");
+            assert!(this.dirty, "the command changed nothing");
+            // The same docx with read_only=True is refused as before
+            this.part_options(&PartOptions { read_only: true, pages: true });
+            let now = this.doc.body_text();
+            ui::handler::replace(this, None, "漢");
+            assert_eq!(this.doc.body_text(), now, "typing changed a read-only part");
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **Not a test: the save check of docx files.** For each path listed in
+    /// the file named by `OW_SAVE_CHECK_LIST` (one per line) this opens a copy
+    /// the way the `Doc` control does (editable part), types "字" at the
+    /// start of the body, saves in place, and leaves `orig.docx`,
+    /// `saved.docx`, `before.txt`, `after.txt` and `status.txt` (and, with
+    /// `OW_SAVE_CHECK_PDF` set, `orig.pdf` and `saved.pdf`, the engine's print
+    /// of the file before and of the saved file opened again) in
+    /// `$OW_SAVE_CHECK_OUT/<n>/`. `tools/docx_save_check.py` runs it and
+    /// compares the files. Run with `--ignored`.
+    #[gpui::test]
+    #[ignore]
+    fn docx_save_check(cx: &mut gpui::TestAppContext) {
+        let (Ok(list), Ok(out)) = (std::env::var("OW_SAVE_CHECK_LIST"), std::env::var("OW_SAVE_CHECK_OUT")) else {
+            return;
+        };
+        let list = std::fs::read_to_string(list).unwrap();
+        for (n, line) in list.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+            let dir = std::path::Path::new(&out).join(format!("{n:03}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::copy(line, dir.join("orig.docx")).unwrap();
+            let saved = dir.join("saved.docx");
+            std::fs::copy(line, &saved).unwrap();
+            std::fs::write(dir.join("src.txt"), line).unwrap();
+            let w = part(cx);
+            // A panic in one file (a debug build's overflow check, say) is
+            // recorded and the next file is tried
+            let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            w.update(cx, |this, _| {
+                this.part_options(&PartOptions { read_only: false, pages: true });
+                let r = this.part_open(Some(&saved));
+                let mut status = format!("open: {r:?}");
+                if r.is_ok() {
+                    std::fs::write(dir.join("before.txt"), this.doc.body_text()).unwrap();
+                    let pdf = std::env::var("OW_SAVE_CHECK_PDF").is_ok();
+                    if pdf {
+                        this.write_pdf(&dir.join("orig.pdf"));
+                    }
+                    this.ed.move_to(0, false);
+                    ui::handler::replace(this, None, "字");
+                    status += &format!("\nview_only: {} dirty: {}", this.view_only, this.dirty);
+                    status += &format!("\nsave: {:?}", this.part_save(None));
+                    status += &format!("\nnotes: {:?}", this.notes);
+                    std::fs::write(dir.join("after.txt"), this.doc.body_text()).unwrap();
+                    if pdf {
+                        // The saved file as the control would show it when opened again
+                        let _ = this.part_open(Some(&saved));
+                        this.write_pdf(&dir.join("saved.pdf"));
+                    }
+                }
+                std::fs::write(dir.join("status.txt"), status).unwrap();
+                this.part_close();
+            });
+            }));
+            if caught.is_err() {
+                std::fs::write(dir.join("status.txt"), "panic").unwrap();
+            }
+        }
+    }
+
     /// An empty `src` is an empty document; a missing file is an error
     #[gpui::test]
     fn opening_a_missing_file_is_an_error(cx: &mut gpui::TestAppContext) {

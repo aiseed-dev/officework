@@ -1413,8 +1413,19 @@ impl Writer {
 
     /// Whether a docx opens to be shown only (the default), or for editing
     /// (`docx_edit = "1"` in settings.toml). The tests edit docx files
-    pub(crate) fn docx_view_only() -> bool {
-        !cfg!(test) && ui::settings::get("docx_edit").is_none_or(|v| v.trim() != "1")
+    ///
+    /// In a part (the Flet `Doc` control) only the control's `read_only`
+    /// decides (2026-10-21): the part is never view-only here, and
+    /// `part_ro` refuses typing when the control is read only.
+    pub(crate) fn docx_view_only(&self) -> bool {
+        Self::docx_view_only_for(self.part.is_some(), !cfg!(test), ui::settings::get("docx_edit").as_deref())
+    }
+
+    /// [`Writer::docx_view_only`] for the given state: `part` is whether the
+    /// view is a part, `app` whether settings.toml applies (it does not in
+    /// the tests), `docx_edit` is the setting's value.
+    pub(crate) fn docx_view_only_for(part: bool, app: bool, docx_edit: Option<&str>) -> bool {
+        !part && app && docx_edit.is_none_or(|v| v.trim() != "1")
     }
 
     /// マクロ = **サンドボックス(bubblewrap)の中の Python** が python-docx で文書の
@@ -4167,7 +4178,7 @@ impl Writer {
                 // after `open` has left the split view in place
                 self.code = None;
                 self.opened += 1;
-                self.view_only = Self::docx_view_only();
+                self.view_only = self.docx_view_only();
                 self.set_doc(doc);
                 self.adopt_font();
                 self.relayout_keep();
