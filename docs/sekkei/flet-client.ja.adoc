@@ -497,6 +497,9 @@ DataFrame は msgpack に入れず、Arrow の IPC(stream の形)のバイト列
 . 表計算と文書の部品(名前と属性は 2026-10-18 に決めた。上の「表計算と文書の部品(段 4)」。
   同じ日に作った。済み。下の「段 4 の状態と引き継ぎ」)
 . builder の 20 へ広げる。見積もりは Opus の指摘どおり、試験を含めて 1.5 倍を見込む
+  (2026-10-21 に Divider・Container・Card・Checkbox・Switch・Radio と RadioGroup を作った。
+  下の「段 5 の状態」。済んだのは Page・View・Column・Row・Text・TextField・Button・Icon・
+  ListView・Sheet・Doc と、この 6 つ)
 
 == 参考
 
@@ -1042,3 +1045,202 @@ Linux の XWayland で、天気の venv の Flet 1.0.4 から、`FLET_VIEW_PATH`
 . wheel の再ビルドと入れ直しはしていません。Python の側の変更だけなので、`PYTHONPATH` で
   ソースの木を読んで確かめました。
 . 利用者向けの手引きは、まだ書いていません。
+
+== 段 5 の状態(2026-10-21。Sonnet): Divider・Container・Card・Checkbox・Switch・Radio
+
+builder の 20 へ広げる段の最初の組です。置き場は `officework/src/flet/boxes.rs`
+(Divider・Container・Card)と `officework/src/flet/form.rs`(Checkbox・Switch・Radio・
+RadioGroup)です。`flet.rs` には、部品の振り分け、レイアウトの共通の処理、キーボードの
+移動だけを足しました。
+
+比べ方は、同じ Python のプログラムを本物の Flet 1.0.4 の画面側と officework の窓で
+それぞれ動かし、800 x 600 の窓を撮って重ねることです。窓は入れ子の表示(Xephyr)に
+出し、明るい配色と暗い配色の両方で見ました。残る違いは、どの部品でも字の描き方の差
+(字間と縁の滑らかさ。「書体と太字」に書いた既知の差)だけです。
+
+=== 共通の変更
+
+* `margin`(数、または `left`・`top`・`right`・`bottom` の辞書)は、どの部品でも効きます。
+  Flutter の `Padding` と同じく、`width` と `height` の外側に付きます。Card は指定が
+  無ければ 4 です。
+* Container と Card の子は、`Parent::Box` で、親が決めた余地の有る無しをそのまま受けます。
+  `expand` は効きません(Flutter の Container と同じです)。
+* `disabled` は親から子へ引き継ぎます(`is_disabled`)。今までの「`disabled` の部品を
+  半透明にする」処理は Button と TextField だけにしました。Column や Container を
+  半透明にすると、Checkbox などが自分で描く disabled の見た目と重なって薄くなりすぎるためです。
+* 辞書の属性(`padding`・`margin` など)は、`edge_insets` が受け取れなかったので
+  無視されていました。View と ListView の `padding` も、これで効きます。
+* 影の描き方を直しました。gpui の `BoxShadow.blur_radius` は、CSS の値の半分(ガウス分布の
+  標準偏差)です。Flutter の `BoxShadow.blur_radius` はその 2 倍なので、Container の影は
+  半分にして渡します。Material の影(Card・Button)は、Flutter の `kElevationToShadow` では
+  なく、本物の画面側が描く影を測って合わせました。高さ z の影は、図形を z だけ下げて
+  標準偏差 z / 2 でぼかしたものを不透明度 0.196 で重ね、さらに標準偏差 0.22 z のものを
+  0.095 で重ねます(`elevation_shadows`)。z が 1・2・3・4・6・8・12・16・24 の
+  100 x 60 の Card を白い地に描かせて、下・上・横の濃さを測り、当てはめました。誤差は
+  255 段階の濃さで、縁のすぐ下が最大 6、横は最大 4 です。Button の影も同じ関数にしました。
+  今までの値は広がりすぎていました。
+
+=== Divider
+
+高さ 16、線の太さ 1、色は outline-variant です(`divider.dart` の `_DividerDefaultsM3`)。
+`height`・`thickness`・`color`・`leading_indent`・`trailing_indent`・`radius` を読みます。
+Column や View では幅いっぱいに広がり、Row の中では幅 0 です。
+
+線の位置は (高さ − 太さ) / 2 です。16 の中の 1 は 7.5 から始まるので、Flutter は 2 行に
+半分ずつの濃さで描きます。gpui の四角は整数の位置に描かれるので、端数にかかる行を
+別の行として描き、不透明度を重なる割合にしました。これで、1 の線、3 の線の濃さが
+行ごとに本物と同じ(差 1 以内)になりました。`height` が 0 のときは、Flutter と同じく
+線を Divider の位置の直前に描きます。
+
+=== Container
+
+読む属性は、`content`・`width`・`height`・`padding`・`margin`・`bgcolor`・`border`
+(辺ごと)・`border_radius`(角ごと)・`shape`("circle")・`alignment`・`shadow`・`gradient`
+(線形)・`opacity`・`expand` です。`on_click` は `click` を、`on_hover` は `hover`(真偽)を
+送ります。`on_click` があると、ポインターは指の形になります。
+
+大きさの決まりは Flutter の `Container.build` と同じです。
+
+* 中身が無いか `alignment` がある Container は、親が幅や高さを決めている軸では、
+  その余地いっぱいに広がります。決めていない軸(Column の中の高さなど)では、
+  `height` が無ければ 0 です。
+* それ以外は、中身に `padding` と罫線の太さを足した大きさです。中身が余地いっぱいを
+  取る部品(Row など)なら、Container も取ります。
+* `alignment` は、空いた余地を中身の前後に (1 + a) 対 (1 − a) で分けて置きます。
+* 罫線は `padding` の外側で、中身は罫線と `padding` の内側に入ります。
+
+`on_click` を持つ Container の中に Button があるときは、Button だけが押されます
+(Button は押しを止めます)。Checkbox などの本体(箱・トラック・輪)を押しても同じです。
+ラベルを押すと Checkbox などが切り替わり、同時に外の Container の `click` も届きます。
+これは本物の画面側で確かめた動きです。
+
+罫線の色は、4 辺が同じときだけ正しく出ます。辺ごとに色が違うときは、最初の辺の色を
+使います。2 色以上のグラデーションは、最初と最後の色だけで描きます。gpui の
+グラデーションは補間が本物と違い(Oklab を選んでも)、中間の明るさが最大で約 10 違います
+(横の 2 色の例で 255 段階のうち 9、縦の例で 6)。
+
+=== Card
+
+Material 3 の Card です(`card.dart` の `_CardDefaultsM3` と、`CardVariant` の 3 種)。
+
+[cols="1,1,1,1"]
+|===
+|`variant` |色 |高さ(`elevation`) |罫線
+
+|`elevated`(既定) |surface-container-low |1 |無し
+|`filled` |surface-container-highest |0 |無し
+|`outlined` |surface |0 |1、outline-variant
+|===
+
+角は 12、`margin` は 4 です。`elevation`・`bgcolor`・`shadow_color`・`margin`・`shape`
+(`roundedRectangle` の `radius` と `side`、`stadium`、`circle`)を読みます。幅は中身の幅に
+`margin` を足したものです。中身が余地いっぱいを取る部品なら、Card も取ります。
+
+=== Checkbox
+
+大きさは 40 x 40(デスクトップの Flutter は、タップできる範囲を縮めた設定です)で、
+中に 18 x 18 の箱が入ります。角は 2、未チェックは 2 の罫線(on-surface-variant)、
+チェック済みは primary で塗り、on-primary の 2 の線でチェックを描きます
+(`checkbox.dart` の `_CheckboxDefaultsM3` と `_CheckboxPainter`)。
+
+* `tristate` で値が無いときは、塗りの箱に横線(ダッシュ)です。Python は、`value` が
+  `None` でも既定の `False` でも値を送らないので、`tristate=True` の Checkbox は、値を
+  代入しなくても横線になります(本物も同じです)。`tristate` でないときは、値が無ければ
+  未チェックです。
+* 押すと、未チェック → チェック済み → (`tristate` なら横線)→ 未チェックと変わります。
+  `value` を UPDATE_CONTROL_PROPS で送り、`change` に真偽値(横線は `None`)を送ります。
+* disabled は、罫線と塗りが on-surface の 38%、チェックは surface です。ラベルの色は
+  変わりません(本物も同じです)。
+* ホバーは、40 の円に on-surface(チェック済みは primary)を 8% で重ねます。箱の罫線は
+  on-surface になります。押している間は 10%(未チェックは primary、チェック済みは
+  on-surface)です。キーボードを持っているときは 10% で、罫線は on-surface です。
+* `label` は文字か部品、`label_position`("left" か "right")、`label_style`
+  (`size`・`weight`・`italic`・`color`)、`fill_color`(状態ごとの辞書も可)、`active_color`、
+  `check_color`、`hover_color`、`focus_color`、`error`、`disabled` を読みます。
+* ラベルがあるとき、Checkbox は、幅が決まっている親の中で、その幅いっぱいを取ります
+  (Dart 側が最大幅の Row に入れています)。ラベルが無いときは 40 です。ただし押せるのは
+  箱とラベルだけで、空いた所は押せません(Container に届きます)。
+
+=== Switch
+
+大きさは 60 x 40 で、52 x 32 のトラックの左右に 4 の余白があります(`switch.dart` の
+`_SwitchDefaultsM3` と `_SwitchConfigM3`)。
+
+* オフは、直径 16 のつまみ(outline)、トラックは surface-container-highest で、
+  2 の罫線(outline)があります。オンは、直径 24 のつまみ(on-primary)、トラックは primary で、
+  罫線は透明です。
+* ホバーとキーボードを持っているときは、オフのつまみが on-surface-variant、オンの
+  つまみが primary-container になります。つまみの中心に 40 の円を、on-surface(オンは
+  primary)の 8%(キーボードは 10%)で重ねます。押している間はつまみが 28 になり、円は 10% です。
+* つまみは一瞬で動きます(Flutter の 300 ms の動きは描きません)。
+* disabled は、オフのつまみが on-surface の 38%、トラックが surface-container-highest の 12%
+  です。オンは、つまみが surface、トラックが on-surface の 12% です。ラベルの色は変わりません。
+* `label`、`label_position`、`label_text_style`、`active_color`(オンのつまみ)、
+  `active_track_color`、`inactive_thumb_color`、`inactive_track_color`、`thumb_color`、
+  `track_color`、`track_outline_color`、`track_outline_width`(状態ごとの辞書も可)、
+  `hover_color`、`focus_color` を読みます。幅は 60 にラベルの幅を足したものです
+  (Checkbox と違い、幅いっぱいにはなりません)。
+* `change` には真偽値を送ります。
+
+=== Radio と RadioGroup
+
+Radio は 32 x 32 で、直径 16 の輪の縁に 2 の線を引くので、見た目は 18 です。選ばれていると
+半径 4.5 の点が入ります(`radio.dart` の `_RadioDefaultsM3` と `_RadioPainter`)。
+
+* 色は、選ばれていないとき on-surface-variant(ホバーとキーボードは on-surface)、
+  選ばれているとき primary、disabled は on-surface の 38% です。disabled のラベルだけは、
+  テーマの無効の色(明るい配色は黒、暗い配色は白の 38%)になります。
+* ホバー・押す・キーボードの円は、半径 20(32 より大きい)です。色は Checkbox と同じ決まりです。
+* RadioGroup は、見た目を持たず、中身をそのまま出します。`value`(選ばれた Radio の
+  `value`)を持ち、Radio を押すと `value` を UPDATE_CONTROL_PROPS で送り、`change` に
+  文字を送ります。選ばれている Radio をもう一度押しても、何も起きません。
+* RadioGroup の外にある Radio は、本物と同じく赤い箱に
+  「Radio must be enclosed within RadioGroup」と出します。
+* ラベルがあるとき、Radio も幅いっぱいを取ります。
+
+=== キーボード
+
+* Tab と Shift+Tab で、TextField・Checkbox・Switch・Radio の間を、画面に出ている順に移ります
+  (最後の次は最初です)。disabled のものは飛ばします。RadioGroup は 1 つに数えます。
+  選ばれた Radio があればそれに、無ければ最初の Radio に止まります。本物の画面側と同じ順で
+  止まり、Space で切り替わることを確かめました。
+* 押しても(クリックしても)、Checkbox などはキーボードを持ちません。Flutter と同じです。
+* Space は、キーボードを持つ部品を押したことになります(gpui がクリックとして送ります)。
+  Enter も gpui は同じに扱いますが、本物と比べてはいません。Radio では、矢印キー(上・左は前、
+  下・右は次。最後の次は最初)で、同じグループの Radio を選んで移ります。本物と同じ並びで
+  `change` が届くことを確かめました。
+* Sheet や Doc にキーボードがあるときは、Tab はそちらが使います。
+
+=== 実際に動かして確かめたこと
+
+* 800 x 600 の窓で、本物と officework の撮影を重ねました(明るい配色と暗い配色)。
+  Divider・Container(`t_cont`・`t_cont2`)・Card(高さ 0 から 24)・Checkbox・Switch・
+  Radio(`t_form`・`t_radio`)・幅の確認(`t_wid`)・入れ子と `expand`(`t_lay`)です。
+  文字以外の違いは、グラデーションの中間の明るさ(上の「Container」)と、Checkbox の
+  横線の両端のにじみ(1 画素)と、チェックの線の縁の滑らかさだけでした。
+* ホバー、押している間、キーボードを持っているときの見た目を、Checkbox・Switch・Radio
+  で比べ、色が 1〜4 段階以内で一致しました(Switch の押している間は完全に一致)。
+* イベントは、本物と同じ操作(クリック 9 回、Tab と Space の 6 組)をして、Python に
+  届く `change` の並びと値(真偽値、`None`、文字)が同じことを確かめました。Container の
+  `click`・`hover` も同じです。
+* Python から値を替える(`value`・`bgcolor`・`elevation`・`disabled`)と、描き直されることを
+  確かめました。
+
+=== 残っていること
+
+. *動き*。Switch のつまみの移動、Checkbox のチェックが描かれる動き、押したときの
+  波紋の広がり。どれも一瞬で替わります。
+. *Container*。`ink`(波紋)、`url`、`on_long_press`、`on_tap_down`、`image`、`blur`、
+  `blend_mode`、`clip_behavior`、`animate`、`theme`、`color_filter`、`foreground_decoration`。
+  3 色以上のグラデーション(最初と最後の色だけを使います)と、放射状のグラデーション。
+  辺ごとに違う罫線の色。
+. *Card*。`clip_behavior`、`show_border_on_foreground`、`beveled` と `continuous_rectangle`
+  の形(角丸で代用します)。
+. *Checkbox・Switch・Radio*。`border_side`、`overlay_color`、`splash_radius`、
+  `visual_density`、`mouse_cursor`、`semantics_label`、`autofocus`、`shape`、`thumb_icon`、
+  Radio の `toggleable` と `inner_radius`、Cupertino 版と `adaptive`。
+. `VerticalDivider` は作っていません(「未対応」と出ます)。
+. mac と Windows では動かしていません。値が mac・Windows の Flutter で替わる所
+  (タップ範囲、密度)は、Linux の本物で測りました。
+. 日本語の入力(IME)で、Checkbox などがキーボードを持っているときに文字を打つ場合は
+  確かめていません(何も起きない作りです)。
