@@ -1013,6 +1013,12 @@ pub(super) struct TblBuild {
     cell_x: CellX,
     /// The same for the row being read
     row_x: RowX,
+    /// The bookmark marks that sit in the table outside every paragraph
+    marks: Vec<kumihan::TableMark>,
+    /// Inside a `w:tr`, and inside a `w:tc` of it: tells where a bookmark
+    /// that sits outside every paragraph belongs
+    in_row: bool,
+    in_cell: bool,
     /// **入れ子の表を読む間、外側のセルと行の読みかけ**(2026-09-09)。
     /// セルの結合(gridSpan)や行の高さは読み手の変数1組で持っているので、
     /// 中の表を読むとその変数が上書きされ、外側の結合が消えていた。
@@ -1061,6 +1067,87 @@ fn table_extras(e: &BytesStart, name: &[u8], b: &mut TblBuild, in_tblpr: bool, i
         }
         _ => {}
     }
+}
+
+/// The attributes of a `w:hyperlink` other than the relationship
+/// (ECMA-376 17.16.22): `w:anchor`, `w:docLocation`, `w:tooltip`, `w:history`,
+/// `w:tgtFrame`. `None` when it states none of them
+fn link_attrs(e: &BytesStart) -> Option<Box<kumihan::LinkAttrs>> {
+    let a = kumihan::LinkAttrs {
+        anchor: attr(e, "anchor"),
+        doc_location: attr(e, "docLocation"),
+        tooltip: attr(e, "tooltip"),
+        history: attr(e, "history").map(|v| !matches!(v.as_str(), "0" | "false" | "off")),
+        tgt_frame: attr(e, "tgtFrame"),
+    };
+    (!a.is_empty()).then(|| Box::new(a))
+}
+
+/// The bookmark mark an element makes (`w:bookmarkStart` 17.13.6.2 and
+/// `w:bookmarkEnd` 17.13.6.1), not placed yet. A start without a name is
+/// left out (the name is required)
+fn bookmark_mark(e: &BytesStart, start: bool) -> Option<kumihan::BookmarkMark> {
+    let name = if start { attr(e, "name").filter(|n| !n.is_empty())? } else { String::new() };
+    Some(kumihan::BookmarkMark {
+        start,
+        id: attr(e, "id").unwrap_or_default(),
+        name,
+        off: 0,
+        place: kumihan::MarkPlace::In,
+        col_first: if start { attr(e, "colFirst").and_then(|v| v.parse().ok()) } else { None },
+        col_last: if start { attr(e, "colLast").and_then(|v| v.parse().ok()) } else { None },
+        displaced: attr(e, "displacedByCustomXml").and_then(|v| kumihan::Displaced::from_docx(&v)),
+    })
+}
+
+/// **Put a bookmark mark where it was in the file.** Inside a paragraph it
+/// goes into the paragraph at the length of the text so far. Outside, in a
+/// table between rows or cells it goes to the table, and between blocks it
+/// waits (`pending`) for the block that follows: a paragraph takes it as a
+/// mark before it, a table likewise; at the end of a cell or the document
+/// it goes after the last block ([`pending_to_last`]).
+fn place_mark(
+    mut m: kumihan::BookmarkMark,
+    para: &Option<Vec<Run>>,
+    para_marks: &mut Vec<kumihan::BookmarkMark>,
+    pending: &mut Vec<kumihan::BookmarkMark>,
+    stack: &mut [TblBuild],
+) {
+    if let Some(runs) = para {
+        m.off = runs.iter().map(|r| r.text.len()).sum();
+        m.place = kumihan::MarkPlace::In;
+        para_marks.push(m);
+        return;
+    }
+    if let Some(b) = stack.last_mut() {
+        if b.in_row && !b.in_cell {
+            b.marks.push(kumihan::TableMark { at: kumihan::TableAt::Cell(b.rows.len(), b.row.len()), mark: m });
+            return;
+        }
+        if !b.in_row {
+            b.marks.push(kumihan::TableMark { at: kumihan::TableAt::Row(b.rows.len()), mark: m });
+            return;
+        }
+    }
+    m.place = kumihan::MarkPlace::Before;
+    pending.push(m);
+}
+
+/// The marks that waited at the end of a run of blocks go after its last
+/// paragraph. When there is none the marks cannot be kept (a cell with no
+/// paragraph is not valid)
+fn pending_to_last(paras: &mut [Paragraph], pending: &mut Vec<kumihan::BookmarkMark>) {
+    let Some(p) = paras.last_mut() else {
+        pending.clear();
+        return;
+    };
+    let len = p.text_len();
+    for mut m in pending.drain(..) {
+        m.place = kumihan::MarkPlace::After;
+        m.off = len;
+        p.bookmarks.push(m);
+    }
+    p.sort_marks();
 }
 
 /// 入れ子の表に入る前の、外側のセルと行の読みかけ
@@ -3142,8 +3229,12 @@ pub(super) fn parse_document_rels_num(
     let mut ilvl_seen = false;
     // この段落に付いたコメント(commentReference を解決したもの)
     let mut para_comments: Vec<Comment> = Vec::new();
-    // この段落に付いたしおり(bookmarkStart の名前)
-    let mut para_bookmarks: Vec<String> = Vec::new();
+    // The bookmark marks of this paragraph, and the ones that sit between blocks
+    // and wait for the block after them ([`place_mark`])
+    let mut para_marks: Vec<kumihan::BookmarkMark> = Vec::new();
+    let mut pending_marks: Vec<kumihan::BookmarkMark> = Vec::new();
+    // The marks of the paragraph that holds a drop cap, until it joins the next one
+    let mut pending_cap_marks: Vec<kumihan::BookmarkMark> = Vec::new();
     // ドロップキャップ。Word は「枠の段落(頭の1字)+本文の段落」に割るので、
     // 枠の段落を控えて次の段落の頭に合流させる
     let mut dropcap = false;
@@ -3166,6 +3257,8 @@ pub(super) fn parse_document_rels_num(
     let mut in_text = false;
     let mut in_rpr = false;
     let mut cur_link: Option<String> = None;
+    // The rest of the enclosing `w:hyperlink` (ECMA-376 17.16.22)
+    let mut cur_link_attrs: Option<Box<kumihan::LinkAttrs>> = None;
     let mut cur = String::new();
     // フィールド(w:fldChar / w:instrText)。PAGE は印、REF は参照の run になる
     let mut in_instr = false;
@@ -3197,8 +3290,24 @@ pub(super) fn parse_document_rels_num(
                         dropcap: true,
                         line_spacing: 1.0,
                         runs: cap,
+                        bookmarks: std::mem::take(&mut pending_cap_marks),
                         ..Default::default()
                     });
+                }
+                // Marks left between blocks at the end go after the last block
+                if !pending_marks.is_empty() {
+                    match doc.blocks.last_mut() {
+                        Some(Block::Para(p)) => {
+                            pending_to_last(std::slice::from_mut(p), &mut pending_marks)
+                        }
+                        Some(Block::Table(t)) => {
+                            t.marks.extend(pending_marks.drain(..).map(|mark| kumihan::TableMark {
+                                at: kumihan::TableAt::After,
+                                mark,
+                            }));
+                        }
+                        None => pending_marks.clear(),
+                    }
                 }
                 break;
             }
@@ -3261,7 +3370,12 @@ pub(super) fn parse_document_rels_num(
                             cell_fit = false;
                             cell_tate = false;
                         }
-                        stack.push(TblBuild::default())
+                        let mut nb = TblBuild::default();
+                        nb.marks.extend(pending_marks.drain(..).map(|mark| kumihan::TableMark {
+                            at: kumihan::TableAt::Before,
+                            mark,
+                        }));
+                        stack.push(nb)
                     }
                     b"tblBorders" => {
                         in_tbl_borders = true;
@@ -3297,12 +3411,14 @@ pub(super) fn parse_document_rels_num(
                     },
                     b"tr" => if let Some(b) = stack.last_mut() {
                         b.row.clear();
+                        b.in_row = true;
                         b.row_x = RowX::default();
                         row_grid_before = 0;
                         row_grid_after = 0;
                     },
                     b"tc" => if let Some(b) = stack.last_mut() {
                         b.cell.clear();
+                        b.in_cell = true;
                         b.cell_x = CellX::default();
                         cell_span = 0;
                         cell_vmerge = VMerge::None;
@@ -3360,11 +3476,18 @@ pub(super) fn parse_document_rels_num(
                               shade = None; boxed = false;
                               para_border = kumihan::ParaBorder::default();
                               pstyle = ParaStyle::Body; pstyle_id = None; ilvl = 0; ilvl_seen = false;
-                              para_comments.clear(); para_bookmarks.clear();
+                              para_comments.clear();
+                              // The marks that waited between blocks sit before this paragraph
+                              para_marks = std::mem::take(&mut pending_marks);
                               dropcap = false; }
                     b"rPr" => {
                         in_rpr = true;
-                        fmt = CharFormat { sdt: sdt_cur.clone(), link: cur_link.clone(), ..Default::default() };
+                        fmt = CharFormat {
+                            sdt: sdt_cur.clone(),
+                            link: cur_link.clone(),
+                            link_attrs: cur_link_attrs.clone(),
+                            ..Default::default()
+                        };
                     }
                     b"pPr" => in_ppr = true,
                     b"tblPr" => in_tblpr = true,
@@ -3372,6 +3495,13 @@ pub(super) fn parse_document_rels_num(
                     // 内部リンク(しおりへ)は今は持たない(字は残る)
                     b"hyperlink" => {
                         cur_link = attr(&e, "id").and_then(|id| targets.get(&id).cloned());
+                        cur_link_attrs = link_attrs(&e);
+                    }
+                    // A bookmark written as a start tag and an end tag
+                    b"bookmarkStart" | b"bookmarkEnd" => {
+                        if let Some(m) = bookmark_mark(&e, n.as_slice() == b"bookmarkStart") {
+                            place_mark(m, &para, &mut para_marks, &mut pending_marks, &mut stack);
+                        }
                     }
                     b"sz" if in_rpr => {
                         if let Some(v) = attr(&e, "val") {
@@ -3780,6 +3910,7 @@ pub(super) fn parse_document_rels_num(
                         // `w:sdt` も同じで、囲みが決めます
                         fmt.sdt = sdt_cur.clone();
                         fmt.link = cur_link.clone();
+                        fmt.link_attrs = cur_link_attrs.clone();
                     }
                     b"t" => { in_text = true; cur.clear(); }
                     // 脚注・文末脚注の印。空要素で来るのが普通なので実際に効くのは
@@ -4217,6 +4348,8 @@ pub(super) fn parse_document_rels_num(
                                 font: None,
                                 fmt: Default::default(),
                             }],
+                            // The marks that waited for a block sit before this paragraph
+                            bookmarks: std::mem::take(&mut pending_marks),
                             ..Default::default()
                         };
                         match stack.last_mut() {
@@ -4720,21 +4853,13 @@ pub(super) fn parse_document_rels_num(
                         doc.page_color = attr(&e, "color")
                             .filter(|v| !v.is_empty() && v != "auto");
                     }
-                    // しおり(bookmark)。名前を段落に持ち、保存で振り直す
-                    // (範囲は段落単位 — コメントと同じ粒度)。
-                    // 相互参照(REF)が指す名前はそのまま残る
-                    b"bookmarkStart" => {
-                        match (para.is_some(), attr(&e, "name")) {
-                            (true, Some(name)) if !name.is_empty() => {
-                                para_bookmarks.push(name);
-                            }
-                            (false, Some(_)) => {
-                                rep.note("しおり(段落の外。保存で失われる)");
-                            }
-                            _ => {}
+                    // Bookmarks (ECMA-376 17.13.6): both marks are kept at the place
+                    // they have in the file ([`place_mark`])
+                    b"bookmarkStart" | b"bookmarkEnd" => {
+                        if let Some(m) = bookmark_mark(&e, n.as_slice() == b"bookmarkStart") {
+                            place_mark(m, &para, &mut para_marks, &mut pending_marks, &mut stack);
                         }
                     }
-                    b"bookmarkEnd" => {} // 始まり側で持つ。終わりは保存で振り直す
                     // コメント。id が comments.xml で引けたら**段落のコメント**として
                     // 持つ(保存で作り直す)。引けなければ原文を控えて生かす
                     b"commentRangeStart" | b"commentRangeEnd" => {
@@ -4837,7 +4962,10 @@ pub(super) fn parse_document_rels_num(
                     }
                     b"instrText" => in_instr = false,
                     b"rPr" => in_rpr = false,
-                    b"hyperlink" => cur_link = None,
+                    b"hyperlink" => {
+                        cur_link = None;
+                        cur_link_attrs = None;
+                    }
                     b"pPr" => {
                         in_ppr = false;
                         // The mark's size and font (`w:pPr/w:rPr`) must not leak
@@ -4893,7 +5021,7 @@ pub(super) fn parse_document_rels_num(
                                 sect: para_sect.take(),
                                 images: std::mem::take(&mut images),
                                 comments: std::mem::take(&mut para_comments),
-                                bookmarks: std::mem::take(&mut para_bookmarks),
+                                bookmarks: std::mem::take(&mut para_marks),
                                 page_break_before, keep_next, keep_lines, contextual_spacing: contextual, widow_control, list,
                                 // 深さ: w:ind(直接指定)が無ければ w:ilvl から
                                 indent: indent.max(ilvl),
@@ -4959,6 +5087,7 @@ pub(super) fn parse_document_rels_num(
                             // ドロップキャップの枠の段落は、次の段落の頭に合流する
                             if dropcap && !p.runs.iter().all(|r| r.text.is_empty()) {
                                 pending_cap = Some(p.runs);
+                                pending_cap_marks = std::mem::take(&mut p.bookmarks);
                             } else {
                                 if let Some(mut cap) = pending_cap.take() {
                                     // 頭の字の大きさは本文に合わせる(2.8倍は組むとき掛かる。
@@ -4967,6 +5096,18 @@ pub(super) fn parse_document_rels_num(
                                     for r in &mut cap {
                                         r.size_pt = body_pt;
                                     }
+                                    // The marks of the paragraph move behind the cap
+                                    let cap_len: usize = cap.iter().map(|r| r.text.len()).sum();
+                                    for m in &mut p.bookmarks {
+                                        m.off += cap_len;
+                                        if m.off != 0 && m.place == kumihan::MarkPlace::Before {
+                                            m.place = kumihan::MarkPlace::In;
+                                        }
+                                    }
+                                    let mut marks = std::mem::take(&mut pending_cap_marks);
+                                    marks.append(&mut p.bookmarks);
+                                    p.bookmarks = marks;
+                                    p.sort_marks();
                                     cap.extend(p.runs);
                                     p.runs = cap;
                                     p.dropcap = true;
@@ -4986,9 +5127,13 @@ pub(super) fn parse_document_rels_num(
                                 dropcap: true,
                                 line_spacing: 1.0,
                                 runs: cap,
+                                bookmarks: std::mem::take(&mut pending_cap_marks),
                                 ..Default::default()
                             });
                         }
+                        // Marks left at the end of the cell go after its last paragraph
+                        pending_to_last(&mut b.cell, &mut pending_marks);
+                        b.in_cell = false;
                         let paras = std::mem::take(&mut b.cell);
                         b.row.push(Cellbox {
                             paragraphs: paras,
@@ -5019,6 +5164,7 @@ pub(super) fn parse_document_rels_num(
                     b"tcMar" => in_tc_mar = false,
                     b"tblCellMar" => in_tbl_cell_mar = false,
                     b"tr" => if let Some(b) = stack.last_mut() {
+                        b.in_row = false;
                         // **見出しの行は最初の行だけ持ちます**(2026-09-03)。
                         // 模型は「見出しの行があるか」の1つしか持たないので、
                         // 2行目以降に付いた `w:tblHeader` は落とします
@@ -5100,6 +5246,7 @@ pub(super) fn parse_document_rels_num(
                                 width_stated: b.width_stated,
                                 alt_title: b.alt_title,
                                 alt_descr: b.alt_descr,
+                                marks: b.marks,
                                 bidi_visual: b.bidi_visual,
                                 // **`w:tblInd` はここでは原文のまま**(mm に
                                 // 直すだけ)です。セルの余白を引く補正は

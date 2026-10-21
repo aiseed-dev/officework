@@ -194,12 +194,14 @@ fn text_to_marks(s: &str) -> String {
 ///
 /// 段落が空(run が無い)なら、既定の大きさの素の run を作る。
 fn set_para_text(p: &mut Paragraph, text: &str) {
+    let snap = p.snap_text();
     let (pt, font, fmt) = p
         .runs
         .first()
         .map(|r| (r.size_pt, r.font.clone(), r.fmt.clone()))
         .unwrap_or((None, None, CharFormat::default()));
     p.runs = vec![Run { text: text.to_string(), size_pt: pt, font, fmt }];
+    p.follow_text(snap);
 }
 
 /// run の並びから、名前つき記入欄のまとまりを拾う → (名前, 始まり, 終わり)。
@@ -823,6 +825,7 @@ impl PyDoc {
         for loc in locs {
             let Some(p) = g.para_mut(&loc) else { continue };
             let groups = sdt_groups(&p.runs);
+            let snap = p.snap_text();
             for (tag, s, e) in groups {
                 if tag != name {
                     continue;
@@ -833,6 +836,7 @@ impl PyDoc {
                 }
                 n += 1;
             }
+            p.follow_text(snap);
         }
         Ok(n)
     }
@@ -1836,7 +1840,12 @@ impl PyParagraph {
     /// この段落の中だけで置き換える。返りは置き換えた回数。
     /// **run の切れ目を残す**(書式の分かれ目が動かない)。
     fn replace(&self, old: &str, new: &str) -> PyResult<usize> {
-        self.with_mut(|p| replace_in_runs(&mut p.runs, old, new))
+        self.with_mut(|p| {
+            let snap = p.snap_text();
+            let n = replace_in_runs(&mut p.runs, old, new);
+            p.follow_text(snap);
+            n
+        })
     }
 
     /// この段落の**前**に段落を差す(python-docx と同じ口。add_paragraph は

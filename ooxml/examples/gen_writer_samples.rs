@@ -304,7 +304,7 @@ fn houkoku_sample() -> Document {
 
     d.blocks.push(Block::Para(heading(2, "概況")));
     d.blocks.push(Block::Para(Paragraph {
-        bookmarks: vec!["概況".into()],
+        bookmarks: kumihan::BookmarkMark::pair("概況", usize::MAX).to_vec(),
         ..p("受注は3件、見積提出は5件。8月は資材の手配が山になる見込みです。\
              参考資料 > 相互参照 で、この段落を「概況」として参照できます。")
     }));
@@ -387,7 +387,7 @@ fn dougu_sample() -> Document {
 
     d.blocks.push(Block::Para(heading(2, "参考資料の的")));
     d.blocks.push(Block::Para(Paragraph {
-        bookmarks: vec!["的".into()],
+        bookmarks: kumihan::BookmarkMark::pair("的", usize::MAX).to_vec(),
         ..p("この段落には「的」というしおりが付いています — 相互参照の             行き先として使えます。参考資料 > 目次 と 図表目次 もこの紙で試せます。")
     }));
     d.blocks.push(Block::Para(Paragraph {

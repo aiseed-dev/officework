@@ -65,9 +65,11 @@ pub mod suushiki;
 pub mod omml;
 pub use edit::Editor;
 
+mod bookmark;
 mod doc;
 mod layout;
 
+pub use bookmark::*;
 pub use doc::*;
 pub use layout::*;
 

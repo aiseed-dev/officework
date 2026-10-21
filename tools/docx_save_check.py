@@ -128,7 +128,7 @@ def compare(orig, saved):
 
 FEATURES = ["w:drawing", "mc:AlternateContent", "wps:wsp", "wpg:wgp", "w:pict", "v:shape", "w:txbxContent",
             "pic:pic", "a:blip", "w:tbl", "w:sdt", "w:dataBinding", "w:fldChar", "w:fldSimple", "w:instrText",
-            "w:bookmarkStart", "w:commentRangeStart", "w:commentReference", "w:ins", "w:del", "w:rPrChange",
+            "w:bookmarkStart", "w:bookmarkEnd", "w:commentRangeStart", "w:commentReference", "w:ins", "w:del", "w:rPrChange",
             "w:footnoteReference", "w:endnoteReference", "w:sectPr", "w:headerReference", "w:footerReference",
             "w:hyperlink", "w:smartTag", "w:customXml", "m:oMath", "w:pStyle", "w:rStyle", "w:numPr", "w:tab",
             "w:br", "w:sym", "w:lastRenderedPageBreak", "w:cnfStyle", "w:tblLook", "w:tblDescription",
@@ -455,6 +455,96 @@ def value_losses(out, report):
     return {t: v for t, v in sorted(tot.items())}
 
 
+def bookmark_cover(path):
+    """For every bookmark of word/*.xml: name -> the text between its start and its end (a newline
+    at the end of each paragraph, a tab for w:tab), and the order the marks stand in ("S:name",
+    "E:name"). Also the internal links: (anchor, tooltip, history, docLocation, tgtFrame) of every
+    w:hyperlink that has w:anchor, as a Counter.
+
+    Bookmarks are compared by the text they cover (ECMA-376 17.13.6), which says more than counting
+    the elements: a range that was widened to a whole paragraph is found."""
+    z = read_zip(path)
+    cover, order, links = {}, [], collections.Counter()
+    for n in sorted(z):
+        if not (n.startswith("word/") and n.endswith(".xml") and any(k in n for k in KINDS) and "/_rels" not in n):
+            continue
+        open_, stack, marks = [], [], []
+        try:
+            for ev, e in ET.iterparse(__import__("io").BytesIO(z[n]), events=("start", "end")):
+                t = e.tag
+                if ev == "start":
+                    if t == W + "bookmarkStart":
+                        name = e.get(W + "name")
+                        marks.append(("S", e.get(W + "id"), name))
+                        open_.append((e.get(W + "id"), name, []))
+                    elif t == W + "bookmarkEnd":
+                        i = next((k for k, o in enumerate(open_) if o[0] == e.get(W + "id")), None)
+                        marks.append(("E", e.get(W + "id"), open_[i][1] if i is not None else None))
+                        if i is not None:
+                            _, name, buf = open_.pop(i)
+                            cover[(n, name)] = "".join(buf)
+                    elif t == W + "tab" and stack and stack[-1] == W + "r":
+                        # a tab character; w:tab in w:tabs is a tab stop
+                        for o in open_:
+                            o[2].append("\t")
+                    elif t == W + "hyperlink" and e.get(W + "anchor") is not None:
+                        links[tuple(e.get(W + k) for k in ("anchor", "tooltip", "history", "docLocation", "tgtFrame"))] += 1
+                else:
+                    if t == W + "t" and e.text:
+                        for o in open_:
+                            o[2].append(e.text)
+                    elif t == W + "p":
+                        for o in open_:
+                            o[2].append("\n")
+                    e.clear() if t in (W + "t",) else None
+                if ev == "start":
+                    stack.append(t)
+                else:
+                    stack.pop()
+        except ET.ParseError:
+            pass
+        # Only the bookmarks that have both marks count (a start with no end is not valid, 17.13.6.2)
+        ok = {m[1] for m in marks if m[0] == "E" and m[2] is not None}
+        order += [(n, f"{k}:{name}") for k, i, name in marks if i in ok]
+    return cover, order, links
+
+
+def bookmark_report(out, report):
+    """Bookmarks and internal links before and after saving, by the text each bookmark covers.
+    Returns a dict of counts and the files that differ"""
+    r = dict(files=0, marks=0, lost=0, changed=0, order_files=0, links=0, links_lost=0, files_bad=set(),
+             links_files=0, bad=[])
+    for x in report:
+        if "error" in x or x.get("refused"):
+            continue
+        d = os.path.join(out, x["dir"])
+        c0, o0, l0 = bookmark_cover(os.path.join(d, "orig.docx"))
+        c1, o1, l1 = bookmark_cover(os.path.join(d, "saved.docx"))
+        if c0:
+            r["files"] += 1
+        r["marks"] += len(c0)
+        lost = [k for k in c0 if k not in c1]
+        # The check types one character ("字") at the start of the body. When that lands inside a
+        # bookmark's range it is rightly inside (text typed strictly inside a bookmark stays inside)
+        chg = [k for k in c0 if k in c1 and c0[k] != c1[k] and c1[k].replace("字", "", 1) != c0[k]]
+        r["lost"] += len(lost)
+        r["changed"] += len(chg)
+        if lost or chg:
+            r["files_bad"].add(x["dir"])
+            r["bad"].append((x["dir"], [(k[1], "lost") for k in lost][:3] + [(k[1], c0[k][:30], c1[k][:30]) for k in chg][:3]))
+        if o0 != o1:
+            r["order_files"] += 1
+            r["files_bad"].add(x["dir"])
+        n0, n1 = sum(l0.values()), sum(l1.values())
+        r["links"] += n0
+        r["links_files"] += n0 > 0
+        miss = sum((l0 - l1).values())
+        r["links_lost"] += miss
+        if miss:
+            r["files_bad"].add(x["dir"])
+    return r
+
+
 def integrity(path):
     """Problems that would make Word refuse the file: a part that is not XML, a relationship id used
     in a part but missing from its .rels, a relationship to a part that is not in the zip, a part
@@ -588,6 +678,14 @@ def main():
     for t, (n, miss, files) in value_losses(out, report).items():
         print(f"value {t:28} {n:7} in the originals, {miss:6} not found as such in the saved files, in {files} files")
     print("files with at least one of the lost items above:", len(set().union(*cat.values())) if cat else 0)
+    b = bookmark_report(out, report)
+    print(f"bookmarks: {b['marks']} in {b['files']} files; lost {b['lost']}, covering other text {b['changed']}; "
+          f"files whose marks changed their order {b['order_files']}")
+    print(f"internal links (w:hyperlink w:anchor): {b['links']} in {b['links_files']} files; "
+          f"not found as such after saving {b['links_lost']}")
+    print("files with a bookmark or an internal link that differs:", len(b["files_bad"]))
+    for d_, what in b["bad"][:20]:
+        print("   ", d_, what)
     print(len(report), "files compared,", len(report_all), "files in all")
 
 

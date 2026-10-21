@@ -401,6 +401,7 @@ impl Writer {
             let cells: Vec<_> = (0..cols.max(1)).map(|_| Self::empty_cell()).collect();
             let at = at.min(tb.rows.len());
             tb.rows.insert(at, cells);
+            tb.marks_row_inserted(at);
         }
         self.dirty = true;
         self.relayout_keep();
@@ -422,6 +423,7 @@ impl Writer {
                 let at = at.min(r.len());
                 r.insert(at, Self::empty_cell());
             }
+            tb.marks_col_inserted(at);
             // 列幅を持っている表なら、隣の幅を写して1本増やす
             if !tb.col_mm.is_empty() {
                 let w = tb.col_mm.get(col.min(tb.col_mm.len() - 1)).copied().unwrap_or(20.0);
@@ -450,6 +452,7 @@ impl Writer {
         if let Some(tb) = self.table_mut(ti) {
             if row < tb.rows.len() {
                 tb.rows.remove(row);
+                tb.marks_row_removed(row);
             }
         }
         // カーソルは1つ上の行へ(消えた行に居続けない)。
@@ -476,6 +479,7 @@ impl Writer {
                     r.remove(col);
                 }
             }
+            tb.marks_col_removed(col);
             if col < tb.col_mm.len() {
                 tb.col_mm.remove(col);
             }

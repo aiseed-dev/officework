@@ -2273,6 +2273,7 @@ impl Writer {
                 }
                 for r in (r0..=r1.min(tb.rows.len().saturating_sub(1))).rev() {
                     tb.rows.remove(r);
+                    tb.marks_row_removed(r);
                     for v in [&mut tb.row_mm] {
                         if r < v.len() {
                             v.remove(r);

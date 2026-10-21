@@ -1826,16 +1826,18 @@ mod bookmark_model_tests {
     fn bookmark_names_round_trip() {
         let mut d = Document::plain("表紙\n会社の説明\n終わり");
         if let Block::Para(p) = &mut d.blocks[1] {
-            p.bookmarks.push("会社名".into());
+            p.add_bookmark("会社名");
         }
         let mut buf = Cursor::new(Vec::new());
         write(&d, &mut buf).expect("書けない");
         buf.set_position(0);
         let (back, rep) = read(buf).expect("読めない");
         assert!(rep.is_lossless(), "未対応: {:?}", rep.unsupported);
-        let bs: Vec<usize> = back.paragraphs().map(|p| p.bookmarks.len()).collect();
+        let bs: Vec<usize> = back.paragraphs().map(|p| p.bookmark_names().count()).collect();
         assert_eq!(bs, vec![0, 1, 0], "しおりの付き先がずれた");
-        assert_eq!(back.paragraphs().nth(1).unwrap().bookmarks[0], "会社名");
+        assert_eq!(back.paragraphs().nth(1).unwrap().bookmark_names().next(), Some("会社名"));
+        // The range is the paragraph, from its head to its end
+        assert_eq!(back.bookmark_text("会社名").as_deref(), Some("会社の説明"));
     }
 }
 
@@ -4251,5 +4253,226 @@ mod page_number_tests {
         let hf = doc.sect_hf.values().next().expect("節のヘッダーが読めない");
         assert_eq!(hf.page_start, Some(0), "w:pgNumType w:start が読めていない");
         assert_eq!(doc.page_start, None, "言っていない節に番号の始まりが付いた");
+    }
+}
+
+/// **Bookmarks keep their exact places** (ECMA-376 17.13.6.1, 17.13.6.2) and
+/// internal links keep their anchors (17.16.22).
+///
+/// The text a bookmark covers is compared before and after saving, which says
+/// more than counting the elements.
+#[cfg(test)]
+mod bookmark_place_tests {
+    use super::*;
+
+    const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+    fn wrap(body: &str) -> String {
+        format!(r#"<w:document xmlns:w="{W}"><w:body>{body}</w:body></w:document>"#)
+    }
+
+    /// The `word/document.xml` a document is saved as
+    fn saved_xml(d: &kumihan::Document) -> String {
+        let mut buf = Cursor::new(Vec::new());
+        crate::write(d, &mut buf).expect("write");
+        let mut z = zip::ZipArchive::new(Cursor::new(buf.into_inner())).unwrap();
+        let mut s = String::new();
+        z.by_name("word/document.xml").unwrap().read_to_string(&mut s).unwrap();
+        s
+    }
+
+    /// Reads a body, saves it, reads the saved XML again
+    fn round(body: &str) -> (kumihan::Document, String, kumihan::Document) {
+        let (d, _) = crate::read::parse_document_xml(&wrap(body));
+        let xml = saved_xml(&d);
+        let (d2, _) = crate::read::parse_document_xml(&xml);
+        (d, xml, d2)
+    }
+
+    /// name → the text between the start and the end, with a newline at the
+    /// end of each paragraph and a tab for `w:tab`; and the order the marks
+    /// stand in, as "S:name" and "E:name"
+    fn coverage(xml: &str) -> (std::collections::BTreeMap<String, String>, Vec<String>) {
+        use quick_xml::events::Event;
+        let mut r = quick_xml::Reader::from_str(xml);
+        let mut open: Vec<(String, String, String)> = Vec::new(); // (id, name, text)
+        let mut done = std::collections::BTreeMap::new();
+        let mut order = Vec::new();
+        let mut in_t = false;
+        loop {
+            match r.read_event() {
+                Ok(Event::Eof) | Err(_) => break,
+                Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+                    let n = e.local_name().as_ref().to_vec();
+                    let at = |k: &str| e.attributes().flatten()
+                        .find(|a| a.key.local_name().as_ref() == k.as_bytes())
+                        .map(|a| String::from_utf8_lossy(&a.value).to_string());
+                    match n.as_slice() {
+                        b"bookmarkStart" => {
+                            let name = at("name").unwrap();
+                            order.push(format!("S:{name}"));
+                            open.push((at("id").unwrap(), name, String::new()));
+                        }
+                        b"bookmarkEnd" => {
+                            let id = at("id").unwrap();
+                            if let Some(i) = open.iter().position(|o| o.0 == id) {
+                                let (_, name, text) = open.remove(i);
+                                order.push(format!("E:{name}"));
+                                done.insert(name, text);
+                            }
+                        }
+                        b"t" => in_t = true,
+                        b"tab" => open.iter_mut().for_each(|o| o.2.push('\t')),
+                        _ => {}
+                    }
+                }
+                Ok(Event::Text(t)) if in_t => {
+                    let s = t.unescape().unwrap_or_default().to_string();
+                    open.iter_mut().for_each(|o| o.2.push_str(&s));
+                }
+                Ok(Event::End(e)) => match e.local_name().as_ref() {
+                    b"t" => in_t = false,
+                    b"p" => open.iter_mut().for_each(|o| o.2.push('\n')),
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+        (done, order)
+    }
+
+    fn check(body: &str, want: &[(&str, &str)]) -> (kumihan::Document, String) {
+        let (d, xml, d2) = round(body);
+        let (before, order0) = coverage(&wrap(body));
+        let (after, order1) = coverage(&xml);
+        for (name, text) in want {
+            assert_eq!(before.get(*name).map(String::as_str), Some(*text), "the fixture: {name}");
+            assert_eq!(after.get(*name).map(String::as_str), Some(*text), "after saving: {name}\n{xml}");
+        }
+        assert_eq!(before, after, "the text the bookmarks cover changed\n{xml}");
+        assert_eq!(order0, order1, "the marks changed their order\n{xml}");
+        // Reading what was written gives the same marks
+        let (again, order2) = coverage(&saved_xml(&d2));
+        assert_eq!(again, before);
+        assert_eq!(order2, order0);
+        (d, xml)
+    }
+
+    #[test]
+    fn a_bookmark_inside_a_run_keeps_its_exact_range() {
+        let body = r#"<w:p><w:r><w:t>ab</w:t></w:r><w:bookmarkStart w:id="1" w:name="mid"/><w:r><w:t>cd</w:t></w:r><w:bookmarkEnd w:id="1"/><w:r><w:t>ef</w:t></w:r></w:p>"#;
+        let (d, _) = check(body, &[("mid", "cd")]);
+        let p = d.paragraphs().next().unwrap();
+        // The marks stand at bytes 2 and 4, inside the paragraph
+        let m: Vec<(bool, usize, kumihan::MarkPlace)> = p.bookmarks.iter().map(|m| (m.start, m.off, m.place)).collect();
+        assert_eq!(m, vec![(true, 2, kumihan::MarkPlace::In), (false, 4, kumihan::MarkPlace::In)]);
+    }
+
+    #[test]
+    fn a_bookmark_inside_one_run_is_cut_out_of_it() {
+        // The mark is in the middle of a run's text: it is made by the app, not by a file
+        let mut d = kumihan::Document::plain("abcdef");
+        assert!(d.add_bookmark_range("mid", 2, 4));
+        let xml = saved_xml(&d);
+        let (cov, _) = coverage(&xml);
+        assert_eq!(cov.get("mid").map(String::as_str), Some("cd"), "{xml}");
+    }
+
+    #[test]
+    fn marks_between_paragraphs_stay_between_them() {
+        // The heading anchor of Pandoc: the start before the paragraph, the end after it
+        let body = r#"<w:bookmarkStart w:id="0" w:name="head"/><w:p><w:r><w:t>見出し</w:t></w:r></w:p><w:bookmarkEnd w:id="0"/><w:p><w:r><w:t>本文</w:t></w:r></w:p>"#;
+        let (d, xml) = check(body, &[("head", "見出し\n")]);
+        // Nothing went into the paragraph
+        assert!(xml.contains("<w:bookmarkStart w:id=\"1\" w:name=\"head\"/><w:p>"), "{xml}");
+        assert!(xml.contains("</w:p><w:bookmarkEnd w:id=\"1\"/>"), "{xml}");
+        // The start is before the first paragraph, and the end, which waited for
+        // the block after it, is before the second
+        let ps: Vec<&kumihan::Paragraph> = d.paragraphs().collect();
+        assert_eq!((ps[0].bookmarks[0].start, ps[0].bookmarks[0].place), (true, kumihan::MarkPlace::Before));
+        assert_eq!((ps[1].bookmarks[0].start, ps[1].bookmarks[0].place), (false, kumihan::MarkPlace::Before));
+    }
+
+    #[test]
+    fn a_bookmark_over_several_paragraphs() {
+        let body = r#"<w:p><w:r><w:t>一</w:t></w:r></w:p><w:p><w:r><w:t>二</w:t></w:r><w:bookmarkStart w:id="3" w:name="span"/><w:r><w:t>三</w:t></w:r></w:p><w:p><w:r><w:t>四</w:t></w:r></w:p><w:p><w:r><w:t>五</w:t></w:r><w:bookmarkEnd w:id="3"/><w:r><w:t>六</w:t></w:r></w:p>"#;
+        let (d, _) = check(body, &[("span", "三\n四\n五")]);
+        assert_eq!(d.bookmark_text("span").as_deref(), Some("三\n四\n五"));
+    }
+
+    #[test]
+    fn the_hidden_bookmarks_and_the_displaced_marks_are_kept() {
+        let body = r#"<w:p><w:bookmarkStart w:id="0" w:name="_Toc1" w:displacedByCustomXml="next"/><w:r><w:t>a</w:t></w:r><w:bookmarkEnd w:id="0" w:displacedByCustomXml="prev"/></w:p><w:p><w:bookmarkStart w:id="1" w:name="_GoBack"/><w:bookmarkEnd w:id="1"/><w:r><w:t>b</w:t></w:r></w:p>"#;
+        let (_, xml) = check(body, &[("_Toc1", "a"), ("_GoBack", "")]);
+        assert!(xml.contains(r#"w:name="_Toc1" w:displacedByCustomXml="next""#), "{xml}");
+        assert!(xml.contains(r#"<w:bookmarkEnd w:id="1" w:displacedByCustomXml="prev"/>"#), "{xml}");
+    }
+
+    #[test]
+    fn marks_between_the_rows_and_the_cells_of_a_table() {
+        // _GoBack at the end of a row, the end of a bookmark after the last row,
+        // the start before the first paragraph of a cell
+        let body = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/></w:tblGrid>
+<w:tr><w:tc><w:tcPr/><w:bookmarkStart w:id="5" w:name="cellstart"/><w:p><w:r><w:t>あ</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>い</w:t></w:r></w:p></w:tc><w:bookmarkStart w:id="6" w:name="_GoBack"/><w:bookmarkEnd w:id="6"/></w:tr>
+<w:tr><w:tc><w:p><w:r><w:t>う</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>え</w:t></w:r></w:p></w:tc></w:tr>
+<w:bookmarkEnd w:id="5"/></w:tbl><w:p><w:r><w:t>after</w:t></w:r></w:p>"#.replace('\n', "");
+        let (d, xml) = check(&body, &[("cellstart", "あ\nい\nう\nえ\n"), ("_GoBack", "")]);
+        let t = d.tables().next().unwrap();
+        assert_eq!(t.marks.len(), 3, "{:?}", t.marks);
+        assert!(t.marks.iter().any(|m| m.at == kumihan::TableAt::Cell(0, 2) && m.mark.name == "_GoBack"));
+        assert!(t.marks.iter().any(|m| m.at == kumihan::TableAt::Row(2) && !m.mark.start));
+        assert!(xml.contains("</w:tc><w:bookmarkStart"), "{xml}");
+    }
+
+    #[test]
+    fn a_column_bookmark_keeps_its_columns() {
+        let body = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/></w:tblGrid>
+<w:tr><w:tc><w:bookmarkStart w:id="0" w:name="col" w:colFirst="0" w:colLast="1"/><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>y</w:t></w:r></w:p></w:tc><w:bookmarkEnd w:id="0"/></w:tr></w:tbl>"#.replace('\n', "");
+        let (_, xml) = check(&body, &[("col", "x\ny\n")]);
+        assert!(xml.contains(r#"w:colFirst="0" w:colLast="1""#), "{xml}");
+    }
+
+    #[test]
+    fn a_mark_before_an_empty_paragraph_stays_before_it() {
+        // `<w:p/>` is an empty paragraph with nothing in it; the end of the bookmark is in front of it
+        let body = r#"<w:p><w:bookmarkStart w:id="0" w:name="b"/><w:r><w:t>a</w:t></w:r></w:p><w:bookmarkEnd w:id="0"/><w:p/><w:p><w:r><w:t>c</w:t></w:r></w:p>"#;
+        let (_, xml) = check(body, &[("b", "a\n")]);
+        assert!(xml.contains("</w:p><w:bookmarkEnd w:id=\"1\"/><w:p>"), "{xml}");
+    }
+
+    #[test]
+    fn a_bookmark_with_no_partner_is_not_written() {
+        // The file is not valid: a start with no end, an end with no start.
+        // Saving writes neither (Word would refuse the file)
+        let body = r#"<w:p><w:bookmarkStart w:id="0" w:name="open"/><w:r><w:t>a</w:t></w:r></w:p><w:p><w:bookmarkEnd w:id="9"/><w:r><w:t>b</w:t></w:r></w:p>"#;
+        let (_, xml, _) = round(body);
+        assert!(!xml.contains("bookmark"), "{xml}");
+    }
+
+    #[test]
+    fn internal_and_external_links_keep_their_attributes() {
+        let body = r#"<w:p><w:hyperlink w:anchor="chapter3" w:tooltip="Go on" w:history="1"><w:r><w:t>to three</w:t></w:r></w:hyperlink><w:r><w:t> / </w:t></w:r><w:hyperlink w:anchor="x" w:docLocation="tbl" w:tgtFrame="_top"><w:r><w:t>two</w:t></w:r></w:hyperlink></w:p><w:p><w:bookmarkStart w:id="0" w:name="chapter3"/><w:r><w:t>Three</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>"#;
+        let (d, xml, d2) = round(body);
+        let p = d.paragraphs().next().unwrap();
+        let a = p.runs[0].fmt.link_attrs.as_deref().expect("the anchor was not read");
+        assert_eq!(a.anchor.as_deref(), Some("chapter3"));
+        assert_eq!(a.tooltip.as_deref(), Some("Go on"));
+        assert_eq!(a.history, Some(true));
+        assert!(p.runs[0].fmt.link.is_none(), "an internal link has no target");
+        assert!(xml.contains(r#"<w:hyperlink w:anchor="chapter3" w:tooltip="Go on" w:history="1"><w:r>"#), "{xml}");
+        assert!(xml.contains(r#"w:anchor="x" w:docLocation="tbl" w:tgtFrame="_top""#), "{xml}");
+        // The link and the text are the same after reading it again
+        let q = d2.paragraphs().next().unwrap();
+        assert_eq!(q.runs[0].fmt.link_attrs, p.runs[0].fmt.link_attrs);
+        assert_eq!(q.runs.iter().map(|r| r.text.as_str()).collect::<String>(), "to three / two");
+    }
+
+    #[test]
+    fn runs_with_one_target_share_one_hyperlink() {
+        // Two runs of different looks inside one link are written inside one element
+        let body = r#"<w:p><w:hyperlink w:anchor="a"><w:r><w:t>one</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>two</w:t></w:r></w:hyperlink></w:p><w:p><w:bookmarkStart w:id="0" w:name="a"/><w:bookmarkEnd w:id="0"/></w:p>"#;
+        let (_, xml, _) = round(body);
+        assert_eq!(xml.matches("<w:hyperlink").count(), 1, "{xml}");
+        assert_eq!(xml.matches("</w:hyperlink>").count(), 1, "{xml}");
     }
 }

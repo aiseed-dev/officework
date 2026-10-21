@@ -418,6 +418,61 @@ pub fn write_document_parts(doc: &Document) -> (String, Vec<std::sync::Arc<Vec<u
     (body, media)
 }
 
+/// **The numbers saving gives to bookmarks.** A bookmark is written only when
+/// both its marks are there, the start first (`complete`), and the numbers
+/// run on from 1 in the order the starts are written: the end takes the number
+/// of the start with the same id (ECMA-376 17.13.6.1)
+#[derive(Default)]
+pub(super) struct BmIds {
+    next: usize,
+    map: std::collections::HashMap<String, usize>,
+    complete: std::collections::HashSet<String>,
+}
+
+impl BmIds {
+    pub(super) fn for_blocks(blocks: &[Block]) -> BmIds {
+        BmIds { complete: kumihan::complete_ids(blocks), ..Default::default() }
+    }
+    pub(super) fn for_paras(paras: &[Paragraph]) -> BmIds {
+        BmIds { complete: kumihan::complete_ids_of_paras(paras), ..Default::default() }
+    }
+
+    /// The XML of a mark, or nothing when its partner is missing
+    pub(super) fn xml(&mut self, m: &kumihan::BookmarkMark) -> String {
+        let mut out = String::new();
+        if m.start {
+            if !self.complete.contains(&m.id) {
+                return out;
+            }
+            self.next += 1;
+            self.map.insert(m.id.clone(), self.next);
+            out.push_str(&format!(r#"<w:bookmarkStart w:id="{}" w:name="{}""#, self.next, esc(&m.name)));
+            if let Some(c) = m.col_first {
+                out.push_str(&format!(r#" w:colFirst="{c}""#));
+            }
+            if let Some(c) = m.col_last {
+                out.push_str(&format!(r#" w:colLast="{c}""#));
+            }
+        } else {
+            let Some(n) = self.map.get(&m.id) else { return out };
+            out.push_str(&format!(r#"<w:bookmarkEnd w:id="{n}""#));
+        }
+        if let Some(d) = m.displaced {
+            out.push_str(&format!(r#" w:displacedByCustomXml="{}""#, d.as_docx()));
+        }
+        out.push_str("/>");
+        out
+    }
+
+    /// Write the marks that are in `ms`
+    fn write_all<'a>(&mut self, w: &mut Writer<Cursor<Vec<u8>>>, ms: impl IntoIterator<Item = &'a kumihan::BookmarkMark>) {
+        for m in ms {
+            let x = self.xml(m);
+            let _ = w.get_mut().write_all(x.as_bytes());
+        }
+    }
+}
+
 /// 本体・挿した画像・段落のコメント(参照した順)を返す。
 /// 画像の番号(rIdJO1〜)とコメントの番号(1〜)はこの順で振られる。
 // **引数を束ねません。** どれも別々の物で、まとめた構造体を作ると
@@ -427,9 +482,14 @@ pub fn write_document_parts(doc: &Document) -> (String, Vec<std::sync::Arc<Vec<u
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
         imgn: &mut usize, media: &mut Vec<std::sync::Arc<Vec<u8>>>,
-        cmts: &mut Vec<Comment>, bmn: &mut usize,
+        cmts: &mut Vec<Comment>, bmn: &mut BmIds,
         trkn: &mut usize, author: &str, base: f32) {
     use quick_xml::events::{BytesEnd, BytesStart as BS};
+    // The bookmark marks of the table at one place
+    let table_marks = |w: &mut Writer<Cursor<Vec<u8>>>, bmn: &mut BmIds, at: kumihan::TableAt| {
+        bmn.write_all(w, t.marks.iter().filter(|m| m.at == at).map(|m| &m.mark));
+    };
+    table_marks(w, bmn, kumihan::TableAt::Before);
     w.write_event(Event::Start(BS::new("w:tbl"))).unwrap();
     // 罫線(事務様式は罫線が見えないと様式にならない)
     w.write_event(Event::Start(BS::new("w:tblPr"))).unwrap();
@@ -646,6 +706,7 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
     }
     w.write_event(Event::End(BytesEnd::new("w:tblGrid"))).unwrap();
     for (ri, row) in t.rows.iter().enumerate() {
+        table_marks(w, bmn, kumihan::TableAt::Row(ri));
         w.write_event(Event::Start(BS::new("w:tr"))).unwrap();
         // 行の高さ。0 は「中身なり」なので何も書きません
         let h = t.row_mm.get(ri).copied().unwrap_or(0.0);
@@ -713,11 +774,15 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
         }
         // 格子の何列目かは、前のセルが呑んだ分も数えます
         let mut ci = 0usize;
+        // How many cells are written as `w:tc` so far (for the marks between cells)
+        let mut written = 0usize;
         for (cx, cell) in row.iter().enumerate() {
             if (cx == 0 && pad_before.is_some()) || (cx + 1 == row.len() && pad_after.is_some()) {
                 ci += cell.span();
                 continue;
             }
+            table_marks(w, bmn, kumihan::TableAt::Cell(ri, written));
+            written += 1;
             w.write_event(Event::Start(BS::new("w:tc"))).unwrap();
             // セル結合を返す(読んだものを捨てると様式の枠が壊れる)
             // セルの幅。**格子(w:tblGrid)だけでは足りません** —
@@ -936,20 +1001,26 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
             w.write_event(Event::End(BytesEnd::new("w:tc"))).unwrap();
             ci += cell.span();
         }
+        table_marks(w, bmn, kumihan::TableAt::Cell(ri, written));
         w.write_event(Event::End(BytesEnd::new("w:tr"))).unwrap();
     }
+    table_marks(w, bmn, kumihan::TableAt::Row(t.rows.len()));
     w.write_event(Event::End(BytesEnd::new("w:tbl"))).unwrap();
+    table_marks(w, bmn, kumihan::TableAt::After);
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
         imgn: &mut usize, media: &mut Vec<std::sync::Arc<Vec<u8>>>,
-        cmts: &mut Vec<Comment>, bmn: &mut usize,
+        cmts: &mut Vec<Comment>, bmn: &mut BmIds,
         trkn: &mut usize, author: &str, base: f32) {
         use quick_xml::events::{BytesEnd, BytesStart as BS, BytesText};
         // **セルの中の表**を持つ段落は、表そのものを書きます
         if let Some(t) = p.nested.as_deref() {
+            // The marks of the paragraph go around the table
+            bmn.write_all(w, p.bookmarks.iter().filter(|m| m.place != kumihan::MarkPlace::After));
             write_table(w, t, imgn, media, cmts, bmn, trkn, author, base);
+            bmn.write_all(w, p.bookmarks.iter().filter(|m| m.place == kumihan::MarkPlace::After));
             return;
         }
         // ドロップキャップは Word の作法どおり
@@ -975,10 +1046,16 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 if let Some(r) = rest.runs.first_mut() {
                     r.text = r.text[ch.len_utf8()..].to_string();
                 }
+                // The text lost its first character: the marks shift with it
+                for m in &mut rest.bookmarks {
+                    m.off = m.off.saturating_sub(ch.len_utf8());
+                }
                 write_para(w, &rest, imgn, media, cmts, bmn, trkn, author, base);
                 return;
             }
         }
+        // The marks outside the paragraph, before it
+        bmn.write_all(w, p.bookmarks.iter().filter(|m| m.place == kumihan::MarkPlace::Before));
         w.write_event(Event::Start(BS::new("w:p"))).unwrap();
         // 段落の性質。既定のものは書かない — 余計な指定を増やさない
         let has_ppr = p.align != Align::Left
@@ -1403,13 +1480,28 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             }
             w.write_event(Event::End(BytesEnd::new("w:pPr"))).unwrap();
         }
-        // しおり。範囲は段落まるごと。名前は読んだものを返す(REF が指す)
-        let bm0 = *bmn;
-        for name in &p.bookmarks {
-            *bmn += 1;
-            let _ = w.get_mut().write_all(format!(
-                r#"<w:bookmarkStart w:id="{}" w:name="{}"/>"#, *bmn, esc(name)).as_bytes());
+        // The bookmark marks inside the paragraph (ECMA-376 17.13.6), each at
+        // its place in the text. The runs are cut where a mark falls inside
+        // one, and the marks are written between the pieces. A mark inside a
+        // run that cannot be cut (a field, a note mark, a content control,
+        // ruby) is written after it
+        let text_len = p.text_len();
+        let mut in_marks: Vec<&kumihan::BookmarkMark> = p.bookmarks.iter()
+            .filter(|m| m.place == kumihan::MarkPlace::In)
+            .collect();
+        in_marks.sort_by_key(|m| m.off.min(text_len));
+        let cuts: Vec<usize> = in_marks.iter().map(|m| m.off.min(text_len)).collect();
+        let runs_cut = cut_runs(&p.runs, &cuts);
+        let mut mi = 0usize;
+        while mi < in_marks.len() && in_marks[mi].off.min(text_len) == 0 {
+            let x = bmn.xml(in_marks[mi]);
+            let _ = w.get_mut().write_all(x.as_bytes());
+            mi += 1;
         }
+        // The hyperlink that is open: runs that follow one another with the same
+        // target go into one `w:hyperlink`
+        let mut open_link: Option<(Option<String>, Option<Box<kumihan::LinkAttrs>>)> = None;
+        let mut pos = 0usize;
         // 段落のコメント。範囲は段落まるごと(段落単位の粒度)。
         // 番号は文書を通しで振り、comments.xml 側と同じ順で並ぶ
         let cmt_ids: Vec<usize> = p.comments.iter()
@@ -1428,7 +1520,26 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             // anchors は宣言付きの <w:r>…</w:r> を丸ごと持っている
             let _ = w.get_mut().write_all(a.as_bytes());
         }
-        for run in &p.runs {
+        for run in &runs_cut {
+            // The marks that fall before this run, and the hyperlink around it
+            let this_link = group_link(run);
+            if open_link != this_link {
+                if open_link.take().is_some() {
+                    let _ = w.get_mut().write_all(b"</w:hyperlink>");
+                }
+            }
+            while mi < in_marks.len() && in_marks[mi].off.min(text_len) <= pos {
+                let x = bmn.xml(in_marks[mi]);
+                let _ = w.get_mut().write_all(x.as_bytes());
+                mi += 1;
+            }
+            if open_link.is_none() {
+                if let Some((url, attrs)) = &this_link {
+                    let _ = w.get_mut().write_all(link_open(url.as_deref(), attrs.as_deref()).as_bytes());
+                    open_link = this_link.clone();
+                }
+            }
+            pos += run.text.len();
             // 脚注・文末脚注の印。**字を持たない run** なので、下の
             // 「空の run は飛ばす」より先に書く。docx は印を run の中に置き、
             // 位置がそのまま「どの語に付いた注か」を表す
@@ -1609,13 +1720,11 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             }
             // リンク。**読んだ的をそのまま返す** — 包まないと、開いて保存
             // しただけでリンクが黙って消える(2026-08-13 に踏んだ)
-            let linked = run.fmt.link.as_deref().and_then(|u| {
-                LINKS.with(|m| m.borrow().get(u).copied()).map(|i| (u.to_string(), i))
-            });
-            if let Some((_, i)) = &linked {
-                let mut hl = BS::new("w:hyperlink");
-                hl.push_attribute(("r:id", link_rid(*i).as_str()));
-                w.write_event(Event::Start(hl)).unwrap();
+            // A run in a group is inside the `w:hyperlink` that is open already
+            let linked = (open_link.is_none() && has_link(&run.fmt)).then_some(());
+            if linked.is_some() {
+                let x = link_open(run.fmt.link.as_deref(), run.fmt.link_attrs.as_deref());
+                let _ = w.get_mut().write_all(x.as_bytes());
             }
             w.write_event(Event::Start(BS::new("w:r"))).unwrap();
             w.write_event(Event::Start(BS::new("w:rPr"))).unwrap();
@@ -1763,6 +1872,9 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             }
             }
         }
+        if open_link.take().is_some() {
+            let _ = w.get_mut().write_all(b"</w:hyperlink>");
+        }
         // このアプリで挿した画像。部品(media・rels)は write_with が同じ番号で作る
         for im in &p.images_new {
             *imgn += 1;
@@ -1790,11 +1902,14 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 r#"<w:commentRangeEnd w:id="{id}"/><w:r><w:commentReference w:id="{id}"/></w:r>"#
             ).as_bytes());
         }
-        for i in 0..p.bookmarks.len() {
-            let _ = w.get_mut().write_all(
-                format!(r#"<w:bookmarkEnd w:id="{}"/>"#, bm0 + i + 1).as_bytes());
+        // The marks left, at the end of the text
+        while mi < in_marks.len() {
+            let x = bmn.xml(in_marks[mi]);
+            let _ = w.get_mut().write_all(x.as_bytes());
+            mi += 1;
         }
         w.write_event(Event::End(BytesEnd::new("w:p"))).unwrap();
+        bmn.write_all(w, p.bookmarks.iter().filter(|m| m.place == kumihan::MarkPlace::After));
 }
 
 /// ヘッダー・フッターの部品(headerN.xml / footerN.xml)の中身を作る。
@@ -1807,8 +1922,8 @@ pub(super) fn hf_xml(hf: &kumihan::HeadFoot, footer: bool, base: f32) -> String 
     root.push_attribute(("xmlns:r", RNS_DOC));
     w.write_event(Event::Start(root)).unwrap();
     // 画像の挿入・コメントはヘッダーには無い(集め先はここでは増えない)
-    let (mut imgn, mut media, mut cmts, mut bmn, mut trkn) =
-        (0usize, Vec::new(), Vec::new(), 0usize, 0usize);
+    let (mut imgn, mut media, mut cmts, mut trkn) = (0usize, Vec::new(), Vec::new(), 0usize);
+    let mut bmn = BmIds::for_paras(&hf.paragraphs);
     for p in &hf.paragraphs {
         write_para(&mut w, p, &mut imgn, &mut media, &mut cmts, &mut bmn, &mut trkn, "", base);
     }
@@ -1831,8 +1946,8 @@ pub(super) fn notes_xml(orig: Option<&str>, add: &[&kumihan::Footnote], endnote:
     let mut body = String::new();
     for n in add {
         let mut w = Writer::new(Cursor::new(Vec::new()));
-        let (mut imgn, mut media, mut cmts, mut bmn, mut trkn) =
-            (0usize, Vec::new(), Vec::new(), 0usize, 0usize);
+        let (mut imgn, mut media, mut cmts, mut trkn) = (0usize, Vec::new(), Vec::new(), 0usize);
+        let mut bmn = BmIds::for_paras(&n.paragraphs);
         for p in &n.paragraphs {
             write_para(&mut w, p, &mut imgn, &mut media, &mut cmts, &mut bmn, &mut trkn, "", base);
         }
@@ -1889,6 +2004,83 @@ pub(super) fn collect_links(doc: &Document) -> Vec<String> {
                 }
             }
         }
+    }
+    out
+}
+
+/// Whether a run is written inside a `w:hyperlink`: it names a target the
+/// relationships have, or it has an anchor or other attributes of its own
+fn has_link(f: &kumihan::CharFormat) -> bool {
+    f.link_attrs.is_some()
+        || f.link.as_deref().is_some_and(|u| LINKS.with(|m| m.borrow().contains_key(u)))
+}
+
+/// The key that tells a run belongs to the `w:hyperlink` that is open. Only
+/// a plain run goes into a group: one that is cut into pieces when it is
+/// written (a content control, ruby, change marks, page numbers) or written as
+/// a field keeps a `w:hyperlink` of its own
+fn group_link(run: &kumihan::Run) -> Option<(Option<String>, Option<Box<kumihan::LinkAttrs>>)> {
+    let f = &run.fmt;
+    let plain = !run.text.is_empty()
+        && f.footnote.is_none() && f.field.is_none() && f.merge.is_none()
+        && f.ruby.is_none() && f.sdt.is_none()
+        && !run.text.chars().any(|c| matches!(c, TRK_INS_S | TRK_DEL_S | TRK_INS_E | TRK_DEL_E | PAGE_MARK | PAGES_MARK));
+    (plain && has_link(f)).then(|| (f.link.clone(), f.link_attrs.clone()))
+}
+
+/// The start tag of a `w:hyperlink` (ECMA-376 17.16.22): the relationship of
+/// an external target, and the attributes the file stated
+fn link_open(url: Option<&str>, attrs: Option<&kumihan::LinkAttrs>) -> String {
+    let mut o = String::from("<w:hyperlink");
+    if let Some(i) = url.and_then(|u| LINKS.with(|m| m.borrow().get(u).copied())) {
+        o.push_str(&format!(r#" r:id="{}""#, link_rid(i)));
+    }
+    if let Some(a) = attrs {
+        for (name, v) in [("w:anchor", &a.anchor), ("w:docLocation", &a.doc_location),
+                          ("w:tooltip", &a.tooltip), ("w:tgtFrame", &a.tgt_frame)] {
+            if let Some(v) = v {
+                o.push_str(&format!(r#" {name}="{}""#, esc(v)));
+            }
+        }
+        if let Some(h) = a.history {
+            o.push_str(&format!(r#" w:history="{}""#, if h { "1" } else { "0" }));
+        }
+    }
+    o.push('>');
+    o
+}
+
+/// The runs of a paragraph cut at the given byte offsets of its text. A run
+/// that cannot be cut (a note mark, a field, a content control, ruby) stays
+/// whole, and an offset inside it is left for the next run
+fn cut_runs(runs: &[kumihan::Run], cuts: &[usize]) -> Vec<kumihan::Run> {
+    if cuts.is_empty() {
+        return runs.to_vec();
+    }
+    let mut out = Vec::with_capacity(runs.len() + cuts.len());
+    let mut pos = 0usize;
+    for r in runs {
+        let len = r.text.len();
+        let whole = r.fmt.footnote.is_some() || r.fmt.field.is_some() || r.fmt.merge.is_some()
+            || r.fmt.ruby.is_some() || r.fmt.sdt.is_some();
+        let mut at = 0usize;
+        if !whole {
+            for &c in cuts {
+                if c <= pos || c >= pos + len {
+                    continue;
+                }
+                let mut k = c - pos;
+                while k > 0 && !r.text.is_char_boundary(k) {
+                    k -= 1;
+                }
+                if k > at {
+                    out.push(kumihan::Run { text: r.text[at..k].to_string(), ..r.clone() });
+                    at = k;
+                }
+            }
+        }
+        out.push(kumihan::Run { text: r.text[at..].to_string(), ..r.clone() });
+        pos += len;
     }
     out
 }
@@ -1960,7 +2152,7 @@ pub(super) fn write_document_full(doc: &Document) -> (String, Vec<std::sync::Arc
     let mut imgn = 0usize;
     let mut media: Vec<std::sync::Arc<Vec<u8>>> = Vec::new();
     let mut cmts: Vec<Comment> = Vec::new();
-    let mut bmn = 0usize;
+    let mut bmn = BmIds::for_blocks(&doc.blocks);
     let mut trkn = 0usize;
     let author = doc.track_author.clone().unwrap_or_default();
     let base = doc.base_pt();

@@ -204,7 +204,8 @@ fn write_para(out: &mut String, p: &Paragraph, doc: &Document, in_quote: bool) {
     if p.page_break_before {
         out.push_str("<<<\n\n");
     }
-    for bm in &p.bookmarks {
+    // AsciiDoc has an anchor and no range: a bookmark is written where it starts
+    for bm in p.bookmark_names() {
         out.push_str(&format!("[[{bm}]]\n"));
     }
     // **段落のスタイル名**(2026-08-16)。AsciiDoc の塊の属性の書き方。
@@ -417,7 +418,7 @@ fn runs_text(runs: &[Run], doc: &Document) -> String {
     let first_char = |r: &Run| -> Option<char> {
         if r.fmt.footnote.is_some() || r.fmt.sdt.is_some() {
             Some('f')
-        } else if r.fmt.field.is_some() {
+        } else if r.fmt.field.is_some() || internal_anchor(r).is_some() {
             Some('<')
         } else if r.fmt.ruby.is_some() {
             Some('r')
@@ -512,7 +513,13 @@ fn runs_text(runs: &[Run], doc: &Document) -> String {
             }
             continue;
         }
-        if let Some(f) = &r.fmt.field {
+        // A link to a bookmark of the document (`w:hyperlink w:anchor`) is written
+        // as an AsciiDoc cross reference with its own text, `<<anchor,text>>`.
+        // It reads back as a cross reference, which is the same jump
+        let xref_name: Option<String> = r.fmt.field.as_ref().map(|f| f.name.clone())
+            .or_else(|| internal_anchor(r).map(str::to_string));
+        if let Some(name) = xref_name {
+            let f = crate::RefField { name, page: false };
             // 参照。字が名前と同じなら `<<名前>>`、違えば `<<名前,字>>`
             let _ = f.page;
             // URL やパスの形の名前(`://` `.` `/` `#` を含む)は `xref:名前[字]` で
@@ -627,6 +634,15 @@ fn runs_text(runs: &[Run], doc: &Document) -> String {
 /// 本物に戻して `\` を足すかどうか決めるのは [`crate::inline::settle`]
 fn esc(t: &str) -> String {
     t.chars().map(crate::inline::twin).collect()
+}
+
+/// The bookmark a run links to inside the document: a link with a
+/// `w:anchor` and no external target (ECMA-376 17.16.22)
+fn internal_anchor(r: &Run) -> Option<&str> {
+    if r.fmt.link.is_some() {
+        return None;
+    }
+    r.fmt.link_attrs.as_deref().and_then(|a| a.anchor.as_deref()).filter(|a| !a.is_empty())
 }
 
 /// 記入欄の `[…]` の中身 → (表示名, 種類, 選択肢)。
@@ -2503,8 +2519,17 @@ fn base_para(
     brk: &mut bool,
     style: &mut Option<String>,
 ) -> Paragraph {
+    // A bookmark made by an anchor `[[name]]` covers the paragraph after it:
+    // the end is at `usize::MAX`, which means the end of the text (it is
+    // fitted to the text at the first edit, and saving clamps it)
+    let mut marks = Vec::new();
+    for name in std::mem::take(bookmarks) {
+        let [s, e] = crate::BookmarkMark::pair(&name, usize::MAX);
+        marks.insert(marks.iter().filter(|m: &&crate::BookmarkMark| m.start).count(), s);
+        marks.push(e);
+    }
     Paragraph {
-        bookmarks: std::mem::take(bookmarks),
+        bookmarks: marks,
         page_break_before: std::mem::take(brk),
         style_id: style.take(),
         ..Default::default()
@@ -3544,6 +3569,32 @@ mod tests {
     #[test]
     fn footnotes_ruby_refs_and_bookmarks_round_trip() {
         round_trip("[[序]]\n本文footnote:[注の中身]の続きruby:漢字[かんじ]まで。\n\n<<序>>を見よ。\n");
+    }
+
+    /// A link to a bookmark of the document (`w:hyperlink w:anchor`) is written
+    /// as a cross reference with its own text and reads back as one; the
+    /// bookmark is the anchor `[[name]]` before its paragraph
+    #[test]
+    fn an_internal_link_is_written_as_a_cross_reference() {
+        let mut d = parse("見出し\n\n本文。\n").unwrap();
+        let attrs = crate::LinkAttrs { anchor: Some("sec1".into()), ..Default::default() };
+        if let Some(Block::Para(p)) = d.blocks.get_mut(0) {
+            p.add_bookmark("sec1");
+        }
+        if let Some(Block::Para(p)) = d.blocks.get_mut(1) {
+            p.runs.insert(0, Run {
+                text: "前の節".into(), size_pt: None, font: None,
+                fmt: CharFormat { link_attrs: Some(Box::new(attrs)), ..Default::default() },
+            });
+        }
+        let out = write(&d);
+        assert!(out.contains("[[sec1]]\n見出し"), "{out}");
+        assert!(out.contains("<<sec1,前の節>>本文。"), "{out}");
+        // Read back, the jump is the same
+        let back = parse(&out).unwrap();
+        let p = back.paragraphs().nth(1).unwrap();
+        assert_eq!(p.runs[0].fmt.field.as_ref().map(|f| f.name.as_str()), Some("sec1"));
+        assert_eq!(back.bookmark_names(), vec!["sec1".to_string()]);
     }
 
     #[test]

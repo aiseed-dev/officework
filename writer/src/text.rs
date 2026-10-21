@@ -859,20 +859,28 @@ impl Writer {
         (pi, b0)
     }
 
-    /// 相互参照の値。文字ならしおりの段落の本文、ページなら紙と同じ折り方の番号。
+    /// The value of a cross reference: for text, the text the bookmark covers; for
+    /// a page, the number as the paper breaks the pages.
+    ///
+    /// Only a bookmark that starts inside a paragraph is looked up. One that stands
+    /// between paragraphs was lost on reading until bookmarks kept their places, so
+    /// the fields that point at it kept the value stored in the file; refreshing
+    /// them belongs to the step that treats fields, because the page numbers here
+    /// are the physical pages and Word's restart where a section says so
+    /// (2026-10-21)
     pub(crate) fn ref_value(&self, name: &str, page: bool) -> Option<String> {
-        let mut at = 0usize;
-        for p in self.doc.paragraphs() {
-            let t: String = p.runs.iter().map(|r| r.text.as_str()).collect();
-            if p.bookmarks.iter().any(|b| b == name) {
-                if !page {
-                    return Some(t.trim().to_string());
-                }
-                return Some(self.page_of_byte()(at).to_string());
-            }
-            at += t.len() + 1;
+        let inside = self.doc.paragraphs().any(|p| {
+            p.bookmarks.iter().any(|m| m.start && m.name == name && m.place == kumihan::MarkPlace::In)
+        });
+        if !inside {
+            return None;
         }
-        None
+        let range = self.doc.bookmark_range(name)?;
+        if !page {
+            let t = self.doc.body_text();
+            return t.get(range).map(|s| s.trim().to_string());
+        }
+        Some(self.page_of_byte()(range.start).to_string())
     }
 
     /// 相互参照を挿す。値を普通の字として打ってから、その範囲を参照にする。
@@ -926,7 +934,8 @@ impl Writer {
         }
     }
 
-    /// しおりを追加する(カーソルの段落へ)。
+    /// Add a bookmark: over the selection, or over the paragraph of the cursor
+    /// when nothing is selected.
     pub(crate) fn bm_add(&mut self) {
         self.checkpoint(false); // しおり
         let name = self.bm_ed.text().trim().to_string();
@@ -934,17 +943,25 @@ impl Writer {
             self.status = ui::t!("type_bookmark_name_before").into();
             return;
         }
-        if self.doc.paragraphs().any(|p| p.bookmarks.contains(&name)) {
+        if self.doc.has_bookmark(&name) {
             self.status = ui::tf!("bookmark_already_exists", name).into();
             return;
         }
         self.switch_target(Target::Body);
+        // A selection is the bookmark's range; with none, the paragraph of the cursor
+        let sel = self.ed.selection();
+        if sel.start < sel.end && self.doc.add_bookmark_range(&name, sel.start, sel.end) {
+            self.bm_ed = Editor::new("");
+            self.dirty = true;
+            self.status = ui::tf!("bookmark_added_goes_into", name).into();
+            return;
+        }
         let (pi, _) = self.cursor_para();
         let mut i = 0usize;
         for b in &mut self.doc.blocks {
             if let kumihan::Block::Para(p) = b {
                 if i == pi {
-                    p.bookmarks.push(name.clone());
+                    p.add_bookmark(&name);
                     break;
                 }
                 i += 1;

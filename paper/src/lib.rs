@@ -2373,33 +2373,48 @@ fn fill_page_refs(
     pn: &Pagination,
     printed: &[usize],
 ) -> bool {
-    // しおりの名前 → その段落の頭のバイト位置(`Line::para0` と同じ数え方)
+    // The place of each bookmark: the byte where its start mark stands, counted
+    // as `Line::byte0` counts (the paragraphs joined by a newline)
     let mut shiori: std::collections::BTreeMap<String, usize> = Default::default();
     let mut at = 0usize;
     for b in &d.blocks {
         let kumihan::Block::Para(p) = b else { continue };
-        for na in &p.bookmarks {
-            shiori.entry(na.clone()).or_insert(at);
+        let len = p.text_len();
+        // Only the bookmarks that start inside a paragraph are looked up. The ones
+        // outside (a `_Toc` anchor between paragraphs) were lost on reading until
+        // bookmarks kept their places, so the page numbers that point at them kept
+        // the stored value; working them out is left to the step that treats the
+        // fields, because our page numbers differ from Word's where a continuous
+        // section restarts the numbering (the contents of Word's b1c069f4)
+        for m in p.bookmarks.iter().filter(|m| m.start && m.place == kumihan::MarkPlace::In) {
+            shiori.entry(m.name.clone()).or_insert(at + m.off.min(len));
         }
-        at += p.runs.iter().map(|r| r.text.len()).sum::<usize>() + 1;
+        at += len + 1;
     }
-    // 段落の頭のバイト位置 → その段落の最初の行が載る頁(1 から数える)
-    let mut kami: std::collections::BTreeMap<usize, usize> = Default::default();
+    // The page of the line that holds a byte (from 1)
+    let mut kami: Vec<(usize, usize, usize)> = Vec::new();
     for (i, l) in sheet.lines.iter().enumerate() {
         if l.para0 == usize::MAX || !l.from_body {
             continue;
         }
         let k = pn.pages.get(i).copied().unwrap_or(1);
-        kami.entry(l.para0).and_modify(|v| *v = (*v).min(k)).or_insert(k);
+        kami.push((l.byte0, l.byte_end(), k));
     }
+    let page_of = |pos: usize| -> Option<usize> {
+        // The first line that holds the byte; the paragraph end belongs to its last line
+        kami.iter()
+            .find(|(b0, b1, _)| *b0 <= pos && pos <= *b1)
+            .or_else(|| kami.iter().rev().find(|(b0, _, _)| *b0 <= pos))
+            .map(|(_, _, k)| *k)
+    };
     let mut kawatta = false;
     for b in d.blocks.iter_mut() {
         let kumihan::Block::Para(p) = b else { continue };
         for r in p.runs.iter_mut() {
             let Some(f) = r.fmt.field.as_ref().filter(|f| f.page) else { continue };
             let Some(byte0) = shiori.get(&f.name) else { continue };
-            let Some(k) = kami.get(byte0) else { continue };
-            let ban = printed.get(k.saturating_sub(1)).copied().unwrap_or(*k);
+            let Some(k) = page_of(*byte0) else { continue };
+            let ban = printed.get(k.saturating_sub(1)).copied().unwrap_or(k);
             let moji = ban.to_string();
             if r.text != moji {
                 r.text = moji;

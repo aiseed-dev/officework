@@ -155,8 +155,19 @@ fn run_html(r: &Run, doc: &Document, ctx: &mut Ctx) -> String {
     if r.fmt.strike {
         s = format!("<s>{s}</s>");
     }
-    if let Some(href) = &r.fmt.link {
-        s = format!("<a href=\"{}\">{s}</a>", esc(href));
+    // A link to a bookmark of this document (`w:hyperlink w:anchor`,
+    // ECMA-376 17.16.22) is a link to the id of the paragraph that holds it
+    let anchor = r.fmt.link_attrs.as_deref().and_then(|a| a.anchor.as_deref());
+    let href = match (&r.fmt.link, anchor) {
+        (Some(u), Some(a)) if !u.contains('#') => Some(format!("{u}#{a}")),
+        (Some(u), _) => Some(u.clone()),
+        (None, Some(a)) => Some(format!("#{a}")),
+        (None, None) => None,
+    };
+    if let Some(href) = href {
+        let title = r.fmt.link_attrs.as_deref().and_then(|a| a.tooltip.as_deref())
+            .map(|t| format!(" title=\"{}\"", esc(t))).unwrap_or_default();
+        s = format!("<a href=\"{}\"{title}>{s}</a>", esc(&href));
     }
     if let Some(yomi) = &r.fmt.ruby {
         // ふりがなは HTML の ruby がそのまま受けます
@@ -1002,13 +1013,12 @@ fn build(doc: &Document) -> (String, Ctx) {
         };
         // しおりは**段落の id** にします。相互参照のリンクの先がこれです。
         // 2つ以上あるときは、余りを空の span で置きます(名前を落とさない)
-        let id = match p.bookmarks.first() {
+        let id = match p.bookmark_names().next() {
             Some(b) => format!(" id=\"{}\"", esc(b)),
             None => String::new(),
         };
         let remainder: String = p
-            .bookmarks
-            .iter()
+            .bookmark_names()
             .skip(1)
             .map(|b| format!("<span id=\"{}\"></span>", esc(b)))
             .collect();

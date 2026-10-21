@@ -409,13 +409,14 @@ impl Writer {
             let mut t = self.bm_ed.text().to_string();
             let cur = self.bm_ed.cursor().min(t.len());
             t.insert(cur, '|');
-            // 一覧(名前と、その段落の頭のバイト位置)
+            // The list: the name and the byte where the bookmark starts
             let mut items: Vec<(String, usize)> = Vec::new();
             let mut at = 0usize;
             for p in self.doc.paragraphs() {
                 let len: usize = p.runs.iter().map(|r| r.text.len()).sum();
-                for b in &p.bookmarks {
-                    items.push((b.clone(), at));
+                for m in p.bookmarks.iter().filter(|m| m.start) {
+                    let pos = if m.place == kumihan::MarkPlace::After { at + len + 1 } else { at + m.off.min(len) };
+                    items.push((m.name.clone(), pos));
                 }
                 at += len + 1;
             }
@@ -467,11 +468,7 @@ impl Writer {
                         .hover(|s| s.bg(rgb(0xF6E5E2)).text_color(rgb(0xC0392B)))
                         .child("✕")
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            for b in &mut this.doc.blocks {
-                                if let kumihan::Block::Para(p) = b {
-                                    p.bookmarks.retain(|x| *x != name2);
-                                }
-                            }
+                            this.doc.remove_bookmark(&name2);
                             this.dirty = true;
                             this.status = ui::t!("bookmark_removed").into();
                             cx.notify()
@@ -1714,11 +1711,7 @@ impl Writer {
         let xr_panel = if !self.xr_open {
             None
         } else {
-            let names: Vec<String> = self
-                .doc
-                .paragraphs()
-                .flat_map(|p| p.bookmarks.iter().cloned())
-                .collect();
+            let names: Vec<String> = self.doc.bookmark_names();
             let mut d = div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 360.0))
                 .p_3().rounded_md().bg(rgb(0xF7F9FA))
                 .border_1().border_color(rgb(0xC6CDD3))

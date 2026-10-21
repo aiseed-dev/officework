@@ -4992,3 +4992,199 @@ mod digit_width_tests {
         }
     }
 }
+
+/// **Editing around a bookmark** (the marks follow the text; ECMA-376 17.13.6).
+///
+/// The rules, as the tests say them: text typed strictly inside a bookmark
+/// stays inside; text typed at the place where it starts or ends stays outside;
+/// text deleted shortens it; deleting all of its text removes it, both marks,
+/// wherever they are.
+#[cfg(test)]
+mod bookmark_edit_tests {
+    use super::*;
+    use crate::bookmark::*;
+
+    /// "ab[cd]ef" and "gh" as two paragraphs, the bookmark `bm` over "cd"
+    fn doc() -> Document {
+        let mut d = Document::plain("abcdef\ngh");
+        assert!(d.add_bookmark_range("bm", 2, 4));
+        d
+    }
+
+    fn text(d: &Document, name: &str) -> Option<String> {
+        d.bookmark_text(name)
+    }
+
+    #[test]
+    fn text_typed_inside_stays_inside() {
+        let mut d = doc();
+        d.splice_text(3, 3, "XY");
+        assert_eq!(d.body_text(), "abcXYdef\ngh");
+        assert_eq!(text(&d, "bm").as_deref(), Some("cXYd"));
+    }
+
+    #[test]
+    fn text_typed_at_the_edges_stays_outside() {
+        let mut d = doc();
+        d.splice_text(2, 2, "X");
+        assert_eq!(d.body_text(), "abXcdef\ngh");
+        assert_eq!(text(&d, "bm").as_deref(), Some("cd"), "typed at the start");
+        d.splice_text(5, 5, "Y");
+        assert_eq!(d.body_text(), "abXcdYef\ngh");
+        assert_eq!(text(&d, "bm").as_deref(), Some("cd"), "typed at the end");
+    }
+
+    #[test]
+    fn deleting_a_part_shortens_it_and_deleting_all_removes_it() {
+        let mut d = doc();
+        d.splice_text(3, 4, "");
+        assert_eq!(text(&d, "bm").as_deref(), Some("c"));
+        d.splice_text(2, 3, "");
+        assert_eq!(d.body_text(), "abef\ngh");
+        assert!(!d.has_bookmark("bm"), "the bookmark is left though its text is gone");
+        // Neither mark is left in the paragraph
+        assert!(d.paragraphs().all(|p| p.bookmarks.is_empty()));
+    }
+
+    #[test]
+    fn deleting_a_wider_part_removes_it_too() {
+        let mut d = doc();
+        d.splice_text(1, 5, "Z");
+        assert_eq!(d.body_text(), "aZf\ngh");
+        assert!(!d.has_bookmark("bm"));
+    }
+
+    #[test]
+    fn a_collapsed_bookmark_keeps_its_place_and_the_text_goes_after_it() {
+        let mut d = Document::plain("abcd");
+        assert!(d.add_bookmark_range("here", 2, 2));
+        d.splice_text(2, 2, "XY");
+        assert_eq!(d.bookmark_range("here"), Some(2..2));
+        // A collapsed bookmark at the edge of a deleted part has lost nothing
+        d.splice_text(0, 2, "");
+        assert_eq!(d.bookmark_range("here"), Some(0..0));
+        // Deleting the part around it removes it
+        let mut d = Document::plain("abcd");
+        assert!(d.add_bookmark_range("here", 2, 2));
+        d.splice_text(1, 3, "");
+        assert!(!d.has_bookmark("here"));
+    }
+
+    #[test]
+    fn a_bookmark_over_paragraphs_follows_a_split_and_a_join() {
+        let mut d = Document::plain("one\ntwo\nthree");
+        // From "wo" to "th"
+        assert!(d.add_bookmark_range("span", 5, 10));
+        assert_eq!(text(&d, "span").as_deref(), Some("wo\nth"));
+        // A paragraph break typed inside it stays inside
+        d.splice_text(6, 6, "\n");
+        assert_eq!(d.body_text(), "one\ntw\no\nthree");
+        assert_eq!(text(&d, "span").as_deref(), Some("w\no\nth"));
+        // Taking the break away again joins the paragraphs and the range is as it was
+        d.splice_text(6, 7, "");
+        assert_eq!(d.body_text(), "one\ntwo\nthree");
+        assert_eq!(text(&d, "span").as_deref(), Some("wo\nth"));
+        // Joining the paragraphs where the bookmark starts and where it ends
+        d.splice_text(7, 8, "");
+        assert_eq!(d.body_text(), "one\ntwothree");
+        assert_eq!(text(&d, "span").as_deref(), Some("woth"));
+        // Deleting all of its text removes it
+        d.splice_text(5, 9, "");
+        assert_eq!(d.body_text(), "one\ntree");
+        assert!(!d.has_bookmark("span"), "all its text is gone");
+    }
+
+    #[test]
+    fn deleting_whole_paragraphs_removes_the_bookmark_inside_them() {
+        let mut d = Document::plain("one\ntwo\nthree");
+        assert!(d.add_bookmark_range("mid", 4, 7));
+        d.splice_text(3, 7, "");
+        assert_eq!(d.body_text(), "one\nthree");
+        assert!(!d.has_bookmark("mid"));
+        assert!(d.paragraphs().all(|p| p.bookmarks.is_empty()));
+    }
+
+    #[test]
+    fn marks_between_paragraphs_and_in_cells_follow_the_text() {
+        // A mark before a paragraph (the heading anchor) moves with the paragraph's head
+        let mut d = Document::plain("head\nbody");
+        if let Block::Para(p) = &mut d.blocks[0] {
+            p.bookmarks.push(BookmarkMark { start: true, id: "0".into(), name: "h".into(), off: 0,
+                place: MarkPlace::Before, col_first: None, col_last: None, displaced: None });
+        }
+        if let Block::Para(p) = &mut d.blocks[1] {
+            p.bookmarks.push(BookmarkMark { start: false, id: "0".into(), name: String::new(), off: 0,
+                place: MarkPlace::Before, col_first: None, col_last: None, displaced: None });
+        }
+        assert_eq!(text(&d, "h").as_deref(), Some("head\n"));
+        // Text typed at the head of the first paragraph goes inside: the mark is
+        // before the paragraph, outside its text
+        d.splice_text(0, 0, "X");
+        assert_eq!(text(&d, "h").as_deref(), Some("head\n"), "the text typed at the start is outside");
+        let p = d.paragraphs().next().unwrap();
+        assert_eq!(p.bookmarks[0].off, 1);
+        // Typing at the head of the second paragraph keeps the end before the paragraph's text
+        d.splice_text(6, 6, "Y");
+        assert_eq!(d.body_text(), "Xhead\nYbody");
+        assert_eq!(text(&d, "h").as_deref(), Some("head\n"));
+    }
+
+    #[test]
+    fn a_cell_keeps_its_marks_when_its_text_is_set() {
+        let mut ps = vec![
+            Paragraph { runs: vec![Run { text: "abcdef".into(), size_pt: None, font: None, fmt: Default::default() }], ..Default::default() },
+            Paragraph { runs: vec![Run { text: "gh".into(), size_pt: None, font: None, fmt: Default::default() }], ..Default::default() },
+        ];
+        // "cd" of the first, to the start of the second
+        let [s, e] = BookmarkMark::pair("c", 0);
+        ps[0].bookmarks = vec![BookmarkMark { off: 2, ..s }];
+        ps[1].bookmarks = vec![BookmarkMark { off: 1, ..e }];
+        set_paras_text(&mut ps, "abcXdef\ngh");
+        let r = |ps: &[Paragraph]| -> String {
+            let t = paras_text(ps);
+            let st = ps[0].bookmarks[0].off;
+            let en = ps[0].text_len() + 1 + ps[1].bookmarks[0].off;
+            t[st..en].to_string()
+        };
+        assert_eq!(r(&ps), "cXdef\ng", "the text typed inside the range is inside");
+        // Deleting the paragraph break and the text up to the "g": what is left
+        // of the range is the "g"
+        set_paras_text(&mut ps, "abgh");
+        assert_eq!(ps.len(), 1);
+        assert_eq!((ps[0].bookmarks[0].off, ps[0].bookmarks[1].off), (2, 3));
+        // Deleting the whole range removes the bookmark, wherever its two ends were
+        set_paras_text(&mut ps, "ah");
+        assert!(ps[0].bookmarks.is_empty());
+    }
+
+    #[test]
+    fn table_marks_follow_the_rows_and_columns() {
+        let mk = |at| TableMark { at, mark: BookmarkMark { start: true, id: "1".into(), name: "n".into(), off: 0,
+            place: MarkPlace::In, col_first: None, col_last: None, displaced: None } };
+        let mut t = Table::default();
+        t.marks = vec![mk(TableAt::Row(1)), mk(TableAt::Cell(1, 2)), mk(TableAt::Cell(0, 0)), mk(TableAt::Row(3))];
+        t.marks_row_inserted(1);
+        let ats: Vec<TableAt> = t.marks.iter().map(|m| m.at).collect();
+        assert_eq!(ats, vec![TableAt::Row(2), TableAt::Cell(2, 2), TableAt::Cell(0, 0), TableAt::Row(4)]);
+        t.marks_row_removed(2);
+        let ats: Vec<TableAt> = t.marks.iter().map(|m| m.at).collect();
+        // The mark inside the removed row is gone; the ones between rows stay between the rows that are left
+        assert_eq!(ats, vec![TableAt::Row(2), TableAt::Cell(0, 0), TableAt::Row(3)]);
+        t.marks_col_inserted(0);
+        assert_eq!(t.marks[1].at, TableAt::Cell(0, 1));
+        t.marks_col_removed(0);
+        assert_eq!(t.marks[1].at, TableAt::Cell(0, 0));
+    }
+
+    #[test]
+    fn a_bookmark_is_added_over_a_range_and_removed_by_name() {
+        let mut d = Document::plain("one\ntwo");
+        assert!(d.add_bookmark_range("a", 1, 6));
+        assert!(!d.add_bookmark_range("a", 0, 1), "the name is taken");
+        assert_eq!(d.bookmark_names(), vec!["a".to_string()]);
+        assert_eq!(text(&d, "a").as_deref(), Some("ne\ntw"));
+        assert!(d.remove_bookmark("a"));
+        assert!(!d.remove_bookmark("a"));
+        assert!(d.paragraphs().all(|p| p.bookmarks.is_empty()));
+    }
+}

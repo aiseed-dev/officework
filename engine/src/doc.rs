@@ -4,6 +4,7 @@
 
 
 
+use crate::bookmark::{BookmarkMark, TableMark};
 use crate::layout::{FOOTER_MM, HEADER_MM};
 /// 相互参照(docx の REF / PAGEREF フィールド)。**run 1つが1つの参照**で、
 /// run の text は「いま見えている値」(更新で計算し直す)。
@@ -238,6 +239,13 @@ pub struct CharFormat {
     /// そのまま効く。持たないと、リンクは読みも報告もされず保存で黙って
     /// 消えていた(2026-08-13 に踏んで足した)
     pub link: Option<String>,
+    /// **The rest of a hyperlink** (`w:hyperlink`, ECMA-376 17.16.22): the
+    /// bookmark it jumps to (`w:anchor`), the location in the target
+    /// (`w:docLocation`), the tooltip, `w:history` and `w:tgtFrame`. A link
+    /// with an anchor and no `link` goes to a bookmark of this document;
+    /// with both, the anchor is a place inside the document that `link`
+    /// names. Kept here for the same reason as `link`
+    pub link_attrs: Option<Box<LinkAttrs>>,
     /// 文字スタイル(docx の `w:rStyle w:val`。原文のまま)。
     /// 定義は styles.xml が持ち、こちらは名前を運んで返すだけ
     /// (2026-08-12 発注者確定 — スタイルを捨てない)
@@ -276,6 +284,28 @@ pub struct CharFormat {
     /// 受け継ぎの情報が消え、`w:val="0"`(あえて切る)も書き戻せません
     /// (2026-09-01、python-docx との差分検査で分かりました)。
     pub itta: Itta,
+}
+
+/// The attributes of a `w:hyperlink` other than the relationship (17.16.22)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LinkAttrs {
+    /// `w:anchor`: the name of a bookmark
+    pub anchor: Option<String>,
+    /// `w:docLocation`
+    pub doc_location: Option<String>,
+    /// `w:tooltip`
+    pub tooltip: Option<String>,
+    /// `w:history`: add the target to the viewed links
+    pub history: Option<bool>,
+    /// `w:tgtFrame`
+    pub tgt_frame: Option<String>,
+}
+
+impl LinkAttrs {
+    /// Whether nothing is stated
+    pub fn is_empty(&self) -> bool {
+        *self == LinkAttrs::default()
+    }
 }
 
 /// 記入欄の中身(docx の w:sdtPr)。
@@ -698,9 +728,11 @@ pub struct Paragraph {
     /// Word draws that one line without the bullet and without the hanging
     /// indent (2026-09-23)
     pub list_off: bool,
-    /// この段落に付いたしおり(docx の bookmarkStart の名前)。
-    /// 段落単位で持つ(範囲は段落まるごと — コメントと同じ粒度)
-    pub bookmarks: Vec<String>,
+    /// **The bookmark marks that sit in this paragraph** (`w:bookmarkStart` and
+    /// `w:bookmarkEnd`, ECMA-376 17.13.6), each at its byte offset in the
+    /// text, so a bookmark may begin and end anywhere, in another paragraph
+    /// too. See [`BookmarkMark`]
+    pub bookmarks: Vec<BookmarkMark>,
     /// 読めなかった要素(画像など)の原文。**理解はしないが、捨てない。**
     /// 保存でそのまま返す
     pub anchors: Vec<String>,
@@ -1907,6 +1939,11 @@ pub struct Table {
     /// **裏返しで持つ** — docx の既定は autofit(要素なし)なので、
     /// `Default` の false がそのまま「autofit」になる
     pub fixed_layout: bool,
+    /// Bookmark marks that sit in the table outside every paragraph: around
+    /// the table, between its rows, between the cells of a row
+    /// (`w:bookmarkStart` and `w:bookmarkEnd` as children of `w:tbl` and
+    /// `w:tr`, ECMA-376 17.13.6)
+    pub marks: Vec<TableMark>,
 }
 
 impl Table {
@@ -2784,6 +2821,7 @@ pub fn paras_text(paras: &[Paragraph]) -> String {
 /// (本文の `set_body_text` と同じ規則 — 段落をまるごと写す)。
 pub fn set_paras_text(paras: &mut Vec<Paragraph>, text: &str) {
     let old = std::mem::take(paras);
+    let old_text = paras_text(&old);
     *paras = text
         .split('\n')
         .enumerate()
@@ -2819,6 +2857,11 @@ pub fn set_paras_text(paras: &mut Vec<Paragraph>, text: &str) {
             p
         })
         .collect();
+    // The bookmark marks follow the text: the change is one replacement
+    // (the common head and tail of the two texts are left out)
+    let (a, b, n) = crate::bookmark::diff_range(&old_text, text);
+    let old_refs: Vec<&Paragraph> = old.iter().collect();
+    crate::bookmark::remap_marks(&old_refs, paras, 0, a, b, n);
 }
 
 impl Document {
@@ -2892,6 +2935,7 @@ impl Document {
     /// 入れて残りは空にします。段落の中も表の中も見ます。
     pub fn set_sdt_text(&mut self, tag: &str, value: &str) -> usize {
         fn put(p: &mut Paragraph, tag: &str, value: &str) -> usize {
+            let snap = p.snap_text();
             let mut n = 0;
             let mut first = true;
             for r in &mut p.runs {
@@ -2908,6 +2952,7 @@ impl Document {
                     r.text.clear();
                 }
             }
+            p.follow_text(snap);
             n
         }
         let mut n = 0;
@@ -2925,27 +2970,9 @@ impl Document {
         if old == text {
             return;
         }
-        let (ob, nb) = (old.as_bytes(), text.as_bytes());
-        // 共通の頭(文字の境に合わせる)
-        let mut pre = ob.iter().zip(nb).take_while(|(a, b)| a == b).count();
-        while pre > 0 && !(old.is_char_boundary(pre) && text.is_char_boundary(pre)) {
-            pre -= 1;
-        }
-        // 共通の尻尾(頭と重ならない範囲で)
-        let max_suf = (ob.len() - pre).min(nb.len() - pre);
-        let mut suf = ob
-            .iter()
-            .rev()
-            .zip(nb.iter().rev())
-            .take_while(|(a, b)| a == b)
-            .count()
-            .min(max_suf);
-        while suf > 0
-            && !(old.is_char_boundary(ob.len() - suf) && text.is_char_boundary(nb.len() - suf))
-        {
-            suf -= 1;
-        }
-        self.splice_text(pre, ob.len() - suf, &text[pre..nb.len() - suf]);
+        // The change is one replacement: the common head and tail are left out
+        let (a, b, n) = crate::bookmark::diff_range(&old, text);
+        self.splice_text(a, b, &text[a..a + n]);
     }
 
     /// 本文の `start..end`(バイト。段落は \n で繋いだ物差し)を `insert` で
@@ -3053,6 +3080,17 @@ impl Document {
         }
         for p in &mut out {
             normalize_runs(&mut p.runs);
+        }
+        // The bookmark marks of the paragraphs the replacement touched follow
+        // the text ([`crate::bookmark::remap_marks`])
+        {
+            let old_paras: Vec<&Paragraph> = (ps..=pe)
+                .filter_map(|k| match &self.blocks[paras[k].0] {
+                    Block::Para(p) => Some(p),
+                    _ => None,
+                })
+                .collect();
+            crate::bookmark::remap_marks(&old_paras, &mut out, s0, start, end, insert.len());
         }
         // 置き換えの範囲に挟まっていた表などは、後ろへ避けて残す(消さない)
         let kept: Vec<Block> = self.blocks[bi_s..=bi_e]
@@ -3303,6 +3341,7 @@ impl Document {
         let mut n = 0usize;
         for b in &mut self.blocks {
             let Block::Para(p) = b else { continue };
+            let snap = p.snap_text();
             for r in &mut p.runs {
                 let Some(f) = &r.fmt.field else { continue };
                 if let Some(v) = value(&f.name, f.page) {
@@ -3312,6 +3351,7 @@ impl Document {
                     }
                 }
             }
+            p.follow_text(snap);
         }
         n
     }
