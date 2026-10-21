@@ -5105,8 +5105,11 @@ pub(super) fn parse_document_rels_num(
                                 // 直すだけ)です。セルの余白を引く補正は
                                 // 設定を読める [`tblind_wo_naosu`] でします
                                 indent_mm: b.ind_twips.map(twip_mm).unwrap_or(0.0),
-                                // Set by [`tblind_wo_naosu`] once the compatibility mode is known
-                                indent_shift_mm: None,
+                                // Nothing is taken off a table's `w:tblInd` here; the top level
+                                // tables of an older document get the margin that
+                                // [`tblind_wo_naosu`] takes off, once the compatibility mode
+                                // is known
+                                indent_shift_mm: b.ind_twips.map(|_| 0.0),
                                 float_y_mm: b.float_y,
                                 float_x: b.float_x,
                                 // `w:tblOverlap` counts only for a floating table (17.4.56)
