@@ -83,7 +83,7 @@ fn parse_with(content: &str, styles: &str, meta: &str, media: BTreeMap<String, A
     let mut st = Styles::default();
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document::default(), pending_break: false, media, next_id: 0, extra: Vec::new() };
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new() };
     c.run(&content, &meta);
     (c.doc, c.rep)
 }

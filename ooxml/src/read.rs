@@ -505,6 +505,7 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
     }
     // 行末の空白を折り返す設定(無ければ Word は紙の端を越えても置く)
     doc.wrap_trail_spaces = sxml.contains("<w:wrapTrailSpaces");
+    doc.kinsoku_rules = kinsoku_rules_in(&sxml);
     doc.balance_sbcs = sxml.contains("<w:balanceSingleByteDoubleByteWidth");
     // 段落の「自動」の空きを 5pt にする設定(無ければ HTML 流の 14pt)
     if let Some(i) = sxml.find("<w:doNotUseHTMLParagraphAutoSpacing") {
@@ -5473,6 +5474,51 @@ pub fn shape_anchor_xml(sp: &kumihan::DocShape, id: usize) -> String {
 pub fn shape_anchor_run(sp: &kumihan::DocShape, id: usize) -> String {
     let inner = shape_anchor_xml(sp, id);
     wrap_with_ns(&inner, &Default::default()).unwrap_or(inner)
+}
+
+/// The line breaking rules of the document settings: `w:strictFirstAndLastChars`
+/// (ECMA-376 17.15.1.82, an on/off element that is on when `w:val` is left
+/// out) and the custom lists `w:noLineBreaksBefore` / `w:noLineBreaksAfter`
+/// (17.15.1.59 / 17.15.1.58), which replace the default lists of their
+/// language. The engine knows no language per run, so only the lists for
+/// Japanese (`ja`, `ja-JP`) are taken.
+pub(super) fn kinsoku_rules_in(settings: &str) -> kumihan::KinsokuRules {
+    // The start tag of the first `<w:name …>` and the attribute `w:key` in it
+    fn tags<'a>(xml: &'a str, name: &str) -> Vec<&'a str> {
+        let open = format!("<w:{name}");
+        let mut out = Vec::new();
+        let mut from = 0;
+        while let Some(i) = xml[from..].find(&open).map(|i| i + from) {
+            let rest = &xml[i + open.len()..];
+            // `<w:noLineBreaksBefore2` would be another element
+            if rest.starts_with(|c: char| c == ' ' || c == '/' || c == '>') {
+                if let Some(e) = rest.find('>') {
+                    out.push(&rest[..e]);
+                }
+            }
+            from = i + open.len();
+        }
+        out
+    }
+    fn attr_in(tag: &str, key: &str) -> Option<String> {
+        let pat = format!("{key}=\"");
+        let i = tag.find(&pat)? + pat.len();
+        let e = tag[i..].find('"')?;
+        Some(unesc(&tag[i..i + e]))
+    }
+    let list = |name: &str| {
+        tags(settings, name)
+            .into_iter()
+            .filter(|t| attr_in(t, "w:lang").is_none_or(|l| l.to_ascii_lowercase().starts_with("ja")))
+            .find_map(|t| attr_in(t, "w:val"))
+    };
+    kumihan::KinsokuRules {
+        strict: tags(settings, "strictFirstAndLastChars").first().is_some_and(|t| {
+            !matches!(attr_in(t, "w:val").as_deref(), Some("0" | "false" | "off"))
+        }),
+        no_start: list("noLineBreaksBefore"),
+        no_end: list("noLineBreaksAfter"),
+    }
 }
 
 /// **`w:tblInd` の測り方は Word の版で違う。**

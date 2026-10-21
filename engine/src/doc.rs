@@ -2163,6 +2163,71 @@ impl PageSetup {
     }
 }
 
+/// The characters that may not begin a line: Japanese, the standard setting
+/// (ECMA-376 Part 1, 17.3.1.16, what applies to Japanese text by default).
+///
+/// Small kana and the long vowel mark are not in it: the standard setting
+/// lets them begin a line.
+pub const KINSOKU_NO_START: &str =
+    "!%),.:;?]}¢°’”‰′″℃、。々〉》」』】〕゛゜ゝゞ・ヽヾ！％），．：；？］｝｡｣､･ﾞﾟ￠";
+
+/// The same with `w:strictFirstAndLastChars` (17.15.1.82): the small kana,
+/// ヵ, ヶ and the long vowel mark (full and half width) are added
+pub const KINSOKU_NO_START_STRICT: &str =
+    "!%),.:;?]}¢°’”‰′″℃、。々〉》」』】〕ぁぃぅぇぉっゃゅょゎ゛゜ゝゞァィゥェォッャュョヮヵヶ・ーヽヾ！％），．：；？］｝｡｣､･ｧｨｩｪｫｬｭｮｯｰﾞﾟ￠";
+
+/// The characters that may not end a line: Japanese (17.3.1.16). The
+/// standard and the strict setting agree here.
+pub const KINSOKU_NO_END: &str = "$([\\{£¥‘“〈《「『【〔＄（［｛｢￡￥";
+
+/// **Which characters may not begin or end a line** (`w:kinsoku`, 17.3.1.16).
+///
+/// The default is the standard Japanese setting. A document can ask for the
+/// strict one (`w:strictFirstAndLastChars`, 17.15.1.82) or give its own
+/// lists (`w:noLineBreaksBefore` 17.15.1.59, `w:noLineBreaksAfter`
+/// 17.15.1.58), which replace the default lists. The engine does not know the
+/// language of a run, so the lists for Japanese apply to all text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KinsokuRules {
+    /// `w:strictFirstAndLastChars`
+    pub strict: bool,
+    /// `w:noLineBreaksBefore` (Japanese): the characters that may not begin a line
+    pub no_start: Option<String>,
+    /// `w:noLineBreaksAfter` (Japanese): the characters that may not end a line
+    pub no_end: Option<String>,
+}
+
+impl KinsokuRules {
+    /// The lists officework used before the standard setting was taken for
+    /// docx: small kana, the long vowel mark, … and 〜 and a few more may
+    /// not begin a line. Kept for text read from ODF until they are checked
+    /// against LibreOffice's Japanese setting.
+    pub fn odf() -> Self {
+        KinsokuRules {
+            strict: false,
+            no_start: Some("、。，．・：；？！ヽヾゝゞ々ー〜…‥ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ）」』】〕〉》〙〗ゕゖㇷ゚%‰′″℃)]}>,.:;?!".to_string()),
+            no_end: Some("（「『【〔〈《〘〖([{<".to_string()),
+        }
+    }
+
+    /// Whether `c` may not begin a line
+    pub fn bars_start(&self, c: char) -> bool {
+        match &self.no_start {
+            Some(l) => l.contains(c),
+            None if self.strict => KINSOKU_NO_START_STRICT.contains(c),
+            None => KINSOKU_NO_START.contains(c),
+        }
+    }
+
+    /// Whether `c` may not end a line
+    pub fn bars_end(&self, c: char) -> bool {
+        match &self.no_end {
+            Some(l) => l.contains(c),
+            None => KINSOKU_NO_END.contains(c),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Document {
     /// 本文の流れ(段落と表が混ざる)
@@ -2284,6 +2349,8 @@ pub struct Document {
     /// 無いのが普通で、そのとき Word は行末の空白を紙の端を越えても置く。
     /// 立っていると余白の所で折る(288 枚のうち法務局の 7 枚。2026-09-09)
     pub wrap_trail_spaces: bool,
+    /// The characters that may not begin or end a line ([`KinsokuRules`])
+    pub kinsoku_rules: KinsokuRules,
     /// **Half-width characters take half a full-width one** (docx settings
     /// `w:compat/w:balanceSingleByteDoubleByteWidth`). Word then advances
     /// ASCII in an East Asian font by 0.5em whatever the font says: in the

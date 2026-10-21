@@ -74,7 +74,7 @@ mod kihon {
             let s = sheet_of(SAMPLE, measure);
             for l in &s.lines {
                 let c = l.cells[0].ch;
-                assert!(!is_gyoto_kinsoku(c),
+                assert!(!KinsokuRules::default().bars_start(c),
                     "行長{measure}mm で行頭が「{c}」: {}", l.text());
             }
         }
@@ -86,7 +86,7 @@ mod kihon {
             let s = sheet_of(SAMPLE, measure);
             for l in &s.lines {
                 let c = l.cells.last().unwrap().ch;
-                assert!(!is_gyomatsu_kinsoku(c),
+                assert!(!KinsokuRules::default().bars_end(c),
                     "行長{measure}mm で行末が「{c}」: {}", l.text());
             }
         }
@@ -118,7 +118,7 @@ mod kihon {
                     continue;
                 }
                 let owari = l.cells.last().expect("空の行が超過している");
-                assert!(is_gyoto_kinsoku(owari.ch),
+                assert!(KinsokuRules::default().bars_start(owari.ch),
                     "行長{measure}mm を超過: {:.2}mm 「{}」", l.width_mm(), l.text());
                 assert!(l.width_mm() - owari.w_mm <= measure + 0.1,
                     "はみ出しが1字を超えた: {:.2}mm 「{}」", l.width_mm(), l.text());
@@ -1071,9 +1071,9 @@ mod list_tests {
         let w = m.advance_for(None, 'あ', 10.0);
         // 8字ぶんより少し短い行長。詰め無しでは7字で折れる
         let measure = w * 8.0 - w * 0.5;
-        let nashi = break_para(&p, &m, measure, None, false, &mut NoteCount::default(), 10.0, false, 0.0, false);
+        let nashi = break_para(&p, &m, measure, None, false, &mut NoteCount::default(), 10.0, false, 0.0, false, &KinsokuRules::default());
         assert_eq!(nashi.len(), 2, "詰め無しで1行に入った: {:?}", nashi.iter().map(|l| l.len()).collect::<Vec<_>>());
-        let ari = break_para(&p, &m, measure, None, false, &mut NoteCount::default(), 10.0, true, 0.0, false);
+        let ari = break_para(&p, &m, measure, None, false, &mut NoteCount::default(), 10.0, true, 0.0, false, &KinsokuRules::default());
         assert_eq!(ari.len(), 1, "詰めれば入るのに折った: {:?}", ari.iter().map(|l| l.len()).collect::<Vec<_>>());
         // 3つの約物で w/4 ずつ = 0.75w まで詰められる。足りない 0.5w を同じ割合で
         let mut cells = ari.into_iter().next().unwrap();
@@ -1084,7 +1084,7 @@ mod list_tests {
         let i = cells.iter().position(|c| c.ch == '（').unwrap();
         assert!(cells[i].x_mm < cells[i - 1].x_mm + w - 0.01, "開く括弧が左へ寄っていない");
         // 詰めても入らない量なら折る
-        let mienai = break_para(&p, &m, w * 8.0 - w * 1.0, None, false, &mut NoteCount::default(), 10.0, true, 0.0, false);
+        let mienai = break_para(&p, &m, w * 8.0 - w * 1.0, None, false, &mut NoteCount::default(), 10.0, true, 0.0, false, &KinsokuRules::default());
         assert_eq!(mienai.len(), 2, "詰められる量を超えて1行に押し込んだ");
     }
 
@@ -1966,7 +1966,7 @@ mod table_layout_tests {
             }],
             ..Default::default()
         };
-        let mut d = Document { ind_default: Default::default(), align: None, no_html_auto_space: false, kern: None, page_start: None, wrap_trail_spaces: false, balance_sbcs: false, font_latin: None, color: None, note_ids_taken: Vec::new(), template: None, theme_colors: Vec::new(), theme_line_pt: Vec::new(), space_after_pt: None, line_spacing: None, attrs: Vec::new(), styles: Vec::new(), styles_new: Vec::new(),  footnote_fmt: Default::default(), size_pt: None, endnote_fmt: Default::default(), font: None, page: None, sect_raw: None, footnotes: Vec::new(), header: Default::default(), footer: Default::default(), page_color: None, watermark: None, ink: Vec::new(), shapes: Vec::new(), track_author: None, hyphenate: false, compress_punct: false, sect_hf: Default::default(), title_pg: false, first_header: None, first_footer: None, protection: None, props: Default::default(), vertical: false, tracked_changes: false, blocks: vec![] };
+        let mut d = Document { ind_default: Default::default(), align: None, no_html_auto_space: false, kern: None, page_start: None, wrap_trail_spaces: false, kinsoku_rules: Default::default(), balance_sbcs: false, font_latin: None, color: None, note_ids_taken: Vec::new(), template: None, theme_colors: Vec::new(), theme_line_pt: Vec::new(), space_after_pt: None, line_spacing: None, attrs: Vec::new(), styles: Vec::new(), styles_new: Vec::new(),  footnote_fmt: Default::default(), size_pt: None, endnote_fmt: Default::default(), font: None, page: None, sect_raw: None, footnotes: Vec::new(), header: Default::default(), footer: Default::default(), page_color: None, watermark: None, ink: Vec::new(), shapes: Vec::new(), track_author: None, hyphenate: false, compress_punct: false, sect_hf: Default::default(), title_pg: false, first_header: None, first_footer: None, protection: None, props: Default::default(), vertical: false, tracked_changes: false, blocks: vec![] };
         d.blocks.push(Block::Table(Table {
             col_mm: vec![],
             rows: vec![vec![cell(&"あ".repeat(30)), cell("短い")]],
@@ -2006,7 +2006,7 @@ mod merge_layout_tests {
     fn sheet_of(rows: Vec<Vec<Cellbox>>) -> Sheet {
         let data = test_font();
         let m = Metrics::new(&data).unwrap();
-        let d = Document { ind_default: Default::default(), align: None, no_html_auto_space: false, kern: None, page_start: None, wrap_trail_spaces: false, balance_sbcs: false, font_latin: None, color: None, shapes: Vec::new(), note_ids_taken: Vec::new(), template: None, theme_colors: Vec::new(), theme_line_pt: Vec::new(), space_after_pt: None, line_spacing: None, attrs: Vec::new(), styles: Vec::new(), styles_new: Vec::new(),  footnote_fmt: Default::default(), size_pt: None, endnote_fmt: Default::default(),
+        let d = Document { ind_default: Default::default(), align: None, no_html_auto_space: false, kern: None, page_start: None, wrap_trail_spaces: false, kinsoku_rules: Default::default(), balance_sbcs: false, font_latin: None, color: None, shapes: Vec::new(), note_ids_taken: Vec::new(), template: None, theme_colors: Vec::new(), theme_line_pt: Vec::new(), space_after_pt: None, line_spacing: None, attrs: Vec::new(), styles: Vec::new(), styles_new: Vec::new(),  footnote_fmt: Default::default(), size_pt: None, endnote_fmt: Default::default(),
             font: None, page: None, sect_raw: None, footnotes: Vec::new(), header: Default::default(), footer: Default::default(), page_color: None, watermark: None, ink: Vec::new(), track_author: None, hyphenate: false, compress_punct: false, sect_hf: Default::default(), title_pg: false, first_header: None, first_footer: None, protection: None, props: Default::default(), vertical: false, tracked_changes: false,
             blocks: vec![Block::Table(Table { col_mm: vec![], rows,
         ..Default::default()
@@ -2083,7 +2083,7 @@ mod gridcol_tests {
     fn rules_of(col_mm: Vec<f32>) -> Vec<crate::doc::Rule> {
         let data = test_font();
         let m = Metrics::new(&data).unwrap();
-        let d = Document { ind_default: Default::default(), align: None, no_html_auto_space: false, kern: None, page_start: None, wrap_trail_spaces: false, balance_sbcs: false, font_latin: None, color: None, shapes: Vec::new(), note_ids_taken: Vec::new(), template: None, theme_colors: Vec::new(), theme_line_pt: Vec::new(), space_after_pt: None, line_spacing: None, attrs: Vec::new(), styles: Vec::new(), styles_new: Vec::new(),  footnote_fmt: Default::default(), size_pt: None, endnote_fmt: Default::default(),
+        let d = Document { ind_default: Default::default(), align: None, no_html_auto_space: false, kern: None, page_start: None, wrap_trail_spaces: false, kinsoku_rules: Default::default(), balance_sbcs: false, font_latin: None, color: None, shapes: Vec::new(), note_ids_taken: Vec::new(), template: None, theme_colors: Vec::new(), theme_line_pt: Vec::new(), space_after_pt: None, line_spacing: None, attrs: Vec::new(), styles: Vec::new(), styles_new: Vec::new(),  footnote_fmt: Default::default(), size_pt: None, endnote_fmt: Default::default(),
             font: None,
             page: None,
             sect_raw: None, footnotes: Vec::new(), header: Default::default(), footer: Default::default(), page_color: None, watermark: None, ink: Vec::new(), track_author: None, hyphenate: false, compress_punct: false, sect_hf: Default::default(), title_pg: false, first_header: None, first_footer: None, protection: None, props: Default::default(), vertical: false, tracked_changes: false,
@@ -5186,5 +5186,58 @@ mod bookmark_edit_tests {
         assert!(d.remove_bookmark("a"));
         assert!(!d.remove_bookmark("a"));
         assert!(d.paragraphs().all(|p| p.bookmarks.is_empty()));
+    }
+
+    /// ECMA-376 17.3.1.16 lists the characters of the standard setting for
+    /// Japanese by code point. The lists in the engine have to be the same
+    /// characters, no more and no less.
+    #[test]
+    fn the_standard_kinsoku_lists_are_ecma_376s() {
+        let start: [u32; 51] = [
+            0x21, 0x25, 0x29, 0x2C, 0x2E, 0x3A, 0x3B, 0x3F, 0x5D, 0x7D, 0xA2, 0xB0, 0x2019, 0x201D,
+            0x2030, 0x2032, 0x2033, 0x2103, 0x3001, 0x3002, 0x3005, 0x3009, 0x300B, 0x300D, 0x300F,
+            0x3011, 0x3015, 0x309B, 0x309C, 0x309D, 0x309E, 0x30FB, 0x30FD, 0x30FE, 0xFF01, 0xFF05,
+            0xFF09, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1B, 0xFF1F, 0xFF3D, 0xFF5D, 0xFF61, 0xFF63, 0xFF64,
+            0xFF65, 0xFF9E, 0xFF9F, 0xFFE0,
+        ];
+        let got: Vec<u32> = KINSOKU_NO_START.chars().map(|c| c as u32).collect();
+        assert_eq!(got, start);
+        let end: [u32; 22] = [
+            0x24, 0x28, 0x5B, 0x5C, 0x7B, 0xA3, 0xA5, 0x2018, 0x201C, 0x3008, 0x300A, 0x300C, 0x300E,
+            0x3010, 0x3014, 0xFF04, 0xFF08, 0xFF3B, 0xFF5B, 0xFF62, 0xFFE1, 0xFFE5,
+        ];
+        let got: Vec<u32> = KINSOKU_NO_END.chars().map(|c| c as u32).collect();
+        assert_eq!(got, end);
+        // the strict setting adds the small kana, ヵ, ヶ, ー and the half width ones
+        let strict: std::collections::BTreeSet<u32> = KINSOKU_NO_START_STRICT.chars().map(|c| c as u32).collect();
+        let standard: std::collections::BTreeSet<u32> = start.iter().copied().collect();
+        assert!(standard.is_subset(&strict));
+        let added: Vec<u32> = strict.difference(&standard).copied().collect();
+        assert_eq!(added.len(), 33);
+        for c in "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶーｧｨｩｪｫｬｭｮｯｰ".chars() {
+            assert!(strict.contains(&(c as u32)), "{c}");
+        }
+    }
+
+    #[test]
+    fn small_kana_and_the_long_vowel_mark_may_begin_a_line_by_default() {
+        let std = KinsokuRules::default();
+        for c in "ぁぃっゃょァィッャュョヵヶー…〜".chars() {
+            assert!(!std.bars_start(c), "{c}");
+        }
+        for c in "、。々）」』】〕！？・゛゜ゝゞヽヾ".chars() {
+            assert!(std.bars_start(c), "{c}");
+        }
+        for c in "（「『【〔〈《([{$".chars() {
+            assert!(std.bars_end(c), "{c}");
+        }
+        let strict = KinsokuRules { strict: true, ..Default::default() };
+        for c in "ぁぃっゃょァィッャュョヵヶー".chars() {
+            assert!(strict.bars_start(c), "{c}");
+        }
+        // custom lists replace the default ones
+        let own = KinsokuRules { no_start: Some("あ".into()), no_end: Some("い".into()), ..Default::default() };
+        assert!(own.bars_start('あ') && !own.bars_start('、'));
+        assert!(own.bars_end('い') && !own.bars_end('「'));
     }
 }

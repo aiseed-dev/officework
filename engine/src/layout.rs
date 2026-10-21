@@ -101,22 +101,8 @@ impl<'a> Metrics<'a> {
     }
 }
 
-// ---------- 禁則(JIS X 4051 の主要部) ----------
-
-/// 行頭に置けない(句読点・閉じ括弧・小書き仮名・長音など)
-pub const GYOTO_KINSOKU: &str =
-    "、。，．・：；？！ヽヾゝゞ々ー〜…‥ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ\
-     ）」』】〕〉》〙〗ゕゖㇷ゚%‰′″℃)]}>,.:;?!";
-
-/// 行末に置けない(開き括弧など)
-pub const GYOMATSU_KINSOKU: &str = "（「『【〔〈《〘〖([{<";
-
-pub(super) fn is_gyoto_kinsoku(c: char) -> bool {
-    GYOTO_KINSOKU.contains(c)
-}
-pub(super) fn is_gyomatsu_kinsoku(c: char) -> bool {
-    GYOMATSU_KINSOKU.contains(c)
-}
+// The rules for the characters that may not begin or end a line are
+// `KinsokuRules` (doc.rs); the default is ECMA-376 17.3.1.16's standard list.
 
 /// **約物の詰められる空き**(左, 右。mm)。Word の「句読点の詰め」
 /// (`w:characterSpacingControl="compressPunctuation"`)の分です。
@@ -732,7 +718,7 @@ pub(super) fn marker_cells(para: &Paragraph, m: &Metrics, marker: Option<&str>, 
 
 pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Option<&str>,
               hyphenate: bool, notes: &mut NoteCount, base: f32, tsume: bool, moji: f32,
-              wrap_trail: bool) -> Vec<Vec<Cell>> {
+              wrap_trail: bool, kin: &KinsokuRules) -> Vec<Vec<Cell>> {
     // **見出しは大きく太く組む**([`head_scale`])。大きさは「基準」を
     // 持ち上げる形にするので、run が自分で大きさを言っていればそちらが勝つ
     // (docx の作法どおり — run の指定はスタイルより強い)
@@ -742,27 +728,30 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
     let mut cur: Vec<Cell> = Vec::new();
     let mut w_cur = 0.0f32;
 
-    // 行を閉じ、禁則ぶんを引き取って次の行の頭(carry)を返す
+    // Close the line, take back what the line start/end rules ask for, and
+    // return the head of the next line (the carry)
     //
     // `kinsoku` is `w:kinsoku` (ECMA-376 17.3.1.16): when the paragraph turns
     // the rules off, no character is taken over to keep one from the start or
     // the end of a line
     fn close(done: &mut Vec<Vec<Cell>>, cur: &mut Vec<Cell>, w_cur: &mut f32,
-             incoming_head: Option<char>, kinsoku: bool) -> Vec<Cell> {
+             incoming_head: Option<char>, kinsoku: bool, kin: &KinsokuRules) -> Vec<Cell> {
         let mut carry: Vec<Cell> = Vec::new();
-        // 1) 折る原因の字が行頭禁則 → 頭が禁則でなくなるまで引き取る
-        if kinsoku && incoming_head.is_some_and(is_gyoto_kinsoku) {
+        // 1) The character that causes the break may not begin a line: take
+        //    characters back until the new line's head is allowed to begin one
+        if kinsoku && incoming_head.is_some_and(|c| kin.bars_start(c)) {
             while cur.len() > 1 {
                 let c = cur.pop().unwrap();
-                let head_ok = !is_gyoto_kinsoku(c.ch);
+                let head_ok = !kin.bars_start(c.ch);
                 carry.insert(0, c);
                 if head_ok {
                     break;
                 }
             }
         }
-        // 2) 行末に開き括弧を残さない
-        while kinsoku && cur.len() > 1 && cur.last().is_some_and(|c| is_gyomatsu_kinsoku(c.ch)) {
+        // 2) Leave no character that may not end a line (an opening bracket)
+        //    at the end
+        while kinsoku && cur.len() > 1 && cur.last().is_some_and(|c| kin.bars_end(c.ch)) {
             let c = cur.pop().unwrap();
             carry.insert(0, c);
         }
@@ -946,19 +935,22 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
             continue;
         }
         let measure = if done.is_empty() { (measure - first_mm).max(1.0) } else { measure };
-        // **行頭に置けない字は、はみ出させて行末に留めます**(追い込み)。
+        // **A character that may not begin a line stays at the end of the
+        // line, past the measure** (hanging punctuation, "oikomi").
         //
-        // 句読点や閉じ括弧は行の頭に来られません。前は手前の字を次の行へ
-        // 送り出していた(追い出し)ので、1行に入る字が元より1〜2字少なく
-        // なっていました。内閣府の調査票は、行末の「」」が右の余白へ
-        // 1字ぶん出ています(2026-09-01 発注者「漢字の横幅は同じはず。
-        // どうして文字数が違ってくる」)。
+        // Punctuation and closing brackets cannot begin a line. Pushing the
+        // character before them to the next line (oidashi) made a line hold
+        // one or two characters fewer than the original: the Cabinet Office
+        // survey form lets a closing 」 stand a full character past the
+        // right margin. Only one character hangs; if several followed, the
+        // line would keep growing.
         //
-        // 出るのは**1字だけ**です。続けて出ると行が伸び続けます
+        // Which characters those are is `KinsokuRules` (ECMA-376 17.3.1.16):
+        // small kana and the long vowel mark are not among them by default
         let oikomi = overflow
-            && matches!(&tok, Tok::One(ch, ..) if is_gyoto_kinsoku(*ch))
+            && matches!(&tok, Tok::One(ch, ..) if kin.bars_start(*ch))
             && !cur.is_empty()
-            && !cur.last().is_some_and(|c: &Cell| is_gyoto_kinsoku(c.ch));
+            && !cur.last().is_some_and(|c: &Cell| kin.bars_start(c.ch));
         // **句読点の詰め**(Word の compressPunctuation。2026-09-09)。行の約物の
         // 空きを詰めれば入る字は、行に留めます([`tsume_yoyuu`])
         let yoyuu = if tsume { tsume_goukei(&cur) + tsume_goukei(&cells) } else { 0.0 };
@@ -979,7 +971,7 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
                     cur.extend(cells);
                     continue;
                 }
-                cur = close(&mut done, &mut cur, &mut w_cur, None, kinsoku);
+                cur = close(&mut done, &mut cur, &mut w_cur, None, kinsoku, kin);
                 continue;
             }
             // 欧文の語は、設定が入っていれば音節で折って - を付ける
@@ -999,7 +991,7 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
                         cur.push(Cell { ch: '-', x_mm: 0.0, w_mm: hw,
                             size_pt: *sz, fmt: f.clone(), font: ft.clone(), off: off_h, kern_mm: 0.0 });
                         w_cur += hw;
-                        cur = close(&mut done, &mut cur, &mut w_cur, None, kinsoku);
+                        cur = close(&mut done, &mut cur, &mut w_cur, None, kinsoku, kin);
                         for (c, wch, o) in &cs[k..] {
                             cur.push(Cell { ch: *c, x_mm: 0.0, w_mm: *wch,
                                 size_pt: *sz, fmt: f.clone(), font: ft.clone(), off: *o,
@@ -1011,7 +1003,7 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
                 }
             }
             let head = cells.first().map(|c| c.ch);
-            cur = close(&mut done, &mut cur, &mut w_cur, head, kinsoku);
+            cur = close(&mut done, &mut cur, &mut w_cur, head, kinsoku, kin);
         }
         // **折り返した行の頭の空白は組みません。** 語と語の区切りが
         // 行頭に来ただけなので、字下げではありません。
@@ -1762,7 +1754,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                 let marker_len = marker_cells(para, m, marker.as_deref(), base);
                 let gyou = break_para(para_eff, m, measure, marker.as_deref(),
                                       doc.hyphenate, &mut note_no, base, doc.compress_punct, moji,
-                                      doc.wrap_trail_spaces);
+                                      doc.wrap_trail_spaces, &doc.kinsoku_rules);
                 let gyou_kazu = gyou.len();
                 for (line_no, mut cells) in gyou.into_iter().enumerate() {
                     // 1行目だけ字下げのぶん右へ(行長は組み手が縮めている)
@@ -2257,7 +2249,7 @@ pub(super) fn layout_notes(doc: &Document, m: &Metrics, frame: &Frame, sheet: &m
             let mut throwaway = NoteCount::default();
             for cells in break_para(para, m, frame.measure_mm, marker.as_deref(),
                                     doc.hyphenate, &mut throwaway, base, doc.compress_punct, 0.0,
-                                    doc.wrap_trail_spaces) {
+                                    doc.wrap_trail_spaces, &doc.kinsoku_rules) {
                 let mut x = 0.0f32;
                 let cells: Vec<Cell> = cells.into_iter()
                     .map(|mut c| { c.x_mm = x; x += c.w_mm; c })
@@ -2344,6 +2336,8 @@ pub fn layout_hf_with(
     }
     let num = pg.page_fmt.label(page_no);
     let tot = total.to_string();
+    let kin_default = KinsokuRules::default();
+    let kin = moto.map(|d| &d.kinsoku_rules).unwrap_or(&kin_default);
     let measure = pg.measure_mm();
     // **ヘッダーは用紙の上端から [`HEADER_MM`]、フッターは下端から [`FOOTER_MM`]**
     // (docx の `w:pgMar` の `w:header="851"` / `w:footer="992"` — こちらが書く値で、
@@ -2373,7 +2367,7 @@ pub fn layout_hf_with(
         }
         latin_default(&mut para, moto.and_then(|d| d.font_latin.as_deref()));
         for cells in break_para(&para, m, measure, None, false, &mut NoteCount::default(),
-                                base_pt, false, 0.0, false) {
+                                base_pt, false, 0.0, false, kin) {
             let w: f32 = cells.iter().map(|c| c.w_mm).sum();
             let slack = (measure - w).max(0.0);
             let hajime = match para.align {
@@ -3143,7 +3137,7 @@ fn cell_content_mm(cell: &Cellbox, table: &Table, m: &Metrics, doc: &Document, b
         let pbase = doc.style_pt(para.style_id.as_deref()).unwrap_or(base);
         let side = left_mm(para, pbase * PT_TO_MM).max(0.0) + (para.right_twips as f32) * 25.4 / 1440.0;
         for line in break_para(para, m, 1.0e4, None, false, &mut notes, pbase, tsume, moji,
-                               doc.wrap_trail_spaces) {
+                               doc.wrap_trail_spaces, &doc.kinsoku_rules) {
             // The letters are not placed yet: add up their advances
             let w: f32 = line.iter().map(|c| c.w_mm + c.kern_mm).sum();
             widest = widest.max(w + side);
@@ -3513,7 +3507,7 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                     let mk_len = marker_cells(para, m, mk.as_deref(), pbase);
                     let saisho = ls.len();
                     let mut kore = break_para(para, m, inner, mk.as_deref(), hyphenate, notes, pbase, tsume, moji,
-                                              doc.wrap_trail_spaces);
+                                              doc.wrap_trail_spaces, &doc.kinsoku_rules);
                     let saigo = kore.len().saturating_sub(1);
                     for (k, cs) in kore.drain(..).enumerate() {
                         let b0 = para0 + cs.iter().map(|c| c.off).min().unwrap_or(0);
