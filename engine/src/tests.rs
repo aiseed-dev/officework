@@ -223,6 +223,96 @@ mod format_tests {
     }
 }
 
+/// The line breaking flags of a paragraph (ECMA-376 17.3.1.16 `w:kinsoku`,
+/// 17.3.1.21 `w:overflowPunct`, 17.3.1.45 `w:wordWrap`) and `w:fitText`
+/// (17.3.2.14)
+#[cfg(test)]
+mod flags_tests {
+    use super::*;
+
+    fn lines(text: &str, flags: ParaFlags, measure_chars: f32) -> Vec<String> {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let mut d = Document::plain(text);
+        if let Block::Para(p) = &mut d.blocks[0] {
+            p.flags = flags;
+        }
+        // One full-width character is as wide as the first cell says
+        let one = layout(&Document::plain("あ"), &m, &Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 })
+            .lines[0].cells[0].w_mm;
+        let s = layout(&d, &m, &Frame { measure_mm: one * measure_chars + 0.2, line_height_mm: 6.0, y0_mm: 20.0 });
+        s.lines.iter().filter(|l| l.from_body).map(|l| l.text()).collect()
+    }
+
+    const TEXT: &str = "あいうえおかきくけこ。さしす";
+
+    #[test]
+    fn a_closing_mark_hangs_by_default() {
+        // Ten characters fit; the mark is the eleventh and stands past the end of the line
+        let l = lines(TEXT, ParaFlags::default(), 10.0);
+        assert_eq!(l[0], "あいうえおかきくけこ。", "{l:?}");
+    }
+
+    #[test]
+    fn without_overflow_the_character_before_the_mark_goes_with_it() {
+        let l = lines(TEXT, ParaFlags { overflow_punct: Some(false), ..Default::default() }, 10.0);
+        assert_eq!(l[0], "あいうえおかきくけ", "{l:?}");
+        assert!(l[1].starts_with("こ。"), "{l:?}");
+    }
+
+    #[test]
+    fn without_the_rules_a_mark_may_begin_a_line() {
+        let off = ParaFlags { overflow_punct: Some(false), kinsoku: Some(false), ..Default::default() };
+        let l = lines(TEXT, off, 10.0);
+        assert_eq!(l[0], "あいうえおかきくけこ", "{l:?}");
+        assert!(l[1].starts_with("。"), "{l:?}");
+        // With the rules on and a mark that may hang, an opening bracket is still kept off the line's end
+        let l = lines("あいうえおかきくけ（さし", ParaFlags::default(), 10.0);
+        assert_eq!(l[0], "あいうえおかきくけ", "{l:?}");
+        let l = lines("あいうえおかきくけ（さし", ParaFlags { kinsoku: Some(false), ..Default::default() }, 10.0);
+        assert_eq!(l[0], "あいうえおかきくけ（", "{l:?}");
+    }
+
+    #[test]
+    fn a_word_breaks_between_letters_only_when_word_wrap_is_off() {
+        let word = "abcdefghijklmnopqrstuvwxyz";
+        let on = lines(word, ParaFlags::default(), 6.0);
+        assert_eq!(on.len(), 1, "{on:?}");
+        let off = lines(word, ParaFlags { word_wrap: Some(false), ..Default::default() }, 6.0);
+        assert!(off.len() > 1 && off.concat() == word, "{off:?}");
+    }
+
+    #[test]
+    fn fit_text_spreads_the_characters_over_the_width() {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let mut d = Document::plain("均等");
+        let ft = FitText { width_twips: 1200, id: Some(7) };
+        if let Block::Para(p) = &mut d.blocks[0] {
+            p.runs[0].fmt.fit_text = Some(ft);
+        }
+        let s = layout(&d, &m, &Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 });
+        let cells = &s.lines[0].cells;
+        assert_eq!(cells.len(), 2);
+        let mm = 1200.0 / 20.0 * 25.4 / 72.0;
+        let total = cells[1].x_mm + cells[1].w_mm - cells[0].x_mm;
+        assert!((total - mm).abs() < 0.01, "{total} against {mm}");
+        // Two runs with one id are fit together into one width
+        let mut d = Document::plain("均");
+        if let Block::Para(p) = &mut d.blocks[0] {
+            p.runs[0].fmt.fit_text = Some(ft);
+            let mut r2 = p.runs[0].clone();
+            r2.text = "等".into();
+            r2.fmt.bold = true;
+            p.runs.push(r2);
+        }
+        let s = layout(&d, &m, &Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 });
+        let cells = &s.lines[0].cells;
+        let total = cells[1].x_mm + cells[1].w_mm - cells[0].x_mm;
+        assert!((total - mm).abs() < 0.01, "{total} against {mm}");
+    }
+}
+
 #[cfg(test)]
 mod align_tests {
     use super::*;

@@ -36,7 +36,92 @@ impl Report {
 /// `<w:b/>` は付ける、`<w:b w:val="0"/>` は付けない。
 /// 有無だけで見ると「太字を解除した文書」を太字にしてしまう。
 pub(super) fn on(e: &quick_xml::events::BytesStart) -> bool {
-    !matches!(attr(e, "val").as_deref(), Some("0") | Some("false") | Some("none"))
+    // ST_OnOff (ECMA-376 22.9.2.7): true, false, on, off, 0, 1
+    !matches!(attr(e, "val").as_deref(), Some("0") | Some("false") | Some("off") | Some("none"))
+}
+
+/// A boolean property written as an element in a block of XML text (a style):
+/// `None` when the element is not there, else whether it is on. `tag` has its
+/// prefix (`w:kinsoku`); an element whose name only starts with it (`w:bidi`
+/// and `w:bidiVisual`) is not taken
+fn flag_in(body: &str, tag: &str) -> Option<bool> {
+    let t = format!("<{tag}");
+    let mut at = 0;
+    while let Some(n) = body[at..].find(&t) {
+        let i = at + n;
+        if matches!(body[i + t.len()..].chars().next(), Some(' ') | Some('/') | Some('>')) {
+            let e = body[i..].find('>').map(|e| i + e).unwrap_or(body.len());
+            let head = &body[i..e];
+            let v = head.find("w:val=\"").and_then(|k| {
+                let k = k + 7;
+                head[k..].find('"').map(|q| &head[k..k + q])
+            });
+            return Some(!matches!(v, Some("0") | Some("false") | Some("off")));
+        }
+        at = i + t.len();
+    }
+    None
+}
+
+/// The paragraph flags of a block of XML text: the `w:pPr` of a style or of
+/// `w:pPrDefault`
+fn flags_in(body: &str) -> kumihan::ParaFlags {
+    kumihan::ParaFlags {
+        kinsoku: flag_in(body, "w:kinsoku"),
+        word_wrap: flag_in(body, "w:wordWrap"),
+        overflow_punct: flag_in(body, "w:overflowPunct"),
+        top_line_punct: flag_in(body, "w:topLinePunct"),
+        bidi: flag_in(body, "w:bidi"),
+        text_dir: None,
+    }
+}
+
+/// **Paragraph flags and run properties that come in the same way from a
+/// start tag and from an empty tag**, kept out of the two copies of the
+/// reader's `match`: `w:kinsoku` 17.3.1.16, `w:wordWrap` 17.3.1.45,
+/// `w:overflowPunct` 17.3.1.21, `w:topLinePunct` 17.3.1.43, `w:bidi` 17.3.1.6
+/// of a paragraph; `w:rtl` 17.3.2.30, `w:fitText` 17.3.2.14 and
+/// `w:eastAsianLayout` 17.3.2.10 of a run
+fn para_run_extras(e: &BytesStart, name: &[u8], flags: &mut kumihan::ParaFlags, fmt: &mut CharFormat,
+                   in_ppr: bool, in_rpr: bool) {
+    if in_ppr && !in_rpr {
+        match name {
+            b"kinsoku" => flags.kinsoku = Some(on(e)),
+            b"wordWrap" => flags.word_wrap = Some(on(e)),
+            b"overflowPunct" => flags.overflow_punct = Some(on(e)),
+            b"topLinePunct" => flags.top_line_punct = Some(on(e)),
+            b"bidi" => flags.bidi = Some(on(e)),
+            b"textDirection" => flags.text_dir = attr(e, "val").and_then(|v| kumihan::TextDir::from_docx(&v)),
+            _ => {}
+        }
+    }
+    if in_rpr {
+        match name {
+            b"rtl" => fmt.rtl = on(e),
+            b"fitText" => {
+                // `w:val` is the width in twips; without it there is nothing to fit to
+                if let Some(w) = attr(e, "val").and_then(|v| v.parse::<f32>().ok()) {
+                    fmt.fit_text = Some(kumihan::FitText {
+                        width_twips: w.round() as i32,
+                        id: attr(e, "id").and_then(|v| v.parse().ok()),
+                    });
+                }
+            }
+            b"eastAsianLayout" => {
+                let onoff = |k: &str| attr(e, k).map(|v| !matches!(v.as_str(), "0" | "false" | "off" | "none"));
+                fmt.east_asian = Some(kumihan::EastAsianLayout {
+                    id: attr(e, "id").and_then(|v| v.parse().ok()),
+                    // The attribute values of ST_OnOff; an unknown word such as
+                    // `lines` that a file may carry counts as on
+                    combine: onoff("combine"),
+                    combine_brackets: attr(e, "combineBrackets"),
+                    vert: onoff("vert"),
+                    vert_compress: onoff("vertCompress"),
+                });
+            }
+            _ => {}
+        }
+    }
 }
 
 /// 属性の値が「入」か(`1` / `true` / `on`)
@@ -739,6 +824,12 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
                         first_line_twips: v("w:firstLine").or_else(|| v("w:hanging").map(|h| -h)),
                         ..Default::default()
                     };
+                }
+                // The line breaking rules and the direction of the default
+                // paragraph (`w:kinsoku`, `w:wordWrap`, `w:overflowPunct`, ...)
+                let fl = flags_in(pp);
+                if fl != kumihan::ParaFlags::default() {
+                    doc.ind_default.flags = fl;
                 }
                 // 揃え(`w:jc`)。Word の入場券の型紙は中央寄せと言います
                 if let Some(t) = tag(pp, "<w:jc ") {
@@ -2241,6 +2332,9 @@ fn style_para(
             .is_none_or(|v| !matches!(v.as_str(), "0" | "false"))),
         // 行グリッドに合わせない(`w:val="0"` のときだけ)
         no_grid: val("w:snapToGrid").map(|v| v == "0" || v == "false" || v == "off"),
+        // Line breaking rules and direction (ECMA-376 17.3.1.16, 17.3.1.45,
+        // 17.3.1.21, 17.3.1.43, 17.3.1.6)
+        flags: flags_in(ppr),
         // ECMA-376 17.3.1.2 and 17.3.1.3 (an element without `w:val` is on)
         auto_space_de: body.contains("<w:autoSpaceDE").then(|| val("w:autoSpaceDE")
             .is_none_or(|v| !matches!(v.as_str(), "0" | "false" | "off"))),
@@ -2990,6 +3084,8 @@ pub(super) fn parse_document_rels_num(
     let mut no_grid = false; // w:pPr の w:snapToGrid w:val="0"
     // w:pPr's w:autoSpaceDE / w:autoSpaceDN (None: not said)
     let (mut auto_space_de, mut auto_space_dn): (Option<bool>, Option<bool>) = (None, None);
+    // w:pPr's w:kinsoku, w:wordWrap, w:overflowPunct, w:topLinePunct and w:bidi
+    let mut pflags = kumihan::ParaFlags::default();
     let mut ind_itta = false; // 段落自身が w:ind を言ったか
     let mut space_before_pt = 0.0f32;
     let mut space_after_pt = 0.0f32;
@@ -3081,6 +3177,7 @@ pub(super) fn parse_document_rels_num(
                 if let Some(b) = stack.last_mut() {
                     table_extras(&e, &n, b, in_tblpr, in_tcpr);
                 }
+                para_run_extras(&e, &n, &mut pflags, &mut fmt, in_ppr, in_rpr);
                 match n.as_slice() {
                     // hdr / ftr はヘッダー・フッターの部品を読むときの root
                     b"document" | b"hdr" | b"ftr" => {
@@ -3211,6 +3308,7 @@ pub(super) fn parse_document_rels_num(
                               line_pt = None;
                               no_grid = false;
                               (auto_space_de, auto_space_dn) = (None, None);
+                              pflags = kumihan::ParaFlags::default();
                               ind_itta = false;
                               space_before_pt = 0.0;
                               space_after_pt = 0.0;
@@ -3917,6 +4015,7 @@ pub(super) fn parse_document_rels_num(
                 if let Some(b) = stack.last_mut() {
                     table_extras(&e, &n, b, in_tblpr, in_tcpr);
                 }
+                para_run_extras(&e, &n, &mut pflags, &mut fmt, in_ppr, in_rpr);
                 match n.as_slice() {
                     // 記入欄の設定は空要素で来る(<w:alias w:val="…"/> 等)
                     _ if in_sdtpr && sdt_pr_elem(&n, &e, &mut sdt_now) => {}
@@ -4730,6 +4829,7 @@ pub(super) fn parse_document_rels_num(
                                 no_grid,
                                 auto_space_de: auto_space_de.take(),
                                 auto_space_dn: auto_space_dn.take(),
+                                flags: std::mem::take(&mut pflags),
                                 ind_itta,
                                 space_before_pt,
                                 space_after_pt,

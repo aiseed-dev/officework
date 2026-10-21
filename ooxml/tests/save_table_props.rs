@@ -13,12 +13,16 @@ const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 fn docx(body: &str) -> Vec<u8> {
+    docx_sect(body, r#"<w:pgSz w:w="11906" w:h="16838"/>"#)
+}
+
+fn docx_sect(body: &str, sect: &str) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let o: zip::write::FileOptions<'_, ()> = Default::default();
     let parts = [
         ("[Content_Types].xml", r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>"#.to_string()),
         ("_rels/.rels", format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="word/document.xml"/></Relationships>"#)),
-        ("word/document.xml", format!(r#"<w:document xmlns:w="{W}"><w:body>{body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>"#)),
+        ("word/document.xml", format!(r#"<w:document xmlns:w="{W}"><w:body>{body}<w:sectPr>{sect}</w:sectPr></w:body></w:document>"#)),
         ("word/_rels/document.xml.rels", format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>"#)),
     ];
     for (n, d) in parts {
@@ -177,4 +181,20 @@ fn a_pad_cell_that_got_text_is_written_as_a_cell() {
     let xml = save(&doc, &src);
     assert!(xml.contains("typed"), "{xml}");
     assert!(!xml.contains("<w:gridAfter"), "{xml}");
+}
+
+#[test]
+fn a_section_keeps_the_text_direction_it_states() {
+    // 17.6.20: `lrTb` is the default, and it is still written back as stated
+    let src = docx_sect("<w:p><w:r><w:t>a</w:t></w:r></w:p>",
+        r#"<w:pgSz w:w="11906" w:h="16838"/><w:textDirection w:val="lrTb"/>"#);
+    let doc = read(&src);
+    assert!(!doc.vertical);
+    assert!(save(&doc, &src).contains(r#"<w:textDirection w:val="lrTb"/>"#));
+    // A vertical section stays vertical
+    let src = docx_sect("<w:p><w:r><w:t>a</w:t></w:r></w:p>",
+        r#"<w:pgSz w:w="11906" w:h="16838"/><w:textDirection w:val="tbRl"/>"#);
+    let doc = read(&src);
+    assert!(doc.vertical);
+    assert!(save(&doc, &src).contains(r#"<w:textDirection w:val="tbRl"/>"#));
 }

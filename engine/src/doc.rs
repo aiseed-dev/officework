@@ -259,6 +259,13 @@ pub struct CharFormat {
     /// `None` is not stated here; the styles and the document default
     /// fill it in when the document is composed
     pub kern: Option<f32>,
+    /// **The run is right to left** (`w:rtl`, ECMA-376 17.3.2.30): the
+    /// characters of the run take the order of a right-to-left script
+    pub rtl: bool,
+    /// **The run is fit into a width** (`w:fitText`, 17.3.2.14)
+    pub fit_text: Option<FitText>,
+    /// **East Asian typography of the run** (`w:eastAsianLayout`, 17.3.2.10)
+    pub east_asian: Option<EastAsianLayout>,
     /// **どの書式を「言った」か。**
     ///
     /// docx の `<w:b/>` は入、`<w:b w:val="0"/>` は切、要素そのものが
@@ -695,6 +702,10 @@ pub struct Paragraph {
     /// None: not said here, so the style's, else on
     pub auto_space_de: Option<bool>,
     pub auto_space_dn: Option<bool>,
+    /// The rules of East Asian line breaking and the direction of the
+    /// paragraph (`w:kinsoku`, `w:wordWrap`, `w:overflowPunct`,
+    /// `w:topLinePunct`, `w:bidi`); see [`ParaFlags`]
+    pub flags: ParaFlags,
     pub list: ListKind,
     /// **文書が決めている箇条書きの印**(docx の `numbering.xml` の
     /// `w:lvlText`)。`○` や `(%1)` のような書き方で、`%1` はその段の番号に
@@ -908,6 +919,86 @@ impl Paragraph {
             }),
         }
     }
+}
+
+/// **Paragraph flags that the file states or leaves to the style**: the rules
+/// of East Asian line breaking and the direction of the paragraph. `None` is
+/// "not stated here", so the style and the document default decide (ECMA-376
+/// 17.7.2); `Some(false)` is an explicit off, which cancels them.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ParaFlags {
+    /// `w:kinsoku` (17.3.1.16): apply the rules for the characters that may
+    /// not begin or end a line. On when nothing says otherwise
+    pub kinsoku: Option<bool>,
+    /// `w:wordWrap` (17.3.1.45): `true` breaks a word only between words (the
+    /// default); `false` ("off") lets a line break between any two characters
+    pub word_wrap: Option<bool>,
+    /// `w:overflowPunct` (17.3.1.21): punctuation may stand one character
+    /// beyond the line's end. On when nothing says otherwise
+    pub overflow_punct: Option<bool>,
+    /// `w:topLinePunct` (17.3.1.43): compress punctuation at the start of a
+    /// line. Off when nothing says otherwise. The standard gives no amount,
+    /// so the layout does not act on it
+    pub top_line_punct: Option<bool>,
+    /// `w:bidi` (17.3.1.6): the paragraph runs from right to left
+    pub bidi: Option<bool>,
+    /// `w:textDirection` of the paragraph (17.3.1.41): the flow of its lines.
+    /// Held and written back; the layout does not act on it
+    pub text_dir: Option<TextDir>,
+}
+
+impl ParaFlags {
+    /// What this paragraph states, and for the rest what `under` (the style,
+    /// then the document default) says
+    pub fn or(self, under: ParaFlags) -> ParaFlags {
+        ParaFlags {
+            kinsoku: self.kinsoku.or(under.kinsoku),
+            word_wrap: self.word_wrap.or(under.word_wrap),
+            overflow_punct: self.overflow_punct.or(under.overflow_punct),
+            top_line_punct: self.top_line_punct.or(under.top_line_punct),
+            bidi: self.bidi.or(under.bidi),
+            text_dir: self.text_dir.or(under.text_dir),
+        }
+    }
+
+    /// Whether the rules for characters that may not begin or end a line apply
+    pub fn kinsoku_on(&self) -> bool {
+        self.kinsoku.unwrap_or(true)
+    }
+
+    /// Whether a line may break inside a word of Latin letters
+    pub fn break_in_word(&self) -> bool {
+        self.word_wrap == Some(false)
+    }
+
+    /// Whether punctuation may stand beyond the end of the line
+    pub fn overflow_on(&self) -> bool {
+        self.overflow_punct.unwrap_or(true)
+    }
+}
+
+/// **A run fitted to a width** (`w:fitText`, ECMA-376 17.3.2.14): the width
+/// the run takes whatever its text, in twips, and the id that joins runs that
+/// were split by their formatting and fit into one width together
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FitText {
+    pub width_twips: i32,
+    pub id: Option<i64>,
+}
+
+/// **East Asian typography of a run** (`w:eastAsianLayout`, ECMA-376
+/// 17.3.2.10): two lines in one (`combine`, with the brackets round them),
+/// and horizontal text in vertical text (`vert`, `vert_compress`). `None` is
+/// "not stated". The standard gives no sizes for the two lines, so the layout
+/// does not act on it
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct EastAsianLayout {
+    pub id: Option<i64>,
+    pub combine: Option<bool>,
+    /// ST_CombineBrackets (17.18.8): `none`, `round`, `square`, `angle`, `curly`
+    pub combine_brackets: Option<String>,
+    pub vert: Option<bool>,
+    pub vert_compress: Option<bool>,
 }
 
 /// **浮かぶ表の横の位置**(docx の `w:tblpPr` の `w:tblpXSpec` か `w:tblpX`)。
@@ -2053,6 +2144,7 @@ impl StyleParaLook {
         self.no_grid = self.no_grid.or(oya.no_grid);
         self.auto_space_de = self.auto_space_de.or(oya.auto_space_de);
         self.auto_space_dn = self.auto_space_dn.or(oya.auto_space_dn);
+        self.flags = self.flags.or(oya.flags);
         self.border = self.border.or(oya.border);
         self.shade = self.shade.take().or_else(|| oya.shade.clone());
     }
@@ -2154,6 +2246,8 @@ pub struct StyleParaLook {
     /// `w:autoSpaceDE` / `w:autoSpaceDN` of the style ([`Paragraph::auto_space_de`])
     pub auto_space_de: Option<bool>,
     pub auto_space_dn: Option<bool>,
+    /// The line breaking rules and the direction ([`Paragraph::flags`])
+    pub flags: ParaFlags,
     /// **段落の罫線**(docx の `w:pPr/w:pBdr`)。
     ///
     /// python-docx の既定の型紙では、題(`Title`)の下の線がここにあります。
@@ -3312,6 +3406,7 @@ impl Document {
             pl.no_grid = pl.no_grid.or(s.para.no_grid);
             pl.auto_space_de = pl.auto_space_de.or(s.para.auto_space_de);
             pl.auto_space_dn = pl.auto_space_dn.or(s.para.auto_space_dn);
+            pl.flags = pl.flags.or(s.para.flags);
             pl.border = pl.border.or(s.para.border);
             pl.shade = pl.shade.clone().or_else(|| s.para.shade.clone());
             match s.based_on.as_deref() {

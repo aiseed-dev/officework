@@ -997,6 +997,7 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             || p.after_itta
             || p.auto_space_de.is_some()
             || p.auto_space_dn.is_some()
+            || p.flags != kumihan::ParaFlags::default()
             || p.list_off;
         if has_ppr {
             w.write_event(Event::Start(BS::new("w:pPr"))).unwrap();
@@ -1155,6 +1156,21 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 }
                 w.write_event(Event::End(BytesEnd::new("w:tabs"))).unwrap();
             }
+            // The line breaking rules (ECMA-376 17.3.1.16 `w:kinsoku`, 17.3.1.45
+            // `w:wordWrap`, 17.3.1.21 `w:overflowPunct`, 17.3.1.43
+            // `w:topLinePunct`), in the order of CT_PPrBase: after `w:tabs`
+            // and before `w:autoSpaceDE`. A paragraph that states one is
+            // written back with its value, off included: it cancels the style's
+            for (tag, v) in [
+                ("w:kinsoku", p.flags.kinsoku), ("w:wordWrap", p.flags.word_wrap),
+                ("w:overflowPunct", p.flags.overflow_punct), ("w:topLinePunct", p.flags.top_line_punct),
+            ] {
+                if let Some(v) = v {
+                    let mut e = BS::new(tag);
+                    e.push_attribute(("w:val", if v { "1" } else { "0" }));
+                    w.write_event(Event::Empty(e)).unwrap();
+                }
+            }
             // The automatic space between East Asian text and Latin letters
             // or digits, as the paragraph said it (ECMA-376 17.3.1.2 and
             // 17.3.1.3, after `w:tabs` in `CT_PPrBase`). Dropped on saving,
@@ -1165,6 +1181,13 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                     e.push_attribute(("w:val", if v { "1" } else { "0" }));
                     w.write_event(Event::Empty(e)).unwrap();
                 }
+            }
+            // The paragraph runs from right to left (`w:bidi`, 17.3.1.6), after
+            // `w:autoSpaceDN` and before `w:snapToGrid`
+            if let Some(v) = p.flags.bidi {
+                let mut e = BS::new("w:bidi");
+                e.push_attribute(("w:val", if v { "1" } else { "0" }));
+                w.write_event(Event::Empty(e)).unwrap();
             }
             // Do not snap to the document grid (`w:snapToGrid` 0, 17.3.1.32)
             if p.no_grid {
@@ -1275,6 +1298,12 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 let mut jc = BS::new("w:jc");
                 jc.push_attribute(("w:val", p.align.as_docx()));
                 w.write_event(Event::Empty(jc)).unwrap();
+            }
+            // The flow of the lines (`w:textDirection`, 17.3.1.41), after `w:jc`
+            if let Some(d) = p.flags.text_dir {
+                let mut e = BS::new("w:textDirection");
+                e.push_attribute(("w:val", d.as_docx()));
+                w.write_event(Event::Empty(e)).unwrap();
             }
             // 見出しの階層。スタイル定義(styles.xml)が無い文書でも
             // 見出しとして扱われるように、outlineLvl も付けておく
@@ -1590,6 +1619,36 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 sz.push_attribute(("w:val",
                     format!("{}", (pt * 2.0).round() as i32).as_str()));
                 w.write_event(Event::Empty(sz)).unwrap();
+            }
+            // The run fit into a width (`w:fitText`, ECMA-376 17.3.2.14), the
+            // run in a right-to-left script (`w:rtl`, 17.3.2.30) and the East
+            // Asian typography (`w:eastAsianLayout`, 17.3.2.10), in the order
+            // of CT_RPr: after `w:sz`
+            if let Some(ft) = &run.fmt.fit_text {
+                let mut e = BS::new("w:fitText");
+                e.push_attribute(("w:val", ft.width_twips.to_string().as_str()));
+                if let Some(id) = ft.id {
+                    e.push_attribute(("w:id", id.to_string().as_str()));
+                }
+                w.write_event(Event::Empty(e)).unwrap();
+            }
+            if run.fmt.rtl {
+                w.write_event(Event::Empty(BS::new("w:rtl"))).unwrap();
+            }
+            if let Some(ea) = &run.fmt.east_asian {
+                let mut e = BS::new("w:eastAsianLayout");
+                if let Some(id) = ea.id {
+                    e.push_attribute(("w:id", id.to_string().as_str()));
+                }
+                for (name, v) in [("w:combine", ea.combine), ("w:vert", ea.vert), ("w:vertCompress", ea.vert_compress)] {
+                    if let Some(v) = v {
+                        e.push_attribute((name, if v { "1" } else { "0" }));
+                    }
+                }
+                if let Some(b) = &ea.combine_brackets {
+                    e.push_attribute(("w:combineBrackets", b.as_str()));
+                }
+                w.write_event(Event::Empty(e)).unwrap();
             }
             w.write_event(Event::End(BytesEnd::new("w:rPr"))).unwrap();
             for (i, seg) in chunk.split('\n').enumerate() {
@@ -1911,9 +1970,16 @@ pub(super) fn write_document_full(doc: &Document) -> (String, Vec<std::sync::Arc
         }
         sect = Some(s2);
     } else if let Some(s2) = sect.as_mut() {
+        // A section that states the horizontal direction (`w:textDirection
+        // w:val="lrTb"`, ECMA-376 17.6.20) keeps it: it is the default, and
+        // dropping it lost 6 of the 8 such elements of the save check files.
+        // Only a vertical direction the document no longer has is taken out
         if let Some(i) = s2.find("<w:textDirection") {
             if let Some(j) = s2[i..].find("/>") {
-                s2.replace_range(i..i + j + 2, "");
+                let el = &s2[i..i + j + 2];
+                if !(el.contains("\"lrTb\"") || el.contains("\"tb\"")) {
+                    s2.replace_range(i..i + j + 2, "");
+                }
             }
         }
     }

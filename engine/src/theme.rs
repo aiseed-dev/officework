@@ -1928,6 +1928,8 @@ fn ind_default_under(pl: &mut crate::doc::StyleParaLook, d: &crate::doc::StylePa
     if pl.right_twips.is_none() {
         pl.right_twips = d.right_twips;
     }
+    // The flags of `w:pPrDefault` (kinsoku, wordWrap, overflowPunct, ...)
+    pl.flags = pl.flags.or(d.flags);
 }
 
 fn jibun_wo_ateru(
@@ -1985,6 +1987,9 @@ fn jibun_wo_ateru(
     // A paragraph that does not say takes the style's automatic spacing
     para.auto_space_de = para.auto_space_de.or(pl.auto_space_de);
     para.auto_space_dn = para.auto_space_dn.or(pl.auto_space_dn);
+    // The line breaking rules and the direction: the paragraph's own, then
+    // the style's, then the document default (ECMA-376 17.7.2)
+    para.flags = para.flags.or(pl.flags);
     // 段落自身が `w:ind` を言っていれば、スタイルの字下げは当てない(0 も指定)
     // The numbering level's indent counts only below the style's own
     // `w:ind` (ECMA-376 17.7.2), and not at all when the paragraph removes

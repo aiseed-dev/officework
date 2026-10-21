@@ -408,7 +408,79 @@ pub(super) fn tokenize(
         }
     }
     auto_space(p, &mut out, &mut kerns);
+    fit_text(&mut out, &mut kerns);
+    // `w:wordWrap` off (ECMA-376 17.3.1.45): a line may break between any
+    // two characters, so a word is as many tokens as it has letters
+    if p.flags.break_in_word() {
+        let mut parts = Vec::with_capacity(out.len());
+        for t in out {
+            match t {
+                Tok::Word(cs, s, f, ft) => {
+                    for (c, w, o) in cs {
+                        parts.push(Tok::One(c, w, s, f.clone(), ft.clone(), o));
+                    }
+                }
+                t => parts.push(t),
+            }
+        }
+        out = parts;
+    }
     (out, kerns)
+}
+
+/// **A run fit into a width** (`w:fitText`, ECMA-376 17.3.2.14): the
+/// characters of the run, or of the runs that follow each other with the same
+/// id, are spread (or drawn together) by the same amount each, so that all of
+/// them together take `w:val` twips. The extra goes after every character,
+/// the last one too, so the group is exactly that wide. The width is put in
+/// the advance and noted with the kerning, as for the automatic space, so the
+/// PDF and the screen start a new stretch of text after each character
+fn fit_text(out: &mut [Tok], kerns: &mut std::collections::HashMap<usize, f32>) {
+    let ft_of = |t: &Tok| match t {
+        Tok::One(_, _, _, f, ..) | Tok::Space(_, _, _, f, ..) | Tok::Word(_, _, f, _) => f.fit_text,
+    };
+    let mut i = 0;
+    while i < out.len() {
+        let Some(first) = ft_of(&out[i]) else {
+            i += 1;
+            continue;
+        };
+        // The group: the tokens that follow with the same id (no id: the same width)
+        let mut j = i + 1;
+        while j < out.len() {
+            match ft_of(&out[j]) {
+                Some(f) if f.id == first.id && (first.id.is_some() || f.width_twips == first.width_twips) => j += 1,
+                _ => break,
+            }
+        }
+        let n: usize = out[i..j].iter().map(|t| match t {
+            Tok::Word(cs, ..) => cs.len(),
+            _ => 1,
+        }).sum();
+        let natural: f32 = out[i..j].iter().map(|t| match t {
+            Tok::One(_, w, ..) | Tok::Space(_, w, ..) => *w,
+            Tok::Word(cs, ..) => cs.iter().map(|(_, w, _)| *w).sum(),
+        }).sum();
+        let target = first.width_twips as f32 / 20.0 * 25.4 / 72.0;
+        if n > 0 && target > 0.0 {
+            let extra = (target - natural) / n as f32;
+            for t in &mut out[i..j] {
+                match t {
+                    Tok::One(_, w, _, _, _, o) | Tok::Space(_, w, _, _, _, o) => {
+                        *w += extra;
+                        *kerns.entry(*o).or_insert(0.0) += extra;
+                    }
+                    Tok::Word(cs, ..) => {
+                        for (_, w, o) in cs.iter_mut() {
+                            *w += extra;
+                            *kerns.entry(*o).or_insert(0.0) += extra;
+                        }
+                    }
+                }
+            }
+        }
+        i = j;
+    }
 }
 
 /// **The automatic space between East Asian text and Latin letters
@@ -671,11 +743,15 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
     let mut w_cur = 0.0f32;
 
     // 行を閉じ、禁則ぶんを引き取って次の行の頭(carry)を返す
+    //
+    // `kinsoku` is `w:kinsoku` (ECMA-376 17.3.1.16): when the paragraph turns
+    // the rules off, no character is taken over to keep one from the start or
+    // the end of a line
     fn close(done: &mut Vec<Vec<Cell>>, cur: &mut Vec<Cell>, w_cur: &mut f32,
-             incoming_head: Option<char>) -> Vec<Cell> {
+             incoming_head: Option<char>, kinsoku: bool) -> Vec<Cell> {
         let mut carry: Vec<Cell> = Vec::new();
         // 1) 折る原因の字が行頭禁則 → 頭が禁則でなくなるまで引き取る
-        if incoming_head.is_some_and(is_gyoto_kinsoku) {
+        if kinsoku && incoming_head.is_some_and(is_gyoto_kinsoku) {
             while cur.len() > 1 {
                 let c = cur.pop().unwrap();
                 let head_ok = !is_gyoto_kinsoku(c.ch);
@@ -686,7 +762,7 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
             }
         }
         // 2) 行末に開き括弧を残さない
-        while cur.len() > 1 && cur.last().is_some_and(|c| is_gyomatsu_kinsoku(c.ch)) {
+        while kinsoku && cur.len() > 1 && cur.last().is_some_and(|c| is_gyomatsu_kinsoku(c.ch)) {
             let c = cur.pop().unwrap();
             carry.insert(0, c);
         }
@@ -703,6 +779,12 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
     // (2026-08-18 に実機で見て気づきました)。
     // ぶら下げ(負の値)はまだ組めないので、0 として扱います
     let first_mm = first_line_mm(para, base);
+    // The rules for characters that may not begin or end a line, and the
+    // punctuation that may stand beyond the end of a line, as the paragraph
+    // (its style, the document default) states them: both are on unless
+    // turned off (`w:kinsoku` 17.3.1.16, `w:overflowPunct` 17.3.1.21)
+    let kinsoku = para.flags.kinsoku_on();
+    let overflow = para.flags.overflow_on();
 
     // 箇条書きの印は本文の前に置く。**本文の一部にはしない**ので、
     // 編集中の文字位置とずれない(印は組版のときだけ現れる)
@@ -873,7 +955,8 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
         // どうして文字数が違ってくる」)。
         //
         // 出るのは**1字だけ**です。続けて出ると行が伸び続けます
-        let oikomi = matches!(&tok, Tok::One(ch, ..) if is_gyoto_kinsoku(*ch))
+        let oikomi = overflow
+            && matches!(&tok, Tok::One(ch, ..) if is_gyoto_kinsoku(*ch))
             && !cur.is_empty()
             && !cur.last().is_some_and(|c: &Cell| is_gyoto_kinsoku(c.ch));
         // **句読点の詰め**(Word の compressPunctuation。2026-09-09)。行の約物の
@@ -896,7 +979,7 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
                     cur.extend(cells);
                     continue;
                 }
-                cur = close(&mut done, &mut cur, &mut w_cur, None);
+                cur = close(&mut done, &mut cur, &mut w_cur, None, kinsoku);
                 continue;
             }
             // 欧文の語は、設定が入っていれば音節で折って - を付ける
@@ -916,7 +999,7 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
                         cur.push(Cell { ch: '-', x_mm: 0.0, w_mm: hw,
                             size_pt: *sz, fmt: f.clone(), font: ft.clone(), off: off_h, kern_mm: 0.0 });
                         w_cur += hw;
-                        cur = close(&mut done, &mut cur, &mut w_cur, None);
+                        cur = close(&mut done, &mut cur, &mut w_cur, None, kinsoku);
                         for (c, wch, o) in &cs[k..] {
                             cur.push(Cell { ch: *c, x_mm: 0.0, w_mm: *wch,
                                 size_pt: *sz, fmt: f.clone(), font: ft.clone(), off: *o,
@@ -928,7 +1011,7 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
                 }
             }
             let head = cells.first().map(|c| c.ch);
-            cur = close(&mut done, &mut cur, &mut w_cur, head);
+            cur = close(&mut done, &mut cur, &mut w_cur, head, kinsoku);
         }
         // **折り返した行の頭の空白は組みません。** 語と語の区切りが
         // 行頭に来ただけなので、字下げではありません。
