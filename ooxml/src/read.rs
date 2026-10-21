@@ -146,6 +146,26 @@ pub(super) fn attr(e: &BytesStart, want: &str) -> Option<String> {
     })
 }
 
+/// The pen of a border element (CT_Border, ECMA-376 17.18.2): `w:val`, `w:sz`,
+/// `w:space` and `w:color`
+pub(super) fn border_pen(e: &BytesStart) -> Option<kumihan::BorderPen> {
+    kumihan::BorderPen::parse(
+        &attr(e, "val")?, attr(e, "sz").as_deref(), attr(e, "space").as_deref(), attr(e, "color").as_deref())
+}
+
+/// The same for a block of XML text, from the start of the element to the `>`
+fn border_pen_in(seg: &str) -> Option<kumihan::BorderPen> {
+    let get = |k: &str| {
+        let pat = format!("{k}=\"");
+        seg.find(&pat).and_then(|i| {
+            let s = i + pat.len();
+            seg[s..].find('"').map(|e| seg[s..s + e].to_string())
+        })
+    };
+    kumihan::BorderPen::parse(
+        &get("w:val")?, get("w:sz").as_deref(), get("w:space").as_deref(), get("w:color").as_deref())
+}
+
 // ---------- 読む ----------
 
 /// **A part's pictures are named by that part's own relationships.**
@@ -2324,12 +2344,11 @@ fn style_para(
             })
             .filter(|v| !v.is_empty() && v != "auto"),
         // 同じスタイルが続く間は空きを入れない
-        contextual_spacing: body.contains("<w:contextualSpacing").then_some(true),
+        contextual_spacing: flag_in(body, "w:contextualSpacing"),
         // `w:keepNext` と `w:widowControl`。どちらも頁の割り方を変えます
-        keep_next: body.contains("<w:keepNext").then(|| val("w:keepNext")
-            .is_none_or(|v| !matches!(v.as_str(), "0" | "false"))),
-        widow_control: body.contains("<w:widowControl").then(|| val("w:widowControl")
-            .is_none_or(|v| !matches!(v.as_str(), "0" | "false"))),
+        keep_next: flag_in(body, "w:keepNext"),
+        keep_lines: flag_in(body, "w:keepLines"),
+        widow_control: flag_in(body, "w:widowControl"),
         // 行グリッドに合わせない(`w:val="0"` のときだけ)
         no_grid: val("w:snapToGrid").map(|v| v == "0" || v == "false" || v == "off"),
         // Line breaking rules and direction (ECMA-376 17.3.1.16, 17.3.1.45,
@@ -2464,11 +2483,12 @@ fn table_cond(blk: &str) -> kumihan::TableCond {
                 .filter(|v| v != "auto")
                 .and_then(|v| kumihan::hex3(&v));
             atta = true;
+            b.pens[set] = border_pen_in(seg);
             match set {
                 0 => { b.top = Some(hiku); b.top_pt = if hiku { pt } else { 0.0 }; b.top_lines = hon; b.top_rgb = iro; }
-                1 => { b.left = Some(hiku); b.left_rgb = iro; }
+                1 => { b.left = Some(hiku); b.left_pt = if hiku { pt } else { 0.0 }; b.left_lines = hon; b.left_rgb = iro; }
                 2 => { b.bottom = Some(hiku); b.bottom_pt = if hiku { pt } else { 0.0 }; b.bottom_lines = hon; b.bottom_rgb = iro; }
-                _ => { b.right = Some(hiku); b.right_rgb = iro; }
+                _ => { b.right = Some(hiku); b.right_pt = if hiku { pt } else { 0.0 }; b.right_lines = hon; b.right_rgb = iro; }
             }
         }
         if atta {
@@ -2598,6 +2618,9 @@ fn pbdr_of(body: &str) -> Option<kumihan::ParaBorder> {
         if !matches!(seg.as_bytes().get(tag.len()), Some(b' ') | Some(b'/') | Some(b'>')) {
             continue;
         }
+        // The pen as stated, `none` included, in the order top, left, bottom,
+        // right, between
+        b.pens[[0usize, 2, 1, 3, 4][at as usize]] = border_pen_in(seg);
         let v = attr_of(seg, "w:val");
         if v == "none" || v == "nil" {
             continue;
@@ -3080,8 +3103,9 @@ pub(super) fn parse_document_rels_num(
     let mut list_size_pt: Option<f32> = None; // and its w:sz
     let mut list_fmt: Option<kumihan::ListNumFmt> = None; // w:numFmt(番号の形)
     let mut line_spacing = 0.0f32;
+    let mut line_itta = false;
     let mut line_pt: Option<(f32, bool)> = None;
-    let mut no_grid = false; // w:pPr の w:snapToGrid w:val="0"
+    let mut no_grid: Option<bool> = None; // w:pPr's w:snapToGrid: Some(true) for w:val="0"
     // w:pPr's w:autoSpaceDE / w:autoSpaceDN (None: not said)
     let (mut auto_space_de, mut auto_space_dn): (Option<bool>, Option<bool>) = (None, None);
     // w:pPr's w:kinsoku, w:wordWrap, w:overflowPunct, w:topLinePunct and w:bidi
@@ -3094,7 +3118,9 @@ pub(super) fn parse_document_rels_num(
     let mut before_itta = false;
     let mut after_itta = false;
     let mut page_break_before = false;
-    let mut keep_next = false;
+    let mut keep_next: Option<bool> = None;
+    let mut keep_lines: Option<bool> = None;
+    let mut contextual: Option<bool> = None;
     let mut widow_control: Option<bool> = None;
     // 次の段落を新しい紙から始めるか(run の中の `<w:br w:type="page"/>`)
     let mut tsugi_kaipeji = false;
@@ -3110,6 +3136,8 @@ pub(super) fn parse_document_rels_num(
     let mut pstyle_id: Option<String> = None;
     // リストの深さ(w:ilvl)。w:ind が無い文書ではこれがインデントになる
     let mut ilvl = 0u8;
+    // The paragraph states `w:numPr/w:ilvl`
+    let mut ilvl_seen = false;
     // この段落に付いたコメント(commentReference を解決したもの)
     let mut para_comments: Vec<Comment> = Vec::new();
     // この段落に付いたしおり(bookmarkStart の名前)
@@ -3305,8 +3333,9 @@ pub(super) fn parse_document_rels_num(
                               list_color = None;
                               list_size_pt = None;
                               line_spacing = 0.0;
+                              line_itta = false;
                               line_pt = None;
-                              no_grid = false;
+                              no_grid = None;
                               (auto_space_de, auto_space_dn) = (None, None);
                               pflags = kumihan::ParaFlags::default();
                               ind_itta = false;
@@ -3322,11 +3351,13 @@ pub(super) fn parse_document_rels_num(
                               // were not reset here, so every paragraph after one that
                               // had them read as having them too; found when saving
                               // started to write them (2026-10-21)
-                              keep_next = false;
+                              keep_next = None;
+                              keep_lines = None;
+                              contextual = None;
                               widow_control = None;
                               shade = None; boxed = false;
                               para_border = kumihan::ParaBorder::default();
-                              pstyle = ParaStyle::Body; pstyle_id = None; ilvl = 0;
+                              pstyle = ParaStyle::Body; pstyle_id = None; ilvl = 0; ilvl_seen = false;
                               para_comments.clear(); para_bookmarks.clear();
                               dropcap = false; }
                     b"rPr" => {
@@ -3410,6 +3441,7 @@ pub(super) fn parse_document_rels_num(
                     // 箇条書きは numId で決まる。1 を行頭文字、2 を段落番号として扱う
                     // (numbering.xml を持たないので、往復できる最小の約束にしてある)
                     b"ilvl" if in_ppr => {
+                        ilvl_seen = true;
                         ilvl = attr(&e, "val").and_then(|v| v.parse().ok()).unwrap_or(0).min(8);
                     }
                     b"numId" if in_ppr => {
@@ -3469,7 +3501,9 @@ pub(super) fn parse_document_rels_num(
                     // **次の段落と同じ頁に置く**(`w:keepNext`)と
                     // **1 行だけを境に残さない**(`w:widowControl`)。
                     // どちらも頁の割り方を変えます
-                    b"keepNext" if in_ppr => { keep_next = on(&e); }
+                    b"keepNext" if in_ppr && !in_rpr => { keep_next = Some(on(&e)); }
+                    b"keepLines" if in_ppr && !in_rpr => { keep_lines = Some(on(&e)); }
+                    b"contextualSpacing" if in_ppr && !in_rpr => { contextual = Some(on(&e)); }
                     b"widowControl" if in_ppr => { widow_control = Some(on(&e)); }
                     b"pageBreakBefore" if in_ppr => {
                         page_break_before = on(&e);
@@ -3552,7 +3586,7 @@ pub(super) fn parse_document_rels_num(
                     }
                     // **行グリッドに合わせない**(`w:pPr` の `w:snapToGrid`。
                     // `w:rPr` の中の同名は字の格子の話なので分ける)
-                    b"snapToGrid" if in_ppr && !in_rpr => no_grid = !on(&e),
+                    b"snapToGrid" if in_ppr && !in_rpr => no_grid = Some(!on(&e)),
                     b"autoSpaceDE" if in_ppr && !in_rpr => auto_space_de = Some(on(&e)),
                     b"autoSpaceDN" if in_ppr && !in_rpr => auto_space_dn = Some(on(&e)),
                     b"spacing" if in_ppr => {
@@ -3560,6 +3594,9 @@ pub(super) fn parse_document_rels_num(
                             attr(&e, "line").and_then(|v| v.parse::<f32>().ok()),
                             attr(&e, "lineRule"),
                         );
+                        // A multiple of the line the paragraph states itself,
+                        // a single line included (17.3.1.33)
+                        line_itta = line_spacing > 0.0;
                         // **段落の前後の空き**(twips = pt × 20)。
                         // 前は読んでいなかったので、開いて保存すると消えていた
                         let twips = |n: &str| {
@@ -3673,8 +3710,10 @@ pub(super) fn parse_document_rels_num(
                         let hiku = !matches!(attr(&e, "val").as_deref(), Some("none") | Some("nil"));
                         if n.as_slice() == b"tl2br" {
                             cell_borders.diag_down = hiku;
+                            cell_borders.pens[4] = border_pen(&e);
                         } else {
                             cell_borders.diag_up = hiku;
+                            cell_borders.pens[5] = border_pen(&e);
                         }
                     }
                     // 段落の背景色。fill が色(auto 以外)のときだけ
@@ -3691,6 +3730,16 @@ pub(super) fn parse_document_rels_num(
                     // **どの辺を引くか。** `w:tcBorders`(セルの罫線)にも
                     // 同じ名前の子が並ぶので、`in_pbdr` で見分けます
                     b"top" | b"bottom" | b"left" | b"right" | b"between" if in_pbdr => {
+                        // The pen of the side as stated, `none` included (CT_PBdr order:
+                        // top, left, bottom, right, between)
+                        let at = match n.as_slice() {
+                            b"top" => 0,
+                            b"left" => 1,
+                            b"bottom" => 2,
+                            b"right" => 3,
+                            _ => 4,
+                        };
+                        para_border.pens[at] = border_pen(&e);
                         if !matches!(attr(&e, "val").as_deref(), Some("none") | Some("nil")) {
                             boxed = true;
                             let b = &mut para_border;
@@ -4097,21 +4146,36 @@ pub(super) fn parse_document_rels_num(
                             let iro = attr(&e, "color")
                                 .filter(|v| v != "auto")
                                 .and_then(|v| kumihan::hex3(&v));
+                            let pen = border_pen(&e);
                             match n.as_slice() {
                                 b"top" => {
                                     cell_borders.top = Some(hiku);
                                     cell_borders.top_pt = if hiku { pt } else { 0.0 };
                                     cell_borders.top_lines = hon;
                                     cell_borders.top_rgb = iro;
+                                    cell_borders.pens[0] = pen;
                                 }
-                                b"left" => { cell_borders.left = Some(hiku); cell_borders.left_rgb = iro; }
+                                b"left" => {
+                                    cell_borders.left = Some(hiku);
+                                    cell_borders.left_pt = if hiku { pt } else { 0.0 };
+                                    cell_borders.left_lines = hon;
+                                    cell_borders.left_rgb = iro;
+                                    cell_borders.pens[1] = pen;
+                                }
                                 b"bottom" => {
                                     cell_borders.bottom = Some(hiku);
                                     cell_borders.bottom_pt = if hiku { pt } else { 0.0 };
                                     cell_borders.bottom_lines = hon;
                                     cell_borders.bottom_rgb = iro;
+                                    cell_borders.pens[2] = pen;
                                 }
-                                b"right" => { cell_borders.right = Some(hiku); cell_borders.right_rgb = iro; }
+                                b"right" => {
+                                    cell_borders.right = Some(hiku);
+                                    cell_borders.right_pt = if hiku { pt } else { 0.0 };
+                                    cell_borders.right_lines = hon;
+                                    cell_borders.right_rgb = iro;
+                                    cell_borders.pens[3] = pen;
+                                }
                                 _ => {}
                             }
                         }
@@ -4281,6 +4345,7 @@ pub(super) fn parse_document_rels_num(
                     // 箇条書きは numId で決まる。1 を行頭文字、2 を段落番号として扱う
                     // (numbering.xml を持たないので、往復できる最小の約束にしてある)
                     b"ilvl" if in_ppr => {
+                        ilvl_seen = true;
                         ilvl = attr(&e, "val").and_then(|v| v.parse().ok()).unwrap_or(0).min(8);
                     }
                     b"numId" if in_ppr => {
@@ -4340,7 +4405,9 @@ pub(super) fn parse_document_rels_num(
                     // **次の段落と同じ頁に置く**(`w:keepNext`)と
                     // **1 行だけを境に残さない**(`w:widowControl`)。
                     // どちらも頁の割り方を変えます
-                    b"keepNext" if in_ppr => { keep_next = on(&e); }
+                    b"keepNext" if in_ppr && !in_rpr => { keep_next = Some(on(&e)); }
+                    b"keepLines" if in_ppr && !in_rpr => { keep_lines = Some(on(&e)); }
+                    b"contextualSpacing" if in_ppr && !in_rpr => { contextual = Some(on(&e)); }
                     b"widowControl" if in_ppr => { widow_control = Some(on(&e)); }
                     b"pageBreakBefore" if in_ppr => {
                         page_break_before = on(&e);
@@ -4421,7 +4488,7 @@ pub(super) fn parse_document_rels_num(
                             })
                             .unwrap_or(0);
                     }
-                    b"snapToGrid" if in_ppr && !in_rpr => no_grid = !on(&e),
+                    b"snapToGrid" if in_ppr && !in_rpr => no_grid = Some(!on(&e)),
                     b"autoSpaceDE" if in_ppr && !in_rpr => auto_space_de = Some(on(&e)),
                     b"autoSpaceDN" if in_ppr && !in_rpr => auto_space_dn = Some(on(&e)),
                     b"spacing" if in_ppr => {
@@ -4429,6 +4496,7 @@ pub(super) fn parse_document_rels_num(
                             attr(&e, "line").and_then(|v| v.parse::<f32>().ok()),
                             attr(&e, "lineRule"),
                         );
+                        line_itta = line_spacing > 0.0;
                         // **こちらは空要素(`<w:spacing …/>`)の腕。**
                         // 実際に書かれるのはほぼこちらなので、上の Start の腕
                         // だけ直しても効かない(2026-08-15 に踏んだ)
@@ -4543,8 +4611,10 @@ pub(super) fn parse_document_rels_num(
                         let hiku = !matches!(attr(&e, "val").as_deref(), Some("none") | Some("nil"));
                         if n.as_slice() == b"tl2br" {
                             cell_borders.diag_down = hiku;
+                            cell_borders.pens[4] = border_pen(&e);
                         } else {
                             cell_borders.diag_up = hiku;
+                            cell_borders.pens[5] = border_pen(&e);
                         }
                     }
                     // **The cell's fill** (`w:tcPr/w:shd`, ECMA-376 17.4.32).
@@ -4571,6 +4641,16 @@ pub(super) fn parse_document_rels_num(
                     // **どの辺を引くか。** `w:tcBorders`(セルの罫線)にも
                     // 同じ名前の子が並ぶので、`in_pbdr` で見分けます
                     b"top" | b"bottom" | b"left" | b"right" | b"between" if in_pbdr => {
+                        // The pen of the side as stated, `none` included (CT_PBdr order:
+                        // top, left, bottom, right, between)
+                        let at = match n.as_slice() {
+                            b"top" => 0,
+                            b"left" => 1,
+                            b"bottom" => 2,
+                            b"right" => 3,
+                            _ => 4,
+                        };
+                        para_border.pens[at] = border_pen(&e);
                         if !matches!(attr(&e, "val").as_deref(), Some("none") | Some("nil")) {
                             boxed = true;
                             let b = &mut para_border;
@@ -4799,7 +4879,9 @@ pub(super) fn parse_document_rels_num(
                             // その段落から(厚労省の「別紙５」)
                             if br_kara && runs.iter().all(|r| r.text.trim().is_empty()) {
                                 page_break_before = false;
-                                keep_next = false;
+                                keep_next = None;
+                                keep_lines = None;
+                                contextual = None;
                                 widow_control = None;
                                 tsugi_kaipeji = true;
                             }
@@ -4810,9 +4892,10 @@ pub(super) fn parse_document_rels_num(
                                 images: std::mem::take(&mut images),
                                 comments: std::mem::take(&mut para_comments),
                                 bookmarks: std::mem::take(&mut para_bookmarks),
-                                page_break_before, keep_next, widow_control, list,
+                                page_break_before, keep_next, keep_lines, contextual_spacing: contextual, widow_control, list,
                                 // 深さ: w:ind(直接指定)が無ければ w:ilvl から
                                 indent: indent.max(ilvl),
+                                list_level: ilvl_seen.then(|| kumihan::ListLevel { level: ilvl, indent_at_read: indent.max(ilvl) }),
                                 left_twips,
                                 right_twips,
                                 list_id: if list == ListKind::None { None } else { list_id },
@@ -4825,6 +4908,7 @@ pub(super) fn parse_document_rels_num(
                                 align_itta,
                                 tab_stops: std::mem::take(&mut tab_stops),
                                 line_spacing,
+                                line_itta,
                                 line_pt,
                                 no_grid,
                                 auto_space_de: auto_space_de.take(),

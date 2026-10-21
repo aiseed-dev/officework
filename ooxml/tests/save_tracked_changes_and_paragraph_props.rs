@@ -222,15 +222,15 @@ fn keep_next_is_written_back_when_the_paragraph_has_nothing_else() {
     let src = docx(r#"<w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:t>heading</w:t></w:r></w:p><w:p><w:r><w:t>body</w:t></w:r></w:p>"#, vec![]);
     let doc = read(&src);
     let ps: Vec<_> = doc.paragraphs().collect();
-    assert!(ps[0].keep_next);
-    assert!(!ps[1].keep_next);
+    assert_eq!(ps[0].keep_next, Some(true));
+    assert_eq!(ps[1].keep_next, None);
     let saved = save(&doc, &src);
     let xml = part(&saved, "word/document.xml").unwrap();
     assert_eq!(xml.matches("<w:keepNext/>").count(), 1, "{xml}");
     let again = read(&saved);
     let ps: Vec<_> = again.paragraphs().collect();
-    assert!(ps[0].keep_next);
-    assert!(!ps[1].keep_next);
+    assert_eq!(ps[0].keep_next, Some(true));
+    assert_eq!(ps[1].keep_next, None);
 }
 
 #[test]
@@ -251,7 +251,7 @@ fn the_children_of_ppr_are_written_in_the_order_of_ct_pprbase() {
     assert_eq!((a[0].keep_next, a[0].page_break_before, a[0].widow_control, a[0].no_grid),
                (b[0].keep_next, b[0].page_break_before, b[0].widow_control, b[0].no_grid));
     assert_eq!(b[0].widow_control, Some(false));
-    assert!(b[0].no_grid && b[0].keep_next);
+    assert!(b[0].no_grid == Some(true) && b[0].keep_next == Some(true));
     assert_eq!(a[0].border, b[0].border);
     assert!(b[0].border.bottom);
 }
@@ -436,4 +436,109 @@ fn a_table_that_does_not_float_gets_no_tblppr_and_overlap_is_ignored_for_it() {
     assert!(doc.tables().next().unwrap().float_pos.is_none());
     let xml = part(&save(&doc, &src), "word/document.xml").unwrap();
     assert!(!xml.contains("tblpPr") && !xml.contains("tblOverlap"), "{xml}");
+}
+
+// ------------------------------------------------ step 2: three-valued properties, line spacing, level
+
+fn doc_xml(zip: &[u8]) -> String {
+    part(zip, "word/document.xml").unwrap()
+}
+
+#[test]
+fn an_explicit_off_cancels_the_style_and_is_written_back() {
+    // ECMA-376 17.7.2: the paragraph's value wins over the style's, an explicit off included
+    let styles = format!(r#"<w:styles xmlns:w="{W}"><w:style w:type="paragraph" w:default="1" w:styleId="N"><w:name w:val="Normal"/><w:pPr><w:keepNext/><w:keepLines/><w:snapToGrid w:val="0"/><w:contextualSpacing/></w:pPr></w:style></w:styles>"#);
+    let body = concat!(
+        r#"<w:p><w:pPr><w:keepNext w:val="0"/><w:keepLines w:val="0"/><w:snapToGrid w:val="1"/><w:contextualSpacing w:val="0"/></w:pPr><w:r><w:t>off</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t>style</w:t></w:r></w:p>"#,
+    );
+    let src = docx(body, vec![("word/styles.xml", styles)]);
+    let doc = read(&src);
+    let ps: Vec<_> = doc.paragraphs().collect();
+    assert_eq!((ps[0].keep_next, ps[0].keep_lines, ps[0].no_grid, ps[0].contextual_spacing),
+               (Some(false), Some(false), Some(false), Some(false)));
+    assert_eq!((ps[1].keep_next, ps[1].keep_lines, ps[1].no_grid, ps[1].contextual_spacing), (None, None, None, None));
+    // The composed copy has the paragraph's own off over the style's on, and the style's on where the paragraph says nothing
+    let d = kumihan::theme::compose(&doc, &kumihan::theme::default_theme());
+    let c: Vec<_> = d.paragraphs().collect();
+    assert_eq!((c[0].keep_next, c[0].keep_lines, c[0].no_grid), (Some(false), Some(false), Some(false)));
+    assert_eq!((c[1].keep_next, c[1].keep_lines, c[1].no_grid), (Some(true), Some(true), Some(true)));
+    // Written in the order of CT_PPrBase: keepNext, keepLines, ..., snapToGrid, ..., contextualSpacing
+    let xml = doc_xml(&save(&doc, &src));
+    assert!(xml.contains(r#"<w:keepNext w:val="0"/><w:keepLines w:val="0"/>"#), "{xml}");
+    assert!(xml.contains(r#"<w:snapToGrid w:val="1"/>"#), "{xml}");
+    assert!(xml.contains(r#"<w:contextualSpacing w:val="0"/>"#), "{xml}");
+    let at = |s: &str| xml.find(s).unwrap();
+    assert!(at("<w:snapToGrid") < at("<w:contextualSpacing"));
+    // The paragraph that states nothing writes nothing of it
+    assert_eq!(xml.matches("<w:keepNext").count(), 1, "{xml}");
+    // And reads the same again
+    let again = read(&save(&doc, &src));
+    let p2: Vec<_> = again.paragraphs().collect();
+    assert_eq!((p2[0].keep_next, p2[0].keep_lines, p2[0].no_grid, p2[0].contextual_spacing),
+               (ps[0].keep_next, ps[0].keep_lines, ps[0].no_grid, ps[0].contextual_spacing));
+}
+
+#[test]
+fn a_stated_single_line_spacing_is_written_but_a_new_paragraphs_default_is_not() {
+    let body = concat!(
+        r#"<w:p><w:pPr><w:spacing w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:t>single</w:t></w:r></w:p>"#,
+        r#"<w:p><w:pPr><w:spacing w:after="120"/></w:pPr><w:r><w:t>no line</w:t></w:r></w:p>"#,
+    );
+    let src = docx(body, vec![]);
+    let doc = read(&src);
+    let ps: Vec<_> = doc.paragraphs().collect();
+    assert!(ps[0].line_itta && !ps[1].line_itta);
+    let xml = doc_xml(&save(&doc, &src));
+    assert!(xml.contains(r#"<w:spacing w:line="240" w:lineRule="auto"/>"#), "{xml}");
+    assert_eq!(xml.matches("w:lineRule").count(), 1, "{xml}");
+    // A paragraph made by the program has line_spacing 1.0 and has not stated it
+    let mut d2 = read(&docx(r#"<w:p><w:r><w:t>x</w:t></w:r></w:p>"#, vec![]));
+    if let kumihan::Block::Para(p) = &mut d2.blocks[0] {
+        p.line_spacing = 1.0;
+        p.space_after_pt = 6.0;
+    }
+    let xml = doc_xml(&save(&d2, &docx(r#"<w:p><w:r><w:t>x</w:t></w:r></w:p>"#, vec![])));
+    assert!(!xml.contains("w:lineRule") && !xml.contains("w:line="), "{xml}");
+}
+
+#[test]
+fn the_list_level_is_written_as_stated_not_as_the_indent() {
+    let numbering = format!(
+        r#"<w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="decimal"/><w:lvlText w:val="%2."/></w:lvl></w:abstractNum><w:num w:numId="7"><w:abstractNumId w:val="0"/></w:num></w:numbering>"#
+    );
+    // Level 0, but an indent of 2400 twips (5 steps of 480 in this reader) on the paragraph
+    let body = r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="7"/></w:numPr><w:ind w:left="2400"/></w:pPr><w:r><w:t>item</w:t></w:r></w:p>"#;
+    let src = docx(body, vec![("word/numbering.xml", numbering)]);
+    let mut doc = read(&src);
+    let p = doc.paragraphs().next().unwrap();
+    assert!(p.indent > 0, "the indent is bigger than the level");
+    assert_eq!(p.list_level.map(|l| l.level), Some(0));
+    assert!(doc_xml(&save(&doc, &src)).contains(r#"<w:ilvl w:val="0"/>"#));
+    // The indent changed since: the level follows it
+    if let kumihan::Block::Para(p) = &mut doc.blocks[0] {
+        p.indent = 1;
+    }
+    assert!(doc_xml(&save(&doc, &src)).contains(r#"<w:ilvl w:val="1"/>"#));
+}
+
+#[test]
+fn a_line_height_in_points_is_written_for_a_paragraph_with_nothing_else() {
+    // `w:lineRule` exact and atLeast (17.3.1.33) with no style and no other property
+    let body = concat!(
+        r#"<w:p><w:pPr><w:spacing w:line="300" w:lineRule="exact"/></w:pPr><w:r><w:t>a</w:t></w:r></w:p>"#,
+        r#"<w:p><w:pPr><w:spacing w:line="363" w:lineRule="atLeast"/></w:pPr><w:r><w:t>b</w:t></w:r></w:p>"#,
+    );
+    let src = docx(body, vec![]);
+    let xml = doc_xml(&save(&read(&src), &src));
+    assert!(xml.contains(r#"<w:spacing w:line="300" w:lineRule="exact"/>"#), "{xml}");
+    assert!(xml.contains(r#"<w:spacing w:line="363" w:lineRule="atLeast"/>"#), "{xml}");
+}
+
+#[test]
+fn the_level_stated_beside_a_numbering_of_zero_is_written_too() {
+    let body = r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr></w:pPr><w:r><w:t>a</w:t></w:r></w:p>"#;
+    let src = docx(body, vec![]);
+    let xml = doc_xml(&save(&read(&src), &src));
+    assert!(xml.contains(r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>"#), "{xml}");
 }

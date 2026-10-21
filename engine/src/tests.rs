@@ -1021,7 +1021,7 @@ mod list_tests {
         let toks = tokenize(&p, &m, &mut NoteCount::default(), 10.0, -aki).0;
         if let Tok::One(_, w0, ..) = &toks[0] { assert!(*w0 < sizen("あ", 10.0), "負の charSpace で詰まらない"); }
         // 合わせない段落はそのまま
-        p.no_grid = true;
+        p.no_grid = Some(true);
         let toks = tokenize(&p, &m, &mut NoteCount::default(), 10.0, aki).0;
         if let Tok::One(_, w0, ..) = &toks[0] { assert!((w0 - sizen("あ", 10.0)).abs() < 0.001, "snapToGrid=0 なのに空きが付いた"); }
         // 負の余白は固定: ヘッダーがあっても押さない
@@ -1080,10 +1080,10 @@ mod list_tests {
         assert!((futatsu - hitotsu * 2.0).abs() < 0.01, "2行分に切り上がっていない: {futatsu}");
         assert!((grid_up(hitotsu, pitch) - hitotsu).abs() < 0.01, "ちょうど1行が2行になった");
         // 合わせない段落はそのまま
-        p.no_grid = true;
+        p.no_grid = Some(true);
         assert_eq!(lh_of(&p, &frame, 10.5, None, pitch), lh_of(&p, &frame, 10.5, None, 0.0));
         // exact はグリッドを見ない
-        p.no_grid = false;
+        p.no_grid = Some(false);
         p.line_pt = Some((13.0, true));
         assert!((lh_of(&p, &frame, 10.5, None, pitch) - 13.0 * 25.4 / 72.0).abs() < 0.01);
         // atLeast は下限を当てるだけで、グリッドには合わせない(Word の PDF で確かめた。
@@ -3356,7 +3356,7 @@ mod fold_print_tests {
     fn line(y: f32) -> Line {
         Line { cells: vec![Cell { kern_mm: 0.0, ch: 'あ', x_mm: 0.0, w_mm: 4.0, size_pt: 10.5,
                                   off: 0, fmt: Default::default(), font: None }],
-               y_mm: y, from_body: true, x0_mm: 0.0, para0: 0, keep_next: false, widow: false, byte0: 0, cell: None, dip_mm: 0.0, before_mm: 0.0, head: 0 }
+               y_mm: y, from_body: true, x0_mm: 0.0, para0: 0, keep_next: false, keep_lines: false, widow: false, byte0: 0, cell: None, dip_mm: 0.0, before_mm: 0.0, head: 0 }
     }
 
     #[test]
@@ -4927,7 +4927,7 @@ mod fold_fill_tests {
             let y = 24.0 + k as f32 * 5.0;
             s.lines.push(Line {
                 cells: vec![Cell { kern_mm: 0.0, ch: 'a', x_mm: 0.0, w_mm: 2.0, size_pt: 10.5, off: 0, fmt: Default::default(), font: None }],
-                y_mm: y, from_body: true, x0_mm: 0.0, para0: 0, keep_next: false, widow: false, byte0: 0,
+                y_mm: y, from_body: true, x0_mm: 0.0, para0: 0, keep_next: false, keep_lines: false, widow: false, byte0: 0,
                 cell: None, dip_mm: 0.0, before_mm: 0.0, head: 0,
             });
         }

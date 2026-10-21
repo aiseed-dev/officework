@@ -722,7 +722,10 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
                 .filter_map(|k| t.col_mm.get(ci + k))
                 .sum();
             let cb = cell.borders;
-            let naname = cb.diag_down || cb.diag_up;
+            // The diagonals: the model holds on or off; the pen of the file is kept
+            // while it agrees ([`kumihan::CellBorders::pen_to_write`])
+            let diag_pens = [cb.pen_to_write(4), cb.pen_to_write(5)];
+            let naname = cb.diag_down || cb.diag_up || diag_pens.iter().any(|p| p.is_some());
             // The edges the cell names itself (`w:tcBorders`, ECMA-376
             // 17.4.66). An edge it does not name (`None`) is not written: it
             // would silently override the table's or the style's rule. Each
@@ -732,9 +735,9 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
             // single, double and triple (17.18.2 ST_Border) are not held.
             let hen = [
                 ("top", cb.top, cb.top_pt, cb.top_lines, cb.top_rgb),
-                ("left", cb.left, 0.0, 1, cb.left_rgb),
+                ("left", cb.left, cb.left_pt, cb.left_lines, cb.left_rgb),
                 ("bottom", cb.bottom, cb.bottom_pt, cb.bottom_lines, cb.bottom_rgb),
-                ("right", cb.right, 0.0, 1, cb.right_rgb),
+                ("right", cb.right, cb.right_pt, cb.right_lines, cb.right_rgb),
             ];
             let kei = hen.iter().any(|(_, v, ..)| v.is_some());
             if cell.col_span > 1
@@ -816,14 +819,29 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
                         }
                         w.write_event(Event::Empty(e)).unwrap();
                     };
-                    for (na, v, pt, lines, rgb) in hen {
-                        if let Some(hiku) = v {
+                    // A side whose pen the file stated and the model still agrees
+                    // with is written as the file had it (a dotted line, a wide
+                    // edge); the others from the fields of the model
+                    let pen_el = |w: &mut quick_xml::Writer<_>, na: &str, pen: kumihan::BorderPen| {
+                        let tag = format!("w:{na}");
+                        let mut e = BS::new(tag.as_str());
+                        for (k, v) in pen.attrs() {
+                            e.push_attribute((k, v.as_str()));
+                        }
+                        w.write_event(Event::Empty(e)).unwrap();
+                    };
+                    for (i, (na, v, pt, lines, rgb)) in hen.into_iter().enumerate() {
+                        if let Some(pen) = cb.pen_to_write(i) {
+                            pen_el(w, na, pen);
+                        } else if let Some(hiku) = v {
                             kaku(w, na, hiku, pt, lines, rgb);
                         }
                     }
-                    // The pen of a diagonal line is not held: single, 0.5pt
-                    for (na, hiku) in [("tl2br", cb.diag_down), ("tr2bl", cb.diag_up)] {
-                        if hiku {
+                    // The pen of a diagonal line not stated by the file: single, 0.5pt
+                    for (i, (na, hiku)) in [("tl2br", cb.diag_down), ("tr2bl", cb.diag_up)].into_iter().enumerate() {
+                        if let Some(pen) = diag_pens[i] {
+                            pen_el(w, na, pen);
+                        } else if hiku {
                             kaku(w, na, true, 0.0, 1, None);
                         }
                     }
@@ -982,15 +1000,22 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             // only when something else made a `w:pPr` (2026-10-21, ECMA-376
             // 17.3.1: keepNext .15, jc .13, widowControl .44, snapToGrid
             // .32, spacing .33, ind .12, pBdr .24, numPr .19)
-            || p.keep_next
+            || p.keep_next.is_some()
+            || p.keep_lines.is_some()
+            || p.contextual_spacing.is_some()
+            || p.line_itta
+            // A line height in points (`w:lineRule` exact or atLeast) on a paragraph
+            // with nothing else to write was dropped with its `w:pPr`
+            || p.line_pt.is_some()
             || p.widow_control.is_some()
-            || p.no_grid
+            || p.no_grid.is_some()
             || p.align_itta
             || p.ind_itta
             || p.left_twips != 0
             || p.right_twips != 0
             || p.first_line_chars.is_some()
             || p.border.aru()
+            || p.border.stated()
             || p.auto_before.is_some()
             || p.auto_after.is_some()
             || p.before_itta
@@ -1046,8 +1071,17 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             // keepLines, pageBreakBefore, framePr, widowControl, numPr, pBdr,
             // shd, tabs, autoSpaceDE, autoSpaceDN, snapToGrid, spacing, ind, jc,
             // outlineLvl, then sectPr
-            if p.keep_next {
-                w.write_event(Event::Empty(BS::new("w:keepNext"))).unwrap();
+            // `w:keepNext` and `w:keepLines` (17.3.1.15, 17.3.1.14) are
+            // three-valued: a paragraph that states an explicit off writes
+            // `w:val="0"`, which cancels the style's
+            for (tag, v) in [("w:keepNext", p.keep_next), ("w:keepLines", p.keep_lines)] {
+                if let Some(v) = v {
+                    let mut e = BS::new(tag);
+                    if !v {
+                        e.push_attribute(("w:val", "0"));
+                    }
+                    w.write_event(Event::Empty(e)).unwrap();
+                }
             }
             if p.page_break_before {
                 w.write_event(Event::Empty(BS::new("w:pageBreakBefore"))).unwrap();
@@ -1064,7 +1098,14 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             if p.list != ListKind::None {
                 w.write_event(Event::Start(BS::new("w:numPr"))).unwrap();
                 let mut lv = BS::new("w:ilvl");
-                lv.push_attribute(("w:val", p.indent.min(8).to_string().as_str()));
+                // The level the file stated while the indent is still what it was
+                // when read (`indent` is the larger of the level and the indent);
+                // an indent that was changed since is the new level
+                let level = match p.list_level {
+                    Some(l) if l.indent_at_read == p.indent => l.level,
+                    _ => p.indent.min(8),
+                };
+                lv.push_attribute(("w:val", level.to_string().as_str()));
                 w.write_event(Event::Empty(lv)).unwrap();
                 let mut id = BS::new("w:numId");
                 // The list the paragraph read, when the package keeps the
@@ -1081,16 +1122,23 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 // w:val="0"`, ECMA-376 17.9.19); without it the style's
                 // bullet comes back when the file is opened again
                 w.write_event(Event::Start(BS::new("w:numPr"))).unwrap();
+                // The level the paragraph stated beside the `0` (CT_NumPr: ilvl, numId)
+                if let Some(l) = p.list_level {
+                    let mut lv = BS::new("w:ilvl");
+                    lv.push_attribute(("w:val", l.level.to_string().as_str()));
+                    w.write_event(Event::Empty(lv)).unwrap();
+                }
                 let mut id = BS::new("w:numId");
                 id.push_attribute(("w:val", "0"));
                 w.write_event(Event::Empty(id)).unwrap();
                 w.write_event(Event::End(BytesEnd::new("w:numPr"))).unwrap();
             }
-            // Paragraph borders (`w:pBdr`, 17.3.1.24): the sides the model holds with
-            // its one width and one space. The colour and the line style are not
-            // held, so a side is `single` and `auto`. A paragraph that is only
-            // `boxed` (the screen's switch) gets the four sides
-            let sides = if p.border.aru() {
+            // Paragraph borders (`w:pBdr`, 17.3.1.24): the pens the file stated
+            // while the model agrees with them; else the sides the model holds
+            // with its one width and one space, each `single` and `auto`. A
+            // paragraph that is only `boxed` (the screen's switch) gets the
+            // four sides
+            let sides = if p.border.aru() || p.border.stated() {
                 Some(p.border)
             } else if p.boxed {
                 Some(kumihan::ParaBorder { space_pt: 4.0, w_pt: 0.5, ..kumihan::ParaBorder::kakomi() })
@@ -1099,10 +1147,25 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             };
             if let Some(bd) = sides {
                 w.write_event(Event::Start(BS::new("w:pBdr"))).unwrap();
-                // CT_PBdr: top, left, bottom, right, between
+                // The pens the file stated, `none` sides included, while the model
+                // still agrees with them
+                let stated = if p.border.aru() || p.border.stated() { p.border.pens_to_write() } else { None };
+                if let Some(pens) = stated {
+                    for (side, pen) in ["top", "left", "bottom", "right", "between"].into_iter().zip(pens) {
+                        if let Some(pen) = pen {
+                            let tag = format!("w:{side}");
+                            let mut b = BS::new(tag.as_str());
+                            for (k, v) in pen.attrs() {
+                                b.push_attribute((k, v.as_str()));
+                            }
+                            w.write_event(Event::Empty(b)).unwrap();
+                        }
+                    }
+                }
+                // Else from the fields (CT_PBdr: top, left, bottom, right, between)
                 for (side, on) in [("top", bd.top), ("left", bd.left), ("bottom", bd.bottom),
                                    ("right", bd.right), ("between", bd.between)] {
-                    if !on {
+                    if !on || stated.is_some() {
                         continue;
                     }
                     let tag = format!("w:{side}");
@@ -1190,9 +1253,10 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 w.write_event(Event::Empty(e)).unwrap();
             }
             // Do not snap to the document grid (`w:snapToGrid` 0, 17.3.1.32)
-            if p.no_grid {
+            // A paragraph may state it on as well, to cancel the style's off
+            if let Some(no_grid) = p.no_grid {
                 let mut e = BS::new("w:snapToGrid");
-                e.push_attribute(("w:val", "0"));
+                e.push_attribute(("w:val", if no_grid { "0" } else { "1" }));
                 w.write_event(Event::Empty(e)).unwrap();
             }
             // 行間と**段落の前後の空き**。前は w:line だけ書いていたので、
@@ -1221,7 +1285,7 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 let lh = kumihan::LINE_MM * p.spacing() * kumihan::head_scale_of(p.style);
                 (lh * 72.0 * 20.0 / 25.4).round() as u32
             });
-            if has_line_spacing || before > 0 || after > 0 || gyou_tw.is_some()
+            if has_line_spacing || p.line_itta || before > 0 || after > 0 || gyou_tw.is_some()
                 || p.line_pt.is_some() || p.before_itta || p.after_itta
                 || p.auto_before.is_some() || p.auto_after.is_some()
             {
@@ -1251,7 +1315,8 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                     // こちらの方が高いので、同じ高さになります
                     sp.push_attribute(("w:line", tw.to_string().as_str()));
                     sp.push_attribute(("w:lineRule", "atLeast"));
-                } else if has_line_spacing {
+                } else if has_line_spacing || p.line_itta {
+                    // A multiple of 1.0 is written only for a paragraph that stated it
                     sp.push_attribute(("w:line", ((p.spacing() * 240.0).round() as u32).to_string().as_str()));
                     sp.push_attribute(("w:lineRule", "auto"));
                 }
@@ -1293,6 +1358,15 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                     ind.push_attribute(("w:firstLine", "0"));
                 }
                 w.write_event(Event::Empty(ind)).unwrap();
+            }
+            // The space between paragraphs of one style (`w:contextualSpacing`,
+            // 17.3.1.9), after `w:ind` and before `w:jc`
+            if let Some(v) = p.contextual_spacing {
+                let mut e = BS::new("w:contextualSpacing");
+                if !v {
+                    e.push_attribute(("w:val", "0"));
+                }
+                w.write_event(Event::Empty(e)).unwrap();
             }
             if p.align != Align::Left || p.align_itta {
                 let mut jc = BS::new("w:jc");

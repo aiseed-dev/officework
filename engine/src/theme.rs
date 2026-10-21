@@ -1764,10 +1764,14 @@ fn hyou_style_wo_ateru(
                 }
                 if b.left.is_none() {
                     b.left = k.left;
+                    b.left_pt = k.left_pt;
+                    b.left_lines = k.left_lines;
                     b.left_rgb = k.left_rgb;
                 }
                 if b.right.is_none() {
                     b.right = k.right;
+                    b.right_pt = k.right_pt;
+                    b.right_lines = k.right_lines;
                     b.right_rgb = k.right_rgb;
                 }
             }
@@ -1789,11 +1793,11 @@ fn hyou_style_wo_ateru(
                     .and_then(|id| jibun.iter().find(|(k, _, _)| k == id))
                 {
                     jibun_wo_ateru(para, lk, spl, jibun);
-                    tsuzuki = spl.contextual_spacing == Some(true);
+                    tsuzuki = para.contextual_spacing.or(spl.contextual_spacing) == Some(true);
                     yose_itta |= spl.align.is_some();
                 } else if let Some((lk, spl)) = kitei {
                     jibun_wo_ateru(para, lk, spl, jibun);
-                    tsuzuki = spl.contextual_spacing == Some(true);
+                    tsuzuki = para.contextual_spacing.or(spl.contextual_spacing) == Some(true);
                     yose_itta |= spl.align.is_some();
                 }
                 kitei_no_yose(para, yose_itta, doc_yose);
@@ -1960,7 +1964,9 @@ fn jibun_wo_ateru(
     }
     // **頁の割り方の指定もスタイルから受け継ぎます。** 見出しのスタイルは
     // `w:keepNext` をよく持ちます(ECMA-376 17.3.1.15)
-    para.keep_next |= pl.keep_next == Some(true);
+    // Three-valued (17.7.2): the paragraph's own value, even an explicit off, wins
+    para.keep_next = para.keep_next.or(pl.keep_next);
+    para.keep_lines = para.keep_lines.or(pl.keep_lines);
     if para.widow_control.is_none() {
         para.widow_control = pl.widow_control;
     }
@@ -1979,11 +1985,9 @@ fn jibun_wo_ateru(
             para.line_spacing = pl.line_spacing.unwrap_or(0.0);
         }
     }
-    // スタイルが「行グリッドに合わせない」なら段落もそう(段落の側で
-    // 明示して合わせ直す書き方は稀なので見ない)
-    if pl.no_grid == Some(true) {
-        para.no_grid = true;
-    }
+    // The style's "do not snap to the line grid" reaches a paragraph that does
+    // not say; a paragraph that states `snapToGrid` on keeps it on
+    para.no_grid = para.no_grid.or(pl.no_grid);
     // A paragraph that does not say takes the style's automatic spacing
     para.auto_space_de = para.auto_space_de.or(pl.auto_space_de);
     para.auto_space_dn = para.auto_space_dn.or(pl.auto_space_dn);
@@ -2017,7 +2021,9 @@ fn jibun_wo_ateru(
     }
     // **スタイルの罫線。** python-docx の型紙は、題(`Title`)の下の線を
     // スタイルに書きます。本文には1文字もありません(2026-09-03)
-    if !para.border.aru() {
+    // A paragraph that states its borders, even to say `none` on every side,
+    // keeps its own (ECMA-376 17.3.1.24)
+    if !para.border.aru() && !para.border.stated() {
         if let Some(b) = pl.border {
             para.border = b;
         }
@@ -2323,7 +2329,7 @@ pub fn compose(doc: &Document, theme: &Theme) -> Document {
         {
             jibun_wo_ateru(para, lk, pl, &jibun);
             kitei_no_yose(para, pl.align.is_some(), doc_yose);
-            let tsuzuki = pl.contextual_spacing == Some(true);
+            let tsuzuki = para.contextual_spacing.or(pl.contextual_spacing) == Some(true);
             bunsho_no_kitei(para, doc_after, doc_line);
             jidou_no_aki(para, bi == 0, false, doc.auto_space_pt());
             if tsuzuki {

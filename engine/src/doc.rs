@@ -465,9 +465,44 @@ pub struct ParaBorder {
     pub space_pt: f32,
     /// **線の太さ(pt)。** docx の `w:sz`(1/8 pt)
     pub w_pt: f32,
+    /// **The pen of each side as the file states it**: top, left, bottom,
+    /// right, between ([`BorderPen`]), `none` sides included. The fields above
+    /// hold one width and one space for all sides; saving writes the pens
+    /// while the fields still agree with them ([`Self::pens_to_write`])
+    pub pens: [Option<BorderPen>; 5],
 }
 
 impl ParaBorder {
+    /// Whether the paragraph states any side of its border, `none` included. A
+    /// paragraph that says `none` for every side cancels the border of its style
+    pub fn stated(&self) -> bool {
+        self.pens.iter().any(|p| p.is_some())
+    }
+
+    /// The stated pens, when the sides, the width and the space of the model
+    /// still agree with them; else `None` and the writer makes the border from
+    /// the fields
+    pub fn pens_to_write(&self) -> Option<[Option<BorderPen>; 5]> {
+        if !self.stated() {
+            return None;
+        }
+        let sides = [self.top, self.left, self.bottom, self.right, self.between];
+        let mut w = 0.0f32;
+        let mut sp = 0.0f32;
+        for (on, pen) in sides.into_iter().zip(self.pens) {
+            match (on, pen) {
+                (true, Some(p)) if !p.is_none() => {
+                    w = w.max(p.line_pt());
+                    sp = sp.max(p.space.unwrap_or(0) as f32);
+                }
+                (false, None) => {}
+                (false, Some(p)) if p.is_none() => {}
+                _ => return None,
+            }
+        }
+        ((w - self.w_pt).abs() < 0.01 && (sp - self.space_pt).abs() < 0.01).then_some(self.pens)
+    }
+
     /// 1辺でも引くか
     pub fn aru(&self) -> bool {
         self.top || self.bottom || self.left || self.right || self.between
@@ -685,7 +720,18 @@ pub struct Paragraph {
     /// **次の段落と同じ頁に置く**(docx の `w:keepNext`、ECMA-376
     /// 17.3.1.15)。見出しのスタイルがよく持ちます。次の段落が頁を
     /// またぐときは、この段落も次の頁へ送ります
-    pub keep_next: bool,
+    ///
+    /// Three-valued: `Some(false)` is a stated `<w:keepNext w:val="0"/>`,
+    /// which cancels the style's (ECMA-376 17.7.2); `None` leaves it to the
+    /// style
+    pub keep_next: Option<bool>,
+    /// **All the lines of the paragraph on one page** (`w:keepLines`, ECMA-376
+    /// 17.3.1.14). Three-valued like [`keep_next`](Self::keep_next)
+    pub keep_lines: Option<bool>,
+    /// **Do not add the space between paragraphs of the same style**
+    /// (`w:contextualSpacing`, ECMA-376 17.3.1.9). Three-valued: the style
+    /// may say it and the paragraph cancel it
+    pub contextual_spacing: Option<bool>,
     /// **1 行だけを頁の境に残さない**(docx の `w:widowControl`、
     /// ECMA-376 17.3.1.44)。Word の既定は入で、`<w:widowControl w:val="0"/>`
     /// と書いたときだけ切れます。`None` は「言っていない」で、入と同じです
@@ -695,8 +741,12 @@ pub struct Paragraph {
     /// 箇条書きが、List Paragraph の 4 字下げを受けて 48pt 右にずれていた)
     pub ind_itta: bool,
     /// **行グリッドに合わせない**(docx の `w:pPr/w:snapToGrid w:val="0"`)。
-    /// 既定(false)は合わせる。[`PageSetup::line_pitch_pt`] が 0 なら意味を持たない
-    pub no_grid: bool,
+    /// 既定(`None`)は合わせる。[`PageSetup::line_pitch_pt`] が 0 なら意味を持たない。
+    ///
+    /// Three-valued (ECMA-376 17.3.1.32): `Some(true)` is "do not snap",
+    /// `Some(false)` is a stated `<w:snapToGrid w:val="1"/>`, which cancels
+    /// the style's `Some(true)`
+    pub no_grid: Option<bool>,
     /// Space between East Asian text and Latin letters (`w:autoSpaceDE`) and
     /// digits (`w:autoSpaceDN`), ECMA-376 Part 1, 17.3.1.2 and 17.3.1.3.
     /// None: not said here, so the style's, else on
@@ -723,6 +773,13 @@ pub struct Paragraph {
     /// 間に説明の段落を置く手順書の形)。`None` は AsciiDoc から来た段落で、
     /// 今までどおり、普通の段落を挟むと数え直します(2026-09-08)。
     pub list_id: Option<u32>,
+    /// **The level the file states** (`w:numPr/w:ilvl`, ECMA-376 17.9.3) and
+    /// the [`indent`](Self::indent) step the paragraph had when it was read.
+    /// `indent` is the level as well as the indent (it is the larger of the
+    /// two when a file is read), so writing it back as the level moved a
+    /// paragraph with a deep indent to a wrong level. Saving writes `level`
+    /// while `indent` is still what it was, else the new `indent`
+    pub list_level: Option<ListLevel>,
     /// **No tab between the mark and the text** (docx `w:lvl/w:suff` set to
     /// `space` or `nothing`, ECMA-376 17.9.28).
     ///
@@ -784,6 +841,12 @@ pub struct Paragraph {
     pub first_line_twips: i32,
     /// 行間の倍率。1.0 が既定。`line_pt` が入っているときは見ません
     pub line_spacing: f32,
+    /// **The paragraph itself states a line spacing as a multiple**
+    /// (`w:spacing w:line` with `w:lineRule="auto"`, ECMA-376 17.3.1.33), a
+    /// single line (240) included. `line_spacing` is 1.0 for a new paragraph
+    /// too, and writing that would cancel the style's spacing, so saving
+    /// writes a multiple of 1.0 only for a paragraph that stated it
+    pub line_itta: bool,
     /// **行の高さそのもの(pt)。** docx の `w:lineRule` が `exact` か
     /// `atLeast` のときに入ります。`exact` はこの高さで固定、`atLeast` は
     /// 下限です(`true` が exact)。
@@ -862,6 +925,12 @@ pub struct Paragraph {
 }
 
 impl Paragraph {
+    /// Whether the lines snap to the document grid (ECMA-376 17.3.1.32): yes
+    /// unless the paragraph, its style or the default turns it off
+    pub fn snaps_to_grid(&self) -> bool {
+        self.no_grid != Some(true)
+    }
+
     /// 行間の倍率。0 や負が入っていても壊れない値を返す。
     pub fn spacing(&self) -> f32 {
         if self.line_spacing <= 0.0 { 1.0 } else { self.line_spacing.clamp(0.5, 5.0) }
@@ -999,6 +1068,14 @@ pub struct EastAsianLayout {
     pub combine_brackets: Option<String>,
     pub vert: Option<bool>,
     pub vert_compress: Option<bool>,
+}
+
+/// The list level a paragraph states (`w:ilvl`) with the indent step it had when
+/// it was read; see [`Paragraph::list_level`]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListLevel {
+    pub level: u8,
+    pub indent_at_read: u8,
 }
 
 /// **浮かぶ表の横の位置**(docx の `w:tblpPr` の `w:tblpXSpec` か `w:tblpX`)。
@@ -1143,6 +1220,134 @@ pub struct RowPad {
     /// `true` for `w:gridAfter`, `false` for `w:gridBefore`
     pub after: bool,
     pub w: Option<StatedWidth>,
+}
+
+/// The values of ST_Border (ECMA-376 17.18.2), in the order of the schema
+/// (`wml.xsd`). A [`BorderPen`] holds an index into this list
+pub const BORDER_STYLES: &[&str] = &[
+    "nil", "none", "single", "thick", "double", "dotted", "dashed", "dotDash", "dotDotDash",
+    "triple", "thinThickSmallGap", "thickThinSmallGap", "thinThickThinSmallGap",
+    "thinThickMediumGap", "thickThinMediumGap", "thinThickThinMediumGap", "thinThickLargeGap",
+    "thickThinLargeGap", "thinThickThinLargeGap", "wave", "doubleWave", "dashSmallGap",
+    "dashDotStroked", "threeDEmboss", "threeDEngrave", "outset", "inset", "apples",
+    "archedScallops", "babyPacifier", "babyRattle", "balloons3Colors", "balloonsHotAir",
+    "basicBlackDashes", "basicBlackDots", "basicBlackSquares", "basicThinLines", "basicWhiteDashes",
+    "basicWhiteDots", "basicWhiteSquares", "basicWideInline", "basicWideMidline",
+    "basicWideOutline", "bats", "birds", "birdsFlight", "cabins", "cakeSlice", "candyCorn",
+    "celticKnotwork", "certificateBanner", "chainLink", "champagneBottle", "checkedBarBlack",
+    "checkedBarColor", "checkered", "christmasTree", "circlesLines", "circlesRectangles",
+    "classicalWave", "clocks", "compass", "confetti", "confettiGrays", "confettiOutline",
+    "confettiStreamers", "confettiWhite", "cornerTriangles", "couponCutoutDashes",
+    "couponCutoutDots", "crazyMaze", "creaturesButterfly", "creaturesFish", "creaturesInsects",
+    "creaturesLadyBug", "crossStitch", "cup", "decoArch", "decoArchColor", "decoBlocks",
+    "diamondsGray", "doubleD", "doubleDiamonds", "earth1", "earth2", "earth3", "eclipsingSquares1",
+    "eclipsingSquares2", "eggsBlack", "fans", "film", "firecrackers", "flowersBlockPrint",
+    "flowersDaisies", "flowersModern1", "flowersModern2", "flowersPansy", "flowersRedRose",
+    "flowersRoses", "flowersTeacup", "flowersTiny", "gems", "gingerbreadMan", "gradient",
+    "handmade1", "handmade2", "heartBalloon", "heartGray", "hearts", "heebieJeebies", "holly",
+    "houseFunky", "hypnotic", "iceCreamCones", "lightBulb", "lightning1", "lightning2", "mapPins",
+    "mapleLeaf", "mapleMuffins", "marquee", "marqueeToothed", "moons", "mosaic", "musicNotes",
+    "northwest", "ovals", "packages", "palmsBlack", "palmsColor", "paperClips", "papyrus",
+    "partyFavor", "partyGlass", "pencils", "people", "peopleWaving", "peopleHats", "poinsettias",
+    "postageStamp", "pumpkin1", "pushPinNote2", "pushPinNote1", "pyramids", "pyramidsAbove",
+    "quadrants", "rings", "safari", "sawtooth", "sawtoothGray", "scaredCat", "seattle",
+    "shadowedSquares", "sharksTeeth", "shorebirdTracks", "skyrocket", "snowflakeFancy",
+    "snowflakes", "sombrero", "southwest", "stars", "starsTop", "stars3d", "starsBlack",
+    "starsShadowed", "sun", "swirligig", "tornPaper", "tornPaperBlack", "trees", "triangleParty",
+    "triangles", "triangle1", "triangle2", "triangleCircle1", "triangleCircle2", "shapes1",
+    "shapes2", "twistedLines1", "twistedLines2", "vine", "waveline", "weavingAngles",
+    "weavingBraid", "weavingRibbon", "weavingStrips", "whiteFlowers", "woodwork", "xIllusions",
+    "zanyTriangles", "zigZag", "zigZagStitch", "custom",
+];
+
+/// The colour of a border as the file states it (`w:color` of CT_Border)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PenColor {
+    /// No `w:color`
+    Absent,
+    /// `w:color="auto"`
+    Auto,
+    Rgb([u8; 3]),
+}
+
+/// **One border line as the file states it** (CT_Border, ECMA-376 17.18.2):
+/// the line style, the width in eighths of a point, the space to the text in
+/// points and the colour. The layout draws what it knows of it (the number of
+/// lines, the width and the colour); this keeps the rest, such as a dotted or
+/// dashed line, so that saving writes the pen the file had. Theme colours are
+/// not kept: their `w:color` is
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BorderPen {
+    /// Index into [`BORDER_STYLES`]
+    pub style: u8,
+    pub sz: Option<u16>,
+    pub space: Option<u16>,
+    pub color: PenColor,
+}
+
+impl BorderPen {
+    /// The pen of the attributes `w:val`, `w:sz`, `w:space` and `w:color`; `None`
+    /// when `w:val` is not a value of ST_Border
+    pub fn parse(val: &str, sz: Option<&str>, space: Option<&str>, color: Option<&str>) -> Option<BorderPen> {
+        let style = BORDER_STYLES.iter().position(|v| *v == val)? as u8;
+        let num = |v: Option<&str>| v.and_then(|v| v.trim().parse::<f32>().ok()).map(|v| v.round().clamp(0.0, 65535.0) as u16);
+        let color = match color {
+            None => PenColor::Absent,
+            Some("auto") | Some("") => PenColor::Auto,
+            Some(c) => hex3(c).map(PenColor::Rgb).unwrap_or(PenColor::Auto),
+        };
+        Some(BorderPen { style, sz: num(sz), space: num(space), color })
+    }
+
+    /// `w:val` as written
+    pub fn style_name(&self) -> &'static str {
+        BORDER_STYLES.get(self.style as usize).copied().unwrap_or("single")
+    }
+
+    /// `nil` and `none`: no line
+    pub fn is_none(&self) -> bool {
+        matches!(self.style_name(), "nil" | "none")
+    }
+
+    /// How many lines the layout draws for the style: `double` two, `triple`
+    /// three, the others one
+    pub fn lines(&self) -> u8 {
+        match self.style_name() {
+            "double" => 2,
+            "triple" => 3,
+            _ => 1,
+        }
+    }
+
+    /// The colour the layout draws (`None` is black)
+    pub fn rgb(&self) -> Option<[u8; 3]> {
+        match self.color {
+            PenColor::Rgb(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// The width of one line in pt (`w:sz` is eighths of a point)
+    pub fn line_pt(&self) -> f32 {
+        self.sz.unwrap_or(0) as f32 / 8.0
+    }
+
+    /// The attributes of CT_Border for the writer: (name, value)
+    pub fn attrs(&self) -> Vec<(&'static str, String)> {
+        let mut v = vec![("w:val", self.style_name().to_string())];
+        if let Some(sz) = self.sz {
+            v.push(("w:sz", sz.to_string()));
+        }
+        if let Some(sp) = self.space {
+            v.push(("w:space", sp.to_string()));
+        }
+        match self.color {
+            PenColor::Absent => {}
+            PenColor::Auto => v.push(("w:color", "auto".to_string())),
+            PenColor::Rgb(c) => v.push(("w:color", format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2]))),
+        }
+        v
+    }
 }
 
 /// 縦のセル結合(docx の w:vMerge)。
@@ -1440,6 +1645,51 @@ pub struct CellBorders {
     pub bottom_rgb: Option<[u8; 3]>,
     /// The colour of the right edge; see [`top_rgb`](Self::top_rgb)
     pub right_rgb: Option<[u8; 3]>,
+    /// Width of the left border in pt, with all its lines; see [`top_pt`](Self::top_pt).
+    /// It adds nothing to the row; the layout draws the vertical rule with it
+    /// (2026-10-21)
+    pub left_pt: f32,
+    /// How many lines the left border is drawn with; see [`top_lines`](Self::top_lines)
+    pub left_lines: u8,
+    /// Width of the right border in pt; see [`left_pt`](Self::left_pt)
+    pub right_pt: f32,
+    /// How many lines the right border is drawn with
+    pub right_lines: u8,
+    /// **The pen of each side as the file states it**: top, left, bottom,
+    /// right, `tl2br`, `tr2bl` ([`BorderPen`]). The fields above are what the
+    /// layout uses; saving writes the pen while the fields still agree with
+    /// it ([`pen_to_write`](Self::pen_to_write)), so a dotted line or a
+    /// wide left edge comes back as it was (2026-10-21)
+    pub pens: [Option<BorderPen>; 6],
+}
+
+impl CellBorders {
+    /// The stated pen of a side (0 top, 1 left, 2 bottom, 3 right, 4 `tl2br`,
+    /// 5 `tr2bl`) when the fields of the model still agree with it: the side is
+    /// on or off as the pen says, and the number of lines, the width and the
+    /// colour are the pen's. A side that was changed since it was read has no
+    /// such pen, and the writer makes one from the fields
+    pub fn pen_to_write(&self, side: usize) -> Option<BorderPen> {
+        let pen = self.pens.get(side).copied().flatten()?;
+        let (say, pt, lines, rgb) = match side {
+            0 => (self.top, self.top_pt, self.top_lines, self.top_rgb),
+            1 => (self.left, self.left_pt, self.left_lines, self.left_rgb),
+            2 => (self.bottom, self.bottom_pt, self.bottom_lines, self.bottom_rgb),
+            3 => (self.right, self.right_pt, self.right_lines, self.right_rgb),
+            4 => return (self.diag_down != pen.is_none()).then_some(pen),
+            _ => return (self.diag_up != pen.is_none()).then_some(pen),
+        };
+        let on = say == Some(true);
+        if say.is_none() || on == pen.is_none() {
+            return None;
+        }
+        if !on {
+            return Some(pen);
+        }
+        let lines = lines.max(1);
+        let want = pen.line_pt() * (2 * lines as usize - 1) as f32;
+        (lines == pen.lines() && (pt - want).abs() < 0.01 && rgb == pen.rgb()).then_some(pen)
+    }
 }
 
 /// **既定の縦位置は上揃え。**
@@ -2140,6 +2390,7 @@ impl StyleParaLook {
         self.list_text = self.list_text.take().or_else(|| oya.list_text.clone());
         self.contextual_spacing = self.contextual_spacing.or(oya.contextual_spacing);
         self.keep_next = self.keep_next.or(oya.keep_next);
+        self.keep_lines = self.keep_lines.or(oya.keep_lines);
         self.widow_control = self.widow_control.or(oya.widow_control);
         self.no_grid = self.no_grid.or(oya.no_grid);
         self.auto_space_de = self.auto_space_de.or(oya.auto_space_de);
@@ -2237,6 +2488,8 @@ pub struct StyleParaLook {
     /// **次の段落と同じ頁に置く**(`w:keepNext`、ECMA-376 17.3.1.15)。
     /// 見出しのスタイルがよく持ちます
     pub keep_next: Option<bool>,
+    /// **All the lines on one page** (`w:keepLines`, 17.3.1.14)
+    pub keep_lines: Option<bool>,
     /// **1 行だけを頁の境に残さない**(`w:widowControl`、17.3.1.44)
     pub widow_control: Option<bool>,
     /// **行グリッドに合わせない**(docx の `w:pPr/w:snapToGrid w:val="0"`)。
@@ -3402,6 +3655,7 @@ impl Document {
             pl.list_text = pl.list_text.clone().or_else(|| s.para.list_text.clone());
             pl.contextual_spacing = pl.contextual_spacing.or(s.para.contextual_spacing);
             pl.keep_next = pl.keep_next.or(s.para.keep_next);
+            pl.keep_lines = pl.keep_lines.or(s.para.keep_lines);
             pl.widow_control = pl.widow_control.or(s.para.widow_control);
             pl.no_grid = pl.no_grid.or(s.para.no_grid);
             pl.auto_space_de = pl.auto_space_de.or(s.para.auto_space_de);
@@ -3488,6 +3742,9 @@ pub struct Line {
     pub para0: usize,
     /// その段落が `w:keepNext` か
     pub keep_next: bool,
+    /// The paragraph keeps all its lines on one page (`w:keepLines`,
+    /// ECMA-376 17.3.1.14)
+    pub keep_lines: bool,
     /// その段落で「1 行だけを境に残さない」が効くか(`w:widowControl`。
     /// Word の既定は入で、`w:val="0"` と書いたときだけ切れます)
     pub widow: bool,
@@ -3594,7 +3851,7 @@ impl Rule {
     ///
     /// ECMA-376 17.18.2 の `double` は 2 本、`triple` は 3 本で、線と線の
     /// 間は線と同じ太さです。`pt` はその全部が占める幅なので、1 本の太さは
-    /// `pt / (2n - 1)` になります。横の罫線にだけ使います。
+    /// `pt / (2n - 1)` になります。縦の罫線は横に並べます。
     pub fn hiraku(self, n: u8) -> Vec<Rule> {
         let n = n.max(1) as usize;
         if n == 1 || self.pt <= 0.0 {
@@ -3602,10 +3859,18 @@ impl Rule {
         }
         let hoso = self.pt / (2 * n - 1) as f32;
         let mm = hoso * 25.4 / 72.0;
+        // A vertical rule (a table's left or right edge, or a paragraph's) is
+        // set side by side; a horizontal one is set below
+        let tate = (self.at[0] - self.at[2]).abs() < 1e-4;
         (0..n)
             .map(|i| {
                 let d = mm * 2.0 * i as f32;
-                Rule { at: [self.at[0], self.at[1] + d, self.at[2], self.at[3] + d], pt: hoso, rgb: self.rgb }
+                let at = if tate {
+                    [self.at[0] + d, self.at[1], self.at[2] + d, self.at[3]]
+                } else {
+                    [self.at[0], self.at[1] + d, self.at[2], self.at[3] + d]
+                };
+                Rule { at, pt: hoso, rgb: self.rgb }
             })
             .collect()
     }

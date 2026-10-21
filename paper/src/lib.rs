@@ -740,6 +740,19 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
                         }
                     }
                 }
+                // `w:keepLines` (ECMA-376 17.3.1.14) — all the lines of the paragraph
+                // that breaks here go to the next page together, unless they
+                // are all the page holds
+                if line.keep_lines && mae.first().copied().is_some_and(onaji) {
+                    let kumi: Vec<usize> = mae.iter().copied().take_while(|&j| onaji(j)).collect();
+                    if kumi.len() < mae.len() {
+                        for j in kumi {
+                            if !hiku.contains(&j) {
+                                hiku.push(j);
+                            }
+                        }
+                    }
+                }
                 // `w:keepNext` — 境の手前の段落が次と離れない
                 for _ in 0..8 {
                     let nokori: Vec<usize> =
@@ -1413,6 +1426,48 @@ mod tests {
         assert!(moved > 0, "段落が頁の境に来る場合を作れなかった(試験の前提が崩れた)");
     }
 
+    /// **`w:keepLines` keeps all the lines of a paragraph on one page**
+    /// (ECMA-376 17.3.1.14), also when the widow control is off, which would
+    /// let the paragraph split between its lines
+    #[test]
+    fn keep_lines_keeps_a_paragraph_on_one_page() {
+        let run = |t: &str| kumihan::Run { text: t.into(), size_pt: None, font: None, fmt: Default::default() };
+        let nagai = "word ".repeat(45);
+        let pages_of = |n: usize, keep: Option<bool>| {
+            let mut d = kumihan::Document::plain(&vec!["line"; n].join("\n"));
+            d.blocks.push(kumihan::Block::Para(kumihan::Paragraph {
+                runs: vec![run(&nagai)],
+                widow_control: Some(false),
+                keep_lines: keep,
+                ..Default::default()
+            }));
+            let laid = layout_doc(&d, &DocOpts::default(), &[]).expect("組めない");
+            let pn = paginate_full(&laid.sheet, Paper::from_page(&laid.page));
+            laid.sheet
+                .lines
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l.cells.iter().map(|c| c.ch).collect::<String>().starts_with("word"))
+                .map(|(i, _)| pn.pages[i])
+                .collect::<Vec<usize>>()
+        };
+        let mut split_without = 0;
+        let mut moved = 0;
+        for n in 20..80 {
+            let free = pages_of(n, None);
+            assert_eq!(free.len(), 3, "{n}: the paragraph is not three lines");
+            if free.iter().any(|p| *p != free[0]) {
+                split_without += 1;
+                let kept = pages_of(n, Some(true));
+                assert!(kept.iter().all(|p| *p == kept[0]), "{n}: kept lines were split: {kept:?}");
+                if kept[0] > free[0] {
+                    moved += 1;
+                }
+            }
+        }
+        assert!(split_without > 0 && moved == split_without, "no split to repair: {split_without} {moved}");
+    }
+
     /// **見出しを `w:keepNext` で次の頁へ送ったら、その頁は見出しから
     /// 始まる。**
     ///
@@ -1429,7 +1484,7 @@ mod tests {
             let mut d = kumihan::Document::plain(&vec!["line"; n].join("\n"));
             d.blocks.push(kumihan::Block::Para(kumihan::Paragraph {
                 runs: vec![run("Heading")],
-                keep_next: true,
+                keep_next: Some(true),
                 ..Default::default()
             }));
             let cell = kumihan::Cellbox {

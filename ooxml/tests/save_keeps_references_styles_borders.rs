@@ -218,9 +218,11 @@ fn a_cell_border_keeps_its_line_count_width_and_colour() {
     let (doc, _) = ooxml::read(Cursor::new(&src)).expect("not read");
     let saved = save(&doc, &src);
     let xml = part(&saved, "word/document.xml").unwrap();
-    assert!(xml.contains(r#"<w:top w:val="double" w:sz="6" w:color="FF0000"/>"#), "{xml}");
-    assert!(xml.contains(r#"<w:left w:val="single" w:sz="4" w:color="00FF00"/>"#), "{xml}");
-    assert!(xml.contains(r#"<w:bottom w:val="single" w:sz="24" w:color="123456"/>"#), "{xml}");
+    // The pen of each side is written as the file had it, `w:space` included
+    // (step 2, 2026-10-21; before, the model's fields were written)
+    assert!(xml.contains(r#"<w:top w:val="double" w:sz="6" w:space="0" w:color="FF0000"/>"#), "{xml}");
+    assert!(xml.contains(r#"<w:left w:val="single" w:sz="4" w:space="0" w:color="00FF00"/>"#), "{xml}");
+    assert!(xml.contains(r#"<w:bottom w:val="single" w:sz="24" w:space="0" w:color="123456"/>"#), "{xml}");
     assert!(xml.contains(r#"<w:right w:val="nil"/>"#), "{xml}");
     // The model after a second read is the one before
     let (back, _) = ooxml::read(Cursor::new(&saved)).expect("not read again");
@@ -234,7 +236,14 @@ fn a_cell_border_with_no_colour_is_written_auto() {
         r#"<w:document xmlns:w="{W}"><w:body><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcBorders><w:bottom w:val="single" w:sz="8"/></w:tcBorders></w:tcPr><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"#
     );
     let src = package(&base_parts(document, String::new()));
-    let (doc, _) = ooxml::read(Cursor::new(&src)).expect("not read");
+    let (mut doc, _) = ooxml::read(Cursor::new(&src)).expect("not read");
+    // A pen the file stated is written as it was: no `w:color` is `auto` (17.18.2)
+    let xml = part(&save(&doc, &src), "word/document.xml").unwrap();
+    assert!(xml.contains(r#"<w:bottom w:val="single" w:sz="8"/>"#), "{xml}");
+    // A side made from the fields of the model has no pen to give, and says `auto`
+    if let Some(kumihan::Block::Table(t)) = doc.blocks.iter_mut().find(|b| matches!(b, kumihan::Block::Table(_))) {
+        t.rows[0][0].borders.pens = [None; 6];
+    }
     let xml = part(&save(&doc, &src), "word/document.xml").unwrap();
     assert!(xml.contains(r#"<w:bottom w:val="single" w:sz="8" w:color="auto"/>"#), "{xml}");
 }

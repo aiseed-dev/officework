@@ -1485,6 +1485,7 @@ mod tests {
                 x0_mm: 20.0,
                 para0: usize::MAX,
                 keep_next: false,
+                keep_lines: false,
                 widow: false,
                 byte0: 0,
                 cell: None,

@@ -301,7 +301,7 @@ impl Conv {
             p.page_break_before = true;
         }
         if pp.get("fo:keep-with-next").map(String::as_str) == Some("always") {
-            p.keep_next = true;
+            p.keep_next = Some(true);
         }
         if let Some(c) = pp.get("fo:background-color").and_then(|v| color_of(v)) {
             p.shade = Some(c);

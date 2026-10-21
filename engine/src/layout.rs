@@ -322,7 +322,7 @@ pub(super) fn tokenize(
         // **字間**(`w:rPr` の `w:spacing`)。1文字ごとに足します
         let aki = run.fmt.spacing_pt * PT_TO_MM;
         // **文字グリッド**(2026-09-09)。全角の字は升の幅で送る(字間の指定より強い)
-        let masu = if moji != 0.0 && !p.no_grid { moji } else { 0.0 };
+        let masu = if moji != 0.0 && p.snaps_to_grid() { moji } else { 0.0 };
         // 文字の横倍率(`w:w`)。字送りをその倍率にする
         let bai = if run.fmt.w_pct > 0.0 { run.fmt.w_pct / 100.0 } else { 1.0 };
         let okuri = |ch: char| {
@@ -1239,7 +1239,7 @@ pub(super) fn dip_of(para: &Paragraph, frame: &Frame, base: f32, font: Option<&s
     // **行グリッド**(2026-09-09)。倍率の段落は、グリッドに切り上げた1行の中に
     // 字を**まん中**に置く(LibreOffice の Word 互換の組み方と同じ。Word の PDF で
     // 測って直す予定)
-    if pitch > 0.0 && !para.no_grid && para.line_pt.is_none() {
+    if pitch > 0.0 && para.snaps_to_grid() && para.line_pt.is_none() {
         oki += (grid_up(sizen, pitch) - sizen) / 2.0;
     }
     // **The mark is where the baseline is, not a floor for it.** `y_mm` is
@@ -1349,7 +1349,7 @@ pub(super) fn lh_of(para: &Paragraph, frame: &Frame, base: f32, font: Option<&st
         Some(mm) => mm,
         None => frame.line_height_mm * para_scale(para),
     };
-    let snap = pitch > 0.0 && !para.no_grid;
+    let snap = pitch > 0.0 && para.snaps_to_grid();
     let kihon = if snap { grid_up(sizen, pitch) } else { sizen };
     match para.line_pt {
         // exact は書体を見ません。atLeast は下限です
@@ -1532,7 +1532,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                 {
                     sheet.lines.push(Line {
                         cells: Vec::new(), y_mm: y, from_body: true, x0_mm: 0.0,
-                        para0: para_byte0, keep_next: para.keep_next, widow: para.widow_control != Some(false),
+                        para0: para_byte0, keep_next: para.keep_next == Some(true), keep_lines: para.keep_lines == Some(true), widow: para.widow_control != Some(false),
                         byte0: para_byte0, cell: None, dip_mm: 0.0, before_mm: 0.0, head: 0 });
                     para_byte0 += para.runs.iter().map(|r| r.text.len()).sum::<usize>() + 1;
                     continue;
@@ -1742,7 +1742,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                             from_body: true,
                             x0_mm: indent_mm,
                             para0: para_byte0,
-                            keep_next: para.keep_next, widow: para.widow_control != Some(false),
+                            keep_next: para.keep_next == Some(true), keep_lines: para.keep_lines == Some(true), widow: para.widow_control != Some(false),
                             byte0: para_byte0,
                             cell: None,
                             dip_mm: 0.0,
@@ -1832,7 +1832,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         sheet.lines.push(Line {
                             cells: Vec::new(), y_mm: y, from_body: true,
                             para0: para_byte0,
-                            keep_next: para.keep_next, widow: para.widow_control != Some(false),
+                            keep_next: para.keep_next == Some(true), keep_lines: para.keep_lines == Some(true), widow: para.widow_control != Some(false),
                             x0_mm: indent_mm + cap_shift + indent_of + match para.align {
                                 Align::Center => aki0 / 2.0,
                                 Align::Right => aki0,
@@ -1962,7 +1962,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                                 from_body: false,
                                 x0_mm: x,
                                 para0: usize::MAX,
-                                keep_next: false,
+                                keep_next: false, keep_lines: false,
                                 widow: false,
                                 byte0: para_byte0 + cells[i].off,
                                 cell: None,
@@ -1982,7 +1982,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                     let size_pt = if size_pt > 0.0 { size_pt } else { base * para_scale(para) };
                     let dip_mm = dip_of(para, frame, base, pfont.as_deref(), size_pt, pitch);
                     sheet.lines.push(Line { cells, y_mm: y, from_body: true, x0_mm: x,
-                                            para0: para_byte0, keep_next: para.keep_next, widow: para.widow_control != Some(false), byte0,
+                                            para0: para_byte0, keep_next: para.keep_next == Some(true), keep_lines: para.keep_lines == Some(true), widow: para.widow_control != Some(false), byte0,
                                             cell: None, dip_mm,
                                             // **What this paragraph asks for above itself**, not
                                             // what was left after the paragraph above laid its own
@@ -2055,17 +2055,28 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                     };
                     let mae = onaji(doc.blocks.get(bi.wrapping_sub(1)));
                     let tsugi = onaji(doc.blocks.get(bi + 1));
+                    // Each side is drawn with the width and the colour of its own
+                    // pen when the file stated one (`w:sz` and `w:color` of
+                    // `w:top`, ..., ECMA-376 17.3.1.24); without one, as before
+                    let draw = |sheet: &mut Sheet, side: usize, at: [f32; 4]| match para.border.pens[side] {
+                        Some(p) if !p.is_none() => {
+                            let n = p.lines();
+                            let pt = p.line_pt() * (2 * n as usize - 1) as f32;
+                            sheet.rules.extend(Rule { at, pt, rgb: p.rgb() }.hiraku(n));
+                        }
+                        _ => sheet.rules.push(Rule::new(at)),
+                    };
                     if para.border.top || mae {
-                        sheet.rules.push(Rule::new([x0, ue, x1, ue]));
+                        draw(&mut sheet, if para.border.top { 0 } else { 4 }, [x0, ue, x1, ue]);
                     }
                     if para.border.bottom && !tsugi {
-                        sheet.rules.push(Rule::new([x0, sita, x1, sita]));
+                        draw(&mut sheet, 2, [x0, sita, x1, sita]);
                     }
                     if para.border.left {
-                        sheet.rules.push(Rule::new([x0, ue, x0, sita]));
+                        draw(&mut sheet, 1, [x0, ue, x0, sita]);
                     }
                     if para.border.right {
-                        sheet.rules.push(Rule::new([x1, ue, x1, sita]));
+                        draw(&mut sheet, 3, [x1, ue, x1, sita]);
                     }
                 }
                 // **段落の背景色**(2026-08-27)。模型に在り、画面は塗って
@@ -2253,7 +2264,7 @@ pub(super) fn layout_notes(doc: &Document, m: &Metrics, frame: &Frame, sheet: &m
                     .collect();
                 y += note_lh;
                 lines.push(Line { cells, y_mm: y, from_body: false, x0_mm: 0.0, byte0: 0, cell: None,
-                                  para0: usize::MAX, keep_next: false, widow: false, dip_mm: 0.0, before_mm: 0.0, head: 0 });
+                                  para0: usize::MAX, keep_next: false, keep_lines: false, widow: false, dip_mm: 0.0, before_mm: 0.0, head: 0 });
             }
         }
         if lines.is_empty() {
@@ -2385,7 +2396,7 @@ pub fn layout_hf_with(
                 })
                 .collect();
             out.push(Line { cells, y_mm: y, from_body: false, x0_mm: hajime, byte0: 0, cell: None,
-                            para0: usize::MAX, keep_next: false, widow: false, dip_mm: 0.0, before_mm: 0.0, head: 0 });
+                            para0: usize::MAX, keep_next: false, keep_lines: false, widow: false, dip_mm: 0.0, before_mm: 0.0, head: 0 });
             y += line_height_mm;
         }
     }
@@ -3521,7 +3532,7 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                         let soko = para.line_pt.map(|(_, kikkari)| kikkari);
                         let sizen = syotai_lh_mm(para, pbase, pfont.as_deref())
                             .unwrap_or(frame.line_height_mm * para_scale(para));
-                        let sage = if pitch > 0.0 && !para.no_grid && soko.is_none() {
+                        let sage = if pitch > 0.0 && para.snaps_to_grid() && soko.is_none() {
                             (grid_up(sizen, pitch) - sizen) / 2.0
                         } else {
                             0.0
@@ -3529,7 +3540,7 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                         line_shade.push(para.shade.clone());
                         ls.push((cs, b0, h, (yose, migi), pt, hidari + if k == 0 { sagari } else { 0.0 },
                                  (soko, sage, if k == 0 { mae } else { 0.0 }, if k == saigo { ato } else { 0.0 }),
-                                 if k == 0 { mk_len } else { 0 }, para0, para.keep_next));
+                                 if k == 0 { mk_len } else { 0 }, para0, para.keep_next == Some(true)));
                     }
                     // Images of the paragraph, as in the body: one at the
                     // head sits in the first line with its bottom on the
@@ -3565,7 +3576,7 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                         } else {
                             gazou.push((ls.len(), im.clone(), iw, ih, false));
                             line_shade.push(para.shade.clone());
-                            ls.push((Vec::new(), para0, ih, (para.align, migi), pbase, hidari, (None, 0.0, 0.0, 0.0), 0, para0, para.keep_next));
+                            ls.push((Vec::new(), para0, ih, (para.align, migi), pbase, hidari, (None, 0.0, 0.0, 0.0), 0, para0, para.keep_next == Some(true)));
                         }
                     }
                     for a in &para.anchors {
@@ -3979,7 +3990,7 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                                         // (`w:keepNext`、`w:widowControl`)。同じ番号でも
                                         // セルが違えば別の段落なので、見る側は `cell` も
                                         // 突き合わせます
-                                        para0: dan, keep_next: tsugi, widow: true,
+                                        para0: dan, keep_next: tsugi, keep_lines: false, widow: true,
                                         dip_mm: dip, before_mm: 0.0, head });
                 yy += plh - agari;
             }
@@ -4097,39 +4108,55 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
     // writes for many public forms) had no vertical rules at all
     for (ri, row) in grid.iter().enumerate() {
         let (top, bottom) = (tops[ri], tops[ri + 1]);
-        // (x, what the cells on either side say about this edge)
-        let mut edges: Vec<(f32, Option<bool>, Option<[u8; 3]>)> = Vec::new();
+        // (x, what the cells on either side say about this edge: on or off,
+        // colour, width in pt with all the lines, number of lines)
+        type Edge = (f32, Option<bool>, Option<[u8; 3]>, f32, u8);
+        let mut edges: Vec<Edge> = Vec::new();
         for (gc, span, _) in row {
             let c = cell_at(ri, *gc);
-            edges.push((xs[*gc], c.and_then(|c| c.borders.left), c.and_then(|c| c.borders.left_rgb)));
+            let b = c.map(|c| c.borders);
+            edges.push((
+                xs[*gc],
+                b.and_then(|b| b.left),
+                b.and_then(|b| b.left_rgb),
+                b.map_or(0.0, |b| b.left_pt),
+                b.map_or(1, |b| b.left_lines),
+            ));
             edges.push((
                 xs[(gc + span).min(ncols)],
-                c.and_then(|c| c.borders.right),
-                c.and_then(|c| c.borders.right_rgb),
+                b.and_then(|b| b.right),
+                b.and_then(|b| b.right_rgb),
+                b.map_or(0.0, |b| b.right_pt),
+                b.map_or(1, |b| b.right_lines),
             ));
         }
         if row.is_empty() {
-            edges.push((xs[0], None, None));
-            edges.push((xs[ncols], None, None));
+            edges.push((xs[0], None, None, 0.0, 1));
+            edges.push((xs[ncols], None, None, 0.0, 1));
         }
         edges.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
         // Two cells share an edge: a line is drawn when either of them asks
         // for one (Word draws the more visible of two conflicting borders)
-        let mut merged: Vec<(f32, Option<bool>, Option<[u8; 3]>)> = Vec::new();
-        for (x, say, rgb) in edges {
+        let mut merged: Vec<Edge> = Vec::new();
+        for (x, say, rgb, pt, lines) in edges {
             match merged.last_mut() {
-                Some((lx, lsay, lrgb)) if (*lx - x).abs() < 0.01 => {
+                Some((lx, lsay, lrgb, lpt, llines)) if (*lx - x).abs() < 0.01 => {
                     *lsay = match (*lsay, say) {
                         (Some(true), _) | (_, Some(true)) => Some(true),
                         (Some(false), _) | (_, Some(false)) => Some(false),
                         _ => None,
                     };
                     *lrgb = lrgb.or(rgb);
+                    // The wider of the two is the more visible
+                    if pt > *lpt {
+                        *lpt = pt;
+                        *llines = lines;
+                    }
                 }
-                _ => merged.push((x, say, rgb)),
+                _ => merged.push((x, say, rgb, pt, lines)),
             }
         }
-        for (x, say, rgb) in merged {
+        for (x, say, rgb, wpt, lines) in merged {
             // 左端・右端・その間で、引く決まりが違います
             let hen = if (x - xs[0]).abs() < 0.01 {
                 1
@@ -4140,13 +4167,16 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
             };
             let hiku_hyou = [table.borders.left, table.borders.right, table.borders.inside_v][(hen - 1) / 2];
             if say.unwrap_or(hiku_hyou) {
-                // A side no cell names takes the table's width and colour
-                let (pt, rgb) = if say.is_none() {
-                    (table.borders.pt[hen], rgb.or(table.borders.rgb[hen]))
+                // A side no cell names takes the table's width and colour; a
+                // side a cell names takes the cell's (`w:sz` of `w:left` and
+                // `w:right`, ECMA-376 17.4.67), 0 being the ordinary width
+                let (pt, rgb, lines) = if say.is_none() {
+                    (table.borders.pt[hen], rgb.or(table.borders.rgb[hen]), 1)
                 } else {
-                    (0.0, rgb)
+                    (wpt, rgb, lines)
                 };
-                sheet.rules.push(Rule { at: [x, top, x, bottom], pt, rgb });
+                // `double` and `triple` are a row of thin lines side by side
+                sheet.rules.extend(Rule { at: [x, top, x, bottom], pt, rgb }.hiraku(lines));
             }
         }
     }
