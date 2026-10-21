@@ -1,0 +1,938 @@
+//! **A small Markdown parser** for Flet's Markdown control (docs/sekkei/
+//! flet-client.ja.adoc, "段 5 の状態 その 3").
+//!
+//! The real client uses Dart's `markdown` package with one of its extension
+//! sets (`MarkdownExtensionSet`). No Markdown parser crate is in the workspace
+//! (Cargo.lock has none and nothing may be downloaded), so this is a parser for
+//! the subset the sets give:
+//!
+//! * always: ATX and Setext headings, paragraphs, block quotes, indented code,
+//!   bullet and numbered lists (nested), horizontal rules, emphasis, strong, inline code,
+//!   links, images, hard line breaks, backslash escapes, `<url>` links;
+//! * `fenced` (every set but `none`): fenced code blocks;
+//! * `tables` (`gitHubWeb`, `gitHubFlavored`): pipe tables with alignment;
+//! * `tasks` (the same two): `[ ]` and `[x]` at the start of a list item;
+//! * `strike` and `autolink` (the same two): `~~text~~` and bare `http://` links.
+//!
+//! Raw HTML is not interpreted (the real client shows it as text, too).
+//! References (`[a][b]`), footnotes, emoji codes and LaTeX are not parsed.
+
+/// Which syntaxes of the extension set are on
+#[derive(Clone, Copy, Default)]
+pub struct Ext {
+    pub fenced: bool,
+    pub tables: bool,
+    pub tasks: bool,
+    pub strike: bool,
+    pub autolink: bool,
+}
+
+impl Ext {
+    /// The syntaxes of Flet's `MarkdownExtensionSet` values (what the real client
+    /// shows, measured: `commonMark` has fenced code only)
+    pub fn of(set: &str) -> Ext {
+        match set {
+            "commonMark" => Ext { fenced: true, ..Ext::default() },
+            "gitHubWeb" | "gitHubFlavored" => Ext { fenced: true, tables: true, tasks: true, strike: true, autolink: true },
+            _ => Ext::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Inline {
+    Text(String),
+    Code(String),
+    Emph(Vec<Inline>),
+    Strong(Vec<Inline>),
+    Strike(Vec<Inline>),
+    Link { text: Vec<Inline>, url: String },
+    Image { alt: String },
+    /// A hard line break
+    Break,
+    /// A soft line break (a space unless `soft_line_break` is set)
+    Soft,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Align {
+    None,
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    /// `Some(checked)` for a task item
+    pub task: Option<bool>,
+    pub blocks: Vec<Block>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Block {
+    Heading(u8, Vec<Inline>),
+    Para(Vec<Inline>),
+    Quote(Vec<Block>),
+    Code(String),
+    Rule,
+    List { ordered: bool, start: u32, items: Vec<Item> },
+    Table { aligns: Vec<Align>, head: Vec<Vec<Inline>>, rows: Vec<Vec<Vec<Inline>>> },
+}
+
+pub fn parse(src: &str, ext: Ext) -> Vec<Block> {
+    let lines: Vec<String> = src.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(expand_tabs).collect();
+    blocks(&lines, ext)
+}
+
+/// A tab at the start of a line is four spaces
+fn expand_tabs(l: &str) -> String {
+    let mut out = String::new();
+    let mut lead = true;
+    for c in l.chars() {
+        if lead && c == '\t' {
+            out.push_str("    ");
+        } else {
+            if c != ' ' {
+                lead = false;
+            }
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn indent_of(l: &str) -> usize {
+    l.chars().take_while(|c| *c == ' ').count()
+}
+
+fn is_blank(l: &str) -> bool {
+    l.trim().is_empty()
+}
+
+/// An ATX heading: the level and the text
+fn atx(l: &str) -> Option<(u8, &str)> {
+    if indent_of(l) > 3 {
+        return None;
+    }
+    let t = l.trim_start();
+    let n = t.chars().take_while(|c| *c == '#').count();
+    if n == 0 || n > 6 {
+        return None;
+    }
+    let rest = &t[n..];
+    if !(rest.is_empty() || rest.starts_with(' ')) {
+        return None;
+    }
+    let mut text = rest.trim();
+    // A closing run of # is not part of the text
+    let trimmed = text.trim_end_matches('#');
+    if trimmed.len() != text.len() && (trimmed.is_empty() || trimmed.ends_with(' ')) {
+        text = trimmed.trim_end();
+    }
+    Some((n as u8, text))
+}
+
+/// A horizontal rule: three or more of `-`, `*` or `_`, with spaces allowed
+fn is_rule(l: &str) -> bool {
+    if indent_of(l) > 3 {
+        return false;
+    }
+    let t: String = l.chars().filter(|c| *c != ' ').collect();
+    let Some(c) = t.chars().next() else { return false };
+    matches!(c, '-' | '*' | '_') && t.len() >= 3 && t.chars().all(|x| x == c)
+}
+
+/// An opening code fence: its character, its length, and the info string
+fn fence(l: &str) -> Option<(char, usize, String)> {
+    if indent_of(l) > 3 {
+        return None;
+    }
+    let t = l.trim_start();
+    let c = t.chars().next()?;
+    if c != '`' && c != '~' {
+        return None;
+    }
+    let n = t.chars().take_while(|x| *x == c).count();
+    if n < 3 {
+        return None;
+    }
+    let info = t[n..].trim().to_string();
+    if c == '`' && info.contains('`') {
+        return None;
+    }
+    Some((c, n, info))
+}
+
+/// A list marker at the start of a line: (ordered, number, content column, text after the marker)
+fn list_marker(l: &str) -> Option<(bool, u32, usize, String)> {
+    let ind = indent_of(l);
+    if ind > 3 {
+        return None;
+    }
+    let t = &l[ind..];
+    let mut chars = t.chars();
+    let first = chars.next()?;
+    let (ordered, num, mlen) = if matches!(first, '-' | '+' | '*') {
+        (false, 0, 1)
+    } else if first.is_ascii_digit() {
+        let digits: String = t.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if digits.len() > 9 {
+            return None;
+        }
+        let after = t.chars().nth(digits.len())?;
+        if after != '.' && after != ')' {
+            return None;
+        }
+        (true, digits.parse().ok()?, digits.len() + 1)
+    } else {
+        return None;
+    };
+    let rest = &t[mlen..];
+    if !(rest.is_empty() || rest.starts_with(' ')) {
+        return None;
+    }
+    let spaces = rest.chars().take_while(|c| *c == ' ').count();
+    // A rule is not a list: "- - -" and "***"
+    if !ordered && is_rule(l) {
+        return None;
+    }
+    let (pad, text) = if rest.trim().is_empty() {
+        (1, String::new())
+    } else if spaces > 4 {
+        (1, rest[1..].to_string())
+    } else {
+        (spaces, rest[spaces..].to_string())
+    };
+    Some((ordered, num, ind + mlen + pad, text))
+}
+
+fn starts_block(l: &str, ext: Ext) -> bool {
+    atx(l).is_some()
+        || is_rule(l)
+        || (ext.fenced && fence(l).is_some())
+        || (indent_of(l) <= 3 && l.trim_start().starts_with('>'))
+        || list_marker(l).is_some_and(|(ordered, n, _, text)| !text.is_empty() && (!ordered || n == 1))
+}
+
+fn blocks(lines: &[String], ext: Ext) -> Vec<Block> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let l = &lines[i];
+        if is_blank(l) {
+            i += 1;
+            continue;
+        }
+        if ext.fenced {
+            if let Some((c, n, _info)) = fence(l) {
+                let ind = indent_of(l);
+                let mut code = Vec::new();
+                i += 1;
+                while i < lines.len() {
+                    let t = lines[i].trim();
+                    if !t.is_empty() && t.chars().all(|x| x == c) && t.len() >= n && indent_of(&lines[i]) <= 3 {
+                        i += 1;
+                        break;
+                    }
+                    let strip = indent_of(&lines[i]).min(ind);
+                    code.push(lines[i][strip..].to_string());
+                    i += 1;
+                }
+                out.push(Block::Code(code.join("\n")));
+                continue;
+            }
+        }
+        if let Some((level, text)) = atx(l) {
+            out.push(Block::Heading(level, inlines(text, ext)));
+            i += 1;
+            continue;
+        }
+        if is_rule(l) {
+            out.push(Block::Rule);
+            i += 1;
+            continue;
+        }
+        if indent_of(l) >= 4 {
+            // Indented code runs on through blank lines that are followed by more of it
+            let mut code = Vec::new();
+            while i < lines.len() {
+                if indent_of(&lines[i]) >= 4 {
+                    code.push(lines[i][4..].to_string());
+                    i += 1;
+                } else if is_blank(&lines[i]) && lines[i + 1..].iter().find(|x| !is_blank(x)).is_some_and(|x| indent_of(x) >= 4) {
+                    code.push(String::new());
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            out.push(Block::Code(code.join("\n")));
+            continue;
+        }
+        if l.trim_start().starts_with('>') {
+            let mut inner = Vec::new();
+            while i < lines.len() {
+                let t = lines[i].trim_start();
+                if indent_of(&lines[i]) <= 3 && t.starts_with('>') {
+                    let rest = &t[1..];
+                    inner.push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
+                    i += 1;
+                } else if !is_blank(&lines[i]) && inner.last().is_some_and(|x: &String| !is_blank(x)) && !starts_block(&lines[i], ext) {
+                    // A lazy continuation of the paragraph
+                    inner.push(lines[i].trim_start().to_string());
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            out.push(Block::Quote(blocks(&inner, ext)));
+            continue;
+        }
+        if let Some((ordered, start, _, _)) = list_marker(l) {
+            let (b, next) = list(lines, i, ordered, start, ext);
+            out.push(b);
+            i = next;
+            continue;
+        }
+        if ext.tables {
+            if let Some((b, next)) = table(lines, i, ext) {
+                out.push(b);
+                i = next;
+                continue;
+            }
+        }
+        // A paragraph (or a Setext heading)
+        // Only the start of a line is trimmed: two spaces at its end make a hard break
+        let mut text: Vec<&str> = vec![l.trim_start()];
+        i += 1;
+        let mut heading = None;
+        while i < lines.len() {
+            let n = &lines[i];
+            if is_blank(n) {
+                break;
+            }
+            let t = n.trim();
+            if indent_of(n) <= 3 && !t.is_empty() && (t.chars().all(|c| c == '=') || t.chars().all(|c| c == '-')) {
+                heading = Some(if t.starts_with('=') { 1 } else { 2 });
+                i += 1;
+                break;
+            }
+            if starts_block(n, ext) {
+                break;
+            }
+            text.push(n.trim_start());
+            i += 1;
+        }
+        let joined = text.join("\n").trim_end().to_string();
+        match heading {
+            Some(level) => out.push(Block::Heading(level, inlines(&joined, ext))),
+            None => out.push(Block::Para(inlines(&joined, ext))),
+        }
+    }
+    out
+}
+
+/// A list starting at line `at`: its items run while the lines are indented as
+/// the item's content is, or start another item of the same kind
+fn list(lines: &[String], at: usize, ordered: bool, start: u32, ext: Ext) -> (Block, usize) {
+    let mut items = Vec::new();
+    let mut i = at;
+    while i < lines.len() {
+        let Some((o, _, col, first)) = list_marker(&lines[i]) else { break };
+        if o != ordered {
+            break;
+        }
+        let mut body = vec![first];
+        i += 1;
+        while i < lines.len() {
+            let l = &lines[i];
+            if is_blank(l) {
+                // The item goes on when the next line that has text is indented enough
+                match lines[i + 1..].iter().find(|x| !is_blank(x)) {
+                    Some(n) if indent_of(n) >= col => {
+                        body.push(String::new());
+                        i += 1;
+                    }
+                    _ => break,
+                }
+            } else if indent_of(l) >= col {
+                body.push(l[col..].to_string());
+                i += 1;
+            } else if !body.last().is_some_and(|x| is_blank(x)) && !starts_block(l, ext) && list_marker(l).is_none() {
+                // A lazy continuation of the item's paragraph
+                body.push(l.trim_start().to_string());
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        let mut item_blocks = blocks(&body, ext);
+        let mut task = None;
+        if ext.tasks {
+            if let Some(Block::Para(first)) = item_blocks.first_mut() {
+                if let Some(Inline::Text(t)) = first.first_mut() {
+                    let (mark, rest) = (t.get(..3), t.get(3..));
+                    let checked = match mark {
+                        Some("[ ]") => Some(false),
+                        Some("[x]") | Some("[X]") => Some(true),
+                        _ => None,
+                    };
+                    if let (Some(c), Some(rest)) = (checked, rest) {
+                        if rest.starts_with(' ') || rest.is_empty() {
+                            task = Some(c);
+                            *t = rest.trim_start().to_string();
+                        }
+                    }
+                }
+            }
+        }
+        items.push(Item { task, blocks: item_blocks });
+        // Blank lines between items do not end the list
+        let mut j = i;
+        while j < lines.len() && is_blank(&lines[j]) {
+            j += 1;
+        }
+        if j > i && j < lines.len() && list_marker(&lines[j]).is_some_and(|m| m.0 == ordered) {
+            i = j;
+        }
+    }
+    (Block::List { ordered, start, items }, i)
+}
+
+/// The cells of a table row
+fn cells(l: &str) -> Vec<String> {
+    let t = l.trim();
+    let t = t.strip_prefix('|').unwrap_or(t);
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut chars = t.chars().peekable();
+    let mut in_code = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => {
+                cur.push('|');
+                chars.next();
+            }
+            '`' => {
+                in_code = !in_code;
+                cur.push(c);
+            }
+            '|' if !in_code => out.push(std::mem::take(&mut cur)),
+            _ => cur.push(c),
+        }
+    }
+    if !cur.trim().is_empty() || out.is_empty() {
+        out.push(cur);
+    }
+    out.into_iter().map(|c| c.trim().to_string()).collect()
+}
+
+/// A pipe table: the header line, the delimiter line, and the rows
+fn table(lines: &[String], at: usize, ext: Ext) -> Option<(Block, usize)> {
+    let head = &lines[at];
+    let delim = lines.get(at + 1)?;
+    if !head.contains('|') || !delim.contains('-') {
+        return None;
+    }
+    let d = cells(delim);
+    let ok = |c: &String| {
+        let t = c.trim_matches(':');
+        !t.is_empty() && t.chars().all(|x| x == '-')
+    };
+    if !d.iter().all(ok) {
+        return None;
+    }
+    let heads = cells(head);
+    if heads.len() != d.len() {
+        return None;
+    }
+    let aligns: Vec<Align> = d
+        .iter()
+        .map(|c| match (c.starts_with(':'), c.ends_with(':')) {
+            (true, true) => Align::Center,
+            (true, false) => Align::Left,
+            (false, true) => Align::Right,
+            _ => Align::None,
+        })
+        .collect();
+    let n = aligns.len();
+    let mut rows = Vec::new();
+    let mut i = at + 2;
+    while i < lines.len() && !is_blank(&lines[i]) && !starts_block(&lines[i], ext) {
+        let mut row: Vec<Vec<Inline>> = cells(&lines[i]).iter().map(|c| inlines(c, ext)).collect();
+        row.resize(n, Vec::new());
+        rows.push(row);
+        i += 1;
+    }
+    let head = heads.iter().map(|c| inlines(c, ext)).collect();
+    Some((Block::Table { aligns, head, rows }, i))
+}
+
+// ---- inlines ------------------------------------------------------------
+
+/// A piece of an inline run while emphasis is being worked out
+#[derive(Clone, Debug)]
+enum Node {
+    Done(Inline),
+    /// A run of `*`, `_` or `~`, with what flanking says it can do
+    Delim { ch: char, n: usize, open: bool, close: bool },
+}
+
+pub fn inlines(src: &str, ext: Ext) -> Vec<Inline> {
+    let nodes = scan(src, ext);
+    emphasis(nodes, ext)
+}
+
+fn is_punct(c: char) -> bool {
+    c.is_ascii_punctuation() || (!c.is_alphanumeric() && !c.is_whitespace() && !c.is_ascii())
+}
+
+fn scan(src: &str, ext: Ext) -> Vec<Node> {
+    let ch: Vec<char> = src.chars().collect();
+    let mut out: Vec<Node> = Vec::new();
+    let mut text = String::new();
+    let flush = |text: &mut String, out: &mut Vec<Node>| {
+        if !text.is_empty() {
+            out.push(Node::Done(Inline::Text(std::mem::take(text))));
+        }
+    };
+    let mut i = 0;
+    while i < ch.len() {
+        let c = ch[i];
+        match c {
+            '\\' if i + 1 < ch.len() && ch[i + 1] == '\n' => {
+                flush(&mut text, &mut out);
+                out.push(Node::Done(Inline::Break));
+                i += 2;
+            }
+            '\\' if i + 1 < ch.len() && ch[i + 1].is_ascii_punctuation() => {
+                text.push(ch[i + 1]);
+                i += 2;
+            }
+            '\n' => {
+                // Two spaces before the line end make a hard break
+                let hard = text.ends_with("  ");
+                let kept = text.trim_end_matches(' ').len();
+                text.truncate(kept);
+                flush(&mut text, &mut out);
+                out.push(Node::Done(if hard { Inline::Break } else { Inline::Soft }));
+                i += 1;
+                // The next line's leading spaces are not text
+                while i < ch.len() && ch[i] == ' ' {
+                    i += 1;
+                }
+            }
+            '`' => {
+                let n = ch[i..].iter().take_while(|x| **x == '`').count();
+                // The closing run is the same length
+                let mut j = i + n;
+                let mut found = None;
+                while j < ch.len() {
+                    if ch[j] == '`' {
+                        let m = ch[j..].iter().take_while(|x| **x == '`').count();
+                        if m == n {
+                            found = Some(j);
+                            break;
+                        }
+                        j += m;
+                    } else {
+                        j += 1;
+                    }
+                }
+                match found {
+                    Some(end) => {
+                        flush(&mut text, &mut out);
+                        let raw: String = ch[i + n..end].iter().map(|c| if *c == '\n' { ' ' } else { *c }).collect();
+                        let code = if raw.len() > 2 && raw.starts_with(' ') && raw.ends_with(' ') && !raw.trim().is_empty() { raw[1..raw.len() - 1].to_string() } else { raw };
+                        out.push(Node::Done(Inline::Code(code)));
+                        i = end + n;
+                    }
+                    None => {
+                        text.extend(std::iter::repeat_n('`', n));
+                        i += n;
+                    }
+                }
+            }
+            '[' | '!' if c == '[' || (i + 1 < ch.len() && ch[i + 1] == '[') => {
+                let image = c == '!';
+                let open = if image { i + 1 } else { i };
+                match link_at(&ch, open) {
+                    Some((inner, url, end)) => {
+                        flush(&mut text, &mut out);
+                        let inner_text: String = inner.iter().collect();
+                        if image {
+                            out.push(Node::Done(Inline::Image { alt: plain(&inlines(&inner_text, ext)) }));
+                        } else {
+                            out.push(Node::Done(Inline::Link { text: inlines(&inner_text, ext), url }));
+                        }
+                        i = end;
+                    }
+                    None => {
+                        text.push(c);
+                        i += 1;
+                    }
+                }
+            }
+            '<' => {
+                // An autolink: <http://…>
+                let close = ch[i..].iter().position(|x| *x == '>');
+                let inside: Option<String> = close.map(|p| ch[i + 1..i + p].iter().collect());
+                match (close, inside) {
+                    (Some(p), Some(u)) if (u.starts_with("http://") || u.starts_with("https://") || u.starts_with("mailto:")) && !u.contains(' ') => {
+                        flush(&mut text, &mut out);
+                        out.push(Node::Done(Inline::Link { text: vec![Inline::Text(u.clone())], url: u }));
+                        i += p + 1;
+                    }
+                    _ => {
+                        text.push('<');
+                        i += 1;
+                    }
+                }
+            }
+            '&' => {
+                let end = ch[i..].iter().take(10).position(|x| *x == ';');
+                let ent: Option<String> = end.map(|p| ch[i + 1..i + p].iter().collect());
+                let decoded = ent.as_deref().and_then(|e| match e {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    "nbsp" => Some('\u{a0}'),
+                    _ => e.strip_prefix('#').and_then(|n| if let Some(h) = n.strip_prefix(['x', 'X']) { u32::from_str_radix(h, 16).ok() } else { n.parse().ok() }).and_then(char::from_u32),
+                });
+                match (decoded, end) {
+                    (Some(d), Some(p)) => {
+                        text.push(d);
+                        i += p + 1;
+                    }
+                    _ => {
+                        text.push('&');
+                        i += 1;
+                    }
+                }
+            }
+            '*' | '_' | '~' => {
+                let n = ch[i..].iter().take_while(|x| **x == c).count();
+                if c == '~' && (!ext.strike || n != 2) {
+                    text.extend(std::iter::repeat_n('~', n));
+                    i += n;
+                    continue;
+                }
+                let before = if i == 0 { None } else { Some(ch[i - 1]) };
+                let after = ch.get(i + n).copied();
+                let ws = |x: Option<char>| x.is_none_or(|c| c.is_whitespace());
+                let pu = |x: Option<char>| x.is_some_and(is_punct);
+                let left = !ws(after) && (!pu(after) || ws(before) || pu(before));
+                let right = !ws(before) && (!pu(before) || ws(after) || pu(after));
+                let (open, close) = if c == '_' { (left && (!right || pu(before)), right && (!left || pu(after))) } else { (left, right) };
+                flush(&mut text, &mut out);
+                out.push(Node::Delim { ch: c, n, open, close });
+                i += n;
+            }
+            _ => {
+                text.push(c);
+                i += 1;
+            }
+        }
+    }
+    flush(&mut text, &mut out);
+    out
+}
+
+/// A link or an image at `[` (index `open`): the characters of its text, its
+/// destination, and the index after it. Only the inline form `(url "title")`.
+fn link_at(ch: &[char], open: usize) -> Option<(Vec<char>, String, usize)> {
+    // The matching ]
+    let mut depth = 0;
+    let mut j = open;
+    let mut close = None;
+    while j < ch.len() {
+        match ch[j] {
+            '\\' => j += 1,
+            '`' => {
+                // A code span hides brackets
+                let n = ch[j..].iter().take_while(|x| **x == '`').count();
+                let mut k = j + n;
+                while k < ch.len() {
+                    if ch[k] == '`' && ch[k..].iter().take_while(|x| **x == '`').count() == n {
+                        break;
+                    }
+                    k += 1;
+                }
+                if k < ch.len() {
+                    j = k + n - 1;
+                }
+            }
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(j);
+                    break;
+                }
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    let close = close?;
+    if ch.get(close + 1) != Some(&'(') {
+        return None;
+    }
+    // The destination runs to the matching ), with an optional title
+    let mut k = close + 2;
+    while ch.get(k) == Some(&' ') {
+        k += 1;
+    }
+    let mut url = String::new();
+    if ch.get(k) == Some(&'<') {
+        k += 1;
+        while k < ch.len() && ch[k] != '>' {
+            url.push(ch[k]);
+            k += 1;
+        }
+        k += 1;
+    } else {
+        let mut parens = 0;
+        while k < ch.len() {
+            match ch[k] {
+                '(' => parens += 1,
+                ')' if parens == 0 => break,
+                ')' => parens -= 1,
+                ' ' | '\n' => break,
+                '\\' if k + 1 < ch.len() => {
+                    k += 1;
+                }
+                _ => {}
+            }
+            url.push(ch[k]);
+            k += 1;
+        }
+    }
+    while ch.get(k) == Some(&' ') {
+        k += 1;
+    }
+    if matches!(ch.get(k), Some('"') | Some('\'')) {
+        let q = ch[k];
+        k += 1;
+        while k < ch.len() && ch[k] != q {
+            k += 1;
+        }
+        k += 1;
+        while ch.get(k) == Some(&' ') {
+            k += 1;
+        }
+    }
+    if ch.get(k) != Some(&')') {
+        return None;
+    }
+    Some((ch[open + 1..close].to_vec(), url, k + 1))
+}
+
+/// The text of inlines, without formatting
+pub fn plain(v: &[Inline]) -> String {
+    let mut s = String::new();
+    for x in v {
+        match x {
+            Inline::Text(t) | Inline::Code(t) => s.push_str(t),
+            Inline::Emph(c) | Inline::Strong(c) | Inline::Strike(c) => s.push_str(&plain(c)),
+            Inline::Link { text, .. } => s.push_str(&plain(text)),
+            Inline::Image { alt } => s.push_str(alt),
+            Inline::Break | Inline::Soft => s.push(' '),
+        }
+    }
+    s
+}
+
+/// CommonMark's emphasis algorithm over the delimiter runs
+fn emphasis(mut nodes: Vec<Node>, ext: Ext) -> Vec<Inline> {
+    let mut ci = 0;
+    while ci < nodes.len() {
+        let Node::Delim { ch, close: true, .. } = nodes[ci] else {
+            ci += 1;
+            continue;
+        };
+        // The nearest opener before it that can pair with it
+        let mut oi = None;
+        let mut k = ci;
+        while k > 0 {
+            k -= 1;
+            if let (Node::Delim { ch: oc, n: on, open: true, close: oclose }, Node::Delim { n: cn, open: copen, .. }) = (&nodes[k], &nodes[ci]) {
+                if *oc == ch {
+                    // The rule of three
+                    let odd = (*oclose || *copen) && (on + cn) % 3 == 0 && !(on % 3 == 0 && cn % 3 == 0);
+                    if !odd && (ch != '~' || (*on >= 2 && *cn >= 2)) {
+                        oi = Some(k);
+                        break;
+                    }
+                }
+            }
+        }
+        let Some(oi) = oi else {
+            // Not matched: it stays text unless it can still open something
+            if let Node::Delim { open: false, .. } = nodes[ci] {
+                nodes[ci] = to_text(&nodes[ci]);
+            }
+            ci += 1;
+            continue;
+        };
+        let (on, cn) = match (&nodes[oi], &nodes[ci]) {
+            (Node::Delim { n: a, .. }, Node::Delim { n: b, .. }) => (*a, *b),
+            _ => unreachable!(),
+        };
+        let use_n = if ch == '~' { 2 } else if on >= 2 && cn >= 2 { 2 } else { 1 };
+        // What is between them becomes the content
+        let inner: Vec<Inline> = nodes[oi + 1..ci].iter().map(|n| to_inline(n, ext)).collect();
+        let wrapped = match (ch, use_n) {
+            ('~', _) => Inline::Strike(inner),
+            (_, 2) => Inline::Strong(inner),
+            _ => Inline::Emph(inner),
+        };
+        let mut rebuilt: Vec<Node> = nodes[..oi].to_vec();
+        if let Node::Delim { ch, n, open, close } = nodes[oi] {
+            if n > use_n {
+                rebuilt.push(Node::Delim { ch, n: n - use_n, open, close });
+            }
+        }
+        rebuilt.push(Node::Done(wrapped));
+        let at = rebuilt.len();
+        if let Node::Delim { ch, n, open, close } = nodes[ci] {
+            if n > use_n {
+                rebuilt.push(Node::Delim { ch, n: n - use_n, open, close });
+            }
+        }
+        rebuilt.extend_from_slice(&nodes[ci + 1..]);
+        nodes = rebuilt;
+        ci = at;
+    }
+    let mut out: Vec<Inline> = Vec::new();
+    for n in &nodes {
+        push_merged(&mut out, to_inline(n, ext));
+    }
+    if ext.autolink {
+        out = autolinks(out);
+    }
+    out
+}
+
+fn to_text(n: &Node) -> Node {
+    match n {
+        Node::Delim { ch, n, .. } => Node::Done(Inline::Text(std::iter::repeat_n(*ch, *n).collect())),
+        other => other.clone(),
+    }
+}
+
+fn to_inline(n: &Node, _ext: Ext) -> Inline {
+    match n {
+        Node::Done(i) => i.clone(),
+        Node::Delim { ch, n, .. } => Inline::Text(std::iter::repeat_n(*ch, *n).collect()),
+    }
+}
+
+fn push_merged(out: &mut Vec<Inline>, i: Inline) {
+    if let (Some(Inline::Text(a)), Inline::Text(b)) = (out.last_mut(), &i) {
+        a.push_str(b);
+        return;
+    }
+    out.push(i);
+}
+
+/// Bare `http://` and `https://` addresses in the text become links (GFM's autolink extension)
+fn autolinks(v: Vec<Inline>) -> Vec<Inline> {
+    let mut out = Vec::new();
+    for x in v {
+        match x {
+            Inline::Text(t) => {
+                let mut rest = t.as_str();
+                loop {
+                    let pos = ["https://", "http://"].iter().filter_map(|p| rest.find(p)).min();
+                    let Some(p) = pos else {
+                        if !rest.is_empty() {
+                            out.push(Inline::Text(rest.to_string()));
+                        }
+                        break;
+                    };
+                    if p > 0 {
+                        out.push(Inline::Text(rest[..p].to_string()));
+                    }
+                    let tail = &rest[p..];
+                    let end = tail.find(|c: char| c.is_whitespace() || c == '<').unwrap_or(tail.len());
+                    let url = tail[..end].trim_end_matches(['.', ',', ':', ';', '!', '?', '"', '\'', ')']);
+                    out.push(Inline::Link { text: vec![Inline::Text(url.to_string())], url: url.to_string() });
+                    rest = &tail[url.len()..];
+                }
+            }
+            Inline::Emph(c) => out.push(Inline::Emph(autolinks(c))),
+            Inline::Strong(c) => out.push(Inline::Strong(autolinks(c))),
+            Inline::Strike(c) => out.push(Inline::Strike(autolinks(c))),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gfm() -> Ext {
+        Ext::of("gitHubFlavored")
+    }
+
+    #[test]
+    fn headings_and_paragraphs() {
+        let b = parse("# One\n\ntext\nmore\n\n## Two ##\n\nSetext\n===", gfm());
+        assert_eq!(b.len(), 4);
+        assert_eq!(b[0], Block::Heading(1, vec![Inline::Text("One".into())]));
+        assert_eq!(b[1], Block::Para(vec![Inline::Text("text".into()), Inline::Soft, Inline::Text("more".into())]));
+        assert_eq!(b[2], Block::Heading(2, vec![Inline::Text("Two".into())]));
+        assert_eq!(b[3], Block::Heading(1, vec![Inline::Text("Setext".into())]));
+    }
+
+    #[test]
+    fn inline_styles() {
+        let v = inlines("a **b** *c* ~~d~~ `e` [f](http://x \"t\")", gfm());
+        assert_eq!(v[1], Inline::Strong(vec![Inline::Text("b".into())]));
+        assert_eq!(v[3], Inline::Emph(vec![Inline::Text("c".into())]));
+        assert_eq!(v[5], Inline::Strike(vec![Inline::Text("d".into())]));
+        assert_eq!(v[7], Inline::Code("e".into()));
+        assert_eq!(v[9], Inline::Link { text: vec![Inline::Text("f".into())], url: "http://x".into() });
+        // Without the extension, ~~ stays text
+        let n = inlines("~~d~~", Ext::of("none"));
+        assert_eq!(n, vec![Inline::Text("~~d~~".into())]);
+    }
+
+    #[test]
+    fn lists_nest_and_tasks() {
+        let b = parse("* one\n* two\n  * nested\n* [x] done\n\n1. a\n2. b", gfm());
+        let Block::List { ordered: false, items, .. } = &b[0] else { panic!("{b:?}") };
+        assert_eq!(items.len(), 3);
+        assert!(matches!(items[1].blocks[1], Block::List { .. }));
+        assert_eq!(items[2].task, Some(true));
+        let Block::List { ordered: true, start: 1, items, .. } = &b[1] else { panic!() };
+        assert_eq!(items.len(), 2);
+    }
+
+    #[test]
+    fn code_quote_rule_table() {
+        let b = parse("> q\n\n```py\nx = 1\n```\n\n---\n\n| A | B |\n|:-:|--:|\n| 1 | 2 |", gfm());
+        assert!(matches!(b[0], Block::Quote(_)));
+        assert_eq!(b[1], Block::Code("x = 1".into()));
+        assert_eq!(b[2], Block::Rule);
+        let Block::Table { aligns, rows, .. } = &b[3] else { panic!() };
+        assert_eq!(aligns, &vec![Align::Center, Align::Right]);
+        assert_eq!(rows.len(), 1);
+        // The set `none` has no fenced code and no tables
+        let n = parse("```\nx\n```", Ext::of("none"));
+        assert!(matches!(n[0], Block::Para(_)));
+    }
+
+    #[test]
+    fn autolink_extension() {
+        let v = inlines("see https://example.com/a. ok", gfm());
+        assert_eq!(v[1], Inline::Link { text: vec![Inline::Text("https://example.com/a".into())], url: "https://example.com/a".into() });
+        assert_eq!(inlines("https://x.y", Ext::of("none")), vec![Inline::Text("https://x.y".into())]);
+    }
+}

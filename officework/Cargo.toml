@@ -26,6 +26,8 @@ kumihan = { path = "../engine" }
 # The cells and the table <-> Arrow conversion, for a Flet Sheet's DataFrames
 book = { path = "../book" }
 pivot = { path = "../pivot" }
+# The date of a DatePicker is a date-time in UTC in Flet's protocol; the dialog shows the local date
+chrono = "0.4"
 # 起動のときの「フォルダを選ぶ画面」だけに使う(writer / calc と同じ版)
 rfd = "0.14"
 # GPUI は crates.io に無いので、版を固定して zed から直に取る(writer / calc と同じ版)

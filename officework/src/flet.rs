@@ -16,8 +16,11 @@
 //! one sees what is missing rather than nothing.
 //!
 //! Step 5 added ListView and Icon, the Sheet and Doc controls (`parts.rs`),
-//! Divider, Container and Card (`boxes.rs`), and Checkbox, Switch, Radio and
-//! RadioGroup with the keyboard moving between them (`form.rs`).
+//! Divider, Container and Card (`boxes.rs`), Checkbox, Switch, Radio and
+//! RadioGroup with the keyboard moving between them (`form.rs`), VerticalDivider
+//! and ListTile (`tile.rs`), Dropdown (`dropdown.rs`), DataTable (`table.rs`),
+//! Markdown (`markdown.rs`, `md_parse.rs`) and DatePicker (`date_picker.rs`),
+//! which opens in the modal layer of `dialog.rs`.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -33,8 +36,12 @@ use kumihan::Editor;
 use ui::{handler, HasEditor};
 
 mod boxes;
+mod date_picker;
+mod dialog;
 mod dropdown;
 mod form;
+mod markdown;
+mod md_parse;
 mod parts;
 mod table;
 mod tile;
@@ -424,6 +431,12 @@ struct FletView {
     focus_visible: bool,
     /// What has the keyboard when no control does, so that Tab reaches the window's own key handler
     root_focus: FocusHandle,
+    /// The DatePicker that is open (date_picker.rs), and whether the window's own
+    /// handler is to take the keyboard for it when it is next drawn
+    date_picker: Option<date_picker::Dp>,
+    dialog_focus_pending: bool,
+    /// The parsed text of each Markdown control (markdown.rs)
+    md_cache: markdown::Cache,
     /// The last bytes that arrived on each data channel
     data_in: HashMap<u32, Vec<u8>>,
     /// The id of the next data channel (unique over the connection)
@@ -459,6 +472,9 @@ impl FletView {
             drop_scroll: std::cell::RefCell::new(HashMap::new()),
             focus_visible: false,
             root_focus,
+            date_picker: None,
+            dialog_focus_pending: false,
+            md_cache: Default::default(),
             data_in: HashMap::new(),
             next_channel: 1,
             caret: Default::default(),
@@ -551,6 +567,7 @@ impl FletView {
         self.sync_toggles(cx);
         self.sync_fields(cx);
         self.sync_parts(cx);
+        self.sync_dialogs();
         cx.notify();
     }
 
@@ -686,6 +703,7 @@ impl FletView {
             "VerticalDivider" => self.vertical_divider(c),
             "ListTile" => self.list_tile(c, cx),
             "Dropdown" => self.dropdown(c, cx),
+            "Markdown" => self.markdown(c, cx),
             "DataTable" => self.data_table(c, cx),
             "Container" => self.container(c, parent, cx),
             "Card" => self.card(c, parent, cx),
@@ -715,6 +733,7 @@ impl FletView {
         match c.ctype.as_str() {
             "View" | "ListView" | "Divider" | "ListTile" => true,
             "DataTable" => self.table_flex_column(c).is_some() && self.table_width_bounded(c),
+            "Markdown" => self.markdown_wants_full(c),
             "Container" | "Card" => self.box_wants_full(c, true),
             "RadioGroup" => self.tree.child(c.id, "content").and_then(|k| self.tree.get(k)).is_some_and(|k| self.wants_full_width(k)),
             "Checkbox" | "Radio" => self.toggle_fills_width(c),
@@ -1488,6 +1507,10 @@ impl gpui::Element for Ime {
 impl Render for FletView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_window_title(&self.title);
+        // A dialog that was just opened takes the keyboard from the page
+        if std::mem::take(&mut self.dialog_focus_pending) {
+            window.focus(&self.root_focus, cx);
+        }
         // Painting writes it again for the focused field
         self.caret.set(None);
         self.report_size(window);
@@ -1510,6 +1533,11 @@ impl Render for FletView {
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _ev, window, cx| this.set_focus(None, window, cx)))
             // Tab and Shift+Tab move the keyboard between the controls that take it
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                // An open dialog takes every key
+                if this.dialog_key(ev, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 let k = &ev.keystroke;
                 if k.key == "tab" && !k.modifiers.control && !k.modifiers.alt && !k.modifiers.platform && this.focus_step(k.modifiers.shift, window, cx) {
                     cx.stop_propagation();
@@ -1524,6 +1552,10 @@ impl Render for FletView {
             }
         } else {
             d = d.child(div().p_4().text_color(gpui::rgb(k.on_surface_variant)).child(self.status.clone()));
+        }
+        // A dialog that is open is drawn over the page
+        if let Some(layer) = self.date_picker_layer(cx) {
+            d = d.child(layer);
         }
         d.child(Ime { view: cx.entity() })
     }
