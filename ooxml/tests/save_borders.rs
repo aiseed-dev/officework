@@ -160,3 +160,23 @@ fn a_paragraph_that_says_none_on_every_side_cancels_the_border_of_its_style() {
     let xml = saved_xml(&doc);
     assert!(xml.contains(r#"<w:pBdr><w:bottom w:val="none"/></w:pBdr>"#), "{xml}");
 }
+
+#[test]
+fn the_theme_colour_beside_the_colour_of_a_border_is_kept() {
+    let side = r#"<w:bottom w:val="single" w:sz="4" w:space="0" w:color="31937B" w:themeColor="accent4" w:themeShade="BF"/>"#;
+    let doc = read(&cell_doc(side));
+    let xml = saved_xml(&doc);
+    assert!(
+        xml.contains(r#"<w:bottom w:val="single" w:sz="4" w:space="0" w:color="31937B" w:themeColor="accent4" w:themeShade="BF"/>"#),
+        "{xml}");
+}
+
+#[test]
+fn no_wrap_is_three_valued_in_a_cell() {
+    let src = docx(r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/><w:noWrap w:val="0"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/><w:noWrap/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/>"#, "");
+    let doc = read(&src);
+    let t = doc.tables().next().unwrap();
+    assert_eq!((t.rows[0][0].no_wrap, t.rows[0][1].no_wrap), (Some(false), Some(true)));
+    let xml = saved_xml(&doc);
+    assert!(xml.contains(r#"<w:noWrap w:val="0"/>"#) && xml.contains("<w:noWrap/>"), "{xml}");
+}

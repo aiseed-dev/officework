@@ -1141,13 +1141,22 @@ impl StatedWidth {
             Some("nil") => WidthKind::Nil,
             _ => WidthKind::Dxa,
         };
-        // A percentage may be written with a percent sign ("50%", 17.18.90)
+        // A percentage may be written with a percent sign ("50%"), and a width with a
+        // unit ("2.5cm", "1in", "12pt"; ST_MeasurementOrPercent, 22.9.2.9 and
+        // ST_UniversalMeasure, 22.9.2.15), as Strict files do; the number is
+        // twips (fiftieths of a percent for `pct`)
         let w = w.and_then(|v| {
             let v = v.trim();
-            match v.strip_suffix('%') {
-                Some(p) => p.parse::<f32>().ok().map(|x| (x * 50.0).round() as i32),
-                None => v.parse::<f32>().ok().map(|x| x.round() as i32),
+            if let Some(p) = v.strip_suffix('%') {
+                return p.parse::<f32>().ok().map(|x| (x * 50.0).round() as i32);
             }
+            for (unit, twips) in [("mm", 1440.0 / 25.4), ("cm", 1440.0 / 2.54), ("in", 1440.0),
+                                  ("pt", 20.0), ("pc", 240.0), ("pi", 240.0)] {
+                if let Some(n) = v.strip_suffix(unit) {
+                    return n.parse::<f32>().ok().map(|x| (x * twips).round() as i32);
+                }
+            }
+            v.parse::<f32>().ok().map(|x| x.round() as i32)
         });
         StatedWidth { kind, w: w.unwrap_or(0) }
     }
@@ -1260,6 +1269,13 @@ pub const BORDER_STYLES: &[&str] = &[
     "zanyTriangles", "zigZag", "zigZagStitch", "custom",
 ];
 
+/// The values of ST_ThemeColor (ECMA-376 17.18.97), for `w:themeColor`
+pub const THEME_COLORS: &[&str] = &[
+    "dark1", "light1", "dark2", "light2", "accent1", "accent2", "accent3", "accent4", "accent5",
+    "accent6", "hyperlink", "followedHyperlink", "none", "background1", "text1", "background2",
+    "text2",
+];
+
 /// The colour of a border as the file states it (`w:color` of CT_Border)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PenColor {
@@ -1274,8 +1290,9 @@ pub enum PenColor {
 /// the line style, the width in eighths of a point, the space to the text in
 /// points and the colour. The layout draws what it knows of it (the number of
 /// lines, the width and the colour); this keeps the rest, such as a dotted or
-/// dashed line, so that saving writes the pen the file had. Theme colours are
-/// not kept: their `w:color` is
+/// dashed line, so that saving writes the pen the file had. The theme colour
+/// the file names beside the `w:color` (`w:themeColor`, `w:themeTint`,
+/// `w:themeShade`) is kept as well
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BorderPen {
     /// Index into [`BORDER_STYLES`]
@@ -1283,12 +1300,21 @@ pub struct BorderPen {
     pub sz: Option<u16>,
     pub space: Option<u16>,
     pub color: PenColor,
+    /// Index into [`THEME_COLORS`] and the tint and the shade (hexadecimal
+    /// bytes of ST_UcharHexNumber)
+    pub theme: Option<(u8, Option<u8>, Option<u8>)>,
 }
 
 impl BorderPen {
     /// The pen of the attributes `w:val`, `w:sz`, `w:space` and `w:color`; `None`
     /// when `w:val` is not a value of ST_Border
     pub fn parse(val: &str, sz: Option<&str>, space: Option<&str>, color: Option<&str>) -> Option<BorderPen> {
+        BorderPen::parse_theme(val, sz, space, color, None, None, None)
+    }
+
+    /// As [`parse`](Self::parse), with `w:themeColor`, `w:themeTint` and `w:themeShade`
+    pub fn parse_theme(val: &str, sz: Option<&str>, space: Option<&str>, color: Option<&str>,
+                       theme: Option<&str>, tint: Option<&str>, shade: Option<&str>) -> Option<BorderPen> {
         let style = BORDER_STYLES.iter().position(|v| *v == val)? as u8;
         let num = |v: Option<&str>| v.and_then(|v| v.trim().parse::<f32>().ok()).map(|v| v.round().clamp(0.0, 65535.0) as u16);
         let color = match color {
@@ -1296,7 +1322,11 @@ impl BorderPen {
             Some("auto") | Some("") => PenColor::Auto,
             Some(c) => hex3(c).map(PenColor::Rgb).unwrap_or(PenColor::Auto),
         };
-        Some(BorderPen { style, sz: num(sz), space: num(space), color })
+        let hex = |v: Option<&str>| v.and_then(|v| u8::from_str_radix(v.trim(), 16).ok());
+        let theme = theme
+            .and_then(|t| THEME_COLORS.iter().position(|v| *v == t))
+            .map(|i| (i as u8, hex(tint), hex(shade)));
+        Some(BorderPen { style, sz: num(sz), space: num(space), color, theme })
     }
 
     /// `w:val` as written
@@ -1345,6 +1375,15 @@ impl BorderPen {
             PenColor::Absent => {}
             PenColor::Auto => v.push(("w:color", "auto".to_string())),
             PenColor::Rgb(c) => v.push(("w:color", format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2]))),
+        }
+        if let Some((i, tint, shade)) = self.theme {
+            v.push(("w:themeColor", THEME_COLORS.get(i as usize).copied().unwrap_or("none").to_string()));
+            if let Some(t) = tint {
+                v.push(("w:themeTint", format!("{t:02X}")));
+            }
+            if let Some(s) = shade {
+                v.push(("w:themeShade", format!("{s:02X}")));
+            }
         }
         v
     }
@@ -1419,7 +1458,7 @@ pub struct Cellbox {
     /// 17.4.29). It matters only to the auto-fit algorithm of the table
     /// (the cell is never narrower than its content), and the layout takes
     /// its widths from the grid, so it is held and written back
-    pub no_wrap: bool,
+    pub no_wrap: Option<bool>,
     /// Set for the empty cell that stands for the grid columns before or after
     /// a row (`w:gridBefore`, `w:gridAfter`); see [`RowPad`]
     pub row_pad: Option<RowPad>,
@@ -1713,7 +1752,7 @@ impl Default for Cellbox {
             fit_text: false,
             text_dir: None,
             hide_mark: false,
-            no_wrap: false,
+            no_wrap: None,
             row_pad: None,
         }
     }

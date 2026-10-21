@@ -751,7 +751,7 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
                 || cell.fit_text
                 || cell.text_dir.is_some()
                 || cell.hide_mark
-                || cell.no_wrap
+                || cell.no_wrap.is_some()
                 || cell.shade.is_some()
                 || cell.shade_itta
             {
@@ -862,8 +862,12 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
                 }
                 // Do not wrap the content (`w:noWrap`, 17.4.29), after `w:shd`
                 // and before `w:tcMar`
-                if cell.no_wrap {
-                    w.write_event(Event::Empty(BS::new("w:noWrap"))).unwrap();
+                if let Some(v) = cell.no_wrap {
+                    let mut e = BS::new("w:noWrap");
+                    if !v {
+                        e.push_attribute(("w:val", "0"));
+                    }
+                    w.write_event(Event::Empty(e)).unwrap();
                 }
                 // **このセルだけの余白**(`w:tcMar`)
                 if let Some(m) = cell.mar_mm {

@@ -223,6 +223,34 @@ mod format_tests {
     }
 }
 
+/// `StatedWidth` (ECMA-376 17.4.87, 17.18.90): a width in any of the forms a file may use
+#[cfg(test)]
+mod stated_width_tests {
+    use super::*;
+
+    #[test]
+    fn a_width_is_read_in_twips_percent_or_a_unit() {
+        let w = |k: Option<&str>, v: &str| StatedWidth::from_docx(k, Some(v));
+        assert_eq!(w(Some("dxa"), "9072"), StatedWidth { kind: WidthKind::Dxa, w: 9072 });
+        assert_eq!(w(None, "720"), StatedWidth { kind: WidthKind::Dxa, w: 720 });
+        assert_eq!(w(Some("pct"), "5000"), StatedWidth { kind: WidthKind::Pct, w: 5000 });
+        assert_eq!(w(Some("pct"), "50%"), StatedWidth { kind: WidthKind::Pct, w: 2500 });
+        assert_eq!(w(Some("dxa"), "1in").w, 1440);
+        assert_eq!(w(Some("dxa"), "2.54cm").w, 1440);
+        assert_eq!(w(Some("dxa"), "36pt").w, 720);
+        assert_eq!(w(Some("auto"), "0"), StatedWidth { kind: WidthKind::Auto, w: 0 });
+        assert_eq!(StatedWidth::from_docx(Some("nil"), None).type_name(), "nil");
+    }
+
+    #[test]
+    fn the_values_of_the_text_direction_have_two_spellings() {
+        for (a, b) in [("tbRl", "rl"), ("btLr", "lr"), ("lrTb", "tb"), ("tbRlV", "rlV"), ("lrTbV", "tbV"), ("tbLrV", "lrV")] {
+            assert_eq!(TextDir::from_docx(a), TextDir::from_docx(b), "{a} {b}");
+            assert_eq!(TextDir::from_docx(a).unwrap().as_docx(), a);
+        }
+    }
+}
+
 /// The line breaking flags of a paragraph (ECMA-376 17.3.1.16 `w:kinsoku`,
 /// 17.3.1.21 `w:overflowPunct`, 17.3.1.45 `w:wordWrap`) and `w:fitText`
 /// (17.3.2.14)

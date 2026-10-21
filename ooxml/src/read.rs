@@ -149,8 +149,9 @@ pub(super) fn attr(e: &BytesStart, want: &str) -> Option<String> {
 /// The pen of a border element (CT_Border, ECMA-376 17.18.2): `w:val`, `w:sz`,
 /// `w:space` and `w:color`
 pub(super) fn border_pen(e: &BytesStart) -> Option<kumihan::BorderPen> {
-    kumihan::BorderPen::parse(
-        &attr(e, "val")?, attr(e, "sz").as_deref(), attr(e, "space").as_deref(), attr(e, "color").as_deref())
+    kumihan::BorderPen::parse_theme(
+        &attr(e, "val")?, attr(e, "sz").as_deref(), attr(e, "space").as_deref(), attr(e, "color").as_deref(),
+        attr(e, "themeColor").as_deref(), attr(e, "themeTint").as_deref(), attr(e, "themeShade").as_deref())
 }
 
 /// The same for a block of XML text, from the start of the element to the `>`
@@ -162,8 +163,9 @@ fn border_pen_in(seg: &str) -> Option<kumihan::BorderPen> {
             seg[s..].find('"').map(|e| seg[s..s + e].to_string())
         })
     };
-    kumihan::BorderPen::parse(
-        &get("w:val")?, get("w:sz").as_deref(), get("w:space").as_deref(), get("w:color").as_deref())
+    kumihan::BorderPen::parse_theme(
+        &get("w:val")?, get("w:sz").as_deref(), get("w:space").as_deref(), get("w:color").as_deref(),
+        get("w:themeColor").as_deref(), get("w:themeTint").as_deref(), get("w:themeShade").as_deref())
 }
 
 // ---------- 読む ----------
@@ -1024,7 +1026,7 @@ pub(super) struct TblBuild {
 pub(super) struct CellX {
     text_dir: Option<kumihan::TextDir>,
     hide_mark: bool,
-    no_wrap: bool,
+    no_wrap: Option<bool>,
 }
 
 /// Row properties read by [`table_extras`]
@@ -1053,7 +1055,7 @@ fn table_extras(e: &BytesStart, name: &[u8], b: &mut TblBuild, in_tblpr: bool, i
         b"wAfter" => b.row_x.w_after = Some(kumihan::StatedWidth::from_docx(
             attr(e, "type").as_deref(), attr(e, "w").as_deref())),
         b"hideMark" if in_tcpr => b.cell_x.hide_mark = on(e),
-        b"noWrap" if in_tcpr => b.cell_x.no_wrap = on(e),
+        b"noWrap" if in_tcpr => b.cell_x.no_wrap = Some(on(e)),
         b"textDirection" if in_tcpr => {
             b.cell_x.text_dir = attr(e, "val").and_then(|v| kumihan::TextDir::from_docx(&v));
         }
