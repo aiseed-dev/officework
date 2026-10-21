@@ -658,8 +658,7 @@ DataFrame は msgpack に入れず、Arrow の IPC(stream の形)のバイト列
   `blur`、移った欄に `focus` を送る(`textfield.dart` の `_onFocusChange`)。欄の外を押すと
   焦点が外れる(Flutter のデスクトップの `_EditableTextTapOutsideAction`)。ボタンを押しても
   外れる。本物と同じ操作をして、イベントの並びが同じことを確かめた。
-  `selection_change` と複数行(`multiline`)は未対応。Python の `focus()`(INVOKE_METHOD)も
-  未対応。
+  `selection_change`、複数行、`focus()` は、後で作った(下の「段 5 の状態 その 4」)。
 . *`ListView`* は作った(2026-10-17)。`horizontal`・`reverse`・`spacing`・`divider_thickness`・
   `padding`・`auto_scroll` を読む。親が長さを決めない所(Column の中など)では中身の長さになり、
   `expand` などで長さが決まる所ではその長さでスクロールする。縦の一覧は `spacing` 8・
@@ -671,8 +670,9 @@ DataFrame は msgpack に入れず、Arrow の IPC(stream の形)のバイト列
 ** `auto_scroll` は、項目が増えたときも末尾に移る(足すボタンで行を足し、新しい行が見える
    ところまで動くことを確かめた)。
 ** マウスのホイールで、スクロールできる一覧が動くことを確かめた。
-** 未対応: 横の一覧の `auto_scroll`、スクロールのイベント(`on_scroll`)、スクロールバー、
-   `item_extent` と `prototype_item`、`first_item_prototype`、`scroll_to` などのメソッド。
+** 横の一覧の `auto_scroll`、`on_scroll`、スクロールバー、`item_extent`、`scroll_to` は、
+   後で作った(下の「段 5 の状態 その 4」)。`prototype_item` と `first_item_prototype` は
+   まだ作っていない。
 . *4 つの定型のうち 3 と 4*(見出し + `ListView`、`expand` の入れ子)は、上の `ListView` と
   1 の `expand` の直しで、見出し + `ListView` まで確かめた。`expand` の入れ子はこれから。
 . 段 5(builder の 20 へ)。済み。下の「段 5 の状態」から「その 3」まで。
@@ -1814,3 +1814,126 @@ Enter と Space は止まっているものを押し、日のグリッドでは�
   `date_picker_layer` が `dialog_layer` を呼ぶ形が見本です。
 . mac と Windows では動かしていません。日付は、その機械のタイムゾーンの日付で出します
   (`chrono::Local`)。
+
+== 段 5 の状態 その 4(2026-10-21。Sonnet): TextField の残りと ListView
+
+置き場は、TextField が `officework/src/flet/field.rs`、スクロール全般が
+`officework/src/flet/scroll.rs` です。`pink100` のような Material の色の名前は
+`officework/src/flet/palette.rs` が引きます。この表は `tools/gen_flet_palette.py` が
+Flutter の `material/colors.dart` から作ります。
+
+比べ方は前の段と同じです。同じ Python のプログラムを、本物の Flet 1.0.4 の画面側と
+officework の窓でそれぞれ動かし、入れ子の表示(Xephyr)で撮って重ね、明るい配色と暗い配色を
+見ました。Python に届くイベントも、同じ操作をして記録を並べました。
+
+=== TextField
+
+文字は専用の要素(`FieldText`)が組んで描きます。折り返し、入力欄の中のスクロール、選択の
+範囲、カーソル、IME の変換中の下線をここで描きます。編集の中身(カーソル、選択、元に戻す、
+IME の文字)は今までどおりエンジンの `Editor` です。
+
+* 複数行。`multiline`、`min_lines`、`max_lines` で高さが決まります。高さは「行数 x 行の高さ
+  (字の大きさの 1.5 倍)+上下 12」で、本物と同じ高さになることを確かめました。`max_lines` を
+  超えると入力欄の中でスクロールし、カーソルが見える位置まで動きます。ホイールは 1 回 53 画素
+  動かします。
+* Enter。複数行の欄では改行を入れます。1 行の欄では `submit`(値つき)を送り、その後で欄は
+  キーボードを離して `blur` を送ります。`shift_enter` のときは、Enter だけで `submit`(値なし)、
+  Shift+Enter で改行です。どれも本物と同じ並びで Python に届きました。
+* 選択。マウスのドラッグ、ダブルクリック(単語)、トリプルクリック(行)、Shift を押しながらの
+  クリックと矢印、Ctrl+矢印(単語)、Home と End(折り返した行の端)、Ctrl+Home と Ctrl+End、
+  PageUp と PageDown、Ctrl+A、Ctrl+C、Ctrl+X、Ctrl+V(システムのクリップボード)、元に戻す
+  と やり直し、Ctrl+Backspace と Ctrl+Delete です。選択の色は primary の 40% で、本物と
+  画素の値が 1 段階以内で一致しました。改行を含めて選ぶと、行の右端まで色が付きます。
+  選択があるときはカーソルを出しません。
+* `on_selection_change`。値は `selected_text` と `selection`(`base_offset`、`extent_offset`、
+  `affinity`、`directional`)で、位置は UTF-16 の数え方です。選択が変わるたびに、値の `change`
+  より先に届きます。ページを組んだときに値のある欄は、最初の選択も届きます。クリックのときは
+  選択、`blur`(前の欄)、`focus`、`click` の順です。`click` はボタンを離したとき、動かして
+  いなければ 1 回だけ出ます。Python が `selection` を書くと、欄の選択が変わります。
+* `focus()`(INVOKE_METHOD)と `autofocus`。Tab、`focus()`、`autofocus` で欄がキーボードを
+  受けると、文字が全部選ばれます(本物と同じです)。`can_request_focus` が偽の欄は止まりません。
+  欄の外を押すと `tap_outside` を送ります。
+* 入力の制限。`input_filter` は、新しい全文が正規表現に合うときだけ変更を受けます(本物の
+  Dart のクライアントと同じで、`allow` は見ません)。`max_length` は入力を切り、数える表示を
+  出します。`capitalization`(`words`、`sentences`、`characters`)も同じです。`read_only` の欄は
+  選択とコピーだけができます。`password` の欄は `obscuring_character` で隠し、
+  `can_reveal_password` の目のボタンで見せます。
+* 飾り(InputDecorator)。枠線は `outline`(既定)、`underline`、`none` で、状態ごとの色
+  (通常、ポインターが乗ったとき、フォーカス、エラー、無効)を Material 3 の色にしています。
+  `border` の辞書(状態ごと)、`border_radius`、`border_color`、`focused_border_color`、
+  `border_width` も読みます。ラベルが上の枠線に載るとき、枠線の切れ目は本当に切って描くので、
+  カードなど色のある背景の上でも、背景の色が見えます。`filled`(`bgcolor` などで自動的に真)、
+  `fill_color`、`focused_bgcolor`、`hover_color`、`dense`、`content_padding`、`collapsed`、
+  `text_align`、`text_size`、`text_style`(`size`、`weight`)、`color`、`focused_color`、
+  `cursor_color`、`cursor_width`、`cursor_height`、`selection_color`。`prefix` と `suffix`
+  (文字か部品)は、ラベルが上に出たときだけ見えます。`prefix_icon`、`suffix_icon`、`icon`
+  (欄の外の左)、`helper`、`error`、`counter`(`{value_length}` などの置き換え。`max_length` が
+  あれば「3/10」)も本物と同じ位置です。`keyboard_type` はデスクトップでは何もしません。
+* 本物と並べて、位置と大きさは 1 画素以内、色は 1 から 3 段階以内で一致しました(ラベルの
+  動き、字の描き方は下の違いのとおり)。
+
+==== TextField の残っていること
+
+. *字間*。本物の入力欄の字は 0.5 の字間があり、gpui にはこれを足す手段がありません。そのため
+  同じ文字列がこちらでは少し狭くなり、折り返す位置と、クリックしたときのカーソルの位置が
+  1 字ぶんずれることがあります。長い文章の複数行では、行の切れ目が違って見えます。
+. *英数字の太字*。「書体と太字」にある理由で、`text_style` の `weight` は日本語にしか効きません。
+. *カーソルの点滅*。こちらは点滅せず、いつも出します。
+. *動き*。ラベルが枠線に上がる動き、ヒントの消える動きは一瞬で替わります。
+. *読まない属性*。`label_style`、`hint_style`、`helper_style`、`counter_style`、`error_style`、
+  `prefix_style`、`suffix_style`、`helper_max_lines`、`error_max_lines`、`hint_max_lines`、
+  `align_label_with_hint`、`size_constraints`、`prefix_icon_size_constraints`、
+  `suffix_icon_size_constraints`、`text_vertical_align`、`fit_parent_size`、`focus_color`、
+  `cursor_radius`、`cursor_error_color`、`strut_style`、`scroll_padding`、`mouse_cursor`、
+  `autocorrect`、`enable_suggestions`、`smart_*`、`autofill_hints`、`on_paste_files`。
+  ラベルが部品のときの、枠線の切れ目の幅も出していません。
+. *ドラッグ*。枠の外へ出しても、自動ではスクロールしません。ダブルクリックしてからのドラッグは、
+  単語ごとには伸びません。右寄せと中央寄せの欄では、クリックの位置の補正をしていません。
+. *Python に届く値の時刻*。本物は選択の知らせのあとで少し遅れて値が届くので、
+  `on_selection_change` の中で `e.control.value` を読むと、本物は古い値、こちらは新しい値です。
+. *IME*。fcitx5 と mozc で、変換中の Enter は確定だけで、改行も `submit` も出ないことを確かめ
+  ました(複数行の欄では、次の Enter で改行です)。変換中の文字の下線は、XIM がこちらへ変換中の
+  文字列を渡さないので、見えていません。本物の画面側は、この環境で IME が動かず、並べて
+  比べていません。
+. Tab は TextField、Checkbox、Switch、Radio、Dropdown、ListTile の間だけを移ります。本物は
+  Button にも止まります。
+. mac と Windows では動かしていません。
+
+=== スクロール(ListView、Column、Row、View)
+
+ListView だけでなく、`scroll` を持つ Column と Row と View も、同じ仕組みで動きます。
+
+* ホイール。1 回 53 画素です(Linux の Flutter の値を実際に動かして確かめた)。入れ子では、
+  その向きに動ける一番内側の箱が受けます。横の箱は、Shift を押したときだけ縦のホイールで
+  動きます。
+* スクロールバー。`scroll` を指定したときだけ出ます(`ScrollMode` の `auto`、`adaptive`、
+  `always`、`hidden`、または `Scrollbar`)。指定が無い ListView には出ません(本物もそうです)。
+  厚さ 8、端から 2、角の半径 8、最小の長さ 48 で、色は on-surface の 10%(暗い配色は 30%)です。
+  動かすと見え、600 ms 後に 300 ms で消えます。`always` と `adaptive`、`thumb_visibility` の
+  ときは出たままです。つまみはドラッグで動かせ、ドラッグ中は 60%(暗い配色は 75%)になります。
+  `thickness`、`radius`、`track_visibility`、`interactive` も読みます。つまみの位置と色は、
+  本物と同じ画素になることを確かめました。つまみの上にポインターを置いても、本物は色が
+  変わらないので、こちらも変えません。
+* `on_scroll`。`user`(向き)、`start`、`update`(`scroll_delta`)、`end` が、本物と同じ項目で
+  同じ順に届きます。ホイールは 1 回ごとにこの 4 つです。`scroll_interval`(既定 10 ms)で、
+  種類ごとに間引きます。`scroll_to` の移動は `start`、`update`、`end` だけです。
+* `scroll_to`。`offset`(負の値は終わりから数えます)、`delta`、`scroll_key`(`ScrollKey` を
+  持つ子)に対応します。`duration` と `curve` は使わず、すぐ動きます。
+* `auto_scroll`。縦と横の両方で、終わりに付いて行きます。利用者が戻すと付いて行くのをやめ、
+  終わりから 40 画素以内に戻すと、また付いて行きます。
+* `item_extent`(`spacing` が 0 のとき)。
+
+==== スクロールの残っていること
+
+. `prototype_item` と `first_item_prototype`。項目の本来の大きさで並べます。
+. `reverse` の一覧。向きが逆の一覧では、位置とイベントの値が本物と逆になります。
+. `scroll_to` の動き(`duration`、`curve`)と、`auto_scroll_animation`。どちらもすぐ動きます。
+. `max_scroll_extent`。本物の ListView は、まだ組んでいない項目の高さを見積もるので、値が
+  540 の前後で揺れます。こちらは組んだ大きさどおりの値です。
+. `scroll_to` の `scroll_key`。本物は、まだ組まれていない項目には何も起きません(
+  `build_controls_on_demand` が偽なら動きます)。こちらはどの項目でも動きます。
+. スクロールバーの、つまみの無い部分を押して 1 ページ動かす操作と、`orientation`(左や上へ置く指定)。
+. `overscroll` のイベント。
+. Page の `on_scroll` と、ポインターがつまみの上にある間の見た目は、確かめていません。
+. 前の段で書いた、Container の中の Column が高さいっぱいに伸びる違い(本物は中身の高さ)は、
+  この段で直していません。

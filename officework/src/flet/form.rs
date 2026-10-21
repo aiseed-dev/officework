@@ -564,7 +564,7 @@ impl FletView {
             for prop in ["controls", "content"] {
                 for child in this.tree.children(id, prop) {
                     let Some(c) = this.tree.get(child) else { continue };
-                    let takes = matches!(c.ctype.as_str(), "TextField" | "Checkbox" | "Switch" | "Radio" | "Dropdown") || (c.ctype == "ListTile" && c.has_event("click"));
+                    let takes = (matches!(c.ctype.as_str(), "TextField" | "Checkbox" | "Switch" | "Radio" | "Dropdown") || (c.ctype == "ListTile" && c.has_event("click"))) && c.get_bool("can_request_focus") != Some(false);
                     if takes && !this.is_disabled(c) {
                         out.push(child);
                     }

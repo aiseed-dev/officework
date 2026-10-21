@@ -1376,7 +1376,15 @@ impl Render for FletView {
             .line_height(gpui::relative(TEXT_LINE))
             // A press outside every field takes the keyboard away, as Flutter
             // does on the desktop (`_EditableTextTapOutsideAction`)
-            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _ev, window, cx| this.set_focus(None, window, cx)))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _ev, window, cx| {
+                    if let Some(f) = this.focused.filter(|f| this.fields.contains_key(f)) {
+                        this.event(f, "tap_outside", Value::Nil);
+                    }
+                    this.set_focus(None, window, cx)
+                }),
+            )
             // Tab and Shift+Tab move the keyboard between the controls that take it
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 // An open dialog takes every key

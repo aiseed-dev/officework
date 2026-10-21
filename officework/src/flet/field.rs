@@ -981,7 +981,7 @@ impl FletView {
     pub(super) fn field_press(&mut self, id: ControlId, ev: &gpui::MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(at) = self.field_index_at(id, ev.position) else { return };
         let was = self.focused;
-        let enabled = self.tree.get(id).is_some_and(|c| !self.is_disabled(c));
+        let enabled = self.tree.get(id).is_some_and(|c| !self.is_disabled(c) && c.get_bool("can_request_focus") != Some(false) && c.get_bool("ignore_pointers") != Some(true));
         if !enabled {
             return;
         }
@@ -1026,6 +1026,10 @@ impl FletView {
         // The selection of a field is reported before it gets the keyboard
         self.report_selection(id);
         if was != Some(id) {
+            // A press in another field is a press outside the one that had the keyboard
+            if let Some(old) = was.filter(|o| self.fields.contains_key(o)) {
+                self.event(old, "tap_outside", Value::Nil);
+            }
             self.set_focus(Some(id), window, cx);
         }
         // `click` is sent when the button is released without the pointer having moved
@@ -1054,12 +1058,15 @@ impl FletView {
         if !g.multi {
             return;
         }
-        let lh = f32::from(g.line_height);
         let max = (g.height() - f32::from(g.bounds.size.height)).max(0.0);
         if max <= 0.0 {
             return;
         }
-        let dy = f32::from(ev.delta.pixel_delta(px(lh * 3.0)).y);
+        // A notch of the wheel moves 53 pixels, as in a ListView (gpui reports it as 3 lines)
+        let dy = match ev.delta {
+            gpui::ScrollDelta::Lines(p) => p.y * 53.0 / 3.0,
+            gpui::ScrollDelta::Pixels(p) => f32::from(p.y),
+        };
         drop(g);
         let now = f.scroll.get();
         let next = (now - dy).clamp(0.0, max);
