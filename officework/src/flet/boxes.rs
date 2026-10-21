@@ -117,9 +117,16 @@ impl FletView {
     }
 
     /// What a box passes to its child: the child sees the room the box's own
-    /// parent bounds, unless the box has a size of its own on that axis
+    /// parent bounds, unless the box has a size of its own on that axis. A box
+    /// that expands along its parent's main axis has a size of its own there
+    /// (a tight constraint), so its child sees a bounded length on that axis.
     fn inner_parent(&self, c: &Control, parent: Parent) -> Parent {
-        Parent::Box(parent.bounds_width() || c.get_f64("width").is_some(), parent.bounds_height() || c.get_f64("height").is_some())
+        let expands = expand_of(c).is_some();
+        let along = parent.expand_axis();
+        Parent::Box(
+            parent.bounds_width() || c.get_f64("width").is_some() || (expands && along == Some(Parent::Row)),
+            parent.bounds_height() || c.get_f64("height").is_some() || (expands && along == Some(Parent::Column)),
+        )
     }
 
     /// Divider (`Divider`): `height` (16) is the room it takes, `thickness`

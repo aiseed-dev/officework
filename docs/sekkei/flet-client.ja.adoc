@@ -332,6 +332,57 @@ flexbox と Flutter の違いを部品ごとに追うより、業務の画面で
 
 これらを本物の Flet と並べて比べ、違う所を直してから部品を増やします。
 
+=== 長さの上限がある軸とない軸(2026-10-21。Sonnet)
+
+Flutter の Column は、子に横の上限だけを渡し、縦の上限は渡しません。Row は逆です。
+View(ページ)も Column と同じなので、View に直接置いた子にも縦の上限はありません。
+窓の高さが子に伝わるのは、`expand` を持つ子だけです。
+
+長さの上限が無い軸では、`tight` でない Column も、`alignment` を持つ Container も、中身の
+長さになります。上限がある軸では、どちらも上限いっぱいに広がります。上限は、次の親が
+作ります。
+
+* Column・View の子は、縦に上限が無く、横に上限があります。
+* Row の子は、横に上限が無く、縦は Row の高さが決まっている(`height` か `expand`)ときだけ
+  上限があります。
+* Container と Card の子は、その箱の親が与える上限をそのまま受けます。箱に `width` か
+  `height` があれば、その軸には上限があります。箱が親の主軸に沿って `expand` を持つときも、
+  その軸の長さは決まるので、上限があります。
+
+本物の Flet 1.0.4 と並べて、次の並びで同じ大きさになることを確かめました(800 x 600 の窓、
+赤い枠線の Container の位置と大きさを測って比べました)。
+
+[cols="3,3"]
+|===
+|並び |大きさ
+
+|View か Column の中の `Container(Column)` |幅も高さも中身。中身が Row のときは幅が余地いっぱいで、高さは中身
+|同じ並びで `alignment` あり |幅は余地いっぱい、高さは中身
+|同じ並びで `height=200` |高さ 200、幅は中身
+|同じ並びで `expand=True` |高さが残り全部、幅は中身
+|`padding` と `margin` つき |中身に `padding` と罫線を足した大きさ。箱は `margin` の分だけ内側から始まる
+|`Column(expand=True)` の中の `Container(Column)` |高さは中身。`expand=True` なら残り全部、`height=200` なら 200
+|Row の中の `Container(Column)` |幅も高さも中身
+|同じ並びで `alignment` あり |幅は中身(Row の中は幅の上限が無い)、高さは中身
+|同じ並びで `expand=True` |幅が残り全部、高さは中身
+|同じ並びで `width=200` |幅 200、高さは中身
+|`Row(expand=True)` の中の `Container(Column)`(`width=200` や `alignment` つきも) |高さは Row の高さいっぱい。幅は、`expand` なら残り全部、`width` があればその幅、それ以外は中身
+|`Container(Column)` を入れた `Container`、`Container(Row(Container(Column), Text))`、`Container(Column(tight))`、`Container(Column(expand))` |どれも外の Container は中身の大きさ
+|View の中の `Column`、`ListView`(項目 3 つ) |中身の高さ。次の Text は、直前の項目のすぐ下に続く
+|===
+
+前は、View を「縦にも上限がある親」として扱っていたので、View の直下に置いた
+`Column` と `Container(Column)` と `ListView` が、窓の高さいっぱいに伸びていました。
+直しは 2 つです(`officework/src/flet.rs`、`officework/src/flet/boxes.rs`)。
+
+* `Parent::View` は縦の上限が無い親にしました。`expand` の向きは今までどおり縦です。
+* `expand` を持つ Container と Card は、親の主軸に沿った軸の上限を中身に渡します
+  (`inner_parent`)。前は、View が縦に上限のある親だったので、たまたま合っていました。
+
+この直しの後も、Sheet と Doc は、`width`・`height`・`expand` が無い軸で、親が長さを与えないときは
+(Column の中の高さ、Row の中の幅)幅 320、高さ 240 を下限にします。View の直下に置いた
+`Sheet` は、`expand` か `height` が無ければ、高さ 240 になります。
+
 == プロセスの寿命(Gemini Argon の指摘)
 
 `FLET_VIEW_PATH` の形では、Python が officework を子のプロセスとして起動し、pid
@@ -1408,7 +1459,7 @@ Linux の XWayland で、天気の venv の Flet 1.0.4 から、`FLET_VIEW_PATH`
   直す必要があります。
 . wheel の再ビルドと入れ直しはしていません。Python の側の変更だけなので、`PYTHONPATH` で
   ソースの木を読んで確かめました。
-. 利用者向けの手引きは、まだ書いていません。
+. 利用者向けの手引きは `docs/en/flet-manual.adoc` と `docs/ja/flet-manual.adoc` に書きました。
 
 == 段 5 の状態(2026-10-21。Sonnet): Divider・Container・Card・Checkbox・Switch・Radio
 
@@ -2080,5 +2131,3 @@ ListView だけでなく、`scroll` を持つ Column と Row と View も、同�
 . スクロールバーの、つまみの無い部分を押して 1 ページ動かす操作と、`orientation`(左や上へ置く指定)。
 . `overscroll` のイベント。
 . Page の `on_scroll` と、ポインターがつまみの上にある間の見た目は、確かめていません。
-. 前の段で書いた、Container の中の Column が高さいっぱいに伸びる違い(本物は中身の高さ)は、
-  この段で直していません。

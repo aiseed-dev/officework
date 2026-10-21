@@ -342,8 +342,10 @@ const DARK: Scheme = Scheme {
 
 /// What a control sits in. Flutter gives a child bounded or unbounded room
 /// per axis: a Column bounds the width and leaves the height unbounded, a
-/// Row the other way round, a View (the page) bounds both and is a column
-/// for `expand`, a Button's content is bounded both ways with no `expand`.
+/// Row the other way round, a View (the page) is a Column that fills the
+/// window: it bounds the width and leaves the height unbounded, and is a
+/// column for `expand`. A Button's content is bounded both ways with no
+/// `expand`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Parent {
     Bounded,
@@ -365,7 +367,7 @@ impl Parent {
     }
     fn bounds_height(self) -> bool {
         match self {
-            Parent::Column => false,
+            Parent::Column | Parent::View => false,
             Parent::Box(_, h) => h,
             _ => true,
         }
