@@ -887,12 +887,67 @@ pub(super) struct TblBuild {
     overlap_never: bool,
     /// 見出しの行(`w:trPr/w:tblHeader`)が最初の行に付いていたか
     header_row: bool,
+    /// `w:tblW` as stated (17.4.63)
+    width_stated: Option<kumihan::StatedWidth>,
+    /// `w:tblCaption` (17.4.40) and `w:tblDescription` (17.4.46)
+    alt_title: Option<String>,
+    alt_descr: Option<String>,
+    /// `w:bidiVisual` (17.4.1)
+    bidi_visual: bool,
+    /// The properties of the cell being read that the model keeps beside the
+    /// reader's own variables. They live in the table being built, so a
+    /// nested table does not disturb the cell of the table around it
+    cell_x: CellX,
+    /// The same for the row being read
+    row_x: RowX,
     /// **入れ子の表を読む間、外側のセルと行の読みかけ**(2026-09-09)。
     /// セルの結合(gridSpan)や行の高さは読み手の変数1組で持っているので、
     /// 中の表を読むとその変数が上書きされ、外側の結合が消えていた。
     /// 岐阜労働局の認定申請書は 7 列の結合が 1 列になり、段落が 5 字ずつ
     /// 折れて 54 頁になっていた(Word は 11 頁。Opus Mac が切り分けた)
     saved: Option<SavedCell>,
+}
+
+/// Cell properties read by [`table_extras`]
+#[derive(Default)]
+pub(super) struct CellX {
+    text_dir: Option<kumihan::TextDir>,
+    hide_mark: bool,
+    no_wrap: bool,
+}
+
+/// Row properties read by [`table_extras`]
+#[derive(Default)]
+pub(super) struct RowX {
+    w_before: Option<kumihan::StatedWidth>,
+    w_after: Option<kumihan::StatedWidth>,
+}
+
+/// **Table properties that come in the same way from a start tag and from an
+/// empty tag**, kept out of the two copies of the long `match` of the reader:
+/// `w:tblCaption` 17.4.40, `w:tblDescription` 17.4.46, `w:bidiVisual` 17.4.1,
+/// `w:tblW` 17.4.63 as stated, `w:wBefore` 17.4.86, `w:wAfter` 17.4.85,
+/// `w:hideMark` 17.4.21, `w:noWrap` 17.4.29 and `w:textDirection` 17.4.72 of a cell
+fn table_extras(e: &BytesStart, name: &[u8], b: &mut TblBuild, in_tblpr: bool, in_tcpr: bool) {
+    match name {
+        b"tblCaption" if in_tblpr => b.alt_title = attr(e, "val"),
+        b"tblDescription" if in_tblpr => b.alt_descr = attr(e, "val"),
+        b"bidiVisual" if in_tblpr => b.bidi_visual = on(e),
+        b"tblW" if in_tblpr => {
+            b.width_stated = Some(kumihan::StatedWidth::from_docx(
+                attr(e, "type").as_deref(), attr(e, "w").as_deref()));
+        }
+        b"wBefore" => b.row_x.w_before = Some(kumihan::StatedWidth::from_docx(
+            attr(e, "type").as_deref(), attr(e, "w").as_deref())),
+        b"wAfter" => b.row_x.w_after = Some(kumihan::StatedWidth::from_docx(
+            attr(e, "type").as_deref(), attr(e, "w").as_deref())),
+        b"hideMark" if in_tcpr => b.cell_x.hide_mark = on(e),
+        b"noWrap" if in_tcpr => b.cell_x.no_wrap = on(e),
+        b"textDirection" if in_tcpr => {
+            b.cell_x.text_dir = attr(e, "val").and_then(|v| kumihan::TextDir::from_docx(&v));
+        }
+        _ => {}
+    }
 }
 
 /// 入れ子の表に入る前の、外側のセルと行の読みかけ
@@ -3023,6 +3078,9 @@ pub(super) fn parse_document_rels_num(
             }
             Ok(Event::Start(e)) => {
                 let n = local(e.name().as_ref()).to_vec();
+                if let Some(b) = stack.last_mut() {
+                    table_extras(&e, &n, b, in_tblpr, in_tcpr);
+                }
                 match n.as_slice() {
                     // hdr / ftr はヘッダー・フッターの部品を読むときの root
                     b"document" | b"hdr" | b"ftr" => {
@@ -3112,11 +3170,13 @@ pub(super) fn parse_document_rels_num(
                     },
                     b"tr" => if let Some(b) = stack.last_mut() {
                         b.row.clear();
+                        b.row_x = RowX::default();
                         row_grid_before = 0;
                         row_grid_after = 0;
                     },
                     b"tc" => if let Some(b) = stack.last_mut() {
                         b.cell.clear();
+                        b.cell_x = CellX::default();
                         cell_span = 0;
                         cell_vmerge = VMerge::None;
                     },
@@ -3507,7 +3567,7 @@ pub(super) fn parse_document_rels_num(
                     }
                     // **セルの縦書き**(`w:textDirection` が tbRl / tbRlV)
                     b"textDirection" if in_tcpr => {
-                        cell_tate = attr(&e, "val").is_some_and(|v| v.starts_with("tbRl") || v.starts_with("btLr"));
+                        cell_tate = attr(&e, "val").and_then(|v| kumihan::TextDir::from_docx(&v)).is_some_and(|d| d.is_tate());
                     }
                     // **セルの斜線**(`w:tl2br` は左上から右下、`w:tr2bl` は
                     // 左下から右上)。記入しない欄に引きます
@@ -3854,6 +3914,9 @@ pub(super) fn parse_document_rels_num(
             }
             Ok(Event::Empty(e)) => {
                 let n = local(e.name().as_ref()).to_vec();
+                if let Some(b) = stack.last_mut() {
+                    table_extras(&e, &n, b, in_tblpr, in_tcpr);
+                }
                 match n.as_slice() {
                     // 記入欄の設定は空要素で来る(<w:alias w:val="…"/> 等)
                     _ if in_sdtpr && sdt_pr_elem(&n, &e, &mut sdt_now) => {}
@@ -4373,7 +4436,7 @@ pub(super) fn parse_document_rels_num(
                     }
                     // **セルの縦書き**(`w:textDirection` が tbRl / tbRlV)
                     b"textDirection" if in_tcpr => {
-                        cell_tate = attr(&e, "val").is_some_and(|v| v.starts_with("tbRl") || v.starts_with("btLr"));
+                        cell_tate = attr(&e, "val").and_then(|v| kumihan::TextDir::from_docx(&v)).is_some_and(|d| d.is_tate());
                     }
                     // **セルの斜線**(`w:tl2br` は左上から右下、`w:tr2bl` は
                     // 左下から右上)。記入しない欄に引きます
@@ -4752,6 +4815,10 @@ pub(super) fn parse_document_rels_num(
                             shade: cell_shade.take().flatten(),
                             mar_mm: cell_mar.take(),
                             fit_text: cell_fit,
+                            text_dir: std::mem::take(&mut b.cell_x.text_dir),
+                            hide_mark: std::mem::take(&mut b.cell_x.hide_mark),
+                            no_wrap: std::mem::take(&mut b.cell_x.no_wrap),
+                            row_pad: None,
                         });
                         cell_span = 0;
                         cell_vmerge = VMerge::None;
@@ -4775,19 +4842,25 @@ pub(super) fn parse_document_rels_num(
                         row_header = false;
                         let mut row = std::mem::take(&mut b.row);
                         // 頭と尻の空の格子は、罫線の無い空のセルで埋める
-                        let kara = |n: u8| Cellbox {
+                        // The cell is marked ([`kumihan::RowPad`]) so that saving
+                        // writes `w:gridBefore` / `w:gridAfter` and the preferred
+                        // widths `w:wBefore` / `w:wAfter` (17.4.15, 17.4.14, 17.4.86,
+                        // 17.4.85) instead of a cell
+                        let row_x = std::mem::take(&mut b.row_x);
+                        let kara = |n: u8, after: bool, w: Option<kumihan::StatedWidth>| Cellbox {
                             col_span: n,
                             borders: kumihan::CellBorders {
                                 top: Some(false), left: Some(false), bottom: Some(false), right: Some(false),
                                 ..Default::default()
                             },
+                            row_pad: Some(kumihan::RowPad { after, w }),
                             ..Default::default()
                         };
                         if row_grid_before > 0 {
-                            row.insert(0, kara(row_grid_before));
+                            row.insert(0, kara(row_grid_before, false, row_x.w_before));
                         }
                         if row_grid_after > 0 {
-                            row.push(kara(row_grid_after));
+                            row.push(kara(row_grid_after, true, row_x.w_after));
                         }
                         row_grid_before = 0;
                         row_grid_after = 0;
@@ -4838,6 +4911,10 @@ pub(super) fn parse_document_rels_num(
                                 align: b.align,
                                 fixed_layout: b.fixed_layout,
                                 width_pct: b.width_pct,
+                                width_stated: b.width_stated,
+                                alt_title: b.alt_title,
+                                alt_descr: b.alt_descr,
+                                bidi_visual: b.bidi_visual,
                                 // **`w:tblInd` はここでは原文のまま**(mm に
                                 // 直すだけ)です。セルの余白を引く補正は
                                 // 設定を読める [`tblind_wo_naosu`] でします

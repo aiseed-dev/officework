@@ -1743,6 +1743,72 @@ mod table_layout_tests {
         assert!((y("防火戸") - y("品名") - 8.0).abs() < 0.01, "罫線の無い表に太さを足した");
     }
 
+    /// **A cell with `w:hideMark` leaves its end-of-cell mark out of the row
+    /// height** (ECMA-376 17.4.21): an empty row takes no height, a row with
+    /// text takes the height of the text
+    #[test]
+    fn hide_mark_takes_the_empty_paragraph_out_of_the_row_height() {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 };
+        let cell = |s: &str, hide: bool| Cellbox {
+            paragraphs: vec![Paragraph {
+                runs: vec![Run { text: s.into(), size_pt: Some(10.5), font: None, fmt: Default::default() }],
+                ..Default::default()
+            }],
+            hide_mark: hide,
+            ..Default::default()
+        };
+        let gap = |hide: bool, first: &str| {
+            let mut d = Document::plain("前");
+            d.blocks.push(Block::Table(Table {
+                col_mm: vec![50.0],
+                rows: vec![vec![cell(first, hide)], vec![cell("次の行", false)]],
+                ..Default::default()
+            }));
+            let s = layout(&d, &m, &frame);
+            let y = |t: &str| s.lines.iter().find(|l| l.text().contains(t)).map(|l| l.y_mm);
+            (y("前").unwrap(), y("次の行").unwrap())
+        };
+        let (_, plain) = gap(false, "");
+        let (_, hidden) = gap(true, "");
+        assert!(plain - hidden > 3.0, "the empty row did not collapse: {plain} against {hidden}");
+        // A cell with text keeps its height whatever hideMark says
+        let (_, with_text) = gap(true, "字");
+        let (_, with_text_plain) = gap(false, "字");
+        assert!((with_text - with_text_plain).abs() < 0.01, "{with_text} against {with_text_plain}");
+    }
+
+    /// A stated cell direction stacks the characters like the flag of the
+    /// paragraphs does (the layout reads the cell too)
+    #[test]
+    fn a_cell_text_direction_makes_the_text_vertical() {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 };
+        let height = |dir: Option<TextDir>| {
+            let mut d = Document::plain("前");
+            d.blocks.push(Block::Table(Table {
+                col_mm: vec![30.0],
+                rows: vec![vec![Cellbox {
+                    paragraphs: vec![Paragraph {
+                        runs: vec![Run { text: "受付欄".into(), size_pt: Some(10.5), font: None, fmt: Default::default() }],
+                        ..Default::default()
+                    }],
+                    text_dir: dir,
+                    ..Default::default()
+                }]],
+                ..Default::default()
+            }));
+            let s = layout(&d, &m, &frame);
+            let ys: Vec<f32> = s.lines.iter().filter(|l| !l.from_body).map(|l| l.y_mm).collect();
+            ys.len()
+        };
+        assert_eq!(height(Some(TextDir::LrTb)), 1);
+        assert_eq!(height(None), 1);
+        assert_eq!(height(Some(TextDir::TbRl)), 3, "three characters in a column");
+    }
+
     #[test]
     fn table_contents_reach_the_page() {
         let s = sheet();

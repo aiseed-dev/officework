@@ -3019,6 +3019,16 @@ fn utsusu(tmp: Sheet, dx: f32, dy: f32, sheet: &mut Sheet) {
     sheet.keep_rows.extend(tmp.keep_rows);
 }
 
+/// Whether a paragraph has anything that prints: a character, a picture or a
+/// drawing. An empty paragraph shows only its paragraph mark
+fn paragraph_prints(p: &Paragraph) -> bool {
+    p.runs.iter().any(|r| !r.text.is_empty())
+        || !p.images.is_empty()
+        || !p.images_new.is_empty()
+        || !p.anchors.is_empty()
+        || p.nested.is_some()
+}
+
 /// The width a cell's content takes when no line is broken (mm), with the
 /// cell's margins: the "maximum content width" of ECMA-376 Part 1, 17.18.87.
 /// Each paragraph is broken on a very wide measure and its longest line taken.
@@ -3033,7 +3043,7 @@ fn cell_content_mm(cell: &Cellbox, table: &Table, m: &Metrics, doc: &Document, b
     };
     let mut widest = 0.0f32;
     for para in &cell.paragraphs {
-        if para.nested.is_some() || para.tate {
+        if para.nested.is_some() || para.tate || cell.text_dir.is_some_and(|d| d.is_tate()) {
             continue;
         }
         let pbase = doc.style_pt(para.style_id.as_deref()).unwrap_or(base);
@@ -3348,8 +3358,17 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                     let pbase = doc.style_pt(para.style_id.as_deref()).unwrap_or(base);
                     let pfont =
                         doc.style_font(para.style_id.as_deref()).or_else(|| doc.font.clone());
+                    // **The end-of-cell mark is left out of the row height**
+                    // (`w:hideMark`, ECMA-376 17.4.21): only the printing
+                    // characters of the cell decide it, so a paragraph with
+                    // nothing in it takes no height, and neither does the
+                    // space round it
+                    let hide_mark = cell.hide_mark && !paragraph_prints(para);
                     // **縦書きのセル**は 1 字ずつ字の幅で積む(行送りではなく)
-                    let plh = if para.tate {
+                    let tate = para.tate || cell.text_dir.is_some_and(|d| d.is_tate());
+                    let plh = if hide_mark {
+                        0.0
+                    } else if tate {
                         pbase * PT_TO_MM
                     } else {
                         lh_of(para, frame, pbase, pfont.as_deref(), pitch)
@@ -3384,6 +3403,7 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                     let mae = space_between_mm(std::mem::take(&mut zen_ato), space_before_mm(para, pbase), !doc.no_html_auto_space);
                     let ato = space_after_mm(para, pbase);
                     zen_ato = ato;
+                    let (mae, ato) = if hide_mark { (0.0, 0.0) } else { (mae, ato) };
                     // **段落のインデント**(`w:ind`)。セルの中でも本文と同じに
                     // 扱います(2026-09-03)。左のインデントは全部の行に、
                     // 1行目の字下げは1行目だけに効きます。
@@ -3395,7 +3415,7 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                     let sagari = first_line_mm(para, pbase);
                     let migi = (para.right_twips as f32) * 25.4 / 1440.0;
                     // 縦書きのセルは 1 字ずつ折る(行長を 1 字にする)
-                    let inner = if para.tate { (pbase * PT_TO_MM).max(2.0) } else { (inner - hidari - migi).max(2.0) };
+                    let inner = if tate { (pbase * PT_TO_MM).max(2.0) } else { (inner - hidari - migi).max(2.0) };
                     let mk_len = marker_cells(para, m, mk.as_deref(), pbase);
                     let saisho = ls.len();
                     let mut kore = break_para(para, m, inner, mk.as_deref(), hyphenate, notes, pbase, tsume, moji,

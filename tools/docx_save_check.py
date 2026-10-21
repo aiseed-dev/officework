@@ -136,7 +136,11 @@ FEATURES = ["w:drawing", "mc:AlternateContent", "wps:wsp", "wpg:wgp", "w:pict", 
             "w:docGrid", "w:titlePg", "w:object", "w:control", "w:framePr",
             # paragraph and table properties the model holds (2026-10-21)
             "w:keepNext", "w:widowControl", "w:snapToGrid", "w:pBdr", "w:tblpPr", "w:tblOverlap",
-            "w:autoSpaceDE", "w:autoSpaceDN", "w:pageBreakBefore"]
+            "w:autoSpaceDE", "w:autoSpaceDN", "w:pageBreakBefore",
+            # table and paragraph properties of step 2 (2026-10-21)
+            "w:tblW", "w:gridBefore", "w:gridAfter", "w:wBefore", "w:wAfter", "w:cantSplit", "w:hideMark",
+            "w:bidiVisual", "w:kinsoku", "w:wordWrap", "w:overflowPunct", "w:topLinePunct", "w:bidi", "w:rtl",
+            "w:ilvl"]
 KINDS = ("word/document.xml", "header", "footer", "footnotes", "endnotes", "comments")
 
 
@@ -179,6 +183,10 @@ LOSS_TAGS = {
     "fitText": ["w:fitText", "w:eastAsianLayout"], "tracked change": ["w:ins", "w:del", "w:rPrChange"],
     # paragraph properties the model holds (2026-10-21)
     "widowControl": ["w:widowControl"], "snapToGrid": ["w:snapToGrid"], "autoSpace": ["w:autoSpaceDE", "w:autoSpaceDN"],
+    # step 2 (2026-10-21)
+    "tblW": ["w:tblW"], "tblCaption/Description": ["w:tblCaption", "w:tblDescription"],
+    "wBefore/wAfter": ["w:wBefore", "w:wAfter"], "gridBefore": ["w:gridBefore"], "bidiVisual": ["w:bidiVisual"],
+    "topLinePunct": ["w:topLinePunct"], "ilvl": ["w:ilvl"],
 }
 
 
@@ -373,6 +381,80 @@ def prop_losses(out, report, top=40):
     return dict(sorted(lost.items(), key=lambda kv: kv[1][1] - kv[1][0])[:top])
 
 
+# Elements compared by tag and attributes, not by number alone (2026-10-21): an element counts as lost
+# when the saved file has fewer of that exact tag with exactly those attributes (a boolean
+# `w:val` is normalised: none, 1, true and on are on; 0, false and off are off)
+VALUE_TAGS = {
+    "tblPr": ["tblW", "tblCaption", "tblDescription", "bidiVisual"],
+    "trPr": ["gridBefore", "gridAfter", "wBefore", "wAfter", "cantSplit"],
+    "tcPr": ["textDirection", "hideMark", "noWrap", "tcFitText"],
+    "pPr": ["keepNext", "keepLines", "widowControl", "snapToGrid", "autoSpaceDE", "autoSpaceDN", "kinsoku",
+            "wordWrap", "overflowPunct", "topLinePunct", "bidi", "spacing", "ind", "jc", "pageBreakBefore",
+            "contextualSpacing"],
+    "numPr": ["ilvl", "numId"],
+    "pBdr": ["top", "left", "bottom", "right", "between", "bar"],
+    "tcBorders": ["top", "left", "bottom", "right", "start", "end", "tl2br", "tr2bl"],
+    "rPr": ["rtl", "fitText", "eastAsianLayout"],
+}
+BOOL_TAGS = {"hideMark", "cantSplit", "noWrap", "tcFitText", "bidiVisual", "keepNext", "keepLines", "widowControl",
+             "snapToGrid", "autoSpaceDE", "autoSpaceDN", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct",
+             "bidi", "pageBreakBefore", "contextualSpacing", "rtl"}
+
+
+def value_counts(path):
+    c = collections.Counter()
+    z = read_zip(path)
+    for n, v in z.items():
+        if n.startswith("word/") and n.endswith(".xml") and any(k in n for k in KINDS):
+            try:
+                root = ET.fromstring(v)
+            except ET.ParseError:
+                continue
+            for par in root.iter():
+                if not par.tag.startswith(W):
+                    continue
+                p = par.tag[len(W):]
+                if p not in VALUE_TAGS:
+                    continue
+                for ch in par:
+                    t = ch.tag.split("}")[-1]
+                    if t not in VALUE_TAGS[p]:
+                        continue
+                    at = {}
+                    for k, val in ch.attrib.items():
+                        k = k.split("}")[-1]
+                        if k in ("rsidR", "rsidRPr", "rsidP", "rsidRDefault", "rsidTr", "rsidDel", "id") and t != "fitText" and t != "eastAsianLayout":
+                            continue
+                        at[k] = val
+                    if t in BOOL_TAGS:
+                        val = at.pop("val", "1")
+                        at["val"] = "0" if val in ("0", "false", "off") else "1"
+                    if "color" in at:
+                        at["color"] = at["color"].upper()
+                    c[(p, t, tuple(sorted(at.items())))] += 1
+    return c
+
+
+def value_losses(out, report):
+    """{tag: [elements in the originals, elements missing in the saved files, files with a loss]} — an element is
+    missing when the saved file has fewer elements with the same parent, tag and attributes"""
+    tot = collections.defaultdict(lambda: [0, 0, 0])
+    for x in report:
+        if "error" in x or x.get("refused"):
+            continue
+        d = os.path.join(out, x["dir"])
+        a, b = value_counts(os.path.join(d, "orig.docx")), value_counts(os.path.join(d, "saved.docx"))
+        miss = collections.Counter()
+        for k, n in a.items():
+            tot[k[0] + "/" + k[1]][0] += n
+            if b[k] < n:
+                miss[k[0] + "/" + k[1]] += n - b[k]
+        for t, n in miss.items():
+            tot[t][1] += n
+            tot[t][2] += 1
+    return {t: v for t, v in sorted(tot.items())}
+
+
 def integrity(path):
     """Problems that would make Word refuse the file: a part that is not XML, a relationship id used
     in a part but missing from its .rels, a relationship to a part that is not in the zip, a part
@@ -503,6 +585,8 @@ def main():
     for name, dirs in sorted(cat.items(), key=lambda kv: -len(kv[1])):
         print(f"lost: {name:22} in {len(dirs)} files")
     pen = pen_losses(out, report)
+    for t, (n, miss, files) in value_losses(out, report).items():
+        print(f"value {t:28} {n:7} in the originals, {miss:6} not found as such in the saved files, in {files} files")
     print("files with at least one of the lost items above:", len(set().union(*cat.values())) if cat else 0)
     print(len(report), "files compared,", len(report_all), "files in all")
 

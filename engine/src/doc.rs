@@ -943,6 +943,117 @@ pub struct FloatPos {
     pub no_overlap: bool,
 }
 
+/// **How a width is stated** (`w:type` of CT_TblWidth, ECMA-376 17.4.87 and
+/// 17.18.90 ST_TblWidth): `auto`, twips (`dxa`), fiftieths of a percent
+/// (`pct`) or `nil`
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WidthKind {
+    Auto,
+    Dxa,
+    Pct,
+    Nil,
+}
+
+/// **A width as the file states it** (`w:tblW` 17.4.63, `w:wBefore` 17.4.86,
+/// `w:wAfter` 17.4.85): the unit and the number, unchanged. `w` is in the
+/// unit `kind` names (twips for `Dxa`, fiftieths of a percent for `Pct`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StatedWidth {
+    pub kind: WidthKind,
+    pub w: i32,
+}
+
+impl StatedWidth {
+    /// Read the attributes `w:type` and `w:w`. A missing `w:type` is `dxa`
+    /// (17.4.87: the default of ST_TblWidth)
+    pub fn from_docx(kind: Option<&str>, w: Option<&str>) -> StatedWidth {
+        let kind = match kind {
+            Some("auto") => WidthKind::Auto,
+            Some("pct") => WidthKind::Pct,
+            Some("nil") => WidthKind::Nil,
+            _ => WidthKind::Dxa,
+        };
+        // A percentage may be written with a percent sign ("50%", 17.18.90)
+        let w = w.and_then(|v| {
+            let v = v.trim();
+            match v.strip_suffix('%') {
+                Some(p) => p.parse::<f32>().ok().map(|x| (x * 50.0).round() as i32),
+                None => v.parse::<f32>().ok().map(|x| x.round() as i32),
+            }
+        });
+        StatedWidth { kind, w: w.unwrap_or(0) }
+    }
+
+    /// `w:type` as written
+    pub fn type_name(&self) -> &'static str {
+        match self.kind {
+            WidthKind::Auto => "auto",
+            WidthKind::Dxa => "dxa",
+            WidthKind::Pct => "pct",
+            WidthKind::Nil => "nil",
+        }
+    }
+}
+
+/// **The direction of the text in a table cell** (`w:textDirection`,
+/// ECMA-376 17.4.72; the values are ST_TextDirection, 17.18.93). The names
+/// are those of Transitional, which Word writes. Part 4 (14.11.7) says
+/// `tbRl` is `rl`, `btLr` is `lr`, `lrTb` is `tb`, `tbRlV` is `rlV`,
+/// `lrTbV` is `tbV` and `tbLrV` is `lrV` of Strict, and the reader takes both
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextDir {
+    LrTb,
+    TbRl,
+    BtLr,
+    LrTbV,
+    TbRlV,
+    TbLrV,
+}
+
+impl TextDir {
+    pub fn from_docx(v: &str) -> Option<TextDir> {
+        Some(match v {
+            "lrTb" | "tb" => TextDir::LrTb,
+            "tbRl" | "rl" => TextDir::TbRl,
+            "btLr" | "lr" => TextDir::BtLr,
+            "lrTbV" | "tbV" => TextDir::LrTbV,
+            "tbRlV" | "rlV" => TextDir::TbRlV,
+            "tbLrV" | "lrV" => TextDir::TbLrV,
+            _ => return None,
+        })
+    }
+
+    pub fn as_docx(self) -> &'static str {
+        match self {
+            TextDir::LrTb => "lrTb",
+            TextDir::TbRl => "tbRl",
+            TextDir::BtLr => "btLr",
+            TextDir::LrTbV => "lrTbV",
+            TextDir::TbRlV => "tbRlV",
+            TextDir::TbLrV => "tbLrV",
+        }
+    }
+
+    /// Whether the characters are stacked top to bottom the way the layout
+    /// does it for a vertical cell ([`Paragraph::tate`])
+    pub fn is_tate(self) -> bool {
+        matches!(self, TextDir::TbRl | TextDir::TbRlV | TextDir::BtLr)
+    }
+}
+
+/// **A row's empty grid columns that the file states with `w:gridBefore` or
+/// `w:gridAfter`** (ECMA-376 17.4.15 and 17.4.14), with the preferred width
+/// `w:wBefore` or `w:wAfter` (17.4.86 and 17.4.85). The layout needs a cell
+/// that takes the columns, so the reader puts an empty cell without borders
+/// there and marks it with this. Saving writes the marks back into `w:trPr`
+/// and leaves the cell out, unless something was typed into it
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowPad {
+    /// `true` for `w:gridAfter`, `false` for `w:gridBefore`
+    pub after: bool,
+    pub w: Option<StatedWidth>,
+}
+
 /// 縦のセル結合(docx の w:vMerge)。
 /// **日本の様式は結合で見出しを作る**ので、読めないと枠がずれて出る。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -998,6 +1109,24 @@ pub struct Cellbox {
     /// 帳票の項目名で使います。組むときは段落の揃えを
     /// [`Align::Distribute`] にします
     pub fit_text: bool,
+    /// **The direction of the text in the cell** as the file states it
+    /// (`w:tcPr/w:textDirection`, ECMA-376 17.4.72). `None` is "not stated".
+    /// A stated `lrTb` is kept as well: it stops a vertical direction that
+    /// the table style would give. The layout reads [`TextDir::is_tate`]
+    /// (the paragraphs carry [`Paragraph::tate`] from the reader too)
+    pub text_dir: Option<TextDir>,
+    /// **Leave the end-of-cell mark out of the row height** (`w:tcPr/w:hideMark`,
+    /// ECMA-376 17.4.21). Only the printing characters of this cell decide
+    /// the height of the row
+    pub hide_mark: bool,
+    /// **Do not wrap the content of the cell** (`w:tcPr/w:noWrap`, ECMA-376
+    /// 17.4.29). It matters only to the auto-fit algorithm of the table
+    /// (the cell is never narrower than its content), and the layout takes
+    /// its widths from the grid, so it is held and written back
+    pub no_wrap: bool,
+    /// Set for the empty cell that stands for the grid columns before or after
+    /// a row (`w:gridBefore`, `w:gridAfter`); see [`RowPad`]
+    pub row_pad: Option<RowPad>,
 }
 
 /// **表スタイルのどの条件を効かせるか**(docx の `w:tblLook`)。
@@ -1241,6 +1370,10 @@ impl Default for Cellbox {
             shade_itta: false,
             mar_mm: None,
             fit_text: false,
+            text_dir: None,
+            hide_mark: false,
+            no_wrap: false,
+            row_pad: None,
         }
     }
 }
@@ -1326,6 +1459,21 @@ pub struct Table {
     /// 位置**を指すので、読み手がセルの左余白を引いた後の値を入れます
     /// (LibreOffice の DomainMapperTableHandler と同じ扱い)
     pub indent_mm: f32,
+    /// **The preferred width as the file stated it** (`w:tblW`, ECMA-376
+    /// 17.4.63), unchanged. `width_pct` and `width_mm` are what the layout
+    /// makes of a `pct` and a `dxa` width and are what saving writes; this
+    /// is written only for what they cannot hold: `auto`, `nil` and a width
+    /// of 0
+    pub width_stated: Option<StatedWidth>,
+    /// **The caption and the description of the table** for readers that
+    /// speak the text out (`w:tblCaption` 17.4.40, `w:tblDescription`
+    /// 17.4.46). They are not printed. `title` is the caption of AsciiDoc
+    /// and the name of a sheet, which is something else
+    pub alt_title: Option<String>,
+    pub alt_descr: Option<String>,
+    /// **The table runs from right to left** (`w:tblPr/w:bidiVisual`,
+    /// ECMA-376 17.4.1): its first column is at the right edge
+    pub bidi_visual: bool,
     /// **浮かぶ表**(docx の `w:tblPr/w:tblpPr`。文字列の折り返しを設定した表)の
     /// 縦のずれ(mm。`w:tblpY`。負は上へ)。`None` は普通の表。
     ///

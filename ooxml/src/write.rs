@@ -478,12 +478,27 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
             w.write_event(Event::Empty(o)).unwrap();
         }
     }
-    // **幅の割合**(`w:tblW w:type="pct"`)。docx は 1/50 % で書きます
-    if let Some(pct) = t.width_pct {
+    // **A table that runs from right to left** (`w:bidiVisual`, ECMA-376
+    // 17.4.1), after `w:tblOverlap` and before `w:tblW` in CT_TblPrBase
+    if t.bidi_visual {
+        w.write_event(Event::Empty(BS::new("w:bidiVisual"))).unwrap();
+    }
+    // **The preferred width** (`w:tblW`, 17.4.63). The model holds a
+    // percentage (1/50 % in the file) and a width in twips as numbers the
+    // layout uses, so they are written from those; a width of another kind
+    // (`auto`, `nil`, or 0) is written as the file stated it. 82 of 216
+    // documents lost this on saving (2026-10-21)
+    let tbl_w: Option<(&str, i64)> = if let Some(pct) = t.width_pct {
+        Some(("pct", (pct * 50.0).round() as i64))
+    } else if let Some(mm) = t.width_mm {
+        Some(("dxa", (mm * 1440.0 / 25.4).round() as i64))
+    } else {
+        t.width_stated.map(|sw| (sw.type_name(), sw.w as i64))
+    };
+    if let Some((kind, v)) = tbl_w {
         let mut e = BS::new("w:tblW");
-        let v = ((pct * 50.0).round() as i64).to_string();
-        e.push_attribute(("w:w", v.as_str()));
-        e.push_attribute(("w:type", "pct"));
+        e.push_attribute(("w:w", v.to_string().as_str()));
+        e.push_attribute(("w:type", kind));
         w.write_event(Event::Empty(e)).unwrap();
     }
     if let Some(a) = t.align {
@@ -591,6 +606,15 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
         }
         w.write_event(Event::Empty(e)).unwrap();
     }
+    // The caption and the description for readers that speak (`w:tblCaption`
+    // 17.4.40, `w:tblDescription` 17.4.46), last in CT_TblPrBase
+    for (tag, v) in [("w:tblCaption", &t.alt_title), ("w:tblDescription", &t.alt_descr)] {
+        if let Some(v) = v {
+            let mut e = BS::new(tag);
+            e.push_attribute(("w:val", v.as_str()));
+            w.write_event(Event::Empty(e)).unwrap();
+        }
+    }
     w.write_event(Event::End(BytesEnd::new("w:tblPr"))).unwrap();
     // 列幅を返す(読んだものを捨てると、保存で表の形が変わる)。
     // tblGrid は ECMA-376 の必須部品 — 幅の指定が無い(等分)表でも
@@ -622,8 +646,45 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
         let h = t.row_mm.get(ri).copied().unwrap_or(0.0);
         // **見出しの行**(`w:tblHeader`)は最初の行だけです
         let midashi = t.header_row && ri == 0;
-        if h > 0.0 || midashi {
+        // The cells that stand for `w:gridBefore` / `w:gridAfter` are not
+        // written as cells (17.4.15, 17.4.14) unless something was typed in
+        // them. A pad that is not at its end of the row (a cell was added
+        // beside it) stays a cell
+        let kara = |c: &kumihan::Cellbox| c.paragraphs.iter().all(|p| {
+            p.runs.iter().all(|r| r.text.is_empty()) && p.images.is_empty() && p.images_new.is_empty()
+                && p.anchors.is_empty() && p.nested.is_none()
+        });
+        let pad_before = row.first().filter(|c| matches!(c.row_pad, Some(kumihan::RowPad { after: false, .. })) && kara(c))
+            .map(|c| (c.span(), c.row_pad.and_then(|p| p.w)));
+        let pad_after = (row.len() > usize::from(pad_before.is_some()))
+            .then(|| row.last()).flatten()
+            .filter(|c| matches!(c.row_pad, Some(kumihan::RowPad { after: true, .. })) && kara(c))
+            .map(|c| (c.span(), c.row_pad.and_then(|p| p.w)));
+        let keep_row = t.row_keep.get(ri).copied().unwrap_or(false);
+        if h > 0.0 || midashi || keep_row || pad_before.is_some() || pad_after.is_some() {
             w.write_event(Event::Start(BS::new("w:trPr"))).unwrap();
+            // The order of Word: gridBefore, gridAfter, wBefore, wAfter,
+            // cantSplit, trHeight, tblHeader (CT_TrPrBase is a choice, so any
+            // order is valid)
+            for (tag, pad) in [("w:gridBefore", pad_before), ("w:gridAfter", pad_after)] {
+                if let Some((n, _)) = pad {
+                    let mut e = BS::new(tag);
+                    e.push_attribute(("w:val", n.to_string().as_str()));
+                    w.write_event(Event::Empty(e)).unwrap();
+                }
+            }
+            for (tag, pad) in [("w:wBefore", pad_before), ("w:wAfter", pad_after)] {
+                if let Some((_, Some(sw))) = pad {
+                    let mut e = BS::new(tag);
+                    e.push_attribute(("w:w", sw.w.to_string().as_str()));
+                    e.push_attribute(("w:type", sw.type_name()));
+                    w.write_event(Event::Empty(e)).unwrap();
+                }
+            }
+            // A row that cannot split across pages (`w:cantSplit`, 17.4.6)
+            if keep_row {
+                w.write_event(Event::Empty(BS::new("w:cantSplit"))).unwrap();
+            }
             if h > 0.0 {
                 let mut e = BS::new("w:trHeight");
                 let tw = (h * 1440.0 / 25.4).round().max(1.0) as u32;
@@ -647,7 +708,11 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
         }
         // 格子の何列目かは、前のセルが呑んだ分も数えます
         let mut ci = 0usize;
-        for cell in row {
+        for (cx, cell) in row.iter().enumerate() {
+            if (cx == 0 && pad_before.is_some()) || (cx + 1 == row.len() && pad_after.is_some()) {
+                ci += cell.span();
+                continue;
+            }
             w.write_event(Event::Start(BS::new("w:tc"))).unwrap();
             // セル結合を返す(読んだものを捨てると様式の枠が壊れる)
             // セルの幅。**格子(w:tblGrid)だけでは足りません** —
@@ -681,6 +746,9 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
                 || kei
                 || cell.mar_mm.is_some()
                 || cell.fit_text
+                || cell.text_dir.is_some()
+                || cell.hide_mark
+                || cell.no_wrap
                 || cell.shade.is_some()
                 || cell.shade_itta
             {
@@ -774,6 +842,11 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
                     e.push_attribute(("w:fill", cell.shade.as_deref().unwrap_or("auto")));
                     w.write_event(Event::Empty(e)).unwrap();
                 }
+                // Do not wrap the content (`w:noWrap`, 17.4.29), after `w:shd`
+                // and before `w:tcMar`
+                if cell.no_wrap {
+                    w.write_event(Event::Empty(BS::new("w:noWrap"))).unwrap();
+                }
                 // **このセルだけの余白**(`w:tcMar`)
                 if let Some(m) = cell.mar_mm {
                     w.write_event(Event::Start(BS::new("w:tcMar"))).unwrap();
@@ -791,6 +864,13 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
                         w.write_event(Event::Empty(e)).unwrap();
                     }
                     w.write_event(Event::End(BytesEnd::new("w:tcMar"))).unwrap();
+                }
+                // The direction of the text in the cell (`w:textDirection`,
+                // 17.4.72), after `w:tcMar` and before `w:tcFitText`
+                if let Some(d) = cell.text_dir {
+                    let mut e = BS::new("w:textDirection");
+                    e.push_attribute(("w:val", d.as_docx()));
+                    w.write_event(Event::Empty(e)).unwrap();
                 }
                 // **セルの幅いっぱいに字を配る**(`w:tcFitText`)
                 if cell.fit_text {
@@ -810,6 +890,11 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
                     let mut e = BS::new("w:vAlign");
                     e.push_attribute(("w:val", v));
                     w.write_event(Event::Empty(e)).unwrap();
+                }
+                // Leave the end-of-cell mark out of the row height
+                // (`w:hideMark`, 17.4.21), last in CT_TcPrBase
+                if cell.hide_mark {
+                    w.write_event(Event::Empty(BS::new("w:hideMark"))).unwrap();
                 }
                 w.write_event(Event::End(BytesEnd::new("w:tcPr"))).unwrap();
             }
