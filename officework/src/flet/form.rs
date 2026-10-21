@@ -645,6 +645,13 @@ impl FletView {
         };
         self.focus_visible = true;
         self.set_focus(Some(to), window, cx);
+        // A TextField reached with the keyboard has all its text selected
+        if let Some(f) = self.fields.get_mut(&to) {
+            f.ed.select_all();
+            f.anchor = 0;
+            f.visible.set(true);
+            self.report_selection(to);
+        }
         true
     }
 }

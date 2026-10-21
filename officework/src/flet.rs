@@ -39,10 +39,13 @@ mod boxes;
 mod date_picker;
 mod dialog;
 mod dropdown;
+mod field;
 mod form;
 mod markdown;
 mod md_parse;
+mod palette;
 mod parts;
+mod scroll;
 mod table;
 mod tile;
 
@@ -377,13 +380,7 @@ impl Parent {
     }
 }
 
-/// A TextField being edited here: the editor (cursor, selection, undo, IME)
-/// and the value Python last saw
-struct Field {
-    ed: Editor,
-    focus: FocusHandle,
-    sent: String,
-}
+use field::Field;
 
 /// The window of a Flet page
 struct FletView {
@@ -402,12 +399,15 @@ struct FletView {
     /// `platformBrightness`), and what was last written to the Page
     dark: bool,
     reported_dark: bool,
+    /// A TextField Python asked to focus (its `focus()` method, or `autofocus`): the
+    /// window takes it when it is next drawn
+    pending_focus: Option<ControlId>,
     /// The size and colour an Icon takes when it names none (Flutter's
     /// IconTheme): set by a Button while its content is drawn
     icon_theme: std::cell::Cell<Option<(f32, gpui::Rgba)>>,
     /// Each ListView's scroll position, and the items it had when it was last
     /// pinned to its end (`auto_scroll`)
-    lists: std::cell::RefCell<HashMap<ControlId, (gpui::ScrollHandle, Vec<ControlId>)>>,
+    lists: std::cell::RefCell<HashMap<ControlId, scroll::Scroller>>,
     /// The views of the Sheet and Doc controls (parts.rs)
     parts: HashMap<ControlId, parts::Part>,
     /// The keyboard focus of each Checkbox, Switch and Radio (form.rs)
@@ -461,6 +461,7 @@ impl FletView {
             reported: None,
             dark,
             reported_dark: dark,
+            pending_focus: None,
             icon_theme: std::cell::Cell::new(None),
             lists: std::cell::RefCell::new(HashMap::new()),
             parts: HashMap::new(),
@@ -541,7 +542,7 @@ impl FletView {
                     Incoming::Invoke(req) => {
                         // The Sheet and the Doc answer their own methods; for any
                         // other control say so rather than let Python wait
-                        if !self.invoke_part(req, cx) {
+                        if !self.invoke_part(req, cx) && !self.invoke_field(req, cx) && !self.invoke_scroll(req, cx) {
                             if let Some(s) = &self.sender {
                                 let _ = s.invoke_result(req, Value::Nil, Some(format!("{} は未対応です", req.name)));
                             }
@@ -604,52 +605,6 @@ impl FletView {
                 self.event(id, "focus", Value::Nil);
             }
             None => window.focus(&self.root_focus, cx),
-        }
-        cx.notify();
-    }
-
-    /// Gives every TextField an editor, and takes a value Python changed
-    fn sync_fields(&mut self, cx: &mut Context<Self>) {
-        let ids: Vec<(ControlId, String)> = self
-            .tree
-            .controls()
-            .filter(|c| c.ctype == "TextField")
-            .map(|c| (c.id, c.get_str("value").unwrap_or("").to_string()))
-            .collect();
-        if self.focused.is_some_and(|id| !ids.iter().any(|(i, _)| *i == id) && !self.parts.contains_key(&id) && !self.toggles.contains_key(&id)) {
-            self.focused = None;
-        }
-        for (id, value) in ids {
-            match self.fields.get_mut(&id) {
-                Some(f) => {
-                    if f.sent != value {
-                        f.ed = Editor::new(&value);
-                        f.sent = value;
-                    }
-                }
-                None => {
-                    self.fields.insert(id, Field { ed: Editor::new(&value), focus: cx.focus_handle(), sent: value });
-                }
-            }
-        }
-    }
-
-    /// After typing: the field's value goes to Python's control, and to its
-    /// `on_change` when it has one
-    fn flush(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.focused else { return };
-        let Some(f) = self.fields.get_mut(&id) else { return };
-        let value = f.ed.text().to_string();
-        if value == f.sent {
-            return;
-        }
-        f.sent = value.clone();
-        let _ = self.tree.update(id, &Value::map(vec![("value", Value::str(&value))]));
-        if let Some(s) = &self.sender {
-            let _ = s.update_props(id, Value::map(vec![("value", Value::str(&value))]));
-            if self.tree.get(id).is_some_and(|c| c.has_event("change")) {
-                let _ = s.send_event(id, "change", Value::str(&value));
-            }
         }
         cx.notify();
     }
@@ -804,11 +759,11 @@ impl FletView {
         if let Some(o) = c.get_f64("opacity") {
             d = d.opacity(o as f32);
         }
-        // `disabled` is inherited. A Button and a TextField look disabled by being
-        // dimmed (an approximation of Material's disabled colours); the other
-        // controls draw their own disabled look (Checkbox, Switch, Radio) or have
-        // none (a Column, a Container, a Text), and they are not dimmed
-        if matches!(c.ctype.as_str(), "Button" | "TextField") && self.is_disabled(c) {
+        // `disabled` is inherited. A Button looks disabled by being dimmed (an
+        // approximation of Material's disabled colours); the other controls draw their
+        // own disabled look (TextField, Checkbox, Switch, Radio) or have none (a Column,
+        // a Container, a Text), and they are not dimmed
+        if c.ctype == "Button" && self.is_disabled(c) {
             d = d.opacity(0.5);
         }
         d
@@ -834,15 +789,22 @@ impl FletView {
             .gap(px(spacing));
         // A View scrolls only when told to (Flet's `scroll`); a scroll box
         // would give its children unbounded height and `expand` nothing to fill
-        if c.get("scroll").and_then(|p| p.as_value()).is_some_and(|v| !v.is_nil()) {
-            d = d.overflow_y_scroll();
+        let scrolls = is_scrollable(c);
+        if scrolls {
+            let handle = self.scroll_state(c, false, &self.tree.children(c.id, "controls"));
+            d = d.overflow_y_scroll().track_scroll(&handle);
         }
         d = main_axis(d, c.get_str("vertical_alignment"));
         d = cross_axis(d, c.get_str("horizontal_alignment"));
         if let Some(bg) = c.get_str("bgcolor").and_then(|s| color(s, self.scheme())) {
             d = d.bg(bg);
         }
-        d.children(self.children(c.id, "controls", Parent::View, cx)).into_any_element()
+        let d = d.children(self.children(c.id, "controls", Parent::View, cx));
+        if scrolls {
+            self.scroll_wrap(c, false, d, cx)
+        } else {
+            d.into_any_element()
+        }
     }
 
     /// Column (`vertical`) and Row: a flex box with Flet's spacing and
@@ -860,11 +822,18 @@ impl FletView {
         d = main_axis(d, c.get_str("alignment"));
         let cross = if vertical { c.get_str("horizontal_alignment") } else { c.get_str("vertical_alignment").or(Some("center")) };
         d = cross_axis(d, cross);
-        if c.get("scroll").and_then(|p| p.as_value()).is_some_and(|v| !v.is_nil()) {
-            d = if vertical { d.overflow_y_scroll() } else { d.overflow_x_scroll() };
+        let scrolls = is_scrollable(c);
+        if scrolls {
+            let handle = self.scroll_state(c, !vertical, &self.tree.children(c.id, "controls"));
+            d = if vertical { d.overflow_y_scroll() } else { d.overflow_x_scroll() }.track_scroll(&handle);
         }
         let axis = if vertical { Parent::Column } else { Parent::Row };
-        d.children(self.children(c.id, "controls", axis, cx)).into_any_element()
+        let d = d.children(self.children(c.id, "controls", axis, cx));
+        if scrolls {
+            self.scroll_wrap(c, !vertical, d, cx)
+        } else {
+            d.into_any_element()
+        }
     }
 
     /// ListView (`list_view.dart`): a scrolling list. The items follow one
@@ -880,15 +849,7 @@ impl FletView {
         let thickness = c.get_f64("divider_thickness").unwrap_or(0.0) as f32;
         let pad = c.get("padding").map(edge_insets).unwrap_or([0.0; 4]);
         let items = self.tree.children(c.id, "controls");
-        let handle = {
-            let mut lists = self.lists.borrow_mut();
-            let entry = lists.entry(c.id).or_insert_with(|| (gpui::ScrollHandle::new(), Vec::new()));
-            if c.get_bool("auto_scroll") == Some(true) && entry.1 != items && !horizontal {
-                entry.0.scroll_to_bottom();
-            }
-            entry.1 = items.clone();
-            entry.0.clone()
-        };
+        let handle = self.scroll_state(c, horizontal, &items);
         let mut d = div().id(name("list", c.id)).flex().size_full().track_scroll(&handle);
         d = match (horizontal, c.get_bool("reverse") == Some(true)) {
             (false, false) => d.flex_col().overflow_y_scroll(),
@@ -898,6 +859,7 @@ impl FletView {
         };
         d = d.items_stretch().pt(px(pad[0])).pr(px(pad[1])).pb(px(pad[2])).pl(px(pad[3]));
         let axis = if horizontal { Parent::Row } else { Parent::Column };
+        let extent = c.get_f64("item_extent").filter(|_| spacing <= 0.0).map(|e| e as f32);
         let line = gpui::rgb(self.scheme().outline_variant);
         for (i, id) in items.iter().enumerate() {
             if i > 0 && spacing > 0.0 {
@@ -915,9 +877,15 @@ impl FletView {
             // (in a horizontal list the item is stretched to the list's height)
             let slot = div().flex().flex_shrink_0();
             let slot = if horizontal { slot.flex_row() } else { slot.flex_col() };
+            // `item_extent` fixes the length of every item, unless the items are spaced
+            let slot = match extent {
+                Some(e) if horizontal => slot.w(px(e)),
+                Some(e) => slot.h(px(e)),
+                None => slot,
+            };
             d = d.child(slot.child(self.element(*id, axis, cx)));
         }
-        d.into_any_element()
+        self.scroll_wrap(c, horizontal, d, cx)
     }
 
     /// Text (`text.dart`): value, size, weight, italic, colours, alignment
@@ -1073,152 +1041,6 @@ impl FletView {
         )
     }
 
-    /// TextField (`textfield.dart`, `form_field.dart`): Flutter's outlined
-    /// field in Material 3 at the desktop's compact density: 48 high, 300
-    /// wide unless it has a width or expands, a 1px outline with 4px corners
-    /// (2px primary when focused), 16 either side, the text in bodyLarge (16).
-    /// The label sits inside while the field is empty and unfocused, and
-    /// otherwise moves onto the top border (12); the hint shows only then.
-    /// Edited with the engine's Editor (IME included).
-    fn text_field(&self, c: &Control, cx: &mut Context<Self>) -> AnyElement {
-        let k = self.scheme();
-        let id = c.id;
-        let Some(f) = self.fields.get(&id) else { return div().into_any_element() };
-        let focused = self.focused == Some(id);
-        let label = c.get_str("label").unwrap_or("").to_string();
-        let hint = c.get_str("hint_text").unwrap_or("").to_string();
-        let password = c.get_bool("password") == Some(true);
-        let read_only = c.get_bool("read_only") == Some(true);
-        let text = f.ed.text().to_string();
-        let shown: String = if password { "•".repeat(text.chars().count()) } else { text.clone() };
-        let cursor = if password { shown.len().min(text[..f.ed.cursor()].chars().count() * "•".len()) } else { f.ed.cursor() };
-        let (before, after) = shown.split_at(cursor.min(shown.len()));
-        let floating = focused || !shown.is_empty();
-        let border = if focused { 2.0 } else { 1.0 };
-        let mut d = div()
-            .id(name("tf", id))
-            .track_focus(&f.focus)
-            .relative()
-            .flex()
-            .flex_row()
-            .flex_shrink_0()
-            .items_center()
-            .h(px(48.0))
-            .px(px(16.0))
-            .text_size(px(16.0))
-            .cursor_text()
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(move |this, _ev, window, cx| {
-                    // The window's own handler would take the focus away again
-                    cx.stop_propagation();
-                    this.set_focus(Some(id), window, cx);
-                }),
-            )
-            .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, _window, cx| {
-                this.key(id, ev, cx);
-            }));
-        d = if c.get_f64("width").is_none() && expand_of(c).is_none() { d.w(px(300.0)) } else { d.w_full() };
-        // The outline is a layer of its own, so that the text does not move
-        // when it thickens and the floating label can be drawn over it
-        d = d.child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .rounded(px(4.0))
-                .border(px(border))
-                .border_color(gpui::rgb(if focused { k.primary } else { k.outline })),
-        );
-        let label_color = gpui::rgb(if focused { k.primary } else { k.on_surface_variant });
-        let mut line = div().flex().flex_row().items_center().h(px(24.0)).whitespace_nowrap();
-        if !floating {
-            if !label.is_empty() {
-                line = line.child(div().text_color(label_color).child(SharedString::from(label.clone())));
-            }
-        } else {
-            if !label.is_empty() {
-                // On the top border, with a gap cut out of the outline: the
-                // background behind the field fills the gap
-                d = d.child(
-                    div()
-                        .absolute()
-                        .top(px(border / 2.0 - 8.0))
-                        .left(px(12.0))
-                        .px(px(4.0))
-                        .h(px(16.0))
-                        .flex()
-                        .items_center()
-                        .bg(self.page_bg())
-                        .text_size(px(12.0))
-                        .text_color(label_color)
-                        .child(SharedString::from(label)),
-                );
-            }
-            // The text with the caret; an empty field shows the hint after the caret
-            line = line.child(div().text_color(gpui::rgb(k.on_surface)).child(SharedString::from(before.to_string())));
-            if focused && !read_only {
-                // Painted by hand so that its place in the window is known
-                let at = self.caret.clone();
-                let ink = gpui::rgb(k.primary);
-                line = line.child(
-                    gpui::canvas(
-                        |bounds, _, _| bounds,
-                        move |bounds, _, window, _| {
-                            at.set(Some(bounds));
-                            window.paint_quad(gpui::fill(bounds, ink));
-                        },
-                    )
-                    .w(px(2.0))
-                    .h(px(20.0)),
-                );
-            }
-            line = line.child(div().text_color(gpui::rgb(k.on_surface)).child(SharedString::from(after.to_string())));
-            if shown.is_empty() && !hint.is_empty() {
-                line = line.child(div().text_color(gpui::rgb(k.on_surface_variant)).child(SharedString::from(hint)));
-            }
-        }
-        d.child(line).into_any_element()
-    }
-
-    /// The keys a field answers besides typed text (which arrives through
-    /// the input handler): moving, deleting, Enter
-    fn key(&mut self, id: ControlId, ev: &KeyDownEvent, cx: &mut Context<Self>) {
-        let read_only = self.tree.get(id).is_some_and(|c| c.get_bool("read_only") == Some(true));
-        let Some(f) = self.fields.get_mut(&id) else { return };
-        let k = &ev.keystroke;
-        let ctrl = k.modifiers.control || k.modifiers.platform;
-        match k.key.as_str() {
-            "left" => f.ed.move_char(false, k.modifiers.shift),
-            "right" => f.ed.move_char(true, k.modifiers.shift),
-            "home" => f.ed.move_to(0, k.modifiers.shift),
-            "end" => {
-                let n = f.ed.text().len();
-                f.ed.move_to(n, k.modifiers.shift);
-            }
-            "backspace" if !read_only => f.ed.backspace(),
-            "delete" if !read_only => f.ed.delete(),
-            "a" if ctrl => f.ed.select_all(),
-            "z" if ctrl && !read_only => {
-                if k.modifiers.shift {
-                    f.ed.redo();
-                } else {
-                    f.ed.undo();
-                }
-            }
-            "enter" => {
-                let value = f.ed.text().to_string();
-                self.flush(cx);
-                self.event(id, "submit", Value::str(&value));
-                return;
-            }
-            _ => return,
-        }
-        self.flush(cx);
-        cx.notify();
-    }
-
     /// The focus handle of the TextField that has the keyboard (the IME is
     /// given to it); a Sheet or a Doc takes its own input
     fn focused_handle(&self) -> Option<FocusHandle> {
@@ -1228,6 +1050,15 @@ impl FletView {
 
 fn name(kind: &str, id: ControlId) -> SharedString {
     format!("flet-{kind}-{id}").into()
+}
+
+/// Whether a Column, Row or View scrolls: it has a `scroll` (a mode or a `Scrollbar`)
+fn is_scrollable(c: &Control) -> bool {
+    match c.get("scroll") {
+        Some(fletview::Prop::Value(v)) => !v.is_nil(),
+        Some(_) => true,
+        None => false,
+    }
 }
 
 /// Flet's `MainAxisAlignment` names
@@ -1344,7 +1175,8 @@ fn color(s: &str, k: &Scheme) -> Option<gpui::Rgba> {
         Some((n, a)) => (n.trim(), a.trim().parse::<f32>().ok()),
         None => (s, None),
     };
-    let rgb = match name.to_ascii_lowercase().replace('_', "").as_str() {
+    let key = name.to_ascii_lowercase().replace('_', "");
+    let rgb = match key.as_str() {
         "red" => 0xF44336,
         "pink" => 0xE91E63,
         "purple" => 0x9C27B0,
@@ -1391,7 +1223,11 @@ fn color(s: &str, k: &Scheme) -> Option<gpui::Rgba> {
         "oninversesurface" => k.on_inverse_surface,
         "shadow" | "scrim" => 0x000000,
         "transparent" => return Some(gpui::rgba(0x00000000)),
-        _ => return None,
+        // A shade of a swatch: "pink100", "redaccent200"
+        other => match palette::SHADES.binary_search_by_key(&other, |e| e.0) {
+            Ok(i) => palette::SHADES[i].1,
+            Err(_) => return None,
+        },
     };
     Some(match alpha {
         Some(a) => gpui::rgba((rgb << 8) | ((a.clamp(0.0, 1.0) * 255.0) as u32)),
@@ -1437,9 +1273,7 @@ impl EntityInputHandler for FletView {
         if self.focused.is_none() || read_only {
             return;
         }
-        handler::replace(self, r, text);
-        self.flush(cx);
-        cx.notify();
+        self.field_insert(r, text, cx);
     }
 
     fn replace_and_mark_text_in_range(&mut self, r: Option<Range<usize>>, text: &str, sel: Option<Range<usize>>, _w: &mut Window, cx: &mut Context<Self>) {
@@ -1447,7 +1281,7 @@ impl EntityInputHandler for FletView {
             return;
         }
         handler::replace_and_mark(self, r, text, sel);
-        cx.notify();
+        self.flush(cx);
     }
 
     fn bounds_for_range(&mut self, _r: Range<usize>, bounds: Bounds<gpui::Pixels>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<Bounds<gpui::Pixels>> {
@@ -1510,6 +1344,18 @@ impl Render for FletView {
         // A dialog that was just opened takes the keyboard from the page
         if std::mem::take(&mut self.dialog_focus_pending) {
             window.focus(&self.root_focus, cx);
+        }
+        if let Some(id) = self.pending_focus.take() {
+            cx.defer_in(window, move |this, window, cx| {
+                this.set_focus(Some(id), window, cx);
+                // A field given the keyboard by the program has all its text selected
+                if let Some(f) = this.fields.get_mut(&id) {
+                    f.ed.select_all();
+                    f.anchor = 0;
+                    f.visible.set(true);
+                    this.report_selection(id);
+                }
+            });
         }
         // Painting writes it again for the focused field
         self.caret.set(None);

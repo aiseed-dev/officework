@@ -56,7 +56,7 @@ fn glyph(code: i64, size: f32, ink: gpui::Rgba) -> AnyElement {
 
 /// The width of `s` at `size` in the page's font, with the letter spacing of
 /// Material's body text (0.5 at 16, 0.25 at 14)
-fn text_width(cx: &App, s: &str, size: f32) -> f32 {
+pub(super) fn text_width(cx: &App, s: &str, size: f32) -> f32 {
     let ts = cx.text_system();
     let font = page_font_cached().unwrap_or_else(|| gpui::font(".SystemUIFont"));
     let id = ts.resolve_font(&font);
