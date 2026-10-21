@@ -385,7 +385,7 @@ def prop_losses(out, report, top=40):
 # when the saved file has fewer of that exact tag with exactly those attributes (a boolean
 # `w:val` is normalised: none, 1, true and on are on; 0, false and off are off)
 VALUE_TAGS = {
-    "tblPr": ["tblW", "tblCaption", "tblDescription", "bidiVisual"],
+    "tblPr": ["tblW", "tblInd", "tblCaption", "tblDescription", "bidiVisual"],
     "trPr": ["gridBefore", "gridAfter", "wBefore", "wAfter", "cantSplit"],
     "tcPr": ["textDirection", "hideMark", "noWrap", "tcFitText"],
     "pPr": ["keepNext", "keepLines", "widowControl", "snapToGrid", "autoSpaceDE", "autoSpaceDN", "kinsoku",

@@ -1839,6 +1839,13 @@ pub struct Table {
     /// 位置**を指すので、読み手がセルの左余白を引いた後の値を入れます
     /// (LibreOffice の DomainMapperTableHandler と同じ扱い)
     pub indent_mm: f32,
+    /// **What the reader took off `w:tblInd` for the cell margin** (mm). Before
+    /// Word 2013 (`compatibilityMode` under 15) `w:tblInd` points at the text
+    /// in the cells, so the reader takes the left margin off; from 15 on it
+    /// takes nothing off. Saving puts back exactly this. `None` for a table
+    /// that was not read from a docx, or had no `w:tblInd`: the margin of the
+    /// first cell is put back, as the older Word did
+    pub indent_shift_mm: Option<f32>,
     /// **The preferred width as the file stated it** (`w:tblW`, ECMA-376
     /// 17.4.63), unchanged. `width_pct` and `width_mm` are what the layout
     /// makes of a `pct` and a `dxa` width and are what saving writes; this

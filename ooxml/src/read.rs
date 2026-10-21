@@ -5105,6 +5105,8 @@ pub(super) fn parse_document_rels_num(
                                 // 直すだけ)です。セルの余白を引く補正は
                                 // 設定を読める [`tblind_wo_naosu`] でします
                                 indent_mm: b.ind_twips.map(twip_mm).unwrap_or(0.0),
+                                // Set by [`tblind_wo_naosu`] once the compatibility mode is known
+                                indent_shift_mm: None,
                                 float_y_mm: b.float_y,
                                 float_x: b.float_x,
                                 // `w:tblOverlap` counts only for a floating table (17.4.56)
@@ -5347,6 +5349,12 @@ fn tblind_wo_naosu(doc: &mut Document, sxml: &str) {
         })
         .unwrap_or(-1);
     if mode >= 15 {
+        // Nothing is taken off, and saving must put nothing back
+        for b in &mut doc.blocks {
+            if let kumihan::Block::Table(t) = b {
+                t.indent_shift_mm = Some(0.0);
+            }
+        }
         return;
     }
     // Word の既定のセルの左余白は 108twip(1.9mm)です
@@ -5366,6 +5374,7 @@ fn tblind_wo_naosu(doc: &mut Document, sxml: &str) {
             .or_else(|| t.cell_mar_mm.map(|m| m[3]))
             .unwrap_or(KITEI);
         t.indent_mm -= hidari;
+        t.indent_shift_mm = Some(hidari);
     }
 }
 

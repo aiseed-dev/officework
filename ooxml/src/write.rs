@@ -508,15 +508,20 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
     }
     // **表の左のインデント**(`w:tblInd`)。読むときにセルの左余白を
     // 引いてあるので、返すときは足し直します(古い測り方に戻す)
-    if t.indent_mm.abs() > 0.01 {
-        let hidari = t
-            .rows
-            .first()
-            .and_then(|r| r.first())
-            .and_then(|c| c.mar_mm)
-            .map(|m| m[3])
-            .or_else(|| t.cell_mar_mm.map(|m| m[3]))
-            .unwrap_or(108.0 * 25.4 / 1440.0);
+    // A `w:tblInd` that the reader took the cell margin off and left nothing (the text
+    // started at the margin, the border 108 twips outside it) is written back too
+    if t.indent_mm.abs() > 0.01 || t.indent_shift_mm.is_some_and(|v| v.abs() > 0.01) {
+        // What the reader took off, when it took anything or nothing; else the
+        // left margin of the first cell, as the older Word measured it
+        let hidari = t.indent_shift_mm.unwrap_or_else(|| {
+            t.rows
+                .first()
+                .and_then(|r| r.first())
+                .and_then(|c| c.mar_mm)
+                .map(|m| m[3])
+                .or_else(|| t.cell_mar_mm.map(|m| m[3]))
+                .unwrap_or(108.0 * 25.4 / 1440.0)
+        });
         let mut e = BS::new("w:tblInd");
         let tw = ((t.indent_mm + hidari) * 1440.0 / 25.4).round() as i64;
         let tw = tw.to_string();

@@ -198,3 +198,52 @@ fn a_section_keeps_the_text_direction_it_states() {
     assert!(doc.vertical);
     assert!(save(&doc, &src).contains(r#"<w:textDirection w:val="tbRl"/>"#));
 }
+
+/// `w:tblInd` (17.4.51) round trip in both ways Word measures it: the reader takes the cell margin off
+/// before Word 2013 (`compatibilityMode` under 15) and nothing from 15 on, and saving puts back the same
+fn with_settings(body: &str, compat: Option<u32>) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let o: zip::write::FileOptions<'_, ()> = Default::default();
+    let settings = match compat {
+        Some(v) => format!(r#"<w:settings xmlns:w="{W}"><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="{v}"/></w:compat></w:settings>"#),
+        None => format!(r#"<w:settings xmlns:w="{W}"/>"#),
+    };
+    let parts = [
+        ("[Content_Types].xml", r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>"#.to_string()),
+        ("_rels/.rels", format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="word/document.xml"/></Relationships>"#)),
+        ("word/document.xml", format!(r#"<w:document xmlns:w="{W}"><w:body>{body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>"#)),
+        ("word/settings.xml", settings),
+        ("word/_rels/document.xml.rels", format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/settings" Target="settings.xml"/></Relationships>"#)),
+    ];
+    for (n, d) in parts {
+        zip.start_file(n, o).unwrap();
+        zip.write_all(d.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn the_table_indent_comes_back_as_it_was_in_both_measures() {
+    for (compat, tbl_ind) in [(Some(15), -180), (Some(12), 108), (None, 108), (Some(15), 0)] {
+        let pr = format!(r#"<w:tblInd w:w="{tbl_ind}" w:type="dxa"/>"#);
+        let src = with_settings(&tbl(&pr, &format!("<w:tr>{}</w:tr>", cell("a", ""))), compat);
+        let doc = read(&src);
+        let xml = save(&doc, &src);
+        if tbl_ind == 0 {
+            assert!(!xml.contains("<w:tblInd"), "{compat:?} {xml}");
+        } else {
+            assert!(xml.contains(&format!(r#"<w:tblInd w:w="{tbl_ind}" w:type="dxa"/>"#)), "{compat:?} {tbl_ind}: {xml}");
+        }
+        // The same again after another read and save
+        let again = {
+            let mut out = Vec::new();
+            ooxml::write_with(&doc, Some(Cursor::new(&src[..])), Cursor::new(&mut out)).unwrap();
+            out
+        };
+        let xml2 = save(&read(&again), &src);
+        assert_eq!(xml.contains("tblInd"), xml2.contains("tblInd"));
+        if tbl_ind != 0 {
+            assert!(xml2.contains(&format!(r#"<w:tblInd w:w="{tbl_ind}" w:type="dxa"/>"#)), "{compat:?}: {xml2}");
+        }
+    }
+}
