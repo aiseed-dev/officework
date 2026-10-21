@@ -1,0 +1,259 @@
+= Running Flet programs in officework
+
+_日本語版(secondary): link:../ja/flet-manual.adoc[flet-manual.adoc]_
+
+This booklet is for people who write programs with Flet (the Python package).
+It shows how to run a Flet program with officework (the aiseed office app) as its window, and how to put a spreadsheet and a document in that window.
+For the spreadsheet and document windows themselves, see the link:calc-manual.adoc[calc] and link:writer-manual.adoc[writer] manuals.
+
+== What it is
+
+Flet draws a program in a window that is made by a separate program, Flet's own client.
+officework can be that window.
+It draws the Flet controls listed under "Controls that are drawn" below, and it adds two controls that Flet does not have:
+
+* `Sheet`, a spreadsheet (xlsx, ods, csv)
+* `Doc`, a document (docx, odt, adoc)
+
+Flet's own window does not know these two controls.
+It shows "OfficeworkSheet (not supported)" in their place.
+A program that uses them has to be started with `run`, which is described next.
+
+The window must be installed on the machine: aiseed office, from the releases page of the project (a .deb or Flatpak for Linux, a .dmg for macOS, a setup.exe for Windows).
+`pip install officework` alone does not install it.
+
+`run` looks for the app in this order:
+
+. the file that the environment variable `OFFICEWORK_OFFICEWORK` names (use this for an app in another folder, or for a build you made yourself)
+. the `target/release` folder of the source tree, when you use officework from the source
+. the `PATH`
+. on macOS, the app in the usual places for a .dmg
+
+When it finds none, `run` prints how to install the app and ends before Flet starts.
+On Linux it also says which shared libraries are missing, when there are any.
+
+== Starting a program
+
+Use `run` in place of `ft.run`:
+
+[source,python]
+----
+import flet as ft
+from officework.flet import run
+
+def main(page: ft.Page):
+    page.title = "Order list"
+    page.add(ft.Text("Hello"))
+
+run(main)
+----
+
+`run(main)` starts Flet's server without Flet's own window, then starts officework and connects it.
+It returns when you close the window.
+It also returns when you press Ctrl+C in the terminal, and the window closes then.
+
+`run` passes `before_main`, `name`, `assets_dir` and `upload_dir` on to Flet, as `ft.run` takes them.
+It refuses `view`, `host` and `port` with a `TypeError`, because the window and the address are chosen by `run`.
+
+Importing `officework.flet` imports `flet`.
+Nothing else in officework does.
+
+== Sheet
+
+[source,python]
+----
+import flet as ft
+from officework.flet import Sheet, run
+
+def main(page: ft.Page):
+    sheet = Sheet(src="orders.xlsx", sheet="Orders", expand=True,
+                  watch="A2:F500", on_change=changed)
+    page.add(ft.Text("Orders"), sheet)
+
+async def changed(e):
+    # e.data is the range that changed, such as "C5"
+    df = await e.control.read_df("A1:F500")
+    print(df)
+
+run(main)
+----
+
+Editing, moving, selecting and calculating happen in the window.
+Your program is told only when something changes, and it asks for values when it needs them.
+The values are not kept in properties.
+
+=== Properties
+
+[cols="1,3,1"]
+|===
+|Property |Meaning |Default
+
+|`src` |The file to open (xlsx, ods or csv). A relative path is made absolute from the working folder of the program. |none (an empty sheet)
+|`sheet` |The name of the sheet to show |the first sheet
+|`read_only` |Refuse typing by the user. `set` and `write_df` from the program still work. |`False`
+|`watch` |The range that `on_change` is sent for, such as `"A2:F500"` |the whole sheet
+|`show_headers` |Show row numbers and column letters |`True`
+|`show_grid` |Show grid lines |`True`
+|`zoom` |Magnification |`1.0`
+|===
+
+`expand`, `width`, `height` and the other properties that every Flet control has work as they do for other controls.
+Frozen rows and columns, column widths and formats are taken from the file.
+When `src` or `sheet` changes, the window opens the file again.
+When the file or the sheet does not exist, the control shows a red box with the reason.
+
+In a Column or on the page, a `Sheet` with neither `expand` nor `height` is 240 high.
+Give it `expand=True` or a `height` to choose its size.
+
+=== Events
+
+[cols="1,2,2"]
+|===
+|Event |When |`e.data`
+
+|`on_change` |A value in `watch` is confirmed. A paste is one event. Changes made with `set` and `write_df` are not sent. |The changed range as text: `"C5"`, or `"B2:D9"` after a paste
+|`on_select` |The selection changes. It is sent only when a handler is set. |The selected range as text
+|===
+
+=== Methods
+
+All methods are coroutines.
+Call them with `await` in an `async def` handler.
+
+[cols="2,3"]
+|===
+|Method |What it does
+
+|`await get(range)` |Returns the calculated values of `range` (`"B2"` or `"B2:D9"`) as a list of rows. A number is an `int` or a `float`, text is a `str`, a logical value is a `bool`, and an empty cell is `None`.
+|`await set(range, values)` |Writes `values` from the first cell of `range`. A value is one cell, a list of values is one row, and a list of lists is the rows. Text that starts with `=` is a formula. Formats stay. One call is one undo step. Returns the number of cells written.
+|`await read_df(range=None, header=True)` |Returns the range (the used range when `None`) as a DataFrame. With `header`, the first row names the columns. The result is a `polars.DataFrame` when polars is installed.
+|`await write_df(df, at="A1", header=True)` |Writes a DataFrame (polars, pyarrow or pandas) from `at`, with the column names first when `header` is true. Formats stay. Returns `(rows, columns)` written, the header row counted. A protected sheet refuses it.
+|`await save(path=None)` |Saves to `path`, or to the file that was opened. Returns the path.
+|===
+
+[source,python]
+----
+async def fill(e):
+    await sheet.set("G1", ["Total", "=SUM(D2:D500)"])
+    n = await sheet.set("A5", [["Ito", 4, 700], ["Kato", 1, 900]])   # n is 6
+    values = await sheet.get("A1:C3")
+    rows, cols = await sheet.write_df(df, at="J1")
+    path = await sheet.save("orders-2.xlsx")
+----
+
+A DataFrame does not go through the ordinary messages.
+It travels as an Arrow table on a separate data channel, which the window opens when the control is shown.
+Calling `read_df` or `write_df` before the control is shown waits up to ten seconds, then raises `RuntimeError`.
+
+== Doc
+
+[source,python]
+----
+import flet as ft
+from officework.flet import Doc, run
+
+def main(page: ft.Page):
+    doc = Doc(src="report.docx", expand=True, on_change=edited)
+    page.add(doc)
+
+async def edited(e):
+    text = await e.control.get_adoc()
+    print(len(text), "characters")
+
+run(main)
+----
+
+=== Properties
+
+[cols="1,3,1"]
+|===
+|Property |Meaning |Default
+
+|`src` |The file to open (docx, odt or adoc). A relative path is made absolute from the working folder of the program. |none (an empty document)
+|`read_only` |Refuse typing by the user. `set_adoc` from the program still works. |`False`
+|`pages` |`True`: sheets of paper one above the other. `False`: one continuous page. |`True`
+|===
+
+A `Doc` with neither `expand` nor `height` in a Column or on the page is also 240 high.
+
+The ruler is not shown.
+When the paper is wider than the control, the page is reduced to fit the width.
+It is not enlarged beyond 100 %.
+
+=== Events
+
+`on_change` is sent about one second after typing stops.
+It carries no data.
+Changes made with `set_adoc` are not sent.
+
+=== Methods
+
+[cols="2,3"]
+|===
+|Method |What it does
+
+|`await get_adoc()` |Returns the text of the document as AsciiDoc.
+|`await set_adoc(text)` |Replaces the whole document with `text`, which is written in AsciiDoc. One undo step.
+|`await save(path=None)` |Saves to `path`, or to the file that was opened. Returns the path.
+|===
+
+=== Saving a docx
+
+A docx that was opened with `read_only=False` can be edited, and it can be saved with `save` or with Ctrl+S.
+Ctrl+S saves only when a file was opened and `read_only` is false.
+It does not ask for a name.
+With `read_only=True` the user cannot type.
+
+A docx that has tracked changes can be shown but cannot be saved.
+The window shows the document as if the changes were accepted.
+`save` refuses it and raises `RuntimeError` with the reason, and Ctrl+S shows the reason at the top of the page.
+The file is not touched.
+Accept or reject the changes in Word first, then open the file again.
+Writing to a file that is not a docx, such as `report.adoc`, is not refused.
+
+== Controls that are drawn
+
+officework draws these Flet controls:
+
+* Page and View (`padding`, `spacing`, `scroll`, `bgcolor`, `vertical_alignment`, `horizontal_alignment`)
+* Layout: Column, Row, Container, Card, ListView, Divider, VerticalDivider
+* Text and Markdown
+* Icon, and Button with `icon` or `content`
+* Input: TextField, Checkbox, Switch, Radio and RadioGroup, Dropdown, DatePicker
+* Lists and tables: ListTile, DataTable
+* The two controls of this booklet: Sheet and Doc
+
+Any other control is drawn as a dashed box with the name of the control and "(未対応)".
+The rest of the page is drawn as usual.
+
+The layout follows Flet's rules.
+A Column or a Row takes the room its parent offers on the main axis only when that room is bounded.
+`expand` works in a Column, a Row, a ListView and the View.
+`margin`, `padding`, `alignment`, `width`, `height` and `opacity` work for every control that has them.
+`disabled` is passed from a control to the controls in it.
+
+The light and the dark color scheme follow `page.theme_mode`, or the setting of the system when it is `"system"`.
+Both use Flet's default blue color scheme.
+
+== Differences from Flet's own window
+
+These are the differences that you can see.
+Everything not listed here was compared with Flet's own window and looks the same.
+
+* Latin letters are not drawn bold or italic. Japanese text is drawn bold when `weight` is `w600` or heavier.
+* Letter spacing is not added. A line of text is a little narrower than in Flet's window, and a long line can wrap at a different place.
+* Movements are not animated. A switch, a check mark, a menu, a dialog and a month in a DatePicker change at once. The ripple of a press is not drawn.
+* The page `theme` (`color_scheme_seed` and so on) is not used. The default blue color scheme is always used.
+* TextField: the caret does not blink. Text that is being converted by an input method is shown in the candidate window of the input method, not in the field. The `*_style` properties of the field are not used.
+* Tab moves only among TextField, Checkbox, Switch, Radio, Dropdown and ListTile. Flet's window also stops at buttons.
+* DatePicker shows the calendar only, in English, even when `entry_mode` asks for typing a date. `locale` is not used.
+* Markdown does not load images. The alternative text is shown in place of an image.
+* A DataTable that is wider than its parent runs past the edge. Flet's window narrows the columns.
+* A `Container` with `ink`, `image`, `blur` or `animate`, and a gradient with three colors or more, are drawn without that part. A three-color gradient uses the first and the last color.
+* AlertDialog, TimePicker, BottomSheet and other dialogs, and the controls not listed above, are not drawn.
+
+== Which systems were checked
+
+Everything in this booklet was run on Linux (X11).
+The window was not run on macOS or Windows.
+The way `run` finds the app and connects on those two systems follows the same code, but has not been tried.

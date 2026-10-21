@@ -1,0 +1,264 @@
+= Flet のプログラムを officework で動かす
+
+_元は英語版(link:../en/flet-manual.adoc[flet-manual.adoc])です。こちらは日本語訳です。_
+
+この冊子は、Flet(Python のパッケージ)でプログラムを書く人のための説明です。
+officework(aiseed office のアプリ)を Flet のプログラムのウィンドウにして動かす方法と、そのウィンドウに表計算と文書を置く方法を書きます。
+表計算と文書のウィンドウそのものの使い方は、link:calc-manual.adoc[calc] と link:writer-manual.adoc[writer] の手引きにあります。
+
+== これは何か
+
+Flet は、別のプログラム(Flet 自身のクライアント)が作るウィンドウにプログラムを表示します。
+officework は、このウィンドウの代わりになれます。
+下の「描画できるコントロール」にある Flet のコントロールを描き、Flet にない次の 2 つのコントロールを足します。
+
+* `Sheet`:表計算(xlsx、ods、csv)
+* `Doc`:文書(docx、odt、adoc)
+
+Flet 自身のウィンドウは、この 2 つのコントロールを知りません。
+代わりに「OfficeworkSheet(未対応)」と表示します。
+この 2 つを使うプログラムは、次に説明する `run` で起動します。
+
+ウィンドウになるアプリは、機械に入っている必要があります。
+aiseed office を、プロジェクトのリリースのページから入れます(Linux は .deb か Flatpak、macOS は .dmg、Windows は setup.exe)。
+`pip install officework` だけでは入りません。
+
+`run` は、次の順にアプリを探します。
+
+. 環境変数 `OFFICEWORK_OFFICEWORK` が指すファイル(別の場所に入れたアプリや、自分で組んだ版に使います)
+. ソースの木の `target/release` フォルダー(ソースから officework を使っているとき)
+. `PATH`
+. macOS では、.dmg を入れる普通の場所のアプリ
+
+どれにも無いときは、入れ方を表示して、Flet を起動する前に終わります。
+Linux では、足りない共有ライブラリがあれば、その名前も表示します。
+
+== プログラムの起動
+
+`ft.run` の代わりに `run` を使います。
+
+[source,python]
+----
+import flet as ft
+from officework.flet import run
+
+def main(page: ft.Page):
+    page.title = "受注の一覧"
+    page.add(ft.Text("こんにちは"))
+
+run(main)
+----
+
+`run(main)` は、Flet 自身のウィンドウを使わずに Flet のサーバーを起動し、続いて officework を起動してつなぎます。
+ウィンドウを閉じると戻ります。
+端末で Ctrl+C を押したときも戻り、ウィンドウは閉じます。
+
+`run` は、`before_main`、`name`、`assets_dir`、`upload_dir` を、`ft.run` と同じ意味で Flet に渡します。
+`view`、`host`、`port` は、ウィンドウとアドレスを `run` が決めるので、渡すと `TypeError` になります。
+
+`officework.flet` を読み込むと、`flet` も読み込まれます。
+officework のほかの部分は、`flet` を読み込みません。
+
+== Sheet
+
+[source,python]
+----
+import flet as ft
+from officework.flet import Sheet, run
+
+def main(page: ft.Page):
+    sheet = Sheet(src="受注台帳.xlsx", sheet="受注", expand=True,
+                  watch="A2:F500", on_change=changed)
+    page.add(ft.Text("受注"), sheet)
+
+async def changed(e):
+    # e.data は変わった範囲(例: "C5")
+    df = await e.control.read_df("A1:F500")
+    print(df)
+
+run(main)
+----
+
+編集、移動、選択、計算は、ウィンドウの中で行います。
+プログラムには、変わったときだけ知らせが届きます。
+値が要るときは、プログラムから取りに行きます。
+値はプロパティには保存されません。
+
+=== プロパティ
+
+[cols="1,3,1"]
+|===
+|プロパティ |意味 |既定
+
+|`src` |開くファイル(xlsx、ods、csv)。相対パスは、プログラムの作業フォルダーからの絶対パスにします。 |なし(空の表)
+|`sheet` |表示するシートの名前 |最初のシート
+|`read_only` |利用者が入力できないようにします。プログラムからの `set` と `write_df` は使えます。 |`False`
+|`watch` |`on_change` を送る範囲(例: `"A2:F500"`) |シート全体
+|`show_headers` |行番号と列の記号を表示します |`True`
+|`show_grid` |枠線を表示します |`True`
+|`zoom` |拡大率 |`1.0`
+|===
+
+`expand`、`width`、`height` など、Flet のどのコントロールにもあるプロパティは、ほかのコントロールと同じに働きます。
+固定した行と列、列の幅、書式は、ファイルの値をそのまま使います。
+`src` や `sheet` を後から変えると、ウィンドウはファイルを開き直します。
+ファイルやシートが無いときは、理由を書いた赤い枠を表示します。
+
+Column の中やページに直接置いた `Sheet` は、`expand` も `height` も無いと、高さが 240 になります。
+大きさを決めるには、`expand=True` か `height` を指定します。
+
+=== イベント
+
+[cols="1,2,2"]
+|===
+|イベント |いつ |`e.data`
+
+|`on_change` |`watch` の範囲の値が確定したとき。貼り付けは 1 回のイベントです。`set` と `write_df` の変更は送りません。 |変わった範囲の文字。`"C5"`、貼り付けなら `"B2:D9"`
+|`on_select` |選択が変わったとき。ハンドラーを付けたときだけ送ります。 |選んだ範囲の文字
+|===
+
+=== メソッド
+
+どのメソッドもコルーチンです。
+`async def` のハンドラーの中で `await` を付けて呼びます。
+
+[cols="2,3"]
+|===
+|メソッド |働き
+
+|`await get(range)` |`range`(`"B2"` または `"B2:D9"`)の計算した値を、行のリストで返します。数値は `int` か `float`、文字列は `str`、論理値は `bool`、空のセルは `None` です。
+|`await set(range, values)` |`range` の最初のセルから `values` を書きます。値 1 つは 1 セル、値のリストは 1 行、リストのリストは複数の行です。`=` で始まる文字列は数式です。書式は変わりません。1 回の呼び出しが元に戻す操作の 1 回分です。書いたセルの数を返します。
+|`await read_df(range=None, header=True)` |範囲(`None` なら使っている範囲)を DataFrame で返します。`header` が真なら、最初の行を列の名前にします。polars が入っていれば `polars.DataFrame` で返します。
+|`await write_df(df, at="A1", header=True)` |DataFrame(polars、pyarrow、pandas)を `at` から書きます。`header` が真なら、列の名前を先に書きます。書式は変わりません。書いた `(行数, 列数)` を、見出しの行も数えて返します。保護したシートには書けません。
+|`await save(path=None)` |`path` に保存します。省略すると、開いたファイルに保存します。保存したパスを返します。
+|===
+
+[source,python]
+----
+async def fill(e):
+    await sheet.set("G1", ["合計", "=SUM(D2:D500)"])
+    n = await sheet.set("A5", [["伊藤", 4, 700], ["加藤", 1, 900]])   # n は 6
+    values = await sheet.get("A1:C3")
+    rows, cols = await sheet.write_df(df, at="J1")
+    path = await sheet.save("受注台帳-2.xlsx")
+----
+
+DataFrame は、普通のメッセージでは送りません。
+Arrow の表にして、別のデータの通り道で送ります。
+通り道は、コントロールが表示されたときにウィンドウが開きます。
+コントロールが表示される前に `read_df` や `write_df` を呼ぶと、10 秒まで待ち、それでも開かなければ `RuntimeError` になります。
+
+== Doc
+
+[source,python]
+----
+import flet as ft
+from officework.flet import Doc, run
+
+def main(page: ft.Page):
+    doc = Doc(src="報告書.docx", expand=True, on_change=edited)
+    page.add(doc)
+
+async def edited(e):
+    text = await e.control.get_adoc()
+    print(len(text), "文字")
+
+run(main)
+----
+
+=== プロパティ
+
+[cols="1,3,1"]
+|===
+|プロパティ |意味 |既定
+
+|`src` |開くファイル(docx、odt、adoc)。相対パスは、プログラムの作業フォルダーからの絶対パスにします。 |なし(空の文書)
+|`read_only` |利用者が入力できないようにします。プログラムからの `set_adoc` は使えます。 |`False`
+|`pages` |`True`:用紙を縦に積んで表示します。`False`:1 枚の続いたページで表示します。 |`True`
+|===
+
+`expand` も `height` も無い `Doc` も、Column の中やページに直接置くと、高さが 240 になります。
+
+ルーラーは表示しません。
+用紙の幅がコントロールより広いときは、幅に合わせて縮小します。
+100 % より大きくはしません。
+
+=== イベント
+
+`on_change` は、入力が止まってから約 1 秒後に送ります。
+データは付きません。
+`set_adoc` による変更は送りません。
+
+=== メソッド
+
+[cols="2,3"]
+|===
+|メソッド |働き
+
+|`await get_adoc()` |文書の本文を AsciiDoc で返します。
+|`await set_adoc(text)` |文書全体を、AsciiDoc で書いた `text` に置き換えます。元に戻す操作の 1 回分です。
+|`await save(path=None)` |`path` に保存します。省略すると、開いたファイルに保存します。保存したパスを返します。
+|===
+
+=== docx の保存
+
+`read_only=False` で開いた docx は、編集でき、`save` か Ctrl+S で保存できます。
+Ctrl+S は、ファイルを開いていて、`read_only` が偽のときだけ保存します。
+名前は聞きません。
+`read_only=True` では、利用者は入力できません。
+
+変更履歴のある docx は、表示はできますが、保存できません。
+ウィンドウは、変更を承諾した後の文書を表示します。
+`save` は、理由を付けた `RuntimeError` で断ります。
+Ctrl+S で断ったときは、ページの上に理由を表示します。
+ファイルは変わりません。
+先に Word で変更履歴を承諾するか元に戻してから、ファイルを開き直してください。
+`report.adoc` のように docx 以外のファイルへの保存は、断りません。
+
+== 描画できるコントロール
+
+officework は、次の Flet のコントロールを描きます。
+
+* Page と View(`padding`、`spacing`、`scroll`、`bgcolor`、`vertical_alignment`、`horizontal_alignment`)
+* レイアウト:Column、Row、Container、Card、ListView、Divider、VerticalDivider
+* Text と Markdown
+* Icon、`icon` か `content` のある Button
+* 入力:TextField、Checkbox、Switch、Radio と RadioGroup、Dropdown、DatePicker
+* 一覧と表:ListTile、DataTable
+* この冊子の 2 つのコントロール:Sheet と Doc
+
+これ以外のコントロールは、コントロールの名前と「(未対応)」を書いた破線の枠で表示します。
+ページのほかの部分は、普通に描きます。
+
+レイアウトは Flet の決まりに従います。
+Column と Row は、主軸の長さが決まっているときだけ、親が与える余地いっぱいに広がります。
+`expand` は、Column、Row、ListView、View の中で働きます。
+`margin`、`padding`、`alignment`、`width`、`height`、`opacity` は、それを持つどのコントロールでも働きます。
+`disabled` は、コントロールからその中のコントロールに引き継がれます。
+
+明るい配色と暗い配色は、`page.theme_mode` に従います。
+`"system"` のときは、システムの設定に従います。
+どちらも、Flet の既定の青の配色です。
+
+== Flet 自身のウィンドウとの違い
+
+見える違いを書きます。
+ここに書かれていない点は、Flet 自身のウィンドウと並べて比べ、同じに見えることを確かめています。
+
+* 英数字の太字と斜体は描きません。日本語の文字は、`weight` が `w600` 以上のとき太字で描きます。
+* 文字の間隔は広げません。文字列の幅が Flet 自身のウィンドウより少し狭く、長い行では折り返す位置が違うことがあります。
+* 動きは付けません。スイッチ、チェックマーク、メニュー、ダイアログ、DatePicker の月は、すぐ変わります。押したときのリップル効果は描きません。
+* ページの `theme`(`color_scheme_seed` など)は使いません。いつも既定の青の配色です。
+* TextField:カーソルは点滅しません。日本語入力(IME)で変換中の文字は、欄の中ではなく、IME の候補ウィンドウに表示されます。欄の `*_style` プロパティは使いません。
+* Tab で移れるのは、TextField、Checkbox、Switch、Radio、Dropdown、ListTile の間だけです。Flet 自身のウィンドウは、ボタンにも止まります。
+* DatePicker は、`entry_mode` が日付の入力を指定していても、カレンダーだけを英語で表示します。`locale` は使いません。
+* Markdown は画像を読み込みません。画像の代わりに代替テキストを表示します。
+* 親より幅の広い DataTable は、端からはみ出します。Flet 自身のウィンドウは、列を狭めます。
+* `ink`、`image`、`blur`、`animate` を指定した Container は、その部分を描きません。3 色以上のグラデーションは、最初と最後の色だけを使います。
+* AlertDialog、TimePicker、BottomSheet などのダイアログと、上に書いていないコントロールは、描きません。
+
+== 確かめたシステム
+
+この冊子の内容は、すべて Linux(X11)で動かして確かめました。
+macOS と Windows では、ウィンドウを動かしていません。
+その 2 つでアプリを探してつなぐ処理は、同じプログラムで書いていますが、試していません。
