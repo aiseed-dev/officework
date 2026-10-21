@@ -498,8 +498,9 @@ DataFrame は msgpack に入れず、Arrow の IPC(stream の形)のバイト列
   同じ日に作った。済み。下の「段 4 の状態と引き継ぎ」)
 . builder の 20 へ広げる。見積もりは Opus の指摘どおり、試験を含めて 1.5 倍を見込む
   (2026-10-21 に Divider・Container・Card・Checkbox・Switch・Radio と RadioGroup を作った。
-  下の「段 5 の状態」。済んだのは Page・View・Column・Row・Text・TextField・Button・Icon・
-  ListView・Sheet・Doc と、この 6 つ)
+  下の「段 5 の状態」。続けて VerticalDivider・ListTile・Dropdown・DataTable(その 2)、
+  Markdown・DatePicker(その 3)を作り、2026-08-11 に決めた一覧は全部そろった。
+  残っているのは、各部品の「残っていること」に書いた属性と、AlertDialog などの一覧の外の部品)
 
 == 参考
 
@@ -674,7 +675,7 @@ DataFrame は msgpack に入れず、Arrow の IPC(stream の形)のバイト列
    `item_extent` と `prototype_item`、`first_item_prototype`、`scroll_to` などのメソッド。
 . *4 つの定型のうち 3 と 4*(見出し + `ListView`、`expand` の入れ子)は、上の `ListView` と
   1 の `expand` の直しで、見出し + `ListView` まで確かめた。`expand` の入れ子はこれから。
-. 段 5(builder の 20 へ)。
+. 段 5(builder の 20 へ)。済み。下の「段 5 の状態」から「その 3」まで。
 
 == 段 4 の状態と引き継ぎ(2026-10-18。Sonnet)
 
@@ -1495,3 +1496,185 @@ Material の DataTable です(`data_table.dart`)。見出しの行は高さ 56�
 . Row の中の Column の中の表は、Row が幅を決めないので、列の幅のままです。Container の
   `width` や Column の `width` で幅が決まるときは、決まった幅の中で余りを取ります。
 . mac と Windows では動かしていません。
+
+== 段 5 の状態 その 3(2026-10-21。Sonnet): Markdown・DatePicker
+
+builder の 20 の最後の組です。これで、2026-08-11 に決めた一覧(文章・フォーム・データの表示・
+入れ物)の部品が全部そろいました。置き場は、`officework/src/flet/markdown.rs`(描く)、
+`md_parse.rs`(Markdown の読み取り)、`date_picker.rs`、`dialog.rs`(ダイアログを出す層)です。
+`flet.rs` には、部品の振り分け、幅の決め方、開いているダイアログの状態、キーの受け取りだけを
+足しました。
+
+Dart 版の Flet のソースはこの機械に無く、ダウンロードもしない決まりなので、`flutter_markdown` と
+Flet の Markdown・DatePicker の描き方は、本物の画面側を動かして測りました。DatePicker の寸法と色は、
+Flutter 3.44 のソース(`date_picker.dart`、`calendar_date_picker.dart`、`date_picker_theme.dart` の
+`_DatePickerDefaultsM3`、`dialog.dart`)と、本物の撮影で確かめました。比べ方は前の節と同じです。
+同じ Python のプログラムを本物の Flet 1.0.4 の画面側と officework の窓でそれぞれ動かし、窓を
+撮って重ねました。明るい配色と暗い配色の両方で見ました。
+
+=== ダイアログを出す層(`dialog.rs`)
+
+Flutter の `showDialog` と同じ層です。窓の全体を覆うバリア(半透明の色)を引き、その中央に、
+`inset_padding`(既定は上下 24、左右 16)を除いた余地の中で、ダイアログを置きます。バリアは
+ポインターの押しとホバーを全部受け取るので、下のページには届きません。バリアを押すと
+`dismiss` を送って閉じます。ただし `modal` が真のときは閉じません。バリアの色は `barrier_color` で、
+無ければ黒の 54% です。
+
+ダイアログの中の部品の押しはバリアに届かず、ページのキーボードの移動も奪いません。開くときに、
+ページの TextField などが持っていたキーボードを外します。キーは窓の入り口(`dialog_key`)が
+先に受け取り、開いているダイアログだけが使います。AlertDialog は今回は作っていません。同じ
+`dialog_layer` に中身を渡せば、バリアと位置と押しの扱いは同じに使えます。
+
+Python の `page.show_dialog` は、ダイアログの `open` を真にして `Dialogs`(ページが開いているダイアログを
+入れておく部品)に入れます。画面側は、`open` が真の DatePicker を見つけると開き、`open` が偽になる
+(Python が替える、またはボタンで閉じる)と閉じます。
+
+=== Markdown
+
+Markdown の読み取りは、この機械の Cargo.lock に pulldown-cmark も comrak も無く、ダウンロードも
+できないので、自前で書きました(`md_parse.rs`、試験 5 件)。本物は Dart の `markdown` パッケージで、
+`extension_set` で使う構文が決まります。本物で確かめた結果は次のとおりです。
+
+[cols="1,1,1,1,1,1"]
+|===
+|`extension_set` |囲みコード(```) |表 |取り消し線・URL の自動リンク |タスクの一覧(`[x]`) |備考
+
+|`none`(既定) |× |× |× |× |囲みコードは、バッククォートが 3 つのインラインコードに読まれる
+|`commonMark` |○ |× |× |× |
+|`gitHubWeb` |○ |○ |○ |○ |`:smile:` が絵文字になる(こちらは文字のまま)
+|`gitHubFlavored` |○ |○ |○ |○ |
+|===
+
+どの組でも、見出し(`#` と、下線の `===`・`---`)、段落、引用、字下げのコード、番号つきと
+なしの一覧(入れ子)、水平線、強調、リンク、画像、強制改行、`<URL>` のリンクは読みます。
+HTML は解釈せず、本物と同じに文字のまま出します。参照形式のリンクと脚注は読みません。
+
+見た目は `flutter_markdown` の既定の書式(`MarkdownStyleSheet.fromTheme`)に近いもので、Flet は
+その一部の色を自分で決めています。寸法と色は、本物の撮影から求めました。
+
+* 段落は 14 / 20(bodyMedium)です。見出しは、1 が 24 / 32(headlineSmall)、2 が 22 / 28
+  (titleLarge)、3 が 16 / 24 で中太(titleMedium)、4 から 6 が 16 / 24(bodyLarge)です。
+  色は on-surface です。
+* ブロックの間は 8 です。一覧の項目の間と、項目の中のブロックの間も 8 です。最後の
+  ブロックの後ろには足しません。
+* 一覧の項目は、幅 28 のしるしと中身です。黒い丸(•)はしるしの幅 24 の中央、番号は右端、タスクの
+  チェック(`check_box`・`check_box_outline_blank`、14、primary)は中央に置きます。入れ子の
+  一覧は、さらに 28 ずつ右に寄ります。番号の始まりは、最初の項目の数です。
+* 引用は、左に幅 3 の primary の線、背景は surface-container-highest で、左右 8(線の分を除く)、
+  上下 4、角 2 です。引用の幅は中身の幅です。
+  右端には、本物は primary の 25% の細い線も引くので、同じに引きました。引用の中の引用も
+  同じ書式です。
+* 囲みコードは、背景が surface-container-highest、8 の余白、角 2 で、幅いっぱいです。字は
+  等幅の書体の 14 / 20 で、行が長ければ折り返します。色分けはしません。
+* 水平線は、高さ 5 で outline の色、幅いっぱいです。
+* リンクは `Colors.blue`(0x2196F3)で、下線は無く、押すと `tap_link` を送ります。取り消し線は
+  文字の色で引きます。インラインコードは等幅の書体で、本物は本文の 85%(11.9)の大きさ、背景は
+  surface の色です。
+* 表は、列の幅が全部等しく(本物は `FlexColumnWidth`)、幅いっぱいです。セルは左右 16、上下 8、
+  縦は中央です。見出しは中太で、`:---:` などの指定が無ければ中央、あれば指定に従います。
+  外の線は表の内側に、中の線は行と列の境目に、幅 1、outline の色で引きます。境目が 0.5 画素に
+  かかる横の線は、2 つの行に半分の濃さで引き、本物と同じ濃さにしました。
+
+イベントは、リンクを押すと `tap_link` を、リンクの宛先(文字)を持って送ります。URL は開きません
+(`auto_follow_links` は読みません)。本物と同じ操作で、同じ名前と値が届くことを確かめました。
+
+読む属性は、`value`、`extension_set`、`soft_line_break`、`on_tap_link`、`md_style_sheet` の
+段落・見出し 1 から 6・リンク・強調・強い強調・取り消し・インラインコードの文字の書式
+(`size`・`weight`・`color`・`italic`)、`block_spacing`、`list_indent` です。
+`md_style_sheet` を渡すと、本物の引用は、薄い青(`Colors.blue.shade100`)の背景で上下左右 8、
+線なしになります。引用の中の字は、段落の書式ではなく `blockquote_text_style` の書式(既定は本文の 14)です。
+こちらも同じにしました。
+
+=== DatePicker
+
+Material 3 の `DatePickerDialog` のカレンダーモードです。
+
+[cols="2,3,3"]
+|===
+|部分 |寸法 |色(`_DatePickerDefaultsM3`)
+
+|ダイアログ |横長(窓の幅が高さより大きいとき)496 x 346、縦長 360 x 568。角 28。窓から `inset_padding` を引いた大きさを超えない |surface-container-high。影は無し(影の色が透明)
+|見出し(横長) |幅 152、左右 16、上 16。ヘルプの字は 14 / 20 中太、題は 32 / 40 で 2 行まで |on-surface-variant
+|見出し(縦長) |高さ 120、左 24、右 12、下 12。題は 1 行 |同上
+|見出しと中身の線 |幅 1(横長は縦線、縦長は横線)。見出しの終わりの最初の 1 画素 |outline-variant
+|月の欄 |高さ 52。左 16、右 4。題のボタンは 14 / 20 中太で、矢印(24)がつく。前の月と次の月は 40 の円で、24 の矢印 |on-surface の 60%。限りの月では 38%
+|曜日と日のグリッド |7 列。横長は左右 8、行の高さ 42(足りなければ残りの 7 分の 1)。縦長は左右 12、行の高さ 48。日の円は縦長で行の高さ - 8、横長は行の高さと列の幅の小さいほう。字は 16 / 24 |日は on-surface。選んだ日は primary の背景と on-primary の字。今日は primary の 1 の輪と primary の字。範囲外は on-surface の 38%
+|年の一覧 |3 列、行の高さ 52、列の間 8、左右 16。年は 72 x 36 の楕円。上下に高さ 16 の Divider。18 年に足りない範囲は、前後を範囲外の年で埋める |年は on-surface-variant。選んだ年は primary の背景。今年の輪は選んでいないときだけ。範囲外は 38%
+|ボタン(Cancel・OK) |高さ 32、幅 56 以上、左右 12、間 8、行の右 8。14 / 20 中太 |primary
+|鉛筆ボタン |40 の円、24 のアイコン |on-surface-variant
+|===
+
+ホバーは、日と年は on-surface-variant(選んだ日は on-primary)を 8%、押している間とキーボードを
+持っているときは 10% で重ねます。日の重ね方は、行の高さと列の幅の小さいほうの直径の円です。
+月と年の題のボタンは、ホバーでテーマの黒(暗い配色は白)の 4%、キーボードで 12% の長方形です。
+前の月と次の月、鉛筆のボタンは、そのボタンの字の色(不透明)を 8% と 10% で重ねます。
+
+開いたときの日は、`value` で、無ければ `current_date` です(`first_date` と `last_date` の
+範囲に入れます)。`date_picker_mode` が `year` なら年の一覧で始まり、行の位置は、18 年以上の
+範囲で選んだ年の 2 行上にします。年を選ぶと、月は変えずに年を替え、選んだ日の「日」を
+(その月に無ければ月末に)そのまま移し、範囲に収めて、日のグリッドに戻ります。年の一覧は、
+ホイール 1 回が 53.33 画素です(本物と同じ)。
+
+イベントは、本物の画面側が Python に届けた値を見て決めました。
+
+* OK を押すと、`value` と `open: false` を書き、`change` を送り、続けて `dismiss` を `false` で送ります。
+  `change` の値は、選んだ日の現地時刻の 0 時を、拡張型 1(UTC の ISO 8601 の文字)にしたものです
+  (東京なら 15 時間前の 15:00 UTC)。Python の `show_dialog` は `dismiss` が届くと
+  ダイアログを外すので、OK でも送ります。
+* Cancel、バリアを押す、Escape は、`open: false` を書き、`dismiss` を `true` で送ります。
+* `modal` が真のときは、バリアを押しても Escape でも閉じません(本物で確かめた動きです)。
+* Python が `open` を偽にすると閉じます。
+
+キーボードは、Tab と Shift+Tab で、月の題、前の月、次の月、日のグリッド、鉛筆、Cancel、OK の順に
+止まります(本物の順です。前後の月は、限りの月では飛ばします。年の一覧では月とグリッドを飛ばします)。
+Enter と Space は止まっているものを押し、日のグリッドでは矢印が日(上下は週)を動かして
+月を替えます。Escape で閉じます。ページの TextField などには、キーは届きません。
+
+=== 実際に動かして確かめたこと(Markdown・DatePicker)
+
+* Markdown は、6 つの見本(見出し 1 から 6 と段落の書式、引用と囲みコードと水平線、一覧の入れ子と
+  番号とタスク、表と URL の自動リンクと画像、引用の入れ子・一覧の始まりの番号・長いコードの折り返し、
+  表の列の寄せと強制改行)を、`extension_set` が `gitHubFlavored` と `none` で並べ、本物と重ねました。
+  暗い配色は引用・コード・水平線・表で重ねました。ブロックの縦の位置は全部同じで、違いは
+  字の描き方(字間、英数字の太字と斜体、字の縁)と、下に書いた点だけです。`md_style_sheet` に
+  文字の書式と `block_spacing` と `list_indent` を入れた見本も重ねて、同じになりました。
+* DatePicker は、既定(横長・縦長)、ホバー(日・Cancel・鉛筆・前の月・題)、Tab と矢印と
+  Enter と Space のキーボード、年の一覧(今年の輪、選んだ年、範囲外の年、ホイール)、月の移動、
+  `first_date`・`last_date` で日と前後の月が使えなくなる所、`value` が無いとき、`modal`、
+  `help_text`・`cancel_text`・`confirm_text` を、明るい配色と暗い配色で重ねました。窓の
+  大きさを変えて、縦長の配置も重ねました。色は 1 から 3 段階以内(日の円や影の濃さ)で一致し、
+  位置は 1 画素以内の差でした。イベントは、OK・Cancel・バリア・Escape・`modal`・キーボードの選択で、
+  本物と同じ値の並びが Python に届きました。
+* 環境変数 `LANG=ja_JP.UTF-8` で起動しても、`locale_configuration` が無いと、本物は英語で
+  出します(月の名前、曜日、「Select date」)。こちらも英語です。
+
+=== 残っていること(Markdown・DatePicker)
+
+. *Markdown の字*。英数字の太字と斜体は、`Text` の太字と同じ理由で区別されません(「書体と
+  太字」)。日本語の太字は効きます。字間(0.25)も同じ理由で足していません。
+. *Markdown のインラインコード*。見出しの中にあると、本物は行の高さが 20 に縮み、字が約 10
+  画素上に出ます(理由は分かっていません)。こちらは普通の見出しの行です。段落の中では位置も
+  大きさも合っています。gpui の 1 つの文字列は大きさを混ぜられないので、インラインコードを
+  含む文章は、単語ごとに並べて折り返しています。日本語は 1 字ごとに折り返せます。
+. *Markdown の画像*。本物は画像を読み込んで出します(ネットワークがない所では何も出ません)。
+  こちらは読み込まず、代わりの文字(`![alt]` の alt)を on-surface-variant の色で出します。
+. *Markdown の属性*。`selectable`、`on_tap_text`、`on_selection_change`、`code_theme`・
+  `code_style_sheet`(コードの色分け)、`fit_content`、`shrink_wrap`、`latex_*`、
+  `image_error_content`、`auto_follow_links`。`md_style_sheet` の、上に書いた以外の項目
+  (`*_padding`、`*_decoration`、`*_alignment`、`table_*`、`list_bullet_*`、`checkbox_text_style`)。
+  `md_style_sheet` があるときの、引用以外の見た目の違いは調べていません。
+. *DatePicker の入力モード*。`entry_mode` が `input`・`input_only` でも、カレンダーを出します。
+  鉛筆のボタンは描きますが、押しても何も起きず、`on_entry_mode_change` も送りません。
+  `switch_to_*_icon`、`keyboard_type`、`error_format_text`・`error_invalid_text`・
+  `field_hint_text`・`field_label_text` は入力モードの物なので読みません。
+. *DatePicker のロケール*。`locale` と `page.locale_configuration` は読まず、英語だけです。
+  日付の並びと週の始まり(日曜)も英語(en_US)のものです。
+. *DatePicker の動きと補助*。月の移動、年の一覧への切り替え、ダイアログの出入りは、一瞬で替わります
+  (本物は 200 ms の動き)。前の月と次の月のボタンのツールチップ(ホバーで出る「Previous month」)は
+  出しません。日のグリッドを横にドラッグして月を替える操作はありません。矢印キーは日のグリッドの
+  中だけで使い、他のボタンに止まっているときの方向の移動(本物は近いボタンに移る)はしません。
+  年の一覧の中の年には、Tab で止まりません。文字の拡大率(`textScaleFactor`)には従いません。
+. *層*。AlertDialog・TimePicker・BottomSheet などは作っていません。`date_picker.rs` の
+  `date_picker_layer` が `dialog_layer` を呼ぶ形が見本です。
+. mac と Windows では動かしていません。日付は、その機械のタイムゾーンの日付で出します
+  (`chrono::Local`)。
