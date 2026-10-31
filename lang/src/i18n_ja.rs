@@ -2248,5 +2248,4 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "ods はパスワードを付けて保存できません。xlsx で保存してください"),
     ("ods_not_written_listed", "(ods に書けなかった物は下に並べました)"),
     ("excel_tables", "テーブル"),
-    ("tracked_changes_not_saved", "保存しませんでした。この文書には変更履歴があり、officework は変更履歴を表示できません。先に Word で変更履歴を承諾するか元に戻してから、開き直してください。"),
 ];

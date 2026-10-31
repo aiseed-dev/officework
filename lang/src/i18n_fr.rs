@@ -2248,5 +2248,4 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "Un ods ne peut pas être enregistré avec un mot de passe. Enregistrez-le en xlsx"),
     ("ods_not_written_listed", " (ce que l’ods n’a pas pu contenir est listé ci-dessous)"),
     ("excel_tables", "Tableaux"),
-    ("tracked_changes_not_saved", "Non enregistré. Ce document contient des modifications suivies et officework ne peut pas les afficher. Acceptez ou refusez d'abord les modifications dans Word, puis rouvrez le fichier."),
 ];

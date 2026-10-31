@@ -2248,5 +2248,4 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "Không thể lưu ods kèm mật khẩu. Hãy lưu dưới dạng xlsx"),
     ("ods_not_written_listed", " (những gì ods không chứa được được liệt kê bên dưới)"),
     ("excel_tables", "Bảng"),
-    ("tracked_changes_not_saved", "Chưa lưu. Tài liệu này có thay đổi được theo dõi và officework không thể hiển thị chúng. Hãy chấp nhận hoặc từ chối các thay đổi trong Word trước, rồi mở lại tệp."),
 ];

@@ -2248,5 +2248,4 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "ods tidak dapat disimpan dengan kata sandi. Simpan sebagai xlsx"),
     ("ods_not_written_listed", " (yang tidak dapat dimuat ods tercantum di bawah)"),
     ("excel_tables", "Tabel"),
-    ("tracked_changes_not_saved", "Tidak disimpan. Dokumen ini memiliki perubahan terlacak (tracked changes) dan officework tidak dapat menampilkannya. Terima atau tolak perubahan itu di Word terlebih dahulu, lalu buka file ini lagi."),
 ];

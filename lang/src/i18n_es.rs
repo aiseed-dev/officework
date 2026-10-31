@@ -2248,5 +2248,4 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "Un ods no se puede guardar con contraseña. Guárdelo como xlsx"),
     ("ods_not_written_listed", " (lo que el ods no pudo contener aparece abajo)"),
     ("excel_tables", "Tablas"),
-    ("tracked_changes_not_saved", "No se ha guardado. Este documento tiene control de cambios y officework no puede mostrarlo. Acepte o rechace antes los cambios en Word y vuelva a abrir el archivo."),
 ];
