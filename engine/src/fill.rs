@@ -257,6 +257,14 @@ fn fill_runs(
         .collect()
 }
 
+/// A paragraph with its marks following the text that was filled in (a mail
+/// merge field that was filled is gone with its marks; the other fields stay)
+fn fill_paragraph(p: &mut Paragraph, look: &dyn Fn(&str) -> Option<String>, unknown: &mut Vec<String>) {
+    let snap = p.snap_text();
+    p.runs = fill_runs(&p.runs, look, unknown);
+    p.follow_text(snap);
+}
+
 /// 表の行を、群のデータの数だけ増やします。
 fn fill_table(t: &Table, d: &Data, rep: &mut Report) -> Table {
     let mut out = t.clone();
@@ -275,7 +283,7 @@ fn fill_table(t: &Table, d: &Data, rep: &mut Report) -> Table {
                     .map(|c| {
                         let mut c2 = c.clone();
                         for p in &mut c2.paragraphs {
-                            p.runs = fill_runs(&p.runs, &look, &mut rep.unknown);
+                            fill_paragraph(p, &look, &mut rep.unknown);
                         }
                         c2
                     })
@@ -298,7 +306,7 @@ fn fill_table(t: &Table, d: &Data, rep: &mut Report) -> Table {
                     .map(|c| {
                         let mut c2 = c.clone();
                         for p in &mut c2.paragraphs {
-                            p.runs = fill_runs(&p.runs, &look, &mut rep.unknown);
+                            fill_paragraph(p, &look, &mut rep.unknown);
                         }
                         c2
                     })
@@ -318,12 +326,14 @@ fn fill_table(t: &Table, d: &Data, rep: &mut Report) -> Table {
 /// marks' filling answers it: a filled field is plain text, as in the
 /// document Word's mail merge makes
 fn fields_as_marks(doc: &Document) -> std::borrow::Cow<'_, Document> {
-    fn runs(rs: &mut [Run]) {
-        for r in rs {
+    fn runs(p: &mut Paragraph) {
+        let snap = p.snap_text();
+        for r in &mut p.runs {
             if let Some(name) = r.fmt.merge.take() {
                 r.text = format!("{{{name}}}");
             }
         }
+        p.follow_text(snap);
     }
     let has = |p: &Paragraph| p.runs.iter().any(|r| r.fmt.merge.is_some());
     let any = doc.blocks.iter().any(|b| match b {
@@ -336,11 +346,11 @@ fn fields_as_marks(doc: &Document) -> std::borrow::Cow<'_, Document> {
     let mut out = doc.clone();
     for b in &mut out.blocks {
         match b {
-            Block::Para(p) => runs(&mut p.runs),
+            Block::Para(p) => runs(p),
             Block::Table(t) => {
                 for c in t.rows.iter_mut().flatten() {
                     for p in &mut c.paragraphs {
-                        runs(&mut p.runs);
+                        runs(p);
                     }
                 }
             }
@@ -355,7 +365,7 @@ pub fn fill(doc: &Document, d: &Data) -> (Document, Report) {
     let look = |n: &str| d.values.get(n).cloned();
     for b in &mut out.blocks {
         match b {
-            Block::Para(p) => p.runs = fill_runs(&p.runs, &look, &mut rep.unknown),
+            Block::Para(p) => fill_paragraph(p, &look, &mut rep.unknown),
             Block::Table(t) => *t = fill_table(t, d, &mut rep),
         }
     }
@@ -514,6 +524,8 @@ pub fn with_bessi(doc: &Document, data: &book::Book) -> (Document, Vec<book::for
         p.runs = vec![Run { text: text.to_string(), fmt: crate::doc::CharFormat { underline: false, ..first.fmt }, ..first }];
         p.page_break_before = false;
         p.align = align;
+        // The text is new, so the fields of the paragraph it is shaped like do not apply
+        p.fields.clear();
         p
     };
     let mut title = para_like(None, "別紙", Align::Left);

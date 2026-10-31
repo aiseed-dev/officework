@@ -733,6 +733,11 @@ pub struct Paragraph {
     /// text, so a bookmark may begin and end anywhere, in another paragraph
     /// too. See [`BookmarkMark`]
     pub bookmarks: Vec<BookmarkMark>,
+    /// **The field marks that sit in this paragraph** (ECMA-376 17.16.18,
+    /// 17.16.19), each at its byte offset in the text. The result of a field
+    /// is ordinary runs; the marks hold the instruction and where the field
+    /// begins and ends, which may be in another paragraph. See [`FieldMark`]
+    pub fields: Vec<crate::field::FieldMark>,
     /// 読めなかった要素(画像など)の原文。**理解はしないが、捨てない。**
     /// 保存でそのまま返す
     pub anchors: Vec<String>,
@@ -2910,6 +2915,7 @@ pub fn set_paras_text(paras: &mut Vec<Paragraph>, text: &str) {
                     q.images_new = Vec::new();
                     q.comments = Vec::new();
                     q.bookmarks = Vec::new();
+                    q.fields = Vec::new();
                     q.sect = None;
                     q.nested = None;
                     q
@@ -3127,6 +3133,7 @@ impl Document {
                 mid.images_new = Vec::new();
                 mid.comments = Vec::new();
                 mid.bookmarks = Vec::new();
+                mid.fields = Vec::new();
                 mid.runs = vec![ins_run(seg)];
                 out.push(mid);
             }
@@ -3142,6 +3149,7 @@ impl Document {
                 last.images_new = Vec::new();
                 last.comments = Vec::new();
                 last.bookmarks = Vec::new();
+                last.fields = Vec::new();
             }
             out.push(last);
         }
@@ -3418,7 +3426,7 @@ impl Document {
                     }
                 }
             }
-            p.follow_text(snap);
+            p.follow_field_text(snap);
         }
         n
     }
@@ -4101,6 +4109,28 @@ pub struct Sheet {
     /// `sect_pages` と同じ並びで、その節のヘッダー・フッター。`None` は文書の物
     /// (最後の節)を使う
     pub sect_hfs: Vec<Option<SectionHf>>,
+    /// **How each section numbers its pages** (`w:pgNumType`, ECMA-376
+    /// 17.6.12), in the order the sections start, with the height at which
+    /// each starts. Unlike `sect_pages` this holds every section, also a
+    /// continuous one that starts in the middle of a page and does not change
+    /// the paper. Empty when the document has one section
+    pub num_sects: Vec<NumSect>,
+}
+
+/// The numbering of the pages of a section (`w:pgNumType`, ECMA-376 17.6.12)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NumSect {
+    /// The height (the scroll's coordinate) where the section starts
+    pub at: f32,
+    /// `w:start`: the number the section's first page carries. `None` carries
+    /// on from the page before
+    pub start: Option<i32>,
+    /// `w:fmt`
+    pub fmt: NoteNumFmt,
+    /// The section begins a page of its own (not a continuous one that goes on
+    /// in the page): `at` is the break, and the page is the first one whose
+    /// first line is at or after it. Otherwise the page is the one that holds `at`
+    pub new_page: bool,
 }
 
 impl Sheet {

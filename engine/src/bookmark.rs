@@ -219,7 +219,8 @@ impl Paragraph {
     /// [`Paragraph::follow_text`] after the text was changed in place); `None`
     /// when it holds none and there is nothing to follow
     pub fn snap_text(&self) -> Option<String> {
-        (!self.bookmarks.is_empty()).then(|| self.runs.iter().map(|r| r.text.as_str()).collect())
+        (!self.bookmarks.is_empty() || !self.fields.is_empty())
+            .then(|| self.runs.iter().map(|r| r.text.as_str()).collect())
     }
 
     /// **Carry the marks over a change of the paragraph's text** made in place
@@ -227,6 +228,18 @@ impl Paragraph {
     /// [`Paragraph::snap_text`] gave before the change. The change is taken as
     /// one replacement, as an edit of the body is ([`remap_marks`])
     pub fn follow_text(&mut self, snap: Option<String>) {
+        self.follow_text_with(snap, false)
+    }
+
+    /// [`Paragraph::follow_text`] for the result of a field that was worked
+    /// out again: the field stays, and its end moves to the end of the new
+    /// result (`follow_text` removes a field whose marks lie in the replaced
+    /// text, as editing over it does)
+    pub fn follow_field_text(&mut self, snap: Option<String>) {
+        self.follow_text_with(snap, true)
+    }
+
+    fn follow_text_with(&mut self, snap: Option<String>, keep_fields: bool) {
         let Some(old) = snap else { return };
         let new: String = self.runs.iter().map(|r| r.text.as_str()).collect();
         if old == new {
@@ -236,9 +249,10 @@ impl Paragraph {
         let before = Paragraph {
             runs: vec![crate::doc::Run { text: old, size_pt: None, font: None, fmt: Default::default() }],
             bookmarks: std::mem::take(&mut self.bookmarks),
+            fields: std::mem::take(&mut self.fields),
             ..Default::default()
         };
-        remap_marks(&[&before], std::slice::from_mut(self), 0, a, b, n);
+        remap_marks_with(&[&before], std::slice::from_mut(self), 0, a, b, n, keep_fields);
     }
 }
 
@@ -307,6 +321,22 @@ pub(crate) fn remap_marks(
     b: usize,
     n: usize,
 ) {
+    remap_marks_with(old, new, first, a, b, n, false)
+}
+
+/// [`remap_marks`]; with `keep_fields` a field whose marks lie in the replaced
+/// text is kept (the text is the result of a field that was refreshed)
+pub(crate) fn remap_marks_with(
+    old: &[&Paragraph],
+    new: &mut [Paragraph],
+    first: usize,
+    a: usize,
+    b: usize,
+    n: usize,
+    keep_fields: bool,
+) {
+    // The field marks follow the text the same way
+    crate::field::remap_field_marks(old, new, first, a, b, n, keep_fields);
     let marks = collect(old, first);
     // The two marks of each bookmark: id → (position of the start, position of the end)
     let mut ends: std::collections::HashMap<&str, (Option<usize>, Option<usize>)> = Default::default();

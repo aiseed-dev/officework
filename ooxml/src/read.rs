@@ -1913,7 +1913,8 @@ pub(super) fn hf_ref_of(sect: &str, tag: &str, kind: &str) -> Option<String> {
 /// フィールドの命令を印(1字)へ。PAGE(いまのページの番号)と
 /// NUMPAGES(総頁)だけを持つ。それ以外は None(報告して落とす)。
 pub(super) fn field_mark(instr: &str) -> Option<char> {
-    match instr.split_whitespace().next() {
+    // Field type names are case-insensitive (ECMA-376 17.16.1)
+    match instr.split_whitespace().next().map(str::to_ascii_uppercase).as_deref() {
         Some("PAGE") => Some(PAGE_MARK),
         Some("NUMPAGES") => Some(PAGES_MARK),
         _ => None,
@@ -1926,7 +1927,11 @@ pub(super) fn field_mark(instr: &str) -> Option<char> {
 pub(crate) fn merge_instr(instr: &str) -> Option<String> {
     // `w:fldSimple/@w:instr` comes with its entities as written
     let instr = instr.replace("&quot;", "\"").replace("&amp;", "&");
-    let rest = instr.trim_start().strip_prefix("MERGEFIELD")?.trim_start();
+    let t = instr.trim_start();
+    if !t.get(..10).is_some_and(|h| h.eq_ignore_ascii_case("MERGEFIELD")) {
+        return None;
+    }
+    let rest = t[10..].trim_start();
     let name = if let Some(q) = rest.strip_prefix('"') {
         q.split('"').next()?.to_string()
     } else {
@@ -1938,9 +1943,9 @@ pub(crate) fn merge_instr(instr: &str) -> Option<String> {
 /// 相互参照の命令(REF / PAGEREF しおり名)。
 pub(super) fn ref_instr(instr: &str) -> Option<RefField> {
     let mut it = instr.split_whitespace();
-    let kind = it.next()?;
+    let kind = it.next()?.to_ascii_uppercase();
     let name = it.next()?.to_string();
-    match kind {
+    match kind.as_str() {
         "REF" => Some(RefField { name, page: false }),
         "PAGEREF" => Some(RefField { name, page: true }),
         _ => None,
@@ -2936,85 +2941,6 @@ pub(super) fn style_of(val: &str) -> ParaStyle {
     }
 }
 
-/// w:fldChar(複雑なフィールドの区切り)を1つ処理する。
-/// begin〜end の間に instrText で命令が来る。separate〜end は
-/// 「計算済みの見た目」なので持たない(開く側が計算し直す)。
-#[allow(clippy::too_many_arguments)]
-pub(super) fn fldchar(
-    kind: Option<&str>,
-    in_field: &mut bool,
-    field_hide: &mut bool,
-    field_instr: &mut String,
-    field_buf: &mut String,
-    para: &mut Option<Vec<Run>>,
-    rep: &mut Report,
-    size_pt: Option<f32>,
-    font: &Option<String>,
-    fmt: &CharFormat,
-) {
-    match kind {
-        Some("begin") => {
-            *in_field = true;
-            *field_hide = false;
-            field_instr.clear();
-            field_buf.clear();
-        }
-        Some("separate") => {
-            if *in_field {
-                // **こちらで置き替える物だけ隠す**(PAGE / NUMPAGES / REF)。それ以外
-                // (TOC など)は Word が計算して置いた見た目をそのまま本文に流す。
-                // 前は全部隠していたので、目次の頁が丸ごと無かった(JST の計画書。
-                // 2026-09-09)
-                *field_hide = field_mark(field_instr).is_some()
-                    || ref_instr(field_instr).is_some()
-                    || merge_instr(field_instr).is_some();
-            }
-        }
-        Some("end")
-            if *in_field => {
-                *in_field = false;
-                *field_hide = false;
-                if let Some(mark) = field_mark(field_instr) {
-                    if let Some(p) = para.as_mut() {
-                        p.push(Run {
-                            text: mark.to_string(),
-                            size_pt,
-                            font: font.clone(),
-                            fmt: fmt.clone(),
-                        });
-                    }
-                } else if let Some(rf) = ref_instr(field_instr) {
-                    // 相互参照。separate〜end の見えている値ごと run にする
-                    if let Some(p) = para.as_mut() {
-                        let mut f2 = fmt.clone();
-                        f2.field = Some(rf);
-                        p.push(Run {
-                            text: std::mem::take(field_buf),
-                            size_pt,
-                            font: font.clone(),
-                            fmt: f2,
-                        });
-                    }
-                } else if let Some(name) = merge_instr(field_instr) {
-                    // A mail merge field: the text it shows, marked with its name
-                    if let Some(p) = para.as_mut() {
-                        let mut f2 = fmt.clone();
-                        f2.merge = Some(name);
-                        p.push(Run {
-                            text: std::mem::take(field_buf),
-                            size_pt,
-                            font: font.clone(),
-                            fmt: f2,
-                        });
-                    }
-                } else if !field_instr.trim().is_empty() {
-                    rep.note(&format!("フィールド({})", field_instr.trim()));
-                }
-            }
-        _ => {}
-    }
-}
-
 pub fn parse_document_xml(xml: &str) -> (Document, Report) {
     parse_document_with(xml, &Default::default())
 }
@@ -3263,17 +3189,14 @@ pub(super) fn parse_document_rels_num(
     let mut cur = String::new();
     // フィールド(w:fldChar / w:instrText)。PAGE は印、REF は参照の run になる
     let mut in_instr = false;
-    let mut in_field = false;
-    // **Inside a `TOC` field's result** (ECMA-376 17.16.5.68). Word works
-    // the field out again when it prints, so the paragraphs in here are
-    // marked and the character style their runs name is left out of the
-    // layout ([`kumihan::Paragraph::toc`]). The entries hold `PAGEREF`
-    // fields of their own, so the nesting depth says which `end` closes it
-    let mut field_depth = 0usize;
-    let mut toc_depth: Option<usize> = None;
-    let mut field_hide = false;
-    let mut field_instr = String::new();
-    let mut field_buf = String::new();
+    // The fields (ECMA-376 17.16.18, 17.16.19): the ones that are open, and
+    // the marks of the paragraph being read. **Inside a `TOC` field's result**
+    // (17.16.5.68) Word works the field out again when it prints, so the
+    // paragraphs in there are marked and the character style their runs name
+    // is left out of the layout ([`kumihan::Paragraph::toc`])
+    let mut fr = super::fieldread::FieldReader::default();
+    let mut para_fields: Vec<kumihan::FieldMark> = Vec::new();
+    let mut pending_cap_fields: Vec<kumihan::FieldMark> = Vec::new();
 
     let mut buf = Vec::new();
     // 直前のイベントの終わり位置(原文の切り出しに使う)
@@ -3424,7 +3347,7 @@ pub(super) fn parse_document_rels_num(
                         cell_span = 0;
                         cell_vmerge = VMerge::None;
                     },
-                    b"p" => { para = Some(Vec::new()); size_pt = None; font = None; mark_pt = None; mark_font = None;
+                    b"p" => { para = Some(Vec::new()); para_fields.clear(); size_pt = None; font = None; mark_pt = None; mark_font = None;
                               // **The faces a run names are the run's own.**
                               // `w:pPr/w:rPr/w:rFonts` describes the
                               // paragraph mark (ECMA-376 17.3.1.29), so it
@@ -4104,39 +4027,12 @@ pub(super) fn parse_document_rels_num(
                         doc.page_color = attr(&e, "color")
                             .filter(|v| !v.is_empty() && v != "auto");
                     }
-                    // 単純なフィールド。PAGE は印として持ち、それ以外は報告する
+                    // A simple field (17.16.19): the runs inside it are its result
                     b"fldSimple" => {
-                        let instr = attr(&e, "instr").unwrap_or_default();
-                        let name = e.name().to_owned();
-                        if r.read_to_end_into(name, &mut Vec::new()).is_ok() {
-                            last_pos = r.buffer_position() as usize;
-                        }
-                        if let Some(mark) = field_mark(&instr) {
-                            if let Some(p) = para.as_mut() {
-                                p.push(Run { text: mark.to_string(), size_pt,
-                                             font: font.clone(), fmt: fmt.clone() });
-                            }
-                        } else if let Some(rf) = ref_instr(&instr) {
-                            // 相互参照。見えている値ごと run にする
-                            let raw = &xml[start_pos..last_pos];
-                            if let Some(p) = para.as_mut() {
-                                let mut f2 = fmt.clone();
-                                f2.field = Some(rf);
-                                p.push(Run { text: inner_texts(raw), size_pt,
-                                             font: font.clone(), fmt: f2 });
-                            }
-                        } else if let Some(name) = merge_instr(&instr) {
-                            // A mail merge field, with the text it shows
-                            let raw = &xml[start_pos..last_pos];
-                            if let Some(p) = para.as_mut() {
-                                let mut f2 = fmt.clone();
-                                f2.merge = Some(name);
-                                p.push(Run { text: inner_texts(raw), size_pt,
-                                             font: font.clone(), fmt: f2 });
-                            }
-                        } else {
-                            rep.note(&format!("フィールド({})", instr.trim()));
-                        }
+                        let look = Run { text: String::new(), size_pt, font: font.clone(), fmt: fmt.clone() };
+                        fr.begin_simple(&para, &mut para_fields, &look,
+                            &attr(&e, "instr").unwrap_or_default(),
+                            attr(&e, "dirty"), attr(&e, "fldLock"));
                     }
                     // ルビ(w:ruby)。読みは w:rt、基底は w:rubyBase から。
                     // 基底の中の書式は落ちる(基底はふつう一様なので許す)
@@ -4185,9 +4081,24 @@ pub(super) fn parse_document_rels_num(
                         }
                     }
                     b"instrText" => in_instr = true,
-                    b"fldChar" => fldchar(attr(&e, "fldCharType").as_deref(),
-                        &mut in_field, &mut field_hide, &mut field_instr, &mut field_buf,
-                        &mut para, &mut rep, size_pt, &font, &fmt),
+                    // A `w:fldChar` with children (`w:ffData` of a form field):
+                    // they are kept as written
+                    b"fldChar" => {
+                        let name = e.name().to_owned();
+                        let mut inner = String::new();
+                        if r.read_to_end_into(name, &mut Vec::new()).is_ok() {
+                            let end = r.buffer_position() as usize;
+                            let raw = &xml[start_pos..end];
+                            if let (Some(i), Some(j)) = (raw.find('>'), raw.rfind("</")) {
+                                if i < j {
+                                    inner = raw[i + 1..j].to_string();
+                                }
+                            }
+                            last_pos = end;
+                        }
+                        let look = Run { text: String::new(), size_pt, font: font.clone(), fmt: fmt.clone() };
+                        super::fieldread::fld_char(&mut fr, &e, &mut para, &mut para_fields, &look, inner);
+                    }
                     other => {
                         let _ = other;
                     }
@@ -4884,39 +4795,18 @@ pub(super) fn parse_document_rels_num(
                             }
                         }
                     }
-                    // fldChar は空要素で来るのが普通の形
+                    // `w:fldChar` is an empty element in the usual form
                     b"fldChar" => {
-                        // **A table of contents holds a field per entry**
-                        // (`PAGEREF`), so the depth decides where the `TOC`
-                        // field ends, not the first `end` that comes along
-                        match attr(&e, "fldCharType").as_deref() {
-                            Some("begin") => field_depth += 1,
-                            Some("separate") if field_instr.trim_start().starts_with("TOC") => {
-                                toc_depth = Some(field_depth);
-                            }
-                            Some("end") => {
-                                if toc_depth == Some(field_depth) {
-                                    toc_depth = None;
-                                }
-                                field_depth = field_depth.saturating_sub(1);
-                            }
-                            _ => {}
-                        }
-                        fldchar(attr(&e, "fldCharType").as_deref(),
-                            &mut in_field, &mut field_hide, &mut field_instr, &mut field_buf,
-                            &mut para, &mut rep, size_pt, &font, &fmt);
+                        let look = Run { text: String::new(), size_pt, font: font.clone(), fmt: fmt.clone() };
+                        super::fieldread::fld_char(&mut fr, &e, &mut para, &mut para_fields, &look, String::new());
                     }
                     b"fldSimple" => {
-                        // 空の fldSimple(中身なし)。持てる命令なら印だけ置く
-                        let instr = attr(&e, "instr").unwrap_or_default();
-                        if let Some(mark) = field_mark(&instr) {
-                            if let Some(p) = para.as_mut() {
-                                p.push(Run { text: mark.to_string(), size_pt,
-                                             font: font.clone(), fmt: fmt.clone() });
-                            }
-                        } else {
-                            rep.note(&format!("フィールド({})", instr.trim()));
-                        }
+                        // A simple field with no content
+                        let look = Run { text: String::new(), size_pt, font: font.clone(), fmt: fmt.clone() };
+                        fr.begin_simple(&para, &mut para_fields, &look,
+                            &attr(&e, "instr").unwrap_or_default(),
+                            attr(&e, "dirty"), attr(&e, "fldLock"));
+                        fr.end(&mut para, &mut para_fields, &look);
                     }
                     _ => {}
                 }
@@ -4925,7 +4815,7 @@ pub(super) fn parse_document_rels_num(
                 if in_text {
                     cur.push_str(&t.unescape().unwrap_or_default());
                 } else if in_instr {
-                    field_instr.push_str(&t.unescape().unwrap_or_default());
+                    fr.instr_text(&t.unescape().unwrap_or_default());
                 }
             }
             Ok(Event::End(e)) => {
@@ -4941,10 +4831,12 @@ pub(super) fn parse_document_rels_num(
                     }
                     b"t" => {
                         in_text = false;
-                        if field_hide {
-                            // フィールドの計算済みの見た目。REF はここが「見えている値」
-                            // になるので控える(PAGE 等では捨てられる)
-                            field_buf.push_str(&std::mem::take(&mut cur));
+                        if fr.hiding() {
+                            // The result of a field the model replaces (a page number,
+                            // a cross reference, a mail merge field). A cross reference
+                            // shows it, so it is held; a page number drops it
+                            let look = Run { text: String::new(), size_pt, font: font.clone(), fmt: fmt.clone() };
+                            fr.hide_text(&std::mem::take(&mut cur), &look);
                         } else if !cur.is_empty() {
                             if let Some(p) = para.as_mut() {
                                 {
@@ -4961,7 +4853,27 @@ pub(super) fn parse_document_rels_num(
                             }
                         }
                     }
-                    b"instrText" => in_instr = false,
+                    b"instrText" => {
+                        in_instr = false;
+                        // The runs the instruction text makes, cut by script as the
+                        // text of a run is, for `EQ` whose text is in the instruction
+                        let text = fr.piece_text().to_string();
+                        let runs: Vec<Run> = kiru_moji(&text, &font_ea, &font_latin, hint_ea)
+                            .into_iter()
+                            .map(|(kire, ea)| Run {
+                                text: kire,
+                                size_pt,
+                                font: if ea { font_ea.clone() } else { font_latin.clone().or_else(|| font_ea.clone()) },
+                                fmt: fmt.clone(),
+                            })
+                            .collect();
+                        fr.instr_end(&mut para_fields, runs);
+                    }
+                    // The end of a simple field: its runs have come
+                    b"fldSimple" => {
+                        let look = Run { text: String::new(), size_pt, font: font.clone(), fmt: fmt.clone() };
+                        fr.end(&mut para, &mut para_fields, &look);
+                    }
                     b"rPr" => in_rpr = false,
                     b"hyperlink" => {
                         cur_link = None;
@@ -5017,7 +4929,8 @@ pub(super) fn parse_document_rels_num(
                                 tsugi_kaipeji = true;
                             }
                             br_kara = false;
-                            let mut p = Paragraph { toc: toc_depth.is_some(), align, raw_adoc: None, list_text: list_text.take(), list_fmt: list_fmt.take(),
+                            fr.paragraph_closed();
+                            let mut p = Paragraph { toc: fr.toc_open(), fields: std::mem::take(&mut para_fields), align, raw_adoc: None, list_text: list_text.take(), list_fmt: list_fmt.take(),
                                             anchors: std::mem::take(&mut anchors),
                                 sect: para_sect.take(),
                                 images: std::mem::take(&mut images),
@@ -5089,6 +5002,7 @@ pub(super) fn parse_document_rels_num(
                             if dropcap && !p.runs.iter().all(|r| r.text.is_empty()) {
                                 pending_cap = Some(p.runs);
                                 pending_cap_marks = std::mem::take(&mut p.bookmarks);
+                                pending_cap_fields = std::mem::take(&mut p.fields);
                             } else {
                                 if let Some(mut cap) = pending_cap.take() {
                                     // 頭の字の大きさは本文に合わせる(2.8倍は組むとき掛かる。
@@ -5109,6 +5023,13 @@ pub(super) fn parse_document_rels_num(
                                     marks.append(&mut p.bookmarks);
                                     p.bookmarks = marks;
                                     p.sort_marks();
+                                    for m in &mut p.fields {
+                                        m.off += cap_len;
+                                    }
+                                    let mut fmarks = std::mem::take(&mut pending_cap_fields);
+                                    fmarks.append(&mut p.fields);
+                                    p.fields = fmarks;
+                                    p.sort_field_marks();
                                     cap.extend(p.runs);
                                     p.runs = cap;
                                     p.dropcap = true;

@@ -311,6 +311,38 @@ mod flags_tests {
     }
 
     #[test]
+    fn eq_distribute_spreads_the_heading_over_the_width_of_its_pad() {
+        use crate::field::{FieldMark, FieldPart};
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        // EQ \o\ad(氏名, six full-width spaces) : two characters over six
+        let mut d = Document::plain("氏名：");
+        let pad: String = "\u{3000}".repeat(6);
+        if let Block::Para(p) = &mut d.blocks[0] {
+            let mut b = FieldMark::new(FieldPart::Begin, "f1", 0);
+            b.instr = format!("eq \\o\\ad(氏名,{pad})");
+            p.fields = vec![b, FieldMark::new(FieldPart::End, "f1", "氏名".len())];
+        }
+        let pt = d.base_pt();
+        let s = layout(&d, &m, &Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 });
+        let cells = &s.lines[0].cells;
+        assert_eq!(cells.len(), 3, "{cells:?}");
+        let want = 6.0 * m.advance_mm('\u{3000}', pt);
+        let got = cells[2].x_mm - cells[0].x_mm;
+        assert!((got - want).abs() < 0.01, "the colon starts {got} mm after the heading; the pad is {want} mm");
+        // A pad narrower than the text leaves the text as it is
+        let mut d2 = Document::plain("氏名：");
+        if let Block::Para(p) = &mut d2.blocks[0] {
+            let mut b = FieldMark::new(FieldPart::Begin, "f1", 0);
+            b.instr = "eq \\o\\ad(氏名,　)".to_string();
+            p.fields = vec![b, FieldMark::new(FieldPart::End, "f1", "氏名".len())];
+        }
+        let s2 = layout(&d2, &m, &Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 });
+        let plain = layout(&Document::plain("氏名："), &m, &Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 });
+        assert!((s2.lines[0].cells[2].x_mm - plain.lines[0].cells[2].x_mm).abs() < 0.01);
+    }
+
+    #[test]
     fn fit_text_spreads_the_characters_over_the_width() {
         let data = test_font();
         let m = Metrics::new(&data).unwrap();
@@ -5239,5 +5271,327 @@ mod bookmark_edit_tests {
         let own = KinsokuRules { no_start: Some("あ".into()), no_end: Some("い".into()), ..Default::default() };
         assert!(own.bars_start('あ') && !own.bars_start('、'));
         assert!(own.bars_end('い') && !own.bars_end('「'));
+    }
+}
+
+#[cfg(test)]
+mod field_model_tests {
+    use crate::*;
+
+    fn para(text: &str) -> Paragraph {
+        Paragraph {
+            runs: vec![Run { text: text.into(), size_pt: None, font: None, fmt: Default::default() }],
+            ..Default::default()
+        }
+    }
+
+    /// A paragraph "前[結果]後" with a field round the result
+    fn with_field() -> Paragraph {
+        let mut p = para("前結果後");
+        p.add_field(" PAGE ", "前".len(), "前結果".len());
+        p
+    }
+
+    #[test]
+    fn an_instruction_is_taken_apart() {
+        let f = FieldInstr::parse(r#" TOC \o "1-3" \h \z \u \t "見出し 1,1" "#);
+        assert_eq!(f.name, "TOC");
+        assert!(f.args.is_empty());
+        assert_eq!(f.arg_of("o"), Some("1-3"));
+        assert!(f.has("h") && f.has("z") && f.has("u"));
+        assert_eq!(f.arg_of("t"), Some("見出し 1,1"));
+        let d = FieldInstr::parse(r#"date \@ "yyyy年M月d日" \* MERGEFORMAT"#);
+        assert_eq!(d.name, "DATE", "field type names are case-insensitive");
+        assert_eq!(d.arg_of("@"), Some("yyyy年M月d日"));
+        assert_eq!(d.arg_of("*"), Some("MERGEFORMAT"));
+        let r = FieldInstr::parse(" PAGEREF _Toc123 \\h ");
+        assert_eq!(r.args, vec!["_Toc123".to_string()]);
+        // A quote inside quotes and a backslash
+        let q = FieldInstr::parse(r#"INCLUDETEXT "E:\\ReadMe.txt" "a\"b""#);
+        assert_eq!(q.args, vec![r"E:\ReadMe.txt".to_string(), "a\"b".to_string()]);
+    }
+
+    #[test]
+    fn eq_distribute_is_taken_apart_and_put_together() {
+        let i = "eq \\o\\ad(商号又は名称,　　　　　　 )";
+        let e = EqDistribute::parse(i).unwrap();
+        assert_eq!(e.text, "商号又は名称");
+        assert_eq!(e.pad.chars().filter(|c| *c == '\u{3000}').count(), 6);
+        assert_eq!(e.with_text("商号又は名称"), i);
+        assert_eq!(e.with_text("名称"), "eq \\o\\ad(名称,　　　　　　 )");
+        // An escaped comma stays in the text
+        let e2 = EqDistribute::parse("EQ \\o\\ad(あ\\,い,　　)").unwrap();
+        assert_eq!(e2.text, "あ,い");
+        // Other EQ forms are not this one
+        assert!(EqDistribute::parse("eq \\f(1,2)").is_none());
+        assert!(EqDistribute::parse(" PAGE ").is_none());
+    }
+
+    #[test]
+    fn field_marks_follow_the_text_typed_before_and_after() {
+        let mut d = Document::plain("");
+        d.blocks = vec![Block::Para(with_field())];
+        d.splice_text(0, 0, "あ");
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        let sp = p.field_spans();
+        assert_eq!(sp.len(), 1);
+        assert_eq!(p.text_between(sp[0].from, sp[0].to), "結果");
+        let n = p.text_len();
+        d.splice_text(n, n, "い");
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        let sp = p.field_spans();
+        assert_eq!(p.text_between(sp[0].from, sp[0].to), "結果");
+    }
+
+    #[test]
+    fn text_typed_at_the_edge_of_the_result_stays_outside() {
+        let mut d = Document::plain("");
+        d.blocks = vec![Block::Para(with_field())];
+        // Right after the result
+        let at = "前結果".len();
+        d.splice_text(at, at, "X");
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        let sp = p.field_spans();
+        assert_eq!(p.text_between(sp[0].from, sp[0].to), "結果");
+        // Right before it
+        let at = "前".len();
+        d.splice_text(at, at, "Y");
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        let sp = p.field_spans();
+        assert_eq!(p.text_between(sp[0].from, sp[0].to), "結果");
+    }
+
+    #[test]
+    fn deleting_the_whole_result_removes_the_field_and_part_of_it_shrinks_it() {
+        let mut d = Document::plain("");
+        d.blocks = vec![Block::Para(with_field())];
+        let a = "前".len();
+        d.splice_text(a, a + "結".len(), "");
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        let sp = p.field_spans();
+        assert_eq!(p.text_between(sp[0].from, sp[0].to), "果", "part of the result is gone, the field stays");
+        let a = "前".len();
+        d.splice_text(a, a + "果".len(), "");
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        assert!(p.fields.is_empty(), "the whole result was deleted: {:?}", p.fields);
+    }
+
+    #[test]
+    fn a_field_may_span_paragraphs_and_goes_when_all_of_it_is_deleted() {
+        let mut p1 = para("目次");
+        let mut p2 = para("項目\t3");
+        let mut b = FieldMark::new(FieldPart::Begin, "t", 0);
+        b.instr = " TOC \\o \"1-3\" ".into();
+        p1.fields = vec![b, FieldMark::new(FieldPart::Separate, "t", 0)];
+        p2.fields = vec![FieldMark::new(FieldPart::End, "t", p2.text_len())];
+        let mut d = Document::plain("");
+        d.blocks = vec![Block::Para(p1), Block::Para(p2), Block::Para(para("本文"))];
+        // Typing in the middle of the first paragraph keeps both ends
+        d.splice_text(3, 3, "X");
+        assert_eq!(d.fields().len(), 0, "the field is not in one paragraph");
+        let all: usize = d.paragraphs().map(|p| p.fields.len()).sum();
+        assert_eq!(all, 3);
+        // Deleting from the start of the first to the end of the second takes the field with it
+        let end = d.body_text().find("\n本文").unwrap();
+        d.splice_text(0, end, "");
+        let all: usize = d.paragraphs().map(|p| p.fields.len()).sum();
+        assert_eq!(all, 0);
+    }
+
+    #[test]
+    fn a_result_that_is_worked_out_again_keeps_its_field() {
+        let mut p = with_field();
+        let id = p.fields[0].id.clone();
+        assert!(p.set_field_result(&id, "12"));
+        let sp = p.field_spans();
+        assert_eq!(p.text_between(sp[0].from, sp[0].to), "12");
+        assert_eq!(p.runs.iter().map(|r| r.text.as_str()).collect::<String>(), "前12後");
+        // refresh_fields on a cross reference run keeps the marks too
+        let mut q = para("p.");
+        q.runs.push(Run {
+            text: "3".into(), size_pt: None, font: None,
+            fmt: CharFormat { field: Some(RefField { name: "a".into(), page: true }), ..Default::default() },
+        });
+        q.add_field(" PAGEREF a \\h ", 2, 3);
+        let mut d = Document::plain("");
+        d.blocks = vec![Block::Para(q)];
+        assert_eq!(d.refresh_fields(|_, _| Some("11".into())), 1);
+        let Block::Para(q) = &d.blocks[0] else { panic!() };
+        let sp = q.field_spans();
+        assert_eq!(sp.len(), 1, "the field survives its refresh");
+        assert_eq!(q.text_between(sp[0].from, sp[0].to), "11");
+    }
+
+    #[test]
+    fn a_filled_mail_merge_field_goes_and_the_others_stay() {
+        let mut p = para("宛先：");
+        p.runs.push(Run {
+            text: "«氏名»".into(), size_pt: None, font: None,
+            fmt: CharFormat { merge: Some("氏名".into()), ..Default::default() },
+        });
+        p.runs.push(Run { text: "様 ".into(), size_pt: None, font: None, fmt: Default::default() });
+        p.runs.push(Run { text: "1".into(), size_pt: None, font: None, fmt: Default::default() });
+        let a = "宛先：".len();
+        let b = a + "«氏名»".len();
+        p.add_field(" MERGEFIELD 氏名 ", a, b);
+        let c = b + "様 ".len();
+        p.add_field(" PAGE ", c, c + 1);
+        let mut d = Document::plain("");
+        d.blocks = vec![Block::Para(p)];
+        let mut data = fill::Data::default();
+        data.values.insert("氏名".into(), "山田太郎".into());
+        let (out, _) = fill::fill(&d, &data);
+        let Block::Para(p) = &out.blocks[0] else { panic!() };
+        let sp = p.field_spans();
+        assert_eq!(sp.len(), 1, "{:?}", p.fields);
+        assert_eq!(sp[0].instr, " PAGE ");
+        assert_eq!(p.text_between(sp[0].from, sp[0].to), "1");
+    }
+}
+
+#[cfg(test)]
+mod field_update_tests {
+    use crate::*;
+
+    /// Tuesday, January 3, 2006, 17:28:34: the moment of the examples of ECMA-376 17.16.4.1
+    fn spec_time() -> FieldTime {
+        FieldTime { year: 2006, month: 1, day: 3, hour: 17, minute: 28, second: 34, weekday: 2 }
+    }
+
+    #[test]
+    fn the_pictures_of_the_standard_give_the_results_of_its_examples() {
+        let t = spec_time();
+        for (pic, want) in [
+            ("M/d/yyyy", "1/3/2006"),
+            ("dddd, MMMM dd, yyyy", "Tuesday, January 03, 2006"),
+            ("MMMM d, yyyy", "January 3, 2006"),
+            ("M/d/yy", "1/3/06"),
+            ("yyyy-MM-dd", "2006-01-03"),
+            ("d-MMM-yy", "3-Jan-06"),
+            ("M.d.yyyy", "1.3.2006"),
+            ("MMM. d, yy", "Jan. 3, 06"),
+            ("d MMMM yyyy", "3 January 2006"),
+            ("MMMM yy", "January 06"),
+            ("MMM-yy", "Jan-06"),
+            ("M/d/yyyy h:mm am/pm", "1/3/2006 5:28 PM"),
+            ("M/d/yyyy h:mm:ss am/pm", "1/3/2006 5:28:34 PM"),
+            ("h:mm am/pm", "5:28 PM"),
+            ("h:mm:ss am/pm", "5:28:34 PM"),
+            ("HH:mm", "17:28"),
+            ("'Today is 'HH:mm:ss", "Today is 17:28:34"),
+        ] {
+            assert_eq!(date_picture(pic, &t), want, "picture {pic}");
+        }
+    }
+
+    #[test]
+    fn japanese_pictures_give_the_era_and_the_weekday() {
+        let t = FieldTime { year: 2026, month: 10, day: 21, hour: 9, minute: 5, second: 0, weekday: 3 };
+        assert_eq!(date_picture("ggge年M月d日", &t), "令和8年10月21日");
+        assert_eq!(date_picture("gge年", &t), "令8年");
+        assert_eq!(date_picture("ge.ee.dd", &t), "R8.08.21");
+        assert_eq!(date_picture("yyyy年M月d日(aaa)", &t), "2026年10月21日(水)");
+        assert_eq!(date_picture("aaaa", &t), "水曜日");
+        assert_eq!(date_picture("O月A日", &t), "十月二十一日");
+        // 1989-01-07 is the last day of Showa; the next day is Heisei 1
+        let s = FieldTime { year: 1989, month: 1, day: 7, ..t };
+        let h = FieldTime { year: 1989, month: 1, day: 8, ..t };
+        assert_eq!(date_picture("ggge", &s), "昭和64");
+        assert_eq!(date_picture("ggge", &h), "平成1");
+        assert_eq!(date_picture("H:mm", &t), "9:05");
+    }
+
+    #[test]
+    fn a_clock_is_taken_apart() {
+        // 2006-01-03 17:28:34 UTC
+        let t = FieldTime::from_local_secs(1136309314);
+        assert_eq!(t, spec_time());
+    }
+
+    fn field_para(prefix: &str, instr: &str, result: &str) -> Paragraph {
+        let mut p = Paragraph {
+            runs: vec![Run { text: format!("{prefix}{result}"), size_pt: None, font: None, fmt: Default::default() }],
+            ..Default::default()
+        };
+        p.add_field(instr, prefix.len(), prefix.len() + result.len());
+        p
+    }
+
+    #[test]
+    fn date_and_time_fields_take_the_moment() {
+        let mut d = Document::plain("");
+        d.blocks = vec![
+            Block::Para(field_para("日付：", r#" DATE \@ "yyyy'年'M'月'd'日'" \* MERGEFORMAT "#, "2000年1月1日")),
+            Block::Para(field_para("", r#" TIME \@ "HH:mm" "#, "00:00")),
+            Block::Para(field_para("", r#" DATE "#, "x")),
+        ];
+        let n = d.update_fields(&spec_time());
+        assert_eq!(n, 3);
+        let t: Vec<String> = d.paragraphs().map(|p| p.runs.iter().map(|r| r.text.as_str()).collect()).collect();
+        assert_eq!(t, vec!["日付：2006年1月3日", "17:28", "2006/1/3"]);
+        // Nothing changes the second time
+        assert_eq!(d.update_fields(&spec_time()), 0);
+    }
+
+    #[test]
+    fn a_locked_field_is_left_as_it_is() {
+        let mut p = field_para("", " DATE ", "古い");
+        p.fields[0].locked = true;
+        let mut d = Document::plain("");
+        d.blocks = vec![Block::Para(p)];
+        assert_eq!(d.update_fields(&spec_time()), 0);
+        assert_eq!(d.body_text(), "古い");
+    }
+
+    #[test]
+    fn sequence_fields_count_by_identifier() {
+        let mut d = Document::plain("");
+        d.blocks = vec![
+            Block::Para(field_para("図", r#" SEQ 図 \* ARABIC "#, "9")),
+            Block::Para(field_para("表", r#" SEQ 表 "#, "9")),
+            Block::Para(field_para("図", r#" SEQ 図 \* ARABIC "#, "9")),
+            Block::Para(field_para("図", r#" SEQ 図 \c "#, "9")),
+            Block::Para(field_para("図", r#" SEQ 図 \r 10 "#, "9")),
+            Block::Para(field_para("表", r#" SEQ 表 \* roman "#, "9")),
+            Block::Para(field_para("", r#" SEQ 図 \h "#, "9")),
+        ];
+        d.update_fields(&spec_time());
+        let t: Vec<String> = d.paragraphs().map(|p| p.runs.iter().map(|r| r.text.as_str()).collect()).collect();
+        assert_eq!(t, vec!["図1", "表1", "図2", "図2", "図10", "表ii", ""]);
+    }
+
+    #[test]
+    fn a_sequence_starts_again_after_a_heading() {
+        let mut h = Paragraph {
+            runs: vec![Run { text: "章".into(), size_pt: None, font: None, fmt: Default::default() }],
+            style: ParaStyle::Heading(1),
+            ..Default::default()
+        };
+        h.style = ParaStyle::Heading(1);
+        let mut d = Document::plain("");
+        d.blocks = vec![
+            Block::Para(field_para("", r#" SEQ 図 \s 1 "#, "0")),
+            Block::Para(field_para("", r#" SEQ 図 \s 1 "#, "0")),
+            Block::Para(h),
+            Block::Para(field_para("", r#" SEQ 図 \s 1 "#, "0")),
+        ];
+        d.update_fields(&spec_time());
+        let t: Vec<String> = d.paragraphs().map(|p| p.runs.iter().map(|r| r.text.as_str()).collect()).collect();
+        assert_eq!(t, vec!["1", "2", "章", "1"]);
+    }
+
+    #[test]
+    fn property_fields_take_the_properties() {
+        let mut d = Document::plain("");
+        d.props.creator = "山田".into();
+        d.props.title = "報告書".into();
+        d.blocks = vec![
+            Block::Para(field_para("", " AUTHOR ", "x")),
+            Block::Para(field_para("", " TITLE ", "x")),
+            Block::Para(field_para("", r#" TITLE "別の題" "#, "x")),
+        ];
+        d.update_fields(&spec_time());
+        let t: Vec<String> = d.paragraphs().map(|p| p.runs.iter().map(|r| r.text.as_str()).collect()).collect();
+        assert_eq!(t, vec!["山田", "報告書", "x"], "a field that sets the property is not worked out");
     }
 }

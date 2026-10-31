@@ -273,9 +273,60 @@ pub fn raised_rise_mm(fmt: &CharFormat, size_pt: f32) -> f32 {
     }
 }
 
+/// **`EQ \o\ad(text, pad)` drawn as Word draws it**: the text spread over the
+/// width of the pad, as `w:fitText` spreads a run ([`fit_text`]). The standard
+/// does not define EQ (ECMA-376 17.16.5 does not list it); the form is the
+/// one of Japanese government forms, which use it to distribute a heading such
+/// as "商号又は名称" over six full-width characters. The width is that of the
+/// pad's characters in the face and size of the text, or the text's own
+/// natural width when that is wider. Returns the paragraph with the runs
+/// of each such field fitted, or `None` when it holds none.
+fn eq_fitted(p: &Paragraph, m: &Metrics, base: f32) -> Option<Paragraph> {
+    if p.fields.is_empty() {
+        return None;
+    }
+    let eqs: Vec<(crate::field::FieldSpan, crate::field::EqDistribute)> = p
+        .field_spans()
+        .into_iter()
+        .filter(|s| !s.has_result && s.to > s.from)
+        .filter_map(|s| crate::field::EqDistribute::parse(&s.instr).map(|e| (s, e)))
+        .collect();
+    if eqs.is_empty() {
+        return None;
+    }
+    let mut q = p.clone();
+    q.fields.clear();
+    for (k, (sp, eq)) in eqs.iter().enumerate() {
+        let (head, rest) = split_runs(&q.runs, sp.from);
+        let (mid, tail) = split_runs(&rest, sp.to - sp.from);
+        let Some(first) = mid.first() else { continue };
+        let size = first.pt(base);
+        let font = first.font.as_deref();
+        let adv = |c: char| m.advance_for(font, c, size);
+        let pad_mm: f32 = eq.pad.chars().map(adv).sum();
+        let text_mm: f32 = mid
+            .iter()
+            .map(|r| r.text.chars().map(|c| m.advance_for(r.font.as_deref(), c, r.pt(base)) + r.fmt.spacing_pt * PT_TO_MM).sum::<f32>())
+            .sum();
+        let width_mm = pad_mm.max(text_mm);
+        let twips = (width_mm / 25.4 * 72.0 * 20.0).round() as i32;
+        let mut runs = head;
+        for mut r in mid {
+            r.fmt.fit_text = Some(FitText { width_twips: twips, id: Some(-1000 - k as i64) });
+            runs.push(r);
+        }
+        runs.extend(tail);
+        q.runs = runs;
+    }
+    Some(q)
+}
+
 pub(super) fn tokenize(
     p: &Paragraph, m: &Metrics, notes: &mut NoteCount, base: f32, moji: f32,
 ) -> (Vec<Tok>, std::collections::HashMap<usize, f32>) {
+    if let Some(q) = eq_fitted(p, m, base) {
+        return tokenize(&q, m, notes, base, moji);
+    }
     let mut out = Vec::new();
     let mut kerns = std::collections::HashMap::new();
     // 段落の頭からのバイト位置。run をまたいで通しで数える
@@ -1451,6 +1502,12 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
         // (2026-08-10、実物の2節 docx を PDF まで通して見つけた)
         sheet.sect_pages.push((0.0, *first));
         sheet.sect_hfs.push(section_hf_at(doc, 0));
+        sheet.num_sects.push(NumSect {
+            at: 0.0,
+            start: section_hf_at(doc, 0).and_then(|h| h.page_start),
+            fmt: first.page_fmt,
+            new_page: true,
+        });
     }
 
     // 段落番号は「何番目の箇条書きか」で決まる。段落の位置ではない。
@@ -2110,6 +2167,20 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         // 取れないので、continuous でも従えない
                         let same = (here.w_mm - next.w_mm).abs() < 0.01
                             && (here.h_mm - next.h_mm).abs() < 0.01;
+                        // The section after this one numbers its pages from here, also
+                        // when it goes on in the same page: the number it states is
+                        // carried by the first page that starts in it (17.6.12)
+                        let hf_next = section_hf_at(doc, bi + 1);
+                        let num = NumSect {
+                            at: y,
+                            start: match &hf_next {
+                                Some(h) => h.page_start,
+                                // The last section: the body's own `w:sectPr`
+                                None => doc.page_start,
+                            },
+                            fmt: next.page_fmt,
+                            new_page: !(sb.continuous && same),
+                        };
                         if !(sb.continuous && same) {
                             if let Some((_, sita)) = ukabu_obi.take() {
                                 y = y.max(sita);
@@ -2118,6 +2189,9 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                             sheet.breaks.push(y);
                             sheet.sect_pages.push((y, next));
                             sheet.sect_hfs.push(section_hf_at(doc, bi + 1));
+                            sheet.num_sects.push(NumSect { at: y, ..num });
+                        } else {
+                            sheet.num_sects.push(num);
                         }
                     }
                 }

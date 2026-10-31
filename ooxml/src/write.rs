@@ -427,14 +427,26 @@ pub(super) struct BmIds {
     next: usize,
     map: std::collections::HashMap<String, usize>,
     complete: std::collections::HashSet<String>,
+    /// The fields with both their begin and their end: saving writes these
+    /// only (a `w:fldChar` without its partner would make Word read on as a
+    /// field)
+    fields: std::collections::HashSet<String>,
 }
 
 impl BmIds {
     pub(super) fn for_blocks(blocks: &[Block]) -> BmIds {
-        BmIds { complete: kumihan::complete_ids(blocks), ..Default::default() }
+        BmIds {
+            complete: kumihan::complete_ids(blocks),
+            fields: kumihan::complete_field_ids(blocks),
+            ..Default::default()
+        }
     }
     pub(super) fn for_paras(paras: &[Paragraph]) -> BmIds {
-        BmIds { complete: kumihan::complete_ids_of_paras(paras), ..Default::default() }
+        BmIds {
+            complete: kumihan::complete_ids_of_paras(paras),
+            fields: kumihan::complete_field_ids_of_paras(paras),
+            ..Default::default()
+        }
     }
 
     /// The XML of a mark, or nothing when its partner is missing
@@ -1009,6 +1021,214 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
     table_marks(w, bmn, kumihan::TableAt::After);
 }
 
+/// A mark of the paragraph: a bookmark or a field
+enum Mk<'a> {
+    Bm(&'a kumihan::BookmarkMark),
+    Fld(&'a kumihan::FieldMark),
+}
+
+/// A run that carries a field mark, with the properties the mark had
+fn marker_run(look: &Option<Box<kumihan::Run>>, body: &str) -> String {
+    use quick_xml::events::BytesStart as BS;
+    let mut w = Writer::new(Cursor::new(Vec::new()));
+    w.write_event(Event::Start(BS::new("w:r"))).unwrap();
+    if let Some(l) = look {
+        write_rpr(&mut w, l);
+    }
+    let mut out = String::from_utf8(w.into_inner().into_inner()).unwrap();
+    out.push_str(body);
+    out.push_str("</w:r>");
+    out
+}
+
+/// The XML of a field mark (ECMA-376 17.16.18, 17.16.19). `simple` writes the
+/// field as `w:fldSimple`. `eq` is the instruction of an `EQ \o\ad` field
+/// with no result and where its text lies, written in the instruction runs
+fn field_mark_xml(
+    m: &kumihan::FieldMark,
+    simple: bool,
+    eq: Option<(&kumihan::EqDistribute, usize, usize)>,
+    runs: &[kumihan::Run],
+    starts: &[usize],
+) -> String {
+    let flags = |m: &kumihan::FieldMark| {
+        let mut f = String::new();
+        if m.locked {
+            f.push_str(r#" w:fldLock="1""#);
+        }
+        if m.dirty {
+            f.push_str(r#" w:dirty="1""#);
+        }
+        f
+    };
+    use kumihan::FieldPart as P;
+    match m.part {
+        P::Begin if simple => format!(
+            r#"<w:fldSimple w:instr="{}"{}>"#,
+            esc(&m.instr),
+            flags(m)
+        ),
+        P::Separate if simple => String::new(),
+        P::End if simple => "</w:fldSimple>".to_string(),
+        P::Begin => {
+            let mut out = marker_run(&m.look, &if m.inner.is_empty() {
+                format!(r#"<w:fldChar w:fldCharType="begin"{}/>"#, flags(m))
+            } else {
+                format!(r#"<w:fldChar w:fldCharType="begin"{}>{}</w:fldChar>"#, flags(m), m.inner)
+            });
+            match eq {
+                Some((e, from, to)) => {
+                    // The text of the field is the first argument of the
+                    // instruction, one instruction run for each run of the text
+                    out.push_str(&marker_run(&m.look,
+                        &format!(r#"<w:instrText xml:space="preserve">{}</w:instrText>"#, esc(&e.head))));
+                    let mut last: Option<&kumihan::Run> = None;
+                    for (r, s) in runs.iter().zip(starts) {
+                        if *s >= from && s + r.text.len() <= to && !r.text.is_empty() {
+                            out.push_str(&marker_run(&Some(Box::new(kumihan::Run { text: String::new(), ..r.clone() })),
+                                &format!(r#"<w:instrText xml:space="preserve">{}</w:instrText>"#,
+                                    esc(&kumihan::escape_eq(&r.text)))));
+                            last = Some(r);
+                        }
+                    }
+                    let look = last.map(|r| Box::new(kumihan::Run { text: String::new(), ..r.clone() })).or_else(|| m.look.clone());
+                    out.push_str(&marker_run(&look,
+                        &format!(r#"<w:instrText xml:space="preserve">{}</w:instrText>"#, esc(&e.tail))));
+                }
+                None => out.push_str(&marker_run(&m.look,
+                    &format!(r#"<w:instrText xml:space="preserve">{}</w:instrText>"#, esc(&m.instr)))),
+            }
+            out
+        }
+        P::Separate => marker_run(&m.look, &format!(r#"<w:fldChar w:fldCharType="separate"{}/>"#, flags(m))),
+        P::End => marker_run(&m.look, &format!(r#"<w:fldChar w:fldCharType="end"{}/>"#, flags(m))),
+    }
+}
+
+/// **The run properties of a run** (`w:rPr`). One function for the runs of the text and
+/// for the runs that carry a field mark
+pub(super) fn write_rpr(w: &mut Writer<Cursor<Vec<u8>>>, run: &kumihan::Run) {
+    use quick_xml::events::{BytesEnd, BytesStart as BS};
+    w.write_event(Event::Start(BS::new("w:rPr"))).unwrap();
+    // Character style: the name that was read is written back as it is (first in
+    // rPr by the schema). The definition belongs to styles.xml and is not dropped
+    // (2026-08-12)
+    if let Some(s) = &run.fmt.style_id {
+        let mut rs = BS::new("w:rStyle");
+        rs.push_attribute(("w:val", s.as_str()));
+        w.write_event(Event::Empty(rs)).unwrap();
+    }
+    // The face is the document's setting, so what was read is written back.
+    // For Japanese the face is `eastAsia`; the same name goes into ascii and
+    // hAnsi too, or Word draws the Latin letters and digits in another face
+    if let Some(f) = &run.font {
+        let mut rf = BS::new("w:rFonts");
+        rf.push_attribute(("w:ascii", f.as_str()));
+        rf.push_attribute(("w:hAnsi", f.as_str()));
+        rf.push_attribute(("w:eastAsia", f.as_str()));
+        w.write_event(Event::Empty(rf)).unwrap();
+    }
+    // Character formats: the ones that are on, and the ones the file turned off
+    // on purpose. A `<w:b w:val="0"/>` in the file is written back as it was;
+    // dropping it would bring the style's bold back (2026-09-01)
+    for (tag, on, itta) in [
+        ("w:b", run.fmt.bold, run.fmt.itta.bold),
+        ("w:i", run.fmt.italic, run.fmt.itta.italic),
+        ("w:strike", run.fmt.strike, run.fmt.itta.strike),
+        ("w:caps", run.fmt.caps, false),
+    ] {
+        if on {
+            w.write_event(Event::Empty(BS::new(tag))).unwrap();
+        } else if itta {
+            let mut t = BS::new(tag);
+            t.push_attribute(("w:val", "0"));
+            w.write_event(Event::Empty(t)).unwrap();
+        }
+    }
+    if run.fmt.underline || run.fmt.itta.underline {
+        let mut u = BS::new("w:u");
+        u.push_attribute(("w:val", if run.fmt.underline { "single" } else { "none" }));
+        w.write_event(Event::Empty(u)).unwrap();
+    }
+    if run.fmt.superscript || run.fmt.subscript {
+        let mut va = BS::new("w:vertAlign");
+        va.push_attribute(("w:val",
+            if run.fmt.superscript { "superscript" } else { "subscript" }));
+        w.write_event(Event::Empty(va)).unwrap();
+    }
+    if let Some(h) = &run.fmt.highlight {
+        let mut hl = BS::new("w:highlight");
+        hl.push_attribute(("w:val", h.as_str()));
+        w.write_event(Event::Empty(hl)).unwrap();
+    }
+    // A run that said `auto` says it again, so a style's colour does
+    // not reach it in Word either
+    if let Some(c) = run.fmt.color.as_deref().or(run.fmt.itta.color.then_some("auto")) {
+        let mut col = BS::new("w:color");
+        col.push_attribute(("w:val", c));
+        w.write_event(Event::Empty(col)).unwrap();
+    }
+    // Letter spacing (`w:spacing`, 1/20 pt) and the horizontal scale (`w:w`, %),
+    // as they were read
+    if run.fmt.spacing_pt.abs() > 0.001 {
+        let mut sp = BS::new("w:spacing");
+        sp.push_attribute(("w:val", ((run.fmt.spacing_pt * 20.0).round() as i64).to_string().as_str()));
+        w.write_event(Event::Empty(sp)).unwrap();
+    }
+    if run.fmt.w_pct > 0.0 && (run.fmt.w_pct - 100.0).abs() > 0.001 {
+        let mut ww = BS::new("w:w");
+        ww.push_attribute(("w:val", (run.fmt.w_pct.round() as i64).to_string().as_str()));
+        w.write_event(Event::Empty(ww)).unwrap();
+    }
+    // Font kerning the run states itself (half-points; after `w:w`
+    // in the order of CT_RPr)
+    if let Some(k) = run.fmt.kern {
+        let mut kn = BS::new("w:kern");
+        kn.push_attribute(("w:val", ((k * 2.0).round() as i64).to_string().as_str()));
+        w.write_event(Event::Empty(kn)).unwrap();
+    }
+    // `w:sz` is written only for a run that states a size. Writing it always
+    // would turn "unstated" (follow the document default) into "10.5pt" on
+    // every round trip (found against python-docx, 2026-08-13)
+    if let Some(pt) = run.size_pt {
+        let mut sz = BS::new("w:sz");
+        sz.push_attribute(("w:val",
+            format!("{}", (pt * 2.0).round() as i32).as_str()));
+        w.write_event(Event::Empty(sz)).unwrap();
+    }
+    // The run fit into a width (`w:fitText`, ECMA-376 17.3.2.14), the
+    // run in a right-to-left script (`w:rtl`, 17.3.2.30) and the East
+    // Asian typography (`w:eastAsianLayout`, 17.3.2.10), in the order
+    // of CT_RPr: after `w:sz`
+    if let Some(ft) = &run.fmt.fit_text {
+        let mut e = BS::new("w:fitText");
+        e.push_attribute(("w:val", ft.width_twips.to_string().as_str()));
+        if let Some(id) = ft.id {
+            e.push_attribute(("w:id", id.to_string().as_str()));
+        }
+        w.write_event(Event::Empty(e)).unwrap();
+    }
+    if run.fmt.rtl {
+        w.write_event(Event::Empty(BS::new("w:rtl"))).unwrap();
+    }
+    if let Some(ea) = &run.fmt.east_asian {
+        let mut e = BS::new("w:eastAsianLayout");
+        if let Some(id) = ea.id {
+            e.push_attribute(("w:id", id.to_string().as_str()));
+        }
+        for (name, v) in [("w:combine", ea.combine), ("w:vert", ea.vert), ("w:vertCompress", ea.vert_compress)] {
+            if let Some(v) = v {
+                e.push_attribute((name, if v { "1" } else { "0" }));
+            }
+        }
+        if let Some(b) = &ea.combine_brackets {
+            e.push_attribute(("w:combineBrackets", b.as_str()));
+        }
+        w.write_event(Event::Empty(e)).unwrap();
+    }
+    w.write_event(Event::End(BytesEnd::new("w:rPr"))).unwrap();
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
         imgn: &mut usize, media: &mut Vec<std::sync::Arc<Vec<u8>>>,
@@ -1486,15 +1706,71 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
         // run that cannot be cut (a field, a note mark, a content control,
         // ruby) is written after it
         let text_len = p.text_len();
-        let mut in_marks: Vec<&kumihan::BookmarkMark> = p.bookmarks.iter()
-            .filter(|m| m.place == kumihan::MarkPlace::In)
+        // The bookmark marks and the field marks (ECMA-376 17.16.18) go in one
+        // list. At one offset a bookmark start comes first, then the field
+        // marks in their own order, then the bookmark ends
+        let spans = p.field_spans();
+        let spans: Vec<kumihan::FieldSpan> = spans.into_iter().filter(|s| bmn.fields.contains(&s.id)).collect();
+        // A simple field is written as `w:fldSimple` when the paragraph has no
+        // hyperlink (the element would have to cross its boundary)
+        let linked_span = |s: &kumihan::FieldSpan| -> bool {
+            let mut at = 0usize;
+            p.runs.iter().any(|r| {
+                let (a, b) = (at, at + r.text.len());
+                at = b;
+                a < s.to && b > s.from && has_link(&r.fmt)
+            })
+        };
+        let simple_ids: std::collections::HashSet<&str> = spans.iter()
+            .filter(|s| s.simple && !linked_span(s))
+            .map(|s| s.id.as_str())
             .collect();
-        in_marks.sort_by_key(|m| m.off.min(text_len));
-        let cuts: Vec<usize> = in_marks.iter().map(|m| m.off.min(text_len)).collect();
+        // `EQ \o\ad(text, pad)` with no result: the text is in the instruction
+        let eq_spans: Vec<(usize, usize, kumihan::EqDistribute, &str)> = spans.iter()
+            .filter(|s| !s.has_result)
+            .filter_map(|s| kumihan::EqDistribute::parse(&s.instr).map(|e| (s.from, s.to, e, s.id.as_str())))
+            .collect();
+        let covered = |a: usize, b: usize| -> bool {
+            spans.iter().any(|s| s.has_result && s.from <= a && b <= s.to)
+        };
+        let mut in_marks: Vec<(usize, u8, Mk)> = Vec::new();
+        for m in p.bookmarks.iter().filter(|m| m.place == kumihan::MarkPlace::In) {
+            in_marks.push((m.off.min(text_len), if m.start { 1 } else { 3 }, Mk::Bm(m)));
+        }
+        // The end of a field that has text comes before a bookmark that starts
+        // where it ends; a field with no text keeps its three marks together
+        let collapsed: std::collections::HashSet<&str> = spans.iter()
+            .filter(|s| s.from == s.to && p.fields.iter().filter(|m| m.id == s.id).all(|m| m.off == s.from))
+            .map(|s| s.id.as_str())
+            .collect();
+        for m in p.fields.iter().filter(|m| bmn.fields.contains(&m.id)) {
+            let rank = if m.part == kumihan::FieldPart::End && !collapsed.contains(m.id.as_str()) { 0 } else { 1 };
+            in_marks.push((m.off.min(text_len), rank + 1, Mk::Fld(m)));
+        }
+        in_marks.sort_by_key(|(o, r, _)| (*o, *r));
+        let cuts: Vec<usize> = in_marks.iter().map(|(o, ..)| *o).collect();
         let runs_cut = cut_runs(&p.runs, &cuts);
+        // Where each cut run starts
+        let run_starts: Vec<usize> = runs_cut.iter().scan(0usize, |at, r| {
+            let s = *at;
+            *at += r.text.len();
+            Some(s)
+        }).collect();
+        let mark_xml = |bmn: &mut BmIds, m: &Mk| -> String {
+            match m {
+                Mk::Bm(b) => bmn.xml(b),
+                Mk::Fld(f) => {
+                    let eq = (f.part == kumihan::FieldPart::Begin)
+                        .then(|| eq_spans.iter().find(|e| e.3 == f.id))
+                        .flatten();
+                    field_mark_xml(f, simple_ids.contains(f.id.as_str()), eq.map(|e| (&e.2, e.0, e.1)),
+                        &runs_cut, &run_starts)
+                }
+            }
+        };
         let mut mi = 0usize;
-        while mi < in_marks.len() && in_marks[mi].off.min(text_len) == 0 {
-            let x = bmn.xml(in_marks[mi]);
+        while mi < in_marks.len() && in_marks[mi].0 == 0 {
+            let x = mark_xml(bmn, &in_marks[mi].2);
             let _ = w.get_mut().write_all(x.as_bytes());
             mi += 1;
         }
@@ -1522,16 +1798,31 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
         }
         for run in &runs_cut {
             // The marks that fall before this run, and the hyperlink around it
-            let this_link = group_link(run);
+            let rs = pos;
+            let run_covered = covered(rs, rs + run.text.len());
+            let this_link = group_link(run, run_covered);
+            // The end of a field stays inside the hyperlink it ends in
             if open_link != this_link {
+                while mi < in_marks.len() && in_marks[mi].0 <= pos
+                    && matches!(&in_marks[mi].2, Mk::Fld(f) if f.part == kumihan::FieldPart::End)
+                {
+                    let x = mark_xml(bmn, &in_marks[mi].2);
+                    let _ = w.get_mut().write_all(x.as_bytes());
+                    mi += 1;
+                }
                 if open_link.take().is_some() {
                     let _ = w.get_mut().write_all(b"</w:hyperlink>");
                 }
             }
-            while mi < in_marks.len() && in_marks[mi].off.min(text_len) <= pos {
-                let x = bmn.xml(in_marks[mi]);
+            while mi < in_marks.len() && in_marks[mi].0 <= pos {
+                let x = mark_xml(bmn, &in_marks[mi].2);
                 let _ = w.get_mut().write_all(x.as_bytes());
                 mi += 1;
+            }
+            // The text of an `EQ` is written in its instruction
+            if !run.text.is_empty() && eq_spans.iter().any(|e| e.0 <= rs && rs + run.text.len() <= e.1) {
+                pos += run.text.len();
+                continue;
             }
             if open_link.is_none() {
                 if let Some((url, attrs)) = &this_link {
@@ -1569,7 +1860,7 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                     format!(" REF {} \\h ", rf.name)
                 }
             });
-            if let Some(instr) = ref_instr.or(merge_instr) {
+            if let (Some(instr), false) = (ref_instr.or(merge_instr), run_covered) {
                 let b = if run.fmt.bold { "<w:b/>" } else { "" };
                 let color = run.fmt.color.as_deref()
                     .map(|c| format!(r#"<w:color w:val="{c}"/>"#))
@@ -1598,13 +1889,19 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             let mut chunks: Vec<(u8, Option<char>, String)> =
                 vec![(0, None, String::new())];
             let mut mode = 0u8;
-            for ch in run.text.chars() {
+            for (bi, ch) in run.text.char_indices() {
                 match ch {
                     TRK_INS_S => { mode = 1; chunks.push((mode, None, String::new())); }
                     TRK_DEL_S => { mode = 2; chunks.push((mode, None, String::new())); }
                     TRK_INS_E | TRK_DEL_E => {
                         mode = 0;
                         chunks.push((mode, None, String::new()));
+                    }
+                    // Inside a field that was read the instruction is written by
+                    // its marks, and the result is a number the reader of the file
+                    // works out again
+                    PAGE_MARK | PAGES_MARK if covered(rs + bi, rs + bi + ch.len_utf8()) => {
+                        chunks.last_mut().unwrap().2.push('1')
                     }
                     PAGE_MARK | PAGES_MARK => chunks.push((mode, Some(ch), String::new())),
                     _ => chunks.last_mut().unwrap().2.push(ch),
@@ -1727,122 +2024,7 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 let _ = w.get_mut().write_all(x.as_bytes());
             }
             w.write_event(Event::Start(BS::new("w:r"))).unwrap();
-            w.write_event(Event::Start(BS::new("w:rPr"))).unwrap();
-            // 文字スタイル。読んだ名前をそのまま返す(スキーマで rPr の先頭)。
-            // 定義は styles.xml の持ち物(2026-08-12 発注者確定 — 捨てない)
-            if let Some(s) = &run.fmt.style_id {
-                let mut rs = BS::new("w:rStyle");
-                rs.push_attribute(("w:val", s.as_str()));
-                w.write_event(Event::Empty(rs)).unwrap();
-            }
-            // 書体は文書の設定なので、読んだものをそのまま返す。
-            // 日本語は eastAsia が本体。ascii/hAnsi にも同じ名前を入れておかないと
-            // Word が英数字だけ別の書体で出す
-            if let Some(f) = &run.font {
-                let mut rf = BS::new("w:rFonts");
-                rf.push_attribute(("w:ascii", f.as_str()));
-                rf.push_attribute(("w:hAnsi", f.as_str()));
-                rf.push_attribute(("w:eastAsia", f.as_str()));
-                w.write_event(Event::Empty(rf)).unwrap();
-            }
-            // 文字の書式。付いているものと、**あえて切ると言った**ものを書く。
-            // 原文が `<w:b w:val="0"/>` と言っていたら、そのまま書き戻します。
-            // 落とすとスタイルの太字が復活します(2026-09-01)
-            for (tag, on, itta) in [
-                ("w:b", run.fmt.bold, run.fmt.itta.bold),
-                ("w:i", run.fmt.italic, run.fmt.itta.italic),
-                ("w:strike", run.fmt.strike, run.fmt.itta.strike),
-                ("w:caps", run.fmt.caps, false),
-            ] {
-                if on {
-                    w.write_event(Event::Empty(BS::new(tag))).unwrap();
-                } else if itta {
-                    let mut t = BS::new(tag);
-                    t.push_attribute(("w:val", "0"));
-                    w.write_event(Event::Empty(t)).unwrap();
-                }
-            }
-            if run.fmt.underline || run.fmt.itta.underline {
-                let mut u = BS::new("w:u");
-                u.push_attribute(("w:val", if run.fmt.underline { "single" } else { "none" }));
-                w.write_event(Event::Empty(u)).unwrap();
-            }
-            if run.fmt.superscript || run.fmt.subscript {
-                let mut va = BS::new("w:vertAlign");
-                va.push_attribute(("w:val",
-                    if run.fmt.superscript { "superscript" } else { "subscript" }));
-                w.write_event(Event::Empty(va)).unwrap();
-            }
-            if let Some(h) = &run.fmt.highlight {
-                let mut hl = BS::new("w:highlight");
-                hl.push_attribute(("w:val", h.as_str()));
-                w.write_event(Event::Empty(hl)).unwrap();
-            }
-            // A run that said `auto` says it again, so a style's colour does
-            // not reach it in Word either
-            if let Some(c) = run.fmt.color.as_deref().or(run.fmt.itta.color.then_some("auto")) {
-                let mut col = BS::new("w:color");
-                col.push_attribute(("w:val", c));
-                w.write_event(Event::Empty(col)).unwrap();
-            }
-            // 字間(`w:spacing`、1/20 pt)と文字の横倍率(`w:w`、%)。読んだ物を返す
-            if run.fmt.spacing_pt.abs() > 0.001 {
-                let mut sp = BS::new("w:spacing");
-                sp.push_attribute(("w:val", ((run.fmt.spacing_pt * 20.0).round() as i64).to_string().as_str()));
-                w.write_event(Event::Empty(sp)).unwrap();
-            }
-            if run.fmt.w_pct > 0.0 && (run.fmt.w_pct - 100.0).abs() > 0.001 {
-                let mut ww = BS::new("w:w");
-                ww.push_attribute(("w:val", (run.fmt.w_pct.round() as i64).to_string().as_str()));
-                w.write_event(Event::Empty(ww)).unwrap();
-            }
-            // Font kerning the run states itself (half-points; after `w:w`
-            // in the order of CT_RPr)
-            if let Some(k) = run.fmt.kern {
-                let mut kn = BS::new("w:kern");
-                kn.push_attribute(("w:val", ((k * 2.0).round() as i64).to_string().as_str()));
-                w.write_event(Event::Empty(kn)).unwrap();
-            }
-            // **指定のある run だけ w:sz を書く。** 常に書くと、無指定
-            // (文書の既定に従う)が往復のたびに「10.5pt 指定」へ化ける
-            // (2026-08-13、本家 python-docx との突き合わせで発覚した焼き付き)
-            if let Some(pt) = run.size_pt {
-                let mut sz = BS::new("w:sz");
-                sz.push_attribute(("w:val",
-                    format!("{}", (pt * 2.0).round() as i32).as_str()));
-                w.write_event(Event::Empty(sz)).unwrap();
-            }
-            // The run fit into a width (`w:fitText`, ECMA-376 17.3.2.14), the
-            // run in a right-to-left script (`w:rtl`, 17.3.2.30) and the East
-            // Asian typography (`w:eastAsianLayout`, 17.3.2.10), in the order
-            // of CT_RPr: after `w:sz`
-            if let Some(ft) = &run.fmt.fit_text {
-                let mut e = BS::new("w:fitText");
-                e.push_attribute(("w:val", ft.width_twips.to_string().as_str()));
-                if let Some(id) = ft.id {
-                    e.push_attribute(("w:id", id.to_string().as_str()));
-                }
-                w.write_event(Event::Empty(e)).unwrap();
-            }
-            if run.fmt.rtl {
-                w.write_event(Event::Empty(BS::new("w:rtl"))).unwrap();
-            }
-            if let Some(ea) = &run.fmt.east_asian {
-                let mut e = BS::new("w:eastAsianLayout");
-                if let Some(id) = ea.id {
-                    e.push_attribute(("w:id", id.to_string().as_str()));
-                }
-                for (name, v) in [("w:combine", ea.combine), ("w:vert", ea.vert), ("w:vertCompress", ea.vert_compress)] {
-                    if let Some(v) = v {
-                        e.push_attribute((name, if v { "1" } else { "0" }));
-                    }
-                }
-                if let Some(b) = &ea.combine_brackets {
-                    e.push_attribute(("w:combineBrackets", b.as_str()));
-                }
-                w.write_event(Event::Empty(e)).unwrap();
-            }
-            w.write_event(Event::End(BytesEnd::new("w:rPr"))).unwrap();
+            write_rpr(w, run);
             for (i, seg) in chunk.split('\n').enumerate() {
                 if i > 0 { w.write_event(Event::Empty(BS::new("w:br"))).unwrap(); }
                 // タブは要素(w:tab)。w:t の中に生のタブを書くと Word が潰す
@@ -1871,6 +2053,12 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 let _ = w.get_mut().write_all(format!("</w:{tag}>").as_bytes());
             }
             }
+        }
+        // The end of a field that ends with the last run stays in the hyperlink
+        while mi < in_marks.len() && matches!(&in_marks[mi].2, Mk::Fld(f) if f.part == kumihan::FieldPart::End) {
+            let x = mark_xml(bmn, &in_marks[mi].2);
+            let _ = w.get_mut().write_all(x.as_bytes());
+            mi += 1;
         }
         if open_link.take().is_some() {
             let _ = w.get_mut().write_all(b"</w:hyperlink>");
@@ -1904,7 +2092,7 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
         }
         // The marks left, at the end of the text
         while mi < in_marks.len() {
-            let x = bmn.xml(in_marks[mi]);
+            let x = mark_xml(bmn, &in_marks[mi].2);
             let _ = w.get_mut().write_all(x.as_bytes());
             mi += 1;
         }
@@ -2019,12 +2207,15 @@ fn has_link(f: &kumihan::CharFormat) -> bool {
 /// a plain run goes into a group: one that is cut into pieces when it is
 /// written (a content control, ruby, change marks, page numbers) or written as
 /// a field keeps a `w:hyperlink` of its own
-fn group_link(run: &kumihan::Run) -> Option<(Option<String>, Option<Box<kumihan::LinkAttrs>>)> {
+fn group_link(run: &kumihan::Run, in_field: bool) -> Option<(Option<String>, Option<Box<kumihan::LinkAttrs>>)> {
     let f = &run.fmt;
+    // A run inside a field that was read (a page number, a cross reference) is
+    // written as plain text, so it joins the link round it
     let plain = !run.text.is_empty()
-        && f.footnote.is_none() && f.field.is_none() && f.merge.is_none()
+        && f.footnote.is_none() && (in_field || (f.field.is_none() && f.merge.is_none()))
         && f.ruby.is_none() && f.sdt.is_none()
-        && !run.text.chars().any(|c| matches!(c, TRK_INS_S | TRK_DEL_S | TRK_INS_E | TRK_DEL_E | PAGE_MARK | PAGES_MARK));
+        && (in_field || !run.text.chars().any(|c| matches!(c, TRK_INS_S | TRK_DEL_S | TRK_INS_E | TRK_DEL_E | PAGE_MARK | PAGES_MARK)))
+        && !run.text.chars().any(|c| matches!(c, TRK_INS_S | TRK_DEL_S | TRK_INS_E | TRK_DEL_E));
     (plain && has_link(f)).then(|| (f.link.clone(), f.link_attrs.clone()))
 }
 

@@ -303,7 +303,7 @@ mod round {
     use kumihan::{Block, Cellbox, Document, Paragraph, Run, Table};
 
     fn para(s: &str) -> Paragraph {
-        Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, space_before_pt: 0.0, space_after_pt: 0.0,  align: Default::default(), style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), dropcap: false, anchors: Vec::new(), sect: None,
+        Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, space_before_pt: 0.0, space_after_pt: 0.0,  align: Default::default(), style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), fields: Vec::new(), dropcap: false, anchors: Vec::new(), sect: None,
                     images: Vec::new(), page_break_before: false, keep_next: None, widow_control: None,
                     list: Default::default(), indent: 0, left_twips: 0, right_twips: 0, first_line_twips: 0, first_line_chars: None, align_itta: false, tab_stops: Vec::new(), line_spacing: 1.0, line_itta: false, line_pt: None, shade: None, boxed: false, border: Default::default(), images_new: Vec::new(), runs: vec![Run { text: s.to_string(), size_pt: Some(10.5), font: None, fmt: Default::default() }] }
     }
@@ -338,7 +338,7 @@ mod round {
 
     #[test]
     fn font_size_is_preserved() {
-        let d = Document { ind_default: Default::default(), align: None, no_html_auto_space: false, kern: None, page_start: None, wrap_trail_spaces: false, kinsoku_rules: Default::default(), balance_sbcs: false, font_latin: None, color: None, size_pt: None, theme_colors: Vec::new(), theme_line_pt: Vec::new(), space_after_pt: None, line_spacing: None, note_ids_taken: Vec::new(), template: None, attrs: Vec::new(), styles: Vec::new(), styles_new: Vec::new(),  footnote_fmt: Default::default(), endnote_fmt: Default::default(), font: None, page: None, sect_raw: None, footnotes: Vec::new(), header: Default::default(), footer: Default::default(), page_color: None, watermark: None, ink: Vec::new(), shapes: Vec::new(), track_author: None, hyphenate: false, compress_punct: false, sect_hf: Default::default(), title_pg: false, first_header: None, first_footer: None, protection: None, props: Default::default(), vertical: false, tracked_changes: false, blocks: vec![Block::Para(Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, space_before_pt: 0.0, space_after_pt: 0.0,  align: Default::default(), style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), dropcap: false, anchors: Vec::new(), sect: None,
+        let d = Document { ind_default: Default::default(), align: None, no_html_auto_space: false, kern: None, page_start: None, wrap_trail_spaces: false, kinsoku_rules: Default::default(), balance_sbcs: false, font_latin: None, color: None, size_pt: None, theme_colors: Vec::new(), theme_line_pt: Vec::new(), space_after_pt: None, line_spacing: None, note_ids_taken: Vec::new(), template: None, attrs: Vec::new(), styles: Vec::new(), styles_new: Vec::new(),  footnote_fmt: Default::default(), endnote_fmt: Default::default(), font: None, page: None, sect_raw: None, footnotes: Vec::new(), header: Default::default(), footer: Default::default(), page_color: None, watermark: None, ink: Vec::new(), shapes: Vec::new(), track_author: None, hyphenate: false, compress_punct: false, sect_hf: Default::default(), title_pg: false, first_header: None, first_footer: None, protection: None, props: Default::default(), vertical: false, tracked_changes: false, blocks: vec![Block::Para(Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, space_before_pt: 0.0, space_after_pt: 0.0,  align: Default::default(), style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), fields: Vec::new(), dropcap: false, anchors: Vec::new(), sect: None,
                     images: Vec::new(), page_break_before: false, keep_next: None, widow_control: None,
                     list: Default::default(), indent: 0, left_twips: 0, right_twips: 0, first_line_twips: 0, first_line_chars: None, align_itta: false, tab_stops: Vec::new(), line_spacing: 1.0, line_itta: false, line_pt: None, shade: None, boxed: false, border: Default::default(), images_new: Vec::new(), runs: vec![
             Run { text: "大見出し".into(), size_pt: Some(16.0), font: None, fmt: Default::default() },
@@ -371,7 +371,7 @@ mod round {
 
     #[test]
     fn line_breaks_inside_a_paragraph_are_preserved() {
-        let d = Document { ind_default: Default::default(), align: None, no_html_auto_space: false, kern: None, page_start: None, wrap_trail_spaces: false, kinsoku_rules: Default::default(), balance_sbcs: false, font_latin: None, color: None, size_pt: None, theme_colors: Vec::new(), theme_line_pt: Vec::new(), space_after_pt: None, line_spacing: None, note_ids_taken: Vec::new(), template: None, attrs: Vec::new(), styles: Vec::new(), styles_new: Vec::new(),  footnote_fmt: Default::default(), endnote_fmt: Default::default(), font: None, page: None, sect_raw: None, footnotes: Vec::new(), header: Default::default(), footer: Default::default(), page_color: None, watermark: None, ink: Vec::new(), shapes: Vec::new(), track_author: None, hyphenate: false, compress_punct: false, sect_hf: Default::default(), title_pg: false, first_header: None, first_footer: None, protection: None, props: Default::default(), vertical: false, tracked_changes: false, blocks: vec![Block::Para(Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, space_before_pt: 0.0, space_after_pt: 0.0,  align: Default::default(), style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), dropcap: false, anchors: Vec::new(), sect: None,
+        let d = Document { ind_default: Default::default(), align: None, no_html_auto_space: false, kern: None, page_start: None, wrap_trail_spaces: false, kinsoku_rules: Default::default(), balance_sbcs: false, font_latin: None, color: None, size_pt: None, theme_colors: Vec::new(), theme_line_pt: Vec::new(), space_after_pt: None, line_spacing: None, note_ids_taken: Vec::new(), template: None, attrs: Vec::new(), styles: Vec::new(), styles_new: Vec::new(),  footnote_fmt: Default::default(), endnote_fmt: Default::default(), font: None, page: None, sect_raw: None, footnotes: Vec::new(), header: Default::default(), footer: Default::default(), page_color: None, watermark: None, ink: Vec::new(), shapes: Vec::new(), track_author: None, hyphenate: false, compress_punct: false, sect_hf: Default::default(), title_pg: false, first_header: None, first_footer: None, protection: None, props: Default::default(), vertical: false, tracked_changes: false, blocks: vec![Block::Para(Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, space_before_pt: 0.0, space_after_pt: 0.0,  align: Default::default(), style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), fields: Vec::new(), dropcap: false, anchors: Vec::new(), sect: None,
                     images: Vec::new(), page_break_before: false, keep_next: None, widow_control: None,
                     list: Default::default(), indent: 0, left_twips: 0, right_twips: 0, first_line_twips: 0, first_line_chars: None, align_itta: false, tab_stops: Vec::new(), line_spacing: 1.0, line_itta: false, line_pt: None, shade: None, boxed: false, border: Default::default(), images_new: Vec::new(), runs: vec![
             Run { text: "一行目\n二行目".into(), size_pt: Some(10.5), font: None, fmt: Default::default() }]})]};
@@ -534,7 +534,7 @@ mod font_tests {
             font: None,
             page: None,
             sect_raw: None, header: Default::default(), footer: Default::default(), page_color: None, watermark: None, ink: Vec::new(), track_author: None, hyphenate: false, compress_punct: false, sect_hf: Default::default(), title_pg: false, first_header: None, first_footer: None, protection: None, props: Default::default(), vertical: false, tracked_changes: false,
-            blocks: vec![Block::Para(Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, line_pt: None, line_itta: false, first_line_chars: None, align_itta: false, tab_stops: Vec::new(), space_before_pt: 0.0, space_after_pt: 0.0,  style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), dropcap: false, sect: None,
+            blocks: vec![Block::Para(Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, line_pt: None, line_itta: false, first_line_chars: None, align_itta: false, tab_stops: Vec::new(), space_before_pt: 0.0, space_after_pt: 0.0,  style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), fields: Vec::new(), dropcap: false, sect: None,
                 align: Default::default(),
                 anchors: Vec::new(),
                     images: Vec::new(),
@@ -648,7 +648,7 @@ mod fmt_tests {
             font: None,
             page: None,
             sect_raw: None, header: Default::default(), footer: Default::default(), page_color: None, watermark: None, ink: Vec::new(), track_author: None, hyphenate: false, compress_punct: false, sect_hf: Default::default(), title_pg: false, first_header: None, first_footer: None, protection: None, props: Default::default(), vertical: false, tracked_changes: false,
-            blocks: vec![Block::Para(Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, space_before_pt: 0.0, space_after_pt: 0.0,  align: Align::Left, style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), dropcap: false, anchors: Vec::new(), sect: None,
+            blocks: vec![Block::Para(Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, space_before_pt: 0.0, space_after_pt: 0.0,  align: Align::Left, style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), fields: Vec::new(), dropcap: false, anchors: Vec::new(), sect: None,
                     images: Vec::new(), page_break_before: false, keep_next: None, widow_control: None,
                     list: Default::default(), indent: 0, left_twips: 0, right_twips: 0, first_line_twips: 0, first_line_chars: None, align_itta: false, tab_stops: Vec::new(), line_spacing: 1.0, line_itta: false, line_pt: None, shade: None, boxed: false, border: Default::default(), images_new: Vec::new(), runs: vec![run("見出し", f.clone())] })],
         };
@@ -667,7 +667,7 @@ mod fmt_tests {
             font: None,
             page: None,
             sect_raw: None, header: Default::default(), footer: Default::default(), page_color: None, watermark: None, ink: Vec::new(), track_author: None, hyphenate: false, compress_punct: false, sect_hf: Default::default(), title_pg: false, first_header: None, first_footer: None, protection: None, props: Default::default(), vertical: false, tracked_changes: false,
-            blocks: vec![Block::Para(Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, space_before_pt: 0.0, space_after_pt: 0.0,  align: Align::Left, style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), dropcap: false, anchors: Vec::new(), sect: None,
+            blocks: vec![Block::Para(Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, space_before_pt: 0.0, space_after_pt: 0.0,  align: Align::Left, style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), fields: Vec::new(), dropcap: false, anchors: Vec::new(), sect: None,
                     images: Vec::new(), page_break_before: false, keep_next: None, widow_control: None,
                     list: Default::default(), indent: 0, left_twips: 0, right_twips: 0, first_line_twips: 0, first_line_chars: None, align_itta: false, tab_stops: Vec::new(), line_spacing: 1.0, line_itta: false, line_pt: None, shade: None, boxed: false, border: Default::default(), images_new: Vec::new(), runs: vec![run("赤", f.clone())] })],
         };
@@ -681,7 +681,7 @@ mod fmt_tests {
                 font: None,
                 page: None,
                 sect_raw: None, header: Default::default(), footer: Default::default(), page_color: None, watermark: None, ink: Vec::new(), track_author: None, hyphenate: false, compress_punct: false, sect_hf: Default::default(), title_pg: false, first_header: None, first_footer: None, protection: None, props: Default::default(), vertical: false, tracked_changes: false,
-                blocks: vec![Block::Para(Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, line_pt: None, line_itta: false, first_line_chars: None, align_itta: false, tab_stops: Vec::new(), space_before_pt: 0.0, space_after_pt: 0.0,  style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), dropcap: false, sect: None,
+                blocks: vec![Block::Para(Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, line_pt: None, line_itta: false, first_line_chars: None, align_itta: false, tab_stops: Vec::new(), space_before_pt: 0.0, space_after_pt: 0.0,  style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), fields: Vec::new(), dropcap: false, sect: None,
                     align: a,
                     anchors: Vec::new(),
                     images: Vec::new(),
@@ -730,7 +730,7 @@ mod para_tests {
     use kumihan::{Align, Block, Document, ListKind, Paragraph, Run};
 
     fn para(list: ListKind, indent: u8, spacing: f32) -> Paragraph {
-        Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, line_pt: None, line_itta: false, first_line_chars: None, align_itta: false, tab_stops: Vec::new(), space_before_pt: 0.0, space_after_pt: 0.0,  style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), dropcap: false, sect: None,
+        Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, line_pt: None, line_itta: false, first_line_chars: None, align_itta: false, tab_stops: Vec::new(), space_before_pt: 0.0, space_after_pt: 0.0,  style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), fields: Vec::new(), dropcap: false, sect: None,
             align: Align::Left,
             anchors: Vec::new(),
                     images: Vec::new(),
@@ -762,7 +762,7 @@ mod para_tests {
     fn paragraph_spacing_round_trips() {
         let mut p = Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, space_before_pt: 12.0, space_after_pt: 6.0,
             align: Default::default(), style: Default::default(), comments: Vec::new(),
-            bookmarks: Vec::new(), anchors: Vec::new(), sect: None, images: Vec::new(),
+            bookmarks: Vec::new(), fields: Vec::new(), anchors: Vec::new(), sect: None, images: Vec::new(),
             page_break_before: false, keep_next: None, widow_control: None, list: ListKind::None, indent: 0, left_twips: 0, right_twips: 0, first_line_twips: 0, first_line_chars: None, align_itta: false, tab_stops: Vec::new(),
             line_spacing: 1.0, line_itta: false, line_pt: None, shade: None, boxed: false, border: Default::default(), dropcap: false,
             images_new: Vec::new(),
@@ -779,7 +779,7 @@ mod para_tests {
     fn a_paragraph_without_spacing_stays_plain() {
         let p = Paragraph { toc: false, list_off: false, style_id: None, raw_adoc: None, list_text: None, list_id: None, list_no_tab: false, list_color: None, list_size_pt: None, list_fmt: None, no_grid: None, auto_space_de: None, auto_space_dn: None, flags: Default::default(), keep_lines: None, contextual_spacing: None, list_level: None, ind_itta: false, auto_before: None, auto_after: None, before_itta: false, after_itta: false, tate: false, nested: None, space_before_pt: 0.0, space_after_pt: 0.0,
             align: Default::default(), style: Default::default(), comments: Vec::new(),
-            bookmarks: Vec::new(), anchors: Vec::new(), sect: None, images: Vec::new(),
+            bookmarks: Vec::new(), fields: Vec::new(), anchors: Vec::new(), sect: None, images: Vec::new(),
             page_break_before: false, keep_next: None, widow_control: None, list: ListKind::None, indent: 0, left_twips: 0, right_twips: 0, first_line_twips: 0, first_line_chars: None, align_itta: false, tab_stops: Vec::new(),
             line_spacing: 1.0, line_itta: false, line_pt: None, shade: None, boxed: false, border: Default::default(), dropcap: false,
             images_new: Vec::new(),
@@ -1500,7 +1500,7 @@ mod vertalign_tests {
             font: None,
             page: None,
             sect_raw: None, header: Default::default(), footer: Default::default(), page_color: None, watermark: None, ink: Vec::new(), track_author: None, hyphenate: false, compress_punct: false, sect_hf: Default::default(), title_pg: false, first_header: None, first_footer: None, protection: None, props: Default::default(), vertical: false, tracked_changes: false,
-            blocks: vec![Block::Para(Paragraph { style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), dropcap: false, sect: None,
+            blocks: vec![Block::Para(Paragraph { style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), fields: Vec::new(), dropcap: false, sect: None,
                 align: Align::Left,
                 runs: vec![Run { text: "x2".into(), size_pt: Some(10.5), font: None, fmt }],
                 ..Default::default()
@@ -1796,7 +1796,7 @@ mod shade_tests {
 
     #[test]
     fn paragraph_shading_and_border_round_trip() {
-        let mut p = Paragraph { style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), dropcap: false, sect: None,
+        let mut p = Paragraph { style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), fields: Vec::new(), dropcap: false, sect: None,
             line_spacing: 1.0,
             runs: vec![Run { text: "注意".into(), size_pt: Some(10.5), font: None,
                              fmt: Default::default() }],
@@ -2610,7 +2610,7 @@ mod hf_tests {
     use kumihan::{Align, Document, Paragraph, Run, PAGE_MARK};
 
     fn para(s: &str) -> Paragraph {
-        Paragraph { style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), dropcap: false, sect: None,
+        Paragraph { style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), fields: Vec::new(), dropcap: false, sect: None,
             line_spacing: 1.0,
             runs: vec![Run { text: s.into(), size_pt: Some(10.5), font: None,
                              fmt: Default::default() }],
@@ -2662,15 +2662,18 @@ mod hf_tests {
         assert!(t.contains(PAGE_MARK), "PAGE が印にならない: {t:?}");
     }
 
+    /// A field the layout does not work out is kept as it is: its instruction in
+    /// the marks and the result it had in the text (it was reported and dropped
+    /// before the fields were held, 2026-10-21)
     #[test]
-    fn unsupported_fields_are_reported_and_dropped() {
+    fn a_field_the_layout_does_not_work_out_shows_its_result() {
         let xml = r#"<w:document xmlns:w="x"><w:body><w:p>
-            <w:fldSimple w:instr=" DATE "><w:r><w:t>2026/08/03</w:t></w:r></w:fldSimple>
+            <w:fldSimple w:instr=" AUTHOR "><w:r><w:t>山田</w:t></w:r></w:fldSimple>
         </w:p></w:body></w:document>"#;
         let (doc, rep) = parse_document_xml(xml);
-        assert!(!doc.body_text().contains("2026"), "計算済みの見た目が漏れた");
-        assert!(rep.unsupported.iter().any(|(n, _)| n.contains("フィールド")),
-            "黙って落とした: {:?}", rep.unsupported);
+        assert!(doc.body_text().contains("山田"), "the cached result is shown");
+        assert!(rep.unsupported.iter().all(|(n, _)| !n.contains("フィールド")), "{:?}", rep.unsupported);
+        assert_eq!(doc.fields().len(), 1);
     }
 
     #[test]
@@ -2899,7 +2902,7 @@ mod image_insert_tests {
 
     #[test]
     fn an_inserted_image_is_saved_as_a_part_and_reads_back() {
-        let mut p = Paragraph { style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), dropcap: false, sect: None,
+        let mut p = Paragraph { style: Default::default(), comments: Vec::new(), bookmarks: Vec::new(), fields: Vec::new(), dropcap: false, sect: None,
             line_spacing: 1.0,
             runs: vec![Run { text: "ロゴの下".into(), size_pt: Some(10.5), font: None,
                              fmt: Default::default() }],
@@ -4489,5 +4492,234 @@ mod bookmark_place_tests {
         assert_eq!(k.no_end.as_deref(), Some("$("));
         assert_eq!(k.no_start.as_deref(), Some("ー&"));
         assert!(k.bars_start('ー') && !k.bars_start('、'));
+    }
+}
+
+/// Fields (ECMA-376 17.16): read into marks, written back as the file had them
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    use kumihan::{Block, FieldPart};
+
+    const W: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main""#;
+
+    fn doc_of(body: &str) -> String {
+        format!(r#"<w:document {W}><w:body>{body}</w:body></w:document>"#)
+    }
+
+    /// Read, write, read again; the XML that was written comes back too
+    fn round(body: &str) -> (kumihan::Document, String, kumihan::Document) {
+        let (d, _) = parse_document_xml(&doc_of(body));
+        let out = write_document_xml(&d);
+        let (d2, _) = parse_document_xml(&out);
+        (d, out, d2)
+    }
+
+    fn unent(s: &str) -> String {
+        s.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    }
+
+    /// The instruction of each field in the order the fields begin, taken
+    /// from the XML as `Word` would read it
+    fn instrs(xml: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut stack: Vec<usize> = Vec::new();
+        let mut at = 0usize;
+        loop {
+            let a = xml[at..].find("<w:fldChar").map(|i| i + at);
+            let b = xml[at..].find("<w:instrText").map(|i| i + at);
+            let c = xml[at..].find("<w:fldSimple").map(|i| i + at);
+            let next = [a, b, c].into_iter().flatten().min();
+            let Some(i) = next else { break };
+            let end = xml[i..].find('>').unwrap() + i;
+            let tag = &xml[i..end];
+            if Some(i) == c {
+                let k = tag.find("w:instr=\"").unwrap() + 9;
+                let e = tag[k..].find('"').unwrap() + k;
+                out.push(unent(&tag[k..e]));
+            } else if Some(i) == a {
+                if tag.contains("\"begin\"") {
+                    out.push(String::new());
+                    stack.push(out.len() - 1);
+                } else if tag.contains("\"end\"") {
+                    stack.pop();
+                }
+            } else {
+                let close = xml[end..].find("</w:instrText>").unwrap() + end;
+                if let Some(&k) = stack.last() {
+                    out[k].push_str(&unent(&xml[end + 1..close]));
+                }
+            }
+            at = end;
+        }
+        out
+    }
+
+    #[test]
+    fn a_complex_field_keeps_its_instruction_result_and_flags() {
+        let body = r#"<w:p><w:r><w:t>日付は</w:t></w:r>
+            <w:r><w:rPr><w:b/></w:rPr><w:fldChar w:fldCharType="begin" w:dirty="true" w:fldLock="1"/></w:r>
+            <w:r><w:instrText xml:space="preserve"> DATE \@ "yyyy'年'M'月'd'日'" \* MERGEFORMAT </w:instrText></w:r>
+            <w:r><w:fldChar w:fldCharType="separate"/></w:r>
+            <w:r><w:rPr><w:b/><w:color w:val="FF0000"/></w:rPr><w:t>2026年10月21日</w:t></w:r>
+            <w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t>です</w:t></w:r></w:p>"#;
+        let (d, out, d2) = round(body);
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        assert_eq!(p.fields.len(), 3);
+        assert_eq!(p.fields[0].part, FieldPart::Begin);
+        assert_eq!(p.fields[0].instr, r#" DATE \@ "yyyy'年'M'月'd'日'" \* MERGEFORMAT "#);
+        assert!(p.fields[0].dirty && p.fields[0].locked);
+        let sp = p.field_spans();
+        assert_eq!(sp.len(), 1);
+        assert_eq!(p.text_between(sp[0].from, sp[0].to), "2026年10月21日");
+        // The result keeps its formatting
+        let res = p.runs.iter().find(|r| r.text.contains("2026")).unwrap();
+        assert!(res.fmt.bold && res.fmt.color.as_deref() == Some("FF0000"));
+        assert_eq!(instrs(&out), vec![r#" DATE \@ "yyyy'年'M'月'd'日'" \* MERGEFORMAT "#.to_string()], "{out}");
+        assert!(out.contains(r#"w:dirty="1""#) && out.contains(r#"w:fldLock="1""#), "{out}");
+        assert!(out.contains("2026年10月21日") && out.contains("です"));
+        // And once more
+        assert_eq!(write_document_xml(&d2), out, "a second round changes the file");
+    }
+
+    #[test]
+    fn a_simple_field_stays_simple() {
+        let body = r#"<w:p><w:fldSimple w:instr=" PAGEREF _Toc1 \h "><w:r><w:t>3</w:t></w:r></w:fldSimple>
+            <w:fldSimple w:instr=" DATE " w:dirty="true"><w:r><w:rPr><w:i/></w:rPr><w:t>2026/10/21</w:t></w:r></w:fldSimple></w:p>"#;
+        let (d, out, _) = round(body);
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        assert!(p.fields.iter().filter(|m| m.part == FieldPart::Begin).all(|m| m.simple));
+        assert_eq!(out.matches("<w:fldSimple").count(), 2, "{out}");
+        assert!(!out.contains("fldChar"), "a simple field became a complex one: {out}");
+        assert_eq!(instrs(&out), vec![r#" PAGEREF _Toc1 \h "#.to_string(), " DATE ".to_string()]);
+        assert!(out.contains(r#"w:dirty="1""#));
+        // The result of DATE keeps its italic
+        assert!(out.contains("<w:i/>") && out.contains("2026/10/21"), "{out}");
+    }
+
+    #[test]
+    fn a_complex_pageref_stays_complex() {
+        let body = r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>
+            <w:r><w:instrText xml:space="preserve"> PAGEREF _Toc12 \h </w:instrText></w:r>
+            <w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>4</w:t></w:r>
+            <w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+        let (d, out, _) = round(body);
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        // The run the model has for a cross reference is still there
+        assert_eq!(p.runs.iter().filter(|r| r.fmt.field.is_some()).count(), 1);
+        assert!(!out.contains("fldSimple"), "{out}");
+        assert_eq!(instrs(&out), vec![r#" PAGEREF _Toc12 \h "#.to_string()]);
+        assert!(out.contains(">4<"), "{out}");
+    }
+
+    #[test]
+    fn a_table_of_contents_spans_paragraphs_with_fields_inside() {
+        let body = r#"<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>
+            <w:r><w:fldChar w:fldCharType="begin"/></w:r>
+            <w:r><w:instrText xml:space="preserve"> TOC \o "1-3" \h \z \u </w:instrText></w:r>
+            <w:r><w:fldChar w:fldCharType="separate"/></w:r>
+            <w:hyperlink w:anchor="_Toc1"><w:r><w:t>第1章</w:t></w:r><w:r><w:tab/></w:r>
+              <w:r><w:fldChar w:fldCharType="begin"/></w:r>
+              <w:r><w:instrText xml:space="preserve"> PAGEREF _Toc1 \h </w:instrText></w:r>
+              <w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r>
+              <w:r><w:fldChar w:fldCharType="end"/></w:r></w:hyperlink></w:p>
+            <w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>
+            <w:hyperlink w:anchor="_Toc2"><w:r><w:t>第2章</w:t></w:r><w:r><w:tab/></w:r>
+              <w:r><w:fldChar w:fldCharType="begin"/></w:r>
+              <w:r><w:instrText xml:space="preserve"> PAGEREF _Toc2 \h </w:instrText></w:r>
+              <w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>5</w:t></w:r>
+              <w:r><w:fldChar w:fldCharType="end"/></w:r></w:hyperlink></w:p>
+            <w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+        let (d, out, d2) = round(body);
+        let paras: Vec<&kumihan::Paragraph> = d.paragraphs().collect();
+        assert_eq!(paras.len(), 3);
+        assert!(paras[0].toc && paras[1].toc && !paras[2].toc, "the paragraphs of the result are marked");
+        assert_eq!(paras[0].fields.iter().filter(|m| m.part == FieldPart::Begin).count(), 2);
+        assert_eq!(paras[2].fields.len(), 1);
+        assert_eq!(paras[2].fields[0].part, FieldPart::End);
+        let want = vec![
+            r#" TOC \o "1-3" \h \z \u "#.to_string(),
+            r#" PAGEREF _Toc1 \h "#.to_string(),
+            r#" PAGEREF _Toc2 \h "#.to_string(),
+        ];
+        assert_eq!(instrs(&out), want, "{out}");
+        assert_eq!(out.matches(r#"w:fldCharType="begin""#).count(), 3);
+        assert_eq!(out.matches(r#"w:fldCharType="separate""#).count(), 3);
+        assert_eq!(out.matches(r#"w:fldCharType="end""#).count(), 3);
+        // The entries are inside the hyperlinks as before
+        assert_eq!(out.matches("<w:hyperlink").count(), 2, "{out}");
+        assert_eq!(out.matches("</w:hyperlink>").count(), 2);
+        assert_eq!(write_document_xml(&d2), out);
+    }
+
+    #[test]
+    fn eq_distribute_keeps_the_heading_text() {
+        // The text of the heading is inside the instruction (Word's form for
+        // distributing a heading evenly). The field has no result
+        let body = r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>
+            <w:r><w:instrText>eq \o\ad(</w:instrText></w:r>
+            <w:r><w:rPr><w:spacing w:val="-2"/></w:rPr><w:instrText>商号又は名称</w:instrText></w:r>
+            <w:r><w:instrText>,</w:instrText></w:r>
+            <w:r><w:instrText xml:space="preserve">　　　　　　 )</w:instrText></w:r>
+            <w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t>：</w:t></w:r></w:p>"#;
+        let (d, out, d2) = round(body);
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        let text: String = p.runs.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(text, "商号又は名称：", "the heading text is the result of the field");
+        assert_eq!(p.fields.len(), 2, "no separate: the file had no result");
+        let kept = instrs(&out);
+        assert_eq!(kept, vec!["eq \\o\\ad(商号又は名称,　　　　　　 )".to_string()], "{out}");
+        assert!(!out.contains("separate"), "{out}");
+        // The text outside stays text, and the run keeps its spacing
+        assert!(out.contains("<w:t xml:space=\"preserve\">：</w:t>"), "{out}");
+        assert!(out.contains(r#"<w:spacing w:val="-2"/>"#), "{out}");
+        assert_eq!(write_document_xml(&d2), out);
+        // Editing the heading changes the instruction
+        let mut d3 = d.clone();
+        let fr = d3.fields();
+        assert_eq!(fr.len(), 1);
+        let Block::Para(p3) = &mut d3.blocks[0] else { panic!() };
+        p3.runs[0].text = "名称".to_string();
+        let sp = p3.field_spans();
+        p3.fields.iter_mut().for_each(|m| if m.part == FieldPart::End { m.off = sp[0].from + "名称".len() });
+        let out3 = write_document_xml(&d3);
+        assert_eq!(instrs(&out3), vec!["eq \\o\\ad(名称,　　　　　　 )".to_string()], "{out3}");
+    }
+
+    #[test]
+    fn field_names_are_not_case_sensitive() {
+        let body = r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>
+            <w:r><w:instrText xml:space="preserve"> page </w:instrText></w:r>
+            <w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r>
+            <w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+        let (d, out, _) = round(body);
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        assert!(p.runs.iter().any(|r| r.text.contains(kumihan::PAGE_MARK)), "page is the page number");
+        assert_eq!(instrs(&out), vec![" page ".to_string()]);
+    }
+
+    #[test]
+    fn a_mail_merge_field_keeps_its_switches() {
+        let body = r#"<w:p><w:fldSimple w:instr=" MERGEFIELD &quot;氏名&quot; \* MERGEFORMAT \b 様 "><w:r><w:t>«氏名»</w:t></w:r></w:fldSimple></w:p>"#;
+        let (d, out, _) = round(body);
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        assert_eq!(p.runs.iter().find(|r| r.fmt.merge.is_some()).unwrap().fmt.merge.as_deref(), Some("氏名"));
+        assert_eq!(instrs(&out), vec![r#" MERGEFIELD "氏名" \* MERGEFORMAT \b 様 "#.to_string()]);
+    }
+
+    #[test]
+    fn a_field_inside_the_instruction_of_another_is_kept_as_text() {
+        let body = r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>
+            <w:r><w:instrText xml:space="preserve"> IF </w:instrText></w:r>
+            <w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> MERGEFIELD a </w:instrText></w:r>
+            <w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>5</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>
+            <w:r><w:instrText xml:space="preserve"> &gt; 3 "大" "小" </w:instrText></w:r>
+            <w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>大</w:t></w:r>
+            <w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+        let (d, out, _) = round(body);
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        let text: String = p.runs.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(text, "大", "the text of the inner field is not body text");
+        assert_eq!(instrs(&out).len(), 1);
     }
 }

@@ -1,0 +1,361 @@
+//! **Working out the fields that need no layout** (ECMA-376 17.16.5): the
+//! date and the time (`DATE`, `TIME`, 17.16.5.13 and 17.16.5.65), the
+//! sequence numbers (`SEQ`, 17.16.5.56) and the document properties (`AUTHOR`,
+//! `TITLE`, `SUBJECT`, `KEYWORDS`, `COMMENTS`).
+//!
+//! The result of a field is the text it had when it was last worked out.
+//! [`Document::update_fields`] works it out again, as Word does when it prints.
+//! The page numbers and the page of a cross reference are for the paper to
+//! work out (`paper::page_numbers`), because only the paper knows the pages.
+//! The date and time format of a `\@` switch is the picture of 17.16.4.1.
+
+use crate::doc::{Block, Document, ParaStyle, Paragraph};
+use crate::field::FieldInstr;
+
+/// A moment as the clock shows it
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldTime {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+    pub hour: u32,
+    pub minute: u32,
+    pub second: u32,
+    /// 0 is Sunday
+    pub weekday: u32,
+}
+
+impl FieldTime {
+    /// The clock time `secs` seconds after the Unix epoch shows, with the zone
+    /// already added
+    pub fn from_local_secs(secs: i64) -> FieldTime {
+        let days = secs.div_euclid(86400);
+        let rem = secs.rem_euclid(86400);
+        // Civil date from the day count (Howard Hinnant's algorithm)
+        let z = days + 719468;
+        let era = z.div_euclid(146097);
+        let doe = z.rem_euclid(146097);
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        let y = yoe + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let y = if m <= 2 { y + 1 } else { y };
+        FieldTime {
+            year: y as i32,
+            month: m as u32,
+            day: d as u32,
+            hour: (rem / 3600) as u32,
+            minute: (rem % 3600 / 60) as u32,
+            second: (rem % 60) as u32,
+            weekday: ((days + 4).rem_euclid(7)) as u32,
+        }
+    }
+
+    /// The clock of this computer (its time zone)
+    pub fn now() -> FieldTime {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        FieldTime::from_local_secs(secs + book::tz::offset_secs("", secs))
+    }
+}
+
+const JP_ERAS: [(i32, u32, u32, &str, &str, &str); 5] = [
+    (2019, 5, 1, "令和", "令", "R"),
+    (1989, 1, 8, "平成", "平", "H"),
+    (1926, 12, 25, "昭和", "昭", "S"),
+    (1912, 7, 30, "大正", "大", "T"),
+    (1868, 1, 25, "明治", "明", "M"),
+];
+
+/// The Japanese era of a date: (year of the era, full name, short name, letter)
+fn era_of(t: &FieldTime) -> Option<(i32, &'static str, &'static str, &'static str)> {
+    JP_ERAS
+        .iter()
+        .find(|(y, m, d, ..)| (t.year, t.month, t.day) >= (*y, *m, *d))
+        .map(|(y, _, _, full, short, letter)| (t.year - y + 1, *full, *short, *letter))
+}
+
+const JP_WEEK: [&str; 7] = ["日", "月", "火", "水", "木", "金", "土"];
+const EN_WEEK: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const EN_MONTH: [&str; 12] = [
+    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+    "November", "December",
+];
+
+/// A number below 100 in Japanese numerals (`A` and `O` of 17.16.4.1)
+fn kanji_number(n: u32) -> String {
+    const D: [&str; 10] = ["〇", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+    match n {
+        0..=9 => D[n as usize].to_string(),
+        10 => "十".to_string(),
+        11..=19 => format!("十{}", D[(n % 10) as usize]),
+        _ => {
+            let (t, o) = (n / 10, n % 10);
+            format!("{}十{}", D[t as usize], if o == 0 { "" } else { D[o as usize] })
+        }
+    }
+}
+
+/// **A date and time picture** (ECMA-376 17.16.4.1, the `\@` switch) applied
+/// to a moment. Items in capitals or small letters of one kind repeat to make
+/// the item longer (`yyyy`, `MMM`); `'text'` is text; any other character is
+/// itself. The names of the weekday and the month are Japanese for `aaa`,
+/// `aaaa`, `w` and `W`, as the standard says for ja-JP, and English for
+/// `ddd`, `dddd`, `MMM` and `MMMM`.
+///
+/// The standard gives no table for the time items (`h`, `H`, `m`, `s`,
+/// `am/pm`); they are read from its examples (`h:mm am/pm` gives `5:28 PM`,
+/// `HH:mm` gives `17:28`).
+pub fn date_picture(picture: &str, t: &FieldTime) -> String {
+    let cs: Vec<char> = picture.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < cs.len() {
+        let c = cs[i];
+        let run = cs[i..].iter().take_while(|x| **x == c).count();
+        match c {
+            '\'' => {
+                // Text up to the next quote
+                let end = cs[i + 1..].iter().position(|x| *x == '\'').map(|p| i + 1 + p);
+                match end {
+                    Some(e) => {
+                        out.extend(&cs[i + 1..e]);
+                        i = e + 1;
+                    }
+                    None => {
+                        out.extend(&cs[i + 1..]);
+                        i = cs.len();
+                    }
+                }
+                continue;
+            }
+            'y' | 'Y' => {
+                let y = t.year;
+                if run <= 2 {
+                    out.push_str(&format!("{:02}", y.rem_euclid(100)));
+                } else {
+                    out.push_str(&format!("{y:04}"));
+                }
+            }
+            'M' => match run {
+                1 => out.push_str(&t.month.to_string()),
+                2 => out.push_str(&format!("{:02}", t.month)),
+                3 => out.push_str(&EN_MONTH[t.month as usize - 1][..3]),
+                _ => out.push_str(EN_MONTH[t.month as usize - 1]),
+            },
+            'd' | 'D' => match run {
+                1 => out.push_str(&t.day.to_string()),
+                2 => out.push_str(&format!("{:02}", t.day)),
+                3 => out.push_str(&EN_WEEK[t.weekday as usize][..3]),
+                _ => out.push_str(EN_WEEK[t.weekday as usize]),
+            },
+            // The day of the week in Japanese
+            'a' if cs.get(i + 1) == Some(&'m') && cs.get(i + 2) == Some(&'/') => {
+                // `am/pm`
+                if t.hour < 12 { out.push_str("AM") } else { out.push_str("PM") }
+                i += 5;
+                continue;
+            }
+            'a' if cs.get(i + 1) == Some(&'/') => {
+                out.push(if t.hour < 12 { 'A' } else { 'P' });
+                i += 3;
+                continue;
+            }
+            'A' if cs[i..].starts_with(&['A', 'M', '/', 'P', 'M']) => {
+                out.push_str(if t.hour < 12 { "AM" } else { "PM" });
+                i += 5;
+                continue;
+            }
+            'A' if cs[i..].starts_with(&['A', '/', 'P']) => {
+                out.push(if t.hour < 12 { 'A' } else { 'P' });
+                i += 3;
+                continue;
+            }
+            'a' => match run {
+                1..=3 => out.push_str(JP_WEEK[t.weekday as usize]),
+                _ => {
+                    out.push_str(JP_WEEK[t.weekday as usize]);
+                    out.push_str("曜日");
+                }
+            },
+            'w' | 'W' => out.push_str(JP_WEEK[t.weekday as usize]),
+            'A' => out.push_str(&kanji_number(t.day)),
+            'O' => out.push_str(&kanji_number(t.month)),
+            'g' | 'G' => match era_of(t) {
+                Some((_, full, short, letter)) => out.push_str(match (c, run) {
+                    ('g', 1) | ('G', 1) => letter,
+                    ('g', 2) => short,
+                    _ => full,
+                }),
+                None => out.push_str(&format!("{:04}", t.year)),
+            },
+            'e' | 'n' => {
+                let y = era_of(t).map(|e| e.0).unwrap_or(t.year);
+                if run == 1 {
+                    out.push_str(&y.to_string());
+                } else {
+                    out.push_str(&format!("{y:02}"));
+                }
+            }
+            'E' => {
+                if run >= 2 {
+                    out.push_str(&format!("{:04}", t.year));
+                } else {
+                    out.push_str(&era_of(t).map(|e| e.0).unwrap_or(t.year).to_string());
+                }
+            }
+            'H' => out.push_str(&if run == 1 { t.hour.to_string() } else { format!("{:02}", t.hour) }),
+            'h' => {
+                let h = match t.hour % 12 {
+                    0 => 12,
+                    h => h,
+                };
+                out.push_str(&if run == 1 { h.to_string() } else { format!("{h:02}") });
+            }
+            'm' => out.push_str(&if run == 1 { t.minute.to_string() } else { format!("{:02}", t.minute) }),
+            's' => out.push_str(&if run == 1 { t.second.to_string() } else { format!("{:02}", t.second) }),
+            _ => {
+                out.push(c);
+                i += 1;
+                continue;
+            }
+        }
+        i += run;
+    }
+    out
+}
+
+/// The picture a `DATE` or `TIME` field without a `\@` switch takes: the
+/// standard says it is implementation defined (17.16.1), and these are the
+/// short date and time of a Japanese computer
+fn default_picture(name: &str) -> &'static str {
+    if name == "TIME" { "H:mm" } else { "yyyy/M/d" }
+}
+
+/// A number in the format of a `\*` switch (17.16.4.3)
+fn seq_format(n: i64, fmt: Option<&str>) -> String {
+    let alpha = |n: i64, upper: bool| -> String {
+        // a..z, aa..zz, aaa..zzz (17.16.4.3 "alphabetic")
+        let n = n.max(1) as usize;
+        let letter = (b'a' + ((n - 1) % 26) as u8) as char;
+        let s: String = std::iter::repeat(letter).take((n - 1) / 26 + 1).collect();
+        if upper { s.to_uppercase() } else { s }
+    };
+    match fmt {
+        Some("ROMAN") => crate::doc::NoteNumFmt::UpperRoman.label(n.max(1) as usize),
+        Some("roman") => crate::doc::NoteNumFmt::LowerRoman.label(n.max(1) as usize),
+        Some("ALPHABETIC") => alpha(n, true),
+        Some("alphabetic") => alpha(n, false),
+        Some("CIRCLENUM") if (1..=20).contains(&n) => char::from_u32(0x2460 + n as u32 - 1).unwrap().to_string(),
+        _ => n.to_string(),
+    }
+}
+
+impl Document {
+    /// **Work the fields that need no layout out again**: `DATE` and `TIME`
+    /// take `now`, `SEQ` counts, `AUTHOR`, `TITLE`, `SUBJECT`, `KEYWORDS` and
+    /// `COMMENTS` take the document's properties. A field with `w:fldLock` is
+    /// left as it is. Only a field whose marks are in one paragraph is
+    /// worked out. The new result is put in the first run of the old one
+    /// ([`Paragraph::set_field_result`]). Returns how many results changed
+    pub fn update_fields(&mut self, now: &FieldTime) -> usize {
+        let props = self.props.clone();
+        let mut changed = 0usize;
+        // SEQ: the counter of each identifier, and the heading level that
+        // resets it (`\s`)
+        let mut counters: std::collections::HashMap<String, (i64, Option<u8>)> = Default::default();
+        fn walk(
+            blocks: &mut [Block],
+            f: &mut dyn FnMut(&mut Paragraph),
+        ) {
+            for b in blocks {
+                match b {
+                    Block::Para(p) => {
+                        if let Some(t) = p.nested.as_deref_mut() {
+                            for c in t.rows.iter_mut().flatten() {
+                                for q in &mut c.paragraphs {
+                                    f(q);
+                                }
+                            }
+                        } else {
+                            f(p);
+                        }
+                    }
+                    Block::Table(t) => {
+                        for c in t.rows.iter_mut().flatten() {
+                            for q in &mut c.paragraphs {
+                                f(q);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        walk(&mut self.blocks, &mut |p| {
+            // A heading resets the sequences that name its level
+            if let ParaStyle::Heading(level) = p.style {
+                for (n, lvl) in counters.values_mut() {
+                    if lvl.is_some_and(|l| level <= l) {
+                        *n = 0;
+                    }
+                }
+            }
+            if p.fields.is_empty() {
+                return;
+            }
+            let n = p.field_spans().len();
+            for k in 0..n {
+                let Some(sp) = p.field_spans().into_iter().nth(k) else { break };
+                if sp.locked || !sp.has_result {
+                    continue;
+                }
+                let f = FieldInstr::parse(&sp.instr);
+                let new = match f.name.as_str() {
+                    "DATE" | "TIME" => {
+                        let pic = f.arg_of("@").unwrap_or(default_picture(&f.name)).to_string();
+                        Some(date_picture(&pic, now))
+                    }
+                    "SEQ" => {
+                        let Some(id) = f.args.first() else { continue };
+                        let e = counters.entry(id.clone()).or_insert((0, None));
+                        if let Some(r) = f.arg_of("r").and_then(|v| v.parse::<i64>().ok()) {
+                            e.0 = r;
+                        } else if !f.has("c") {
+                            // `\n` (the next) and no switch both count
+                            e.0 += 1;
+                        }
+                        if let Some(l) = f.arg_of("s").and_then(|v| v.parse::<u8>().ok()) {
+                            e.1 = Some(l);
+                        }
+                        // The number as the format switch writes it; the switch
+                        // names an argument other than a format when it is
+                        // `\* MERGEFORMAT` and the like
+                        let fmt = f
+                            .switches
+                            .iter()
+                            .find(|(n, _)| n == "*")
+                            .and_then(|(_, a)| a.as_deref())
+                            .filter(|a| !a.eq_ignore_ascii_case("mergeformat") && !a.eq_ignore_ascii_case("charformat"));
+                        Some(if f.has("h") { String::new() } else { seq_format(e.0, fmt) })
+                    }
+                    "AUTHOR" if f.args.is_empty() => Some(props.creator.clone()),
+                    "TITLE" if f.args.is_empty() => Some(props.title.clone()),
+                    "SUBJECT" if f.args.is_empty() => Some(props.subject.clone()),
+                    "KEYWORDS" if f.args.is_empty() => Some(props.keywords.clone()),
+                    "COMMENTS" if f.args.is_empty() => Some(props.description.clone()),
+                    _ => None,
+                };
+                let Some(new) = new else { continue };
+                if p.text_between(sp.from, sp.to) != new {
+                    p.set_field_result(&sp.id, &new);
+                    changed += 1;
+                }
+            }
+        });
+        changed
+    }
+}

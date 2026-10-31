@@ -67,9 +67,13 @@ pub use edit::Editor;
 
 mod bookmark;
 mod doc;
+mod field;
+mod field_update;
 mod layout;
 
 pub use bookmark::*;
+pub use field::*;
+pub use field_update::*;
 pub use doc::*;
 pub use layout::*;
 

@@ -545,6 +545,109 @@ def bookmark_report(out, report):
     return r
 
 
+def field_list(path):
+    """Every field of word/*.xml in the order it begins: (part, form, instruction, result text, dirty,
+    locked, nested). A complex field is w:fldChar begin .. separate .. end with its w:instrText runs
+    (ECMA-376 17.16.18), a simple one is w:fldSimple (17.16.19). The instruction is taken with its
+    white space collapsed; the result is the text of the w:t between separate and end, nested
+    fields' results included."""
+    z = read_zip(path)
+    out = []
+    for n in sorted(z):
+        if not (n.startswith("word/") and n.endswith(".xml") and any(k in n for k in KINDS) and "/_rels" not in n):
+            continue
+        stack = []   # open complex fields: dict(i=index in out, sep=bool)
+        simple = []  # open simple fields: index in out
+        try:
+            for ev, e in ET.iterparse(__import__("io").BytesIO(z[n]), events=("start", "end")):
+                t = e.tag
+                if ev == "start":
+                    if t == W + "fldChar":
+                        kind = e.get(W + "fldCharType")
+                        dirty = e.get(W + "dirty") in ("1", "true", "on")
+                        lock = e.get(W + "fldLock") in ("1", "true", "on")
+                        if kind == "begin":
+                            out.append(dict(part=n, form="complex", instr="", result="", dirty=dirty, locked=lock,
+                                            nested=len(stack) + len(simple), sep=False))
+                            stack.append(len(out) - 1)
+                        elif kind == "separate" and stack:
+                            out[stack[-1]]["sep"] = True
+                        elif kind == "end" and stack:
+                            stack.pop()
+                    elif t == W + "fldSimple":
+                        out.append(dict(part=n, form="simple", instr=" ".join((e.get(W + "instr") or "").split()),
+                                        result="", dirty=e.get(W + "dirty") in ("1", "true", "on"),
+                                        locked=e.get(W + "fldLock") in ("1", "true", "on"),
+                                        nested=len(stack) + len(simple), sep=True))
+                        simple.append(len(out) - 1)
+                else:
+                    if t == W + "instrText" and stack and not out[stack[-1]]["sep"]:
+                        out[stack[-1]]["instr"] += e.text or ""
+                    elif t == W + "t" and e.text:
+                        for i in stack:
+                            if out[i]["sep"]:
+                                out[i]["result"] += e.text
+                        for i in simple:
+                            out[i]["result"] += e.text
+                    elif t == W + "fldSimple" and simple:
+                        simple.pop()
+        except ET.ParseError:
+            pass
+    for f in out:
+        f["instr"] = " ".join(f["instr"].split())
+    return out
+
+
+def field_report(out, report):
+    """Fields before and after saving: how many, which are lost (compared by instruction and form), which
+    changed form, which lost their result text, and the flags. Returns a dict of counts"""
+    r = dict(files=0, fields=0, lost=0, files_lost=set(), form=0, result=0, flags=0, kinds=collections.Counter(),
+             kinds_lost=collections.Counter(), after=0, nested=0, bad=[])
+    for x in report:
+        if "error" in x or x.get("refused"):
+            continue
+        d = os.path.join(out, x["dir"])
+        a, b = field_list(os.path.join(d, "orig.docx")), field_list(os.path.join(d, "saved.docx"))
+        if a:
+            r["files"] += 1
+        r["fields"] += len(a)
+        r["after"] += len(b)
+        r["nested"] += sum(f["nested"] > 0 for f in a)
+        kind = lambda f: (f["instr"].split() or ["?"])[0].upper()
+        for f in a:
+            r["kinds"][kind(f)] += 1
+        cb = collections.Counter((f["instr"], f["form"]) for f in b)
+        cb_any = collections.Counter(f["instr"] for f in b)
+        used = collections.Counter()
+        for f in a:
+            key = (f["instr"], f["form"])
+            if cb[key] - used[key] > 0:
+                used[key] += 1
+            elif cb_any[f["instr"]] > 0:
+                r["form"] += 1
+                r["files_lost"].add(x["dir"])
+                r["bad"].append((x["dir"], "form", f["instr"][:40]))
+            else:
+                r["lost"] += 1
+                r["kinds_lost"][kind(f)] += 1
+                r["files_lost"].add(x["dir"])
+                r["bad"].append((x["dir"], "lost", f["instr"][:40]))
+        # The result texts as multisets (the typed character is not in a field result)
+        ra = collections.Counter(f["result"] for f in a if f["result"])
+        rb = collections.Counter(f["result"] for f in b if f["result"])
+        miss = sum((ra - rb).values())
+        if miss:
+            r["result"] += miss
+            r["files_lost"].add(x["dir"])
+            r["bad"].append((x["dir"], "result", list((ra - rb))[:2]))
+        fa = collections.Counter((f["dirty"], f["locked"]) for f in a)
+        fb = collections.Counter((f["dirty"], f["locked"]) for f in b)
+        if fa != fb:
+            r["flags"] += 1
+            r["files_lost"].add(x["dir"])
+    return r
+
+
 def integrity(path):
     """Problems that would make Word refuse the file: a part that is not XML, a relationship id used
     in a part but missing from its .rels, a relationship to a part that is not in the zip, a part
@@ -686,6 +789,14 @@ def main():
     print("files with a bookmark or an internal link that differs:", len(b["files_bad"]))
     for d_, what in b["bad"][:20]:
         print("   ", d_, what)
+    f = field_report(out, report)
+    print(f"fields: {f['fields']} in {f['files']} files (nested {f['nested']}), after saving {f['after']}; "
+          f"lost {f['lost']}, written in another form {f['form']}, result text missing {f['result']}, "
+          f"files whose dirty/fldLock flags differ {f['flags']}")
+    print("  kinds before:", dict(f["kinds"].most_common()), " lost:", dict(f["kinds_lost"]))
+    print("files with a field that differs:", len(f["files_lost"]))
+    for d_, what, i in f["bad"][:20]:
+        print("   ", d_, what, i)
     print(len(report), "files compared,", len(report_all), "files in all")
 
 
