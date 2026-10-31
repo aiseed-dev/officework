@@ -120,7 +120,28 @@ const TEXT_LINE: f32 = 1.43;
 #[cfg(target_os = "linux")]
 struct LineFonts {
     chain: Vec<(String, kumihan::font::MetricFace)>,
+    /// Whether `chain[i]` has a static face (not an instance of a variable font)
+    /// for the weights from semibold up. gpui cannot draw a weight of a variable
+    /// font, so a family without such a face draws bold text in regular weight.
+    bold: Vec<bool>,
     fallback: Option<(String, kumihan::font::MetricFace)>,
+}
+
+/// Whether a font file is a variable font (it has an `fvar` table)
+#[cfg(target_os = "linux")]
+fn is_variable_font(path: &std::path::Path, index: u32) -> bool {
+    let Ok(data) = std::fs::read(path) else { return false };
+    let u32_at = |at: usize| data.get(at..at + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    // A collection (ttc) points to the table directory of each of its fonts
+    let dir = if data.starts_with(b"ttcf") { u32_at(12 + 4 * index as usize).unwrap_or(0) } else { 0 };
+    let Some(n) = data.get(dir + 4..dir + 6).map(|b| u16::from_be_bytes([b[0], b[1]]) as usize) else { return false };
+    (0..n).any(|i| data.get(dir + 12 + 16 * i..dir + 16 + 16 * i) == Some(b"fvar".as_slice()))
+}
+
+/// Whether a family has a static face of semibold or heavier
+#[cfg(target_os = "linux")]
+fn has_static_bold(name: &str) -> bool {
+    kumihan::font::faces(name).iter().any(|f| f.weight >= 600 && !f.italic && !is_variable_font(&f.path, f.index))
 }
 
 #[cfg(target_os = "linux")]
@@ -129,9 +150,10 @@ fn line_fonts() -> &'static LineFonts {
     FONTS.get_or_init(|| {
         const CHAIN: [&str; 7] = ["Roboto", "Ubuntu", "Adwaita Sans", "Cantarell", "DejaVu Sans", "Liberation Sans", "Arial"];
         let open = |f: &kumihan::font::Family| kumihan::font::MetricFace::open(f).map(|m| (f.ascii.clone(), m));
-        let chain = CHAIN.iter().filter_map(|n| kumihan::font::resolve(n)).filter_map(open).collect();
+        let chain: Vec<_> = CHAIN.iter().filter_map(|n| kumihan::font::resolve(n)).filter_map(open).collect();
+        let bold = chain.iter().map(|(n, _)| has_static_bold(n)).collect();
         let fallback = kumihan::font::fallback().and_then(open);
-        LineFonts { chain, fallback }
+        LineFonts { chain, bold, fallback }
     })
 }
 
@@ -143,10 +165,21 @@ fn line_fonts() -> &'static LineFonts {
 /// uses gpui's default font.
 #[cfg(target_os = "linux")]
 fn page_font() -> Option<gpui::Font> {
+    page_font_first(None)
+}
+
+/// The page font with the family `first` (an index into Flutter's list) put
+/// first, and the others after it in their order
+#[cfg(target_os = "linux")]
+fn page_font_first(first: Option<usize>) -> Option<gpui::Font> {
     use gpui::{FontFallbacks, FontFeatures, FontStyle};
     let f = line_fonts();
     let mut names: Vec<String> = f.chain.iter().map(|(n, _)| n.clone()).collect();
     names.extend(f.fallback.iter().map(|(n, _)| n.clone()));
+    if let Some(i) = first.filter(|i| *i < f.chain.len()) {
+        let n = names.remove(i);
+        names.insert(0, n);
+    }
     names.dedup();
     let family = names.first()?.clone();
     let rest = names.split_off(1);
@@ -162,6 +195,38 @@ fn page_font() -> Option<gpui::Font> {
 #[cfg(not(target_os = "linux"))]
 fn page_font() -> Option<gpui::Font> {
     None
+}
+
+/// The font a block of text is drawn with at `weight`, for text that goes
+/// through gpui's own font fallback (a TextField's text, a label, a table
+/// heading). Where the page font's first family has no static face for the
+/// weight, the first family of Flutter's list that has one is put first, so
+/// that Latin bold text is drawn bold; kana and kanji fall to the system's
+/// font as before. `None` when the page font already does it.
+#[cfg(target_os = "linux")]
+fn weighted_font(weight: FontWeight) -> Option<gpui::Font> {
+    let f = line_fonts();
+    if weight.0 < FontWeight::SEMIBOLD.0 || f.bold.first() != Some(&false) {
+        return None;
+    }
+    let j = f.bold.iter().position(|b| *b)?;
+    let mut font = page_font_first(Some(j))?;
+    font.weight = weight;
+    Some(font)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn weighted_font(_: FontWeight) -> Option<gpui::Font> {
+    None
+}
+
+/// `font_weight`, and for the weights a variable-only family cannot draw,
+/// the font of [`weighted_font`]. Call it before `italic`, which `font` resets.
+fn weighted<T: gpui::Styled>(d: T, w: FontWeight) -> T {
+    match weighted_font(w) {
+        Some(font) => d.font(font),
+        None => d.font_weight(w),
+    }
 }
 
 fn page_font_cached() -> Option<gpui::Font> {
@@ -207,18 +272,33 @@ fn mixed_line_height(_text: &str, _size: f32) -> Option<f32> {
     None
 }
 
+/// The index in Flutter's list of the font that draws `c` at `weight`: the
+/// first font that has the character, else the system's fallback (the index
+/// after the list). From semibold up, a font without a static face for the
+/// weight (a variable font, which gpui cannot draw a weight of) gives the
+/// character to the next font of the list that has the character and such a
+/// face. Flutter would draw the variable font's own bold instance.
+#[cfg(target_os = "linux")]
+fn drawn_by(f: &LineFonts, c: char, weight: FontWeight) -> usize {
+    let i = f.chain.iter().position(|(_, m)| m.has_glyph(c)).unwrap_or(f.chain.len());
+    if weight.0 < FontWeight::SEMIBOLD.0 || f.bold.get(i) != Some(&false) {
+        return i;
+    }
+    (i + 1..f.chain.len()).find(|j| f.bold[*j] && f.chain[*j].1.has_glyph(c)).unwrap_or(i)
+}
+
 /// The text of a bold Text as runs, each in the font Flutter draws it with
-/// (the first font of the list that has the character, else the system's
-/// fallback), so that Japanese characters take the bold face of the fallback
-/// family. gpui takes the weight of a fallback from the first font's face,
-/// which is not bold when that font is a variable one (Cantarell), so the
-/// weight does not reach the fallback otherwise. `None` when the first font
-/// draws all of it, or off Linux.
+/// (see [`drawn_by`]), so that Japanese characters take the bold face of the
+/// fallback family and Latin ones the bold face of a family that has one.
+/// gpui takes the weight of a fallback from the first font's face, which is
+/// not bold when that font is a variable one (Cantarell), so the weight does
+/// not reach the fallback otherwise. `None` when the first font draws all of
+/// it, or off Linux.
 #[cfg(target_os = "linux")]
 fn font_runs(text: &str, weight: FontWeight, italic: bool, color: gpui::Hsla) -> Option<Vec<gpui::TextRun>> {
     use gpui::{Font, FontFeatures, FontStyle, TextRun};
     let f = line_fonts();
-    let at = |c: char| f.chain.iter().position(|(_, m)| m.has_glyph(c)).unwrap_or(f.chain.len());
+    let at = |c: char| drawn_by(f, c, weight);
     let mut runs: Vec<(usize, usize)> = Vec::new(); // (font index, bytes)
     for c in text.chars() {
         let i = if c.is_control() { runs.last().map_or(0, |r| r.0) } else { at(c) };
@@ -919,7 +999,7 @@ impl FletView {
             d = d.line_height(px(h));
         }
         if let Some(w) = w {
-            d = d.font_weight(w);
+            d = weighted(d, w);
         }
         if italic {
             d = d.italic();
@@ -1517,4 +1597,34 @@ pub fn run(args: Args) {
         .expect("窓が開けません");
         cx.activate(true);
     });
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod font_tests {
+    use super::is_variable_font;
+
+    /// A font file that is only a table directory with the given tags
+    fn sfnt(tags: &[&[u8; 4]]) -> Vec<u8> {
+        let mut v = vec![0, 1, 0, 0];
+        v.extend((tags.len() as u16).to_be_bytes());
+        v.extend([0u8; 6]);
+        for t in tags {
+            v.extend(t.iter());
+            v.extend([0u8; 12]);
+        }
+        v
+    }
+
+    #[test]
+    fn variable_font_has_an_fvar_table() {
+        let dir = std::env::temp_dir().join(format!("flet-font-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (var, fixed) = (dir.join("var.otf"), dir.join("fixed.otf"));
+        std::fs::write(&var, sfnt(&[b"cmap", b"fvar", b"head"])).unwrap();
+        std::fs::write(&fixed, sfnt(&[b"cmap", b"head"])).unwrap();
+        assert!(is_variable_font(&var, 0));
+        assert!(!is_variable_font(&fixed, 0));
+        assert!(!is_variable_font(&dir.join("missing.otf"), 0));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

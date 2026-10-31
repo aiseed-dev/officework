@@ -213,7 +213,7 @@ impl FletView {
         let colored = |d: gpui::Div, size: f32, lh: f32, ink: gpui::Rgba, w: Option<FontWeight>| {
             let d = d.text_size(px(size)).line_height(px(lh)).text_color(ink);
             match w {
-                Some(w) => d.font_weight(w),
+                Some(w) => weighted(d, w),
                 None => d,
             }
         };

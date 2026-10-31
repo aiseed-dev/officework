@@ -240,7 +240,8 @@ Both use Flet's default blue color scheme.
 These are the differences that you can see.
 Everything not listed here was compared with Flet's own window and looks the same.
 
-* Latin letters are not drawn bold or italic. Japanese text is drawn bold when `weight` is `w600` or heavier.
+* Latin letters are not drawn italic.
+* Text is drawn bold when `weight` is `w600` or heavier. On Linux, Flet's window takes the first installed typeface of its own list. When that typeface has no bold face of its own (Cantarell, a variable font, is such a typeface), the Latin letters of bold text are drawn in the next typeface of the list that has one (DejaVu Sans Bold). That typeface is wider, so a line with bold Latin letters can wrap earlier than in Flet's window. The weights from `w100` to `w500`, including the label of a Button, are drawn in the regular weight.
 * Letter spacing is not added. A line of text is a little narrower than in Flet's window, and a long line can wrap at a different place.
 * Movements are not animated. A switch, a check mark, a menu, a dialog and a month in a DatePicker change at once. The ripple of a press is not drawn.
 * The page `theme` (`color_scheme_seed` and so on) is not used. The default blue color scheme is always used.

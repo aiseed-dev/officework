@@ -267,8 +267,8 @@ impl FletView {
                 .whitespace_nowrap()
                 .text_size(px(h_size))
                 .line_height(gpui::relative(1.43))
-                .font_weight(h_weight.unwrap_or(FontWeight::MEDIUM))
                 .text_color(h_ink);
+            head = weighted(head, h_weight.unwrap_or(FontWeight::MEDIUM));
             if numeric {
                 head = head.justify_end();
             }
@@ -305,7 +305,7 @@ impl FletView {
                     .line_height(gpui::relative(1.43))
                     .text_color(d_ink);
                 if let Some(w) = d_weight {
-                    d = d.font_weight(w);
+                    d = weighted(d, w);
                 }
                 if numeric {
                     d = d.justify_end();

@@ -1416,7 +1416,7 @@ impl FletView {
             );
         }
         if let Some(w) = c.get_str("weight").or_else(|| c.get("text_style").and_then(|s| s.get("weight")).and_then(Prop::as_value).and_then(Value::as_str)) {
-            d = d.font_weight(weight(w));
+            d = weighted(d, weight(w));
         }
 
         // The fill and the border: layers of their own, so that the text does not move

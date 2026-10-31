@@ -93,7 +93,7 @@ impl FletView {
                     d = d.text_size(px(s as f32));
                 }
                 if let Some(w) = g("weight").and_then(Value::as_str) {
-                    d = d.font_weight(weight(w));
+                    d = weighted(d, weight(w));
                 }
                 if g("italic").and_then(Value::as_bool) == Some(true) {
                     d = d.italic();
