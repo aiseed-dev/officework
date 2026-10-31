@@ -204,12 +204,8 @@ Ctrl+S saves only when a file was opened and `read_only` is false.
 It does not ask for a name.
 With `read_only=True` the user cannot type.
 
-A docx that has tracked changes can be shown but cannot be saved.
-The window shows the document as if the changes were accepted.
-`save` refuses it and raises `RuntimeError` with the reason, and Ctrl+S shows the reason at the top of the page.
-The file is not touched.
-Accept or reject the changes in Word first, then open the file again.
-Writing to a file that is not a docx, such as `report.adoc`, is not refused.
+A docx that has tracked changes is shown with them (insertions underlined, deletions struck through, a bar in the margin) and is saved with them.
+`save` and Ctrl+S write every change back as it was, with its author and date.
 
 == Controls that are drawn
 
