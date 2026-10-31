@@ -4234,6 +4234,55 @@ mod tebiki_ni_awaseta_tests {
         w
     }
 
+    /// The app's own recording (per paragraph) on a document that already has
+    /// tracked changes from a file: the changes of the file stay, the new ones
+    /// are added as `w:ins` and `w:del` by the user, and the numbers are unique
+    /// (ECMA-376 17.13.5)
+    #[gpui::test]
+    fn recorded_changes_are_added_to_the_changes_of_the_file(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let mut d = Document::plain("abCDef\nsecond");
+            // The file had "CD" inserted by Aki and "XY" deleted after "ab" by Bo
+            if let kumihan::Block::Para(p) = &mut d.blocks[0] {
+                let mk = |k, a: &str, n| kumihan::Revision::new(k, a, Some("2026-10-30T09:00:00Z".into()), n);
+                p.mark_inserted(2, 4, &mk(kumihan::RevKind::Ins, "Aki", 0));
+                let look = p.runs[0].clone();
+                p.push_deleted(2, mk(kumihan::RevKind::Del, "Bo", 1), "XY", &look);
+            }
+            this.native = false;
+            this.set_doc(d);
+            // Recording starts; the user changes the second paragraph and adds one
+            this.track = true;
+            this.track_base = Some(this.doc.paragraphs().map(|p| p.runs.iter().map(|r| r.text.as_str()).collect::<String>()).collect());
+            this.ed.move_to(this.ed.text().len(), false);
+            type_in(this, "!");
+            this.ed.move_to(this.ed.text().len(), false);
+            type_in(this, "\nthird");
+            let out = this.doc_for_save(None);
+            let xml = ooxml::write_document_xml(&out);
+            // The old changes are still there, with their authors
+            assert!(xml.contains(r#"w:author="Aki""#) && xml.contains(r#"w:author="Bo""#), "{xml}");
+            assert!(xml.contains("XY"), "{xml}");
+            // The new ones are by the user: the change of "second", and a new paragraph
+            let user = std::env::var("USER").unwrap_or_else(|_| "writer".into());
+            assert!(xml.matches(&format!(r#"w:author="{user}""#)).count() >= 3, "{xml}");
+            assert!(xml.contains("<w:rPr><w:ins "), "the new paragraph's mark: {xml}");
+            // Every number is used once
+            let mut ids: Vec<&str> = xml.match_indices(" w:id=\"").map(|(i, _)| &xml[i + 7..i + 7 + xml[i + 7..].find('"').unwrap()]).collect();
+            let n = ids.len();
+            ids.sort();
+            ids.dedup();
+            assert_eq!(ids.len(), n, "{xml}");
+            // And the file reads again, with all the changes
+            let (back, _) = ooxml::parse_document_xml(&xml);
+            assert_eq!(back.body_text(), "abCDef\nsecond!\nthird");
+            let ps: Vec<_> = back.paragraphs().collect();
+            assert_eq!(ps[0].rev.deleted.len(), 1);
+            assert!(ps[2].runs.iter().all(|r| r.fmt.rev.is_some() || r.text.is_empty()));
+        });
+    }
+
     /// 打鍵の道(before_edit → 入力 → on_edited)
     fn type_in(this: &mut Writer, s: &str) {
         this.before_edit(true);

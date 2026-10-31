@@ -52,6 +52,21 @@ impl Displaced {
     }
 }
 
+/// What a [`BookmarkMark`] marks. A bookmark is the ordinary case. The range
+/// marks of tracked changes (ECMA-376 17.13.5) stand in the text exactly as a
+/// bookmark does, so they are held and followed through editing the same way;
+/// only their tags and their `w:author` and `w:date` differ
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum RangeKind {
+    #[default]
+    Bookmark,
+    /// A range of a tracked change: the tag without `Start` or `End`
+    /// (`moveFromRange`, `moveToRange`, `customXmlInsRange`, `customXmlDelRange`,
+    /// `customXmlMoveFromRange`, `customXmlMoveToRange`), with the author and
+    /// the date of the start (17.13.5.5 and the others)
+    Revision { tag: String, author: String, date: Option<String> },
+}
+
 /// One end of a bookmark
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BookmarkMark {
@@ -72,9 +87,17 @@ pub struct BookmarkMark {
     pub col_first: Option<u32>,
     pub col_last: Option<u32>,
     pub displaced: Option<Displaced>,
+    /// A bookmark, or the range mark of a tracked change. For the latter the
+    /// `id` is prefixed with the tag, so that it cannot meet a bookmark's
+    pub kind: RangeKind,
 }
 
 impl BookmarkMark {
+    /// Whether this is a bookmark (and not the range mark of a change)
+    pub fn is_bookmark(&self) -> bool {
+        self.kind == RangeKind::Bookmark
+    }
+
     /// A start and an end for the whole text of a paragraph of `len` bytes,
     /// the way a bookmark made by the app is held
     pub fn pair(name: &str, len: usize) -> [BookmarkMark; 2] {
@@ -82,11 +105,11 @@ impl BookmarkMark {
         [
             BookmarkMark {
                 start: true, id: id.clone(), name: name.to_string(), off: 0,
-                place: MarkPlace::In, col_first: None, col_last: None, displaced: None,
+                place: MarkPlace::In, col_first: None, col_last: None, displaced: None, kind: RangeKind::Bookmark,
             },
             BookmarkMark {
                 start: false, id, name: String::new(), off: len,
-                place: MarkPlace::In, col_first: None, col_last: None, displaced: None,
+                place: MarkPlace::In, col_first: None, col_last: None, displaced: None, kind: RangeKind::Bookmark,
             },
         ]
     }
@@ -117,6 +140,8 @@ pub struct TableMark {
 impl Table {
     /// A row was inserted before row `at`: the marks from there on move down
     pub fn marks_row_inserted(&mut self, at: usize) {
+        // The tracked changes of the table move with the rows and cells
+        self.revs_row_inserted(at);
         for m in &mut self.marks {
             match &mut m.at {
                 TableAt::Row(n) if *n >= at => *n += 1,
@@ -129,6 +154,8 @@ impl Table {
     /// Row `at` was removed. The marks inside it go; the marks between rows
     /// stay between the rows that are left
     pub fn marks_row_removed(&mut self, at: usize) {
+        // The tracked changes of the table move with the rows and cells
+        self.revs_row_removed(at);
         self.marks.retain(|m| !matches!(m.at, TableAt::Cell(r, _) if r == at));
         for m in &mut self.marks {
             match &mut m.at {
@@ -141,6 +168,8 @@ impl Table {
 
     /// A cell was inserted before cell `at` of every row
     pub fn marks_col_inserted(&mut self, at: usize) {
+        // The tracked changes of the table move with the rows and cells
+        self.revs_col_inserted(at);
         for m in &mut self.marks {
             if let TableAt::Cell(_, c) = &mut m.at {
                 if *c >= at {
@@ -152,6 +181,8 @@ impl Table {
 
     /// Cell `at` was removed from every row
     pub fn marks_col_removed(&mut self, at: usize) {
+        // The tracked changes of the table move with the rows and cells
+        self.revs_col_removed(at);
         for m in &mut self.marks {
             if let TableAt::Cell(_, c) = &mut m.at {
                 if *c > at {
@@ -170,7 +201,7 @@ impl Paragraph {
 
     /// The names of the bookmarks that start in this paragraph
     pub fn bookmark_names(&self) -> impl Iterator<Item = &str> {
-        self.bookmarks.iter().filter(|m| m.start).map(|m| m.name.as_str())
+        self.bookmarks.iter().filter(|m| m.start && m.is_bookmark()).map(|m| m.name.as_str())
     }
 
     /// Whether a bookmark of this name starts here
@@ -219,7 +250,7 @@ impl Paragraph {
     /// [`Paragraph::follow_text`] after the text was changed in place); `None`
     /// when it holds none and there is nothing to follow
     pub fn snap_text(&self) -> Option<String> {
-        (!self.bookmarks.is_empty() || !self.fields.is_empty())
+        (!self.bookmarks.is_empty() || !self.fields.is_empty() || !self.rev.deleted.is_empty())
             .then(|| self.runs.iter().map(|r| r.text.as_str()).collect())
     }
 
@@ -250,6 +281,10 @@ impl Paragraph {
             runs: vec![crate::doc::Run { text: old, size_pt: None, font: None, fmt: Default::default() }],
             bookmarks: std::mem::take(&mut self.bookmarks),
             fields: std::mem::take(&mut self.fields),
+            rev: crate::revision::ParaRev {
+                deleted: std::mem::take(&mut self.rev.deleted),
+                ..Default::default()
+            },
             ..Default::default()
         };
         remap_marks_with(&[&before], std::slice::from_mut(self), 0, a, b, n, keep_fields);
@@ -337,6 +372,7 @@ pub(crate) fn remap_marks_with(
 ) {
     // The field marks follow the text the same way
     crate::field::remap_field_marks(old, new, first, a, b, n, keep_fields);
+    crate::revision::remap_del_spans(old, new, first, a, b, n);
     let marks = collect(old, first);
     // The two marks of each bookmark: id → (position of the start, position of the end)
     let mut ends: std::collections::HashMap<&str, (Option<usize>, Option<usize>)> = Default::default();
@@ -494,14 +530,14 @@ impl Document {
     pub fn bookmark_names(&self) -> Vec<String> {
         marks_in_order(&self.blocks)
             .into_iter()
-            .filter(|m| m.start)
+            .filter(|m| m.start && m.is_bookmark())
             .map(|m| m.name.clone())
             .collect()
     }
 
     /// Whether a bookmark of this name starts in the body
     pub fn has_bookmark(&self, name: &str) -> bool {
-        marks_in_order(&self.blocks).into_iter().any(|m| m.start && m.name == name)
+        marks_in_order(&self.blocks).into_iter().any(|m| m.start && m.is_bookmark() && m.name == name)
     }
 
     /// **The place of a bookmark in the text of the body** ([`Document::body_text`],
@@ -580,7 +616,7 @@ impl Document {
                 p.bookmarks.push(BookmarkMark {
                     start: true, id: id.clone(), name: name.to_string(),
                     off: (start - at).min(len), place: MarkPlace::In,
-                    col_first: None, col_last: None, displaced: None,
+                    col_first: None, col_last: None, displaced: None, kind: RangeKind::Bookmark,
                 });
                 put_s = true;
             }
@@ -588,7 +624,7 @@ impl Document {
                 p.bookmarks.push(BookmarkMark {
                     start: false, id: id.clone(), name: String::new(),
                     off: (end - at).min(len), place: MarkPlace::In,
-                    col_first: None, col_last: None, displaced: None,
+                    col_first: None, col_last: None, displaced: None, kind: RangeKind::Bookmark,
                 });
                 put_e = true;
             }
@@ -603,7 +639,7 @@ impl Document {
     pub fn remove_bookmark(&mut self, name: &str) -> bool {
         let Some(id) = marks_in_order(&self.blocks)
             .into_iter()
-            .find(|m| m.start && m.name == name)
+            .find(|m| m.start && m.is_bookmark() && m.name == name)
             .map(|m| m.id.clone())
         else {
             return false;

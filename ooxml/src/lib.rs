@@ -26,6 +26,8 @@ pub mod crypt;
 pub mod patch;
 mod fieldread;
 mod read;
+/// Tracked changes (ECMA-376 17.13.5)
+mod revision;
 /// `theme1.xml` — 役ごとの書体(見出しはゴシック、本文は明朝)
 pub mod theme;
 mod write;
@@ -33,7 +35,7 @@ mod write;
 pub use read::{fill_rect_of, src_rect_of, foreign_shape, foreign_shape_with, foreign_shapes_in, shape_has_picture_fill, ink_anchor_run, ink_anchor_xml, shape_anchor_run, shape_anchor_xml, size_shares, parse_document_with, parse_document_xml, read, xml_has_tracked_changes, ForeignShape, Report};
 pub use write::{
     sect_xml, style_names, write, write_document_parts, write_document_xml, write_with,
-    write_with_theme, TRACKED_CHANGES_REFUSED,
+    write_with_theme, iso_now,
 };
 
 #[cfg(test)]

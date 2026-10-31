@@ -3,8 +3,7 @@
 use std::io::{Cursor, Read, Seek, Write};
 
 use kumihan::{Align, Block, Comment, Document, ListKind, ParaStyle,
-              Paragraph, VMerge, PAGES_MARK, PAGE_MARK,
-              TRK_DEL_E, TRK_DEL_S, TRK_INS_E, TRK_INS_S};
+              Paragraph, VMerge, PAGES_MARK, PAGE_MARK};
 use quick_xml::events::Event;
 use quick_xml::Writer;
 
@@ -22,7 +21,7 @@ pub(super) const W14_NS: &str = "http://schemas.microsoft.com/office/word/2010/w
 
 /// いまの時刻を docx の `w:date` の形(`2026-09-02T12:34:56Z`)で返します。
 /// 外の暦のライブラリは使わず、UNIX 時刻から日付を組み立てます
-pub(super) fn iso_now() -> String {
+pub fn iso_now() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -452,13 +451,29 @@ impl BmIds {
     /// The XML of a mark, or nothing when its partner is missing
     pub(super) fn xml(&mut self, m: &kumihan::BookmarkMark) -> String {
         let mut out = String::new();
+        // The range marks of tracked changes (17.13.5) are written with their own tags
+        let (start_tag, end_tag) = match &m.kind {
+            kumihan::RangeKind::Bookmark => ("bookmarkStart".to_string(), "bookmarkEnd".to_string()),
+            kumihan::RangeKind::Revision { tag, .. } => (format!("{tag}Start"), format!("{tag}End")),
+        };
         if m.start {
             if !self.complete.contains(&m.id) {
                 return out;
             }
             self.next += 1;
             self.map.insert(m.id.clone(), self.next);
-            out.push_str(&format!(r#"<w:bookmarkStart w:id="{}" w:name="{}""#, self.next, esc(&m.name)));
+            out.push_str(&format!(r#"<w:{start_tag} w:id="{}""#, self.next));
+            if m.is_bookmark() || !m.name.is_empty() {
+                out.push_str(&format!(r#" w:name="{}""#, esc(&m.name)));
+            }
+            if let kumihan::RangeKind::Revision { author, date, .. } = &m.kind {
+                if !author.is_empty() {
+                    out.push_str(&format!(r#" w:author="{}""#, esc(author)));
+                }
+                if let Some(d) = date {
+                    out.push_str(&format!(r#" w:date="{}""#, esc(d)));
+                }
+            }
             if let Some(c) = m.col_first {
                 out.push_str(&format!(r#" w:colFirst="{c}""#));
             }
@@ -467,7 +482,7 @@ impl BmIds {
             }
         } else {
             let Some(n) = self.map.get(&m.id) else { return out };
-            out.push_str(&format!(r#"<w:bookmarkEnd w:id="{n}""#));
+            out.push_str(&format!(r#"<w:{end_tag} w:id="{n}""#));
         }
         if let Some(d) = m.displaced {
             out.push_str(&format!(r#" w:displacedByCustomXml="{}""#, d.as_docx()));
@@ -692,6 +707,11 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
             w.write_event(Event::Empty(e)).unwrap();
         }
     }
+    // The properties before the change (`w:tblPrChange`, 17.13.5.34), last in CT_TblPr
+    for r in t.revs_at(kumihan::TableRevAt::Table) {
+        let x = super::revision::element_xml(r, super::revision::next_id());
+        let _ = w.get_mut().write_all(x.as_bytes());
+    }
     w.write_event(Event::End(BytesEnd::new("w:tblPr"))).unwrap();
     // 列幅を返す(読んだものを捨てると、保存で表の形が変わる)。
     // tblGrid は ECMA-376 の必須部品 — 幅の指定が無い(等分)表でも
@@ -716,10 +736,25 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
             w.write_event(Event::Empty(g)).unwrap();
         }
     }
+    // The grid before the change (`w:tblGridChange`, 17.13.5.33), last in CT_TblGrid
+    for r in t.revs_at(kumihan::TableRevAt::Grid) {
+        let x = super::revision::element_xml(r, super::revision::next_id());
+        let _ = w.get_mut().write_all(x.as_bytes());
+    }
     w.write_event(Event::End(BytesEnd::new("w:tblGrid"))).unwrap();
     for (ri, row) in t.rows.iter().enumerate() {
         table_marks(w, bmn, kumihan::TableAt::Row(ri));
         w.write_event(Event::Start(BS::new("w:tr"))).unwrap();
+        // `w:tblPrExChange` (17.13.5.35): the exceptions of the row are not held,
+        // only the change
+        if t.revs_at(kumihan::TableRevAt::RowEx(ri)).next().is_some() {
+            let mut x = String::from("<w:tblPrEx>");
+            for r in t.revs_at(kumihan::TableRevAt::RowEx(ri)) {
+                x.push_str(&super::revision::element_xml(r, super::revision::next_id()));
+            }
+            x.push_str("</w:tblPrEx>");
+            let _ = w.get_mut().write_all(x.as_bytes());
+        }
         // 行の高さ。0 は「中身なり」なので何も書きません
         let h = t.row_mm.get(ri).copied().unwrap_or(0.0);
         // **見出しの行**(`w:tblHeader`)は最初の行だけです
@@ -739,7 +774,8 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
             .filter(|c| matches!(c.row_pad, Some(kumihan::RowPad { after: true, .. })) && kara(c))
             .map(|c| (c.span(), c.row_pad.and_then(|p| p.w)));
         let keep_row = t.row_keep.get(ri).copied().unwrap_or(false);
-        if h > 0.0 || midashi || keep_row || pad_before.is_some() || pad_after.is_some() {
+        let row_revs: Vec<&kumihan::Revision> = t.revs_at(kumihan::TableRevAt::Row(ri)).collect();
+        if h > 0.0 || midashi || keep_row || pad_before.is_some() || pad_after.is_some() || !row_revs.is_empty() {
             w.write_event(Event::Start(BS::new("w:trPr"))).unwrap();
             // The order of Word: gridBefore, gridAfter, wBefore, wAfter,
             // cantSplit, trHeight, tblHeader (CT_TrPrBase is a choice, so any
@@ -782,6 +818,12 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
             if midashi {
                 w.write_event(Event::Empty(BS::new("w:tblHeader"))).unwrap();
             }
+            // An inserted or deleted row, then the old row properties (CT_TrPr,
+            // 17.13.5.17, 17.13.5.13, 17.13.5.37)
+            for r in &row_revs {
+                let x = super::revision::element_xml(r, super::revision::next_id());
+                let _ = w.get_mut().write_all(x.as_bytes());
+            }
             w.write_event(Event::End(BytesEnd::new("w:trPr"))).unwrap();
         }
         // 格子の何列目かは、前のセルが呑んだ分も数えます
@@ -822,7 +864,9 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
                 ("right", cb.right, cb.right_pt, cb.right_lines, cb.right_rgb),
             ];
             let kei = hen.iter().any(|(_, v, ..)| v.is_some());
+            let cell_revs: Vec<&kumihan::Revision> = t.revs_at(kumihan::TableRevAt::Cell(ri, written - 1)).collect();
             if cell.col_span > 1
+                || !cell_revs.is_empty()
                 || cell.v_merge != VMerge::None
                 || cell.valign != book::VAlign::Top
                 || cell.valign_itta
@@ -1000,6 +1044,12 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
                 if cell.hide_mark {
                     w.write_event(Event::Empty(BS::new("w:hideMark"))).unwrap();
                 }
+                // `w:cellIns`, `w:cellDel`, `w:cellMerge`, then `w:tcPrChange`
+                // (CT_TcPr, 17.13.5.2, 17.13.5.1, 17.13.5.3, 17.13.5.36)
+                for r in &cell_revs {
+                    let x = super::revision::element_xml(r, super::revision::next_id());
+                    let _ = w.get_mut().write_all(x.as_bytes());
+                }
                 w.write_event(Event::End(BytesEnd::new("w:tcPr"))).unwrap();
             }
             if cell.paragraphs.is_empty() {
@@ -1025,6 +1075,57 @@ pub(super) fn write_table(w: &mut Writer<Cursor<Vec<u8>>>, t: &kumihan::Table,
 enum Mk<'a> {
     Bm(&'a kumihan::BookmarkMark),
     Fld(&'a kumihan::FieldMark),
+    /// Deleted content of a tracked change
+    Del(&'a kumihan::DelSpan),
+}
+
+/// **Deleted content as XML** (`w:del` or `w:moveFrom`, ECMA-376 17.13.5.14,
+/// 17.13.5.22); the insertion it is in, if any, is the writer's business. A
+/// span read from a file is written as it was read, with a new `w:id`; a span
+/// the app recorded is written from its runs
+fn del_span_xml(d: &kumihan::DelSpan) -> String {
+    use super::revision::{close_tag, next_id, open_tag, renumber_raw};
+    let mut x = String::new();
+    let id = next_id();
+    match &d.raw {
+        Some(raw) => x.push_str(&renumber_raw(raw, id)),
+        None => {
+            x.push_str(&open_tag(&d.rev, id));
+            for run in &d.runs {
+                x.push_str(&deleted_run_xml(run, d.rev.kind == kumihan::RevKind::Del));
+            }
+            x.push_str(&close_tag(&d.rev));
+        }
+    }
+    x
+}
+
+/// One run of deleted content: text goes in `w:delText` in a deletion
+/// (17.3.3.7) and in `w:t` in a move
+fn deleted_run_xml(run: &kumihan::Run, deletion: bool) -> String {
+    use quick_xml::events::BytesStart as BS;
+    let mut w = Writer::new(Cursor::new(Vec::new()));
+    w.write_event(Event::Start(BS::new("w:r"))).unwrap();
+    let mut look = run.clone();
+    look.fmt.rev = None;
+    write_rpr(&mut w, &look);
+    let mut out = String::from_utf8(w.into_inner().into_inner()).unwrap();
+    let tag = if deletion { "w:delText" } else { "w:t" };
+    for (i, seg) in run.text.split('\n').enumerate() {
+        if i > 0 {
+            out.push_str("<w:br/>");
+        }
+        for (j, part) in seg.split('\t').enumerate() {
+            if j > 0 {
+                out.push_str("<w:tab/>");
+            }
+            if !part.is_empty() {
+                out.push_str(&format!(r#"<{tag} xml:space="preserve">{}</{tag}>"#, esc(part)));
+            }
+        }
+    }
+    out.push_str("</w:r>");
+    out
 }
 
 /// A run that carries a field mark, with the properties the mark had
@@ -1033,7 +1134,10 @@ fn marker_run(look: &Option<Box<kumihan::Run>>, body: &str) -> String {
     let mut w = Writer::new(Cursor::new(Vec::new()));
     w.write_event(Event::Start(BS::new("w:r"))).unwrap();
     if let Some(l) = look {
-        write_rpr(&mut w, l);
+        // The change of formatting belongs to the run of the text, not to the marker
+        let mut l = l.clone();
+        l.fmt.rpr_change = None;
+        write_rpr(&mut w, &l);
     }
     let mut out = String::from_utf8(w.into_inner().into_inner()).unwrap();
     out.push_str(body);
@@ -1226,6 +1330,12 @@ pub(super) fn write_rpr(w: &mut Writer<Cursor<Vec<u8>>>, run: &kumihan::Run) {
         }
         w.write_event(Event::Empty(e)).unwrap();
     }
+    // The old properties of a reformatted run (`w:rPrChange`, 17.13.5.31), the
+    // last child of `w:rPr`
+    if let Some(rc) = &run.fmt.rpr_change {
+        let x = super::revision::element_xml(rc, super::revision::next_id());
+        let _ = w.get_mut().write_all(x.as_bytes());
+    }
     w.write_event(Event::End(BytesEnd::new("w:rPr"))).unwrap();
 }
 
@@ -1329,7 +1439,13 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             || p.auto_space_de.is_some()
             || p.auto_space_dn.is_some()
             || p.flags != kumihan::ParaFlags::default()
-            || p.list_off;
+            || p.list_off
+            // Tracked changes of the paragraph (ECMA-376 17.13.5): the state of its
+            // mark, the old properties, numbering that was changed
+            || !p.rev.mark.is_empty()
+            || p.rev.mark_rpr_change.is_some()
+            || p.rev.ppr_change.is_some()
+            || !p.rev.num.is_empty();
         if has_ppr {
             w.write_event(Event::Start(BS::new("w:pPr"))).unwrap();
             // 段落のスタイル(pPr の先頭に置く — スキーマの並び)。
@@ -1401,6 +1517,10 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 }
                 w.write_event(Event::Empty(e)).unwrap();
             }
+            // `w:numberingChange` and `w:ins` of the numbering (CT_NumPr, 17.9.17)
+            let num_rev_xml: String = p.rev.num.iter()
+                .map(|r| super::revision::element_xml(r, super::revision::next_id()))
+                .collect();
             if p.list != ListKind::None {
                 w.write_event(Event::Start(BS::new("w:numPr"))).unwrap();
                 let mut lv = BS::new("w:ilvl");
@@ -1422,6 +1542,7 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 };
                 id.push_attribute(("w:val", nid.as_str()));
                 w.write_event(Event::Empty(id)).unwrap();
+                let _ = w.get_mut().write_all(num_rev_xml.as_bytes());
                 w.write_event(Event::End(BytesEnd::new("w:numPr"))).unwrap();
             } else if p.list_off {
                 // Keep the removal of the style's numbering (`w:numId
@@ -1437,6 +1558,11 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 let mut id = BS::new("w:numId");
                 id.push_attribute(("w:val", "0"));
                 w.write_event(Event::Empty(id)).unwrap();
+                let _ = w.get_mut().write_all(num_rev_xml.as_bytes());
+                w.write_event(Event::End(BytesEnd::new("w:numPr"))).unwrap();
+            } else if !p.rev.num.is_empty() {
+                w.write_event(Event::Start(BS::new("w:numPr"))).unwrap();
+                let _ = w.get_mut().write_all(num_rev_xml.as_bytes());
                 w.write_event(Event::End(BytesEnd::new("w:numPr"))).unwrap();
             }
             // Paragraph borders (`w:pBdr`, 17.3.1.24): the pens the file stated
@@ -1692,11 +1818,27 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 ol.push_attribute(("w:val", (n - 1).to_string().as_str()));
                 w.write_event(Event::Empty(ol)).unwrap();
             }
+            // The state of the paragraph mark (`w:pPr/w:rPr`, CT_ParaRPr 17.13.5.16:
+            // `w:ins`, `w:del`, `w:moveFrom`, `w:moveTo`, then `w:rPrChange`).
+            // After `w:outlineLvl` and before `w:sectPr` (CT_PPr)
+            if !p.rev.mark.is_empty() || p.rev.mark_rpr_change.is_some() {
+                let mut x = String::from("<w:rPr>");
+                for r in p.rev.mark.iter().chain(p.rev.mark_rpr_change.iter()) {
+                    x.push_str(&super::revision::element_xml(r, super::revision::next_id()));
+                }
+                x.push_str("</w:rPr>");
+                let _ = w.get_mut().write_all(x.as_bytes());
+            }
             // 節の区切りを原文のまま返す。**pPr の一番後ろ**に置く —
             // スキーマ(CT_PPr)で sectPr は rPr の次、pPrChange の前と
             // 決まっていて、順を守らないと Word が開けない
             if let Some(sb) = &p.sect {
                 let _ = w.get_mut().write_all(sb.raw.as_bytes());
+            }
+            // The properties before the change (`w:pPrChange`, 17.13.5.29), last
+            if let Some(pc) = &p.rev.ppr_change {
+                let x = super::revision::element_xml(pc, super::revision::next_id());
+                let _ = w.get_mut().write_all(x.as_bytes());
             }
             w.write_event(Event::End(BytesEnd::new("w:pPr"))).unwrap();
         }
@@ -1747,6 +1889,10 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             let rank = if m.part == kumihan::FieldPart::End && !collapsed.contains(m.id.as_str()) { 0 } else { 1 };
             in_marks.push((m.off.min(text_len), rank + 1, Mk::Fld(m)));
         }
+        // Deleted content (a tracked change) stands where it was, after the field marks
+        for d in &p.rev.deleted {
+            in_marks.push((d.off.min(text_len), 2, Mk::Del(d)));
+        }
         in_marks.sort_by_key(|(o, r, _)| (*o, *r));
         let cuts: Vec<usize> = in_marks.iter().map(|(o, ..)| *o).collect();
         let runs_cut = cut_runs(&p.runs, &cuts);
@@ -1759,6 +1905,7 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
         let mark_xml = |bmn: &mut BmIds, m: &Mk| -> String {
             match m {
                 Mk::Bm(b) => bmn.xml(b),
+                Mk::Del(_) => String::new(),
                 Mk::Fld(f) => {
                     let eq = (f.part == kumihan::FieldPart::Begin)
                         .then(|| eq_spans.iter().find(|e| e.3 == f.id))
@@ -1769,9 +1916,49 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             }
         };
         let mut mi = 0usize;
+        // The insertion (`w:ins`, `w:moveTo`) that is open: runs that follow one
+        // another with the same revision go into one element. It is closed
+        // before anything that cannot stand inside it (a hyperlink, a field
+        // mark, a deletion)
+        let mut open_rev: Option<std::sync::Arc<kumihan::Revision>> = None;
+        macro_rules! close_rev {
+            () => {
+                if let Some(r) = open_rev.take() {
+                    let _ = w.get_mut().write_all(super::revision::close_tag(&r).as_bytes());
+                }
+            };
+        }
+        macro_rules! flush_mark {
+            ($m:expr) => {{
+                let m: &Mk = $m;
+                match m {
+                    // A deletion inside an insertion (`<w:ins><w:del>`, text one
+                    // author inserted and another deleted) goes into the open
+                    // element of the same insertion, or opens it
+                    Mk::Del(d) => {
+                        let want = d.outer.clone();
+                        if open_rev != want {
+                            close_rev!();
+                            if let Some(r) = &want {
+                                let _ = w.get_mut().write_all(
+                                    super::revision::open_tag(r, super::revision::next_id()).as_bytes());
+                            }
+                            open_rev = want;
+                        }
+                        let _ = w.get_mut().write_all(del_span_xml(d).as_bytes());
+                    }
+                    _ => {
+                        if matches!(m, Mk::Fld(_)) {
+                            close_rev!();
+                        }
+                        let x = mark_xml(bmn, m);
+                        let _ = w.get_mut().write_all(x.as_bytes());
+                    }
+                }
+            }};
+        }
         while mi < in_marks.len() && in_marks[mi].0 == 0 {
-            let x = mark_xml(bmn, &in_marks[mi].2);
-            let _ = w.get_mut().write_all(x.as_bytes());
+            flush_mark!(&in_marks[mi].2);
             mi += 1;
         }
         // The hyperlink that is open: runs that follow one another with the same
@@ -1803,11 +1990,11 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             let this_link = group_link(run, run_covered);
             // The end of a field stays inside the hyperlink it ends in
             if open_link != this_link {
+                close_rev!();
                 while mi < in_marks.len() && in_marks[mi].0 <= pos
                     && matches!(&in_marks[mi].2, Mk::Fld(f) if f.part == kumihan::FieldPart::End)
                 {
-                    let x = mark_xml(bmn, &in_marks[mi].2);
-                    let _ = w.get_mut().write_all(x.as_bytes());
+                    flush_mark!(&in_marks[mi].2);
                     mi += 1;
                 }
                 if open_link.take().is_some() {
@@ -1815,8 +2002,7 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 }
             }
             while mi < in_marks.len() && in_marks[mi].0 <= pos {
-                let x = mark_xml(bmn, &in_marks[mi].2);
-                let _ = w.get_mut().write_all(x.as_bytes());
+                flush_mark!(&in_marks[mi].2);
                 mi += 1;
             }
             // The text of an `EQ` is written in its instruction
@@ -1831,6 +2017,23 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 }
             }
             pos += run.text.len();
+            // The insertion this run is in (`w:ins` or `w:moveTo`, 17.13.5.18,
+            // 17.13.5.26), inside the hyperlink if there is one. A run with no
+            // text leaves the open one as it is
+            if !run.text.is_empty() || run.fmt.footnote.is_some() {
+                // A cross reference or a merge field is written as `w:fldSimple`,
+                // which cannot stand inside the element
+                let own_field = (run.fmt.merge.is_some() || run.fmt.field.is_some()) && !run_covered;
+                let want = run.fmt.rev.clone().filter(|r| r.kind.adds_text() && !own_field);
+                if open_rev != want {
+                    close_rev!();
+                    if let Some(r) = &want {
+                        let _ = w.get_mut().write_all(
+                            super::revision::open_tag(r, super::revision::next_id()).as_bytes());
+                    }
+                    open_rev = want;
+                }
+            }
             // 脚注・文末脚注の印。**字を持たない run** なので、下の
             // 「空の run は飛ばす」より先に書く。docx は印を run の中に置き、
             // 位置がそのまま「どの語に付いた注か」を表す
@@ -1885,18 +2088,11 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             }
             // ページ番号・ページ数の印はフィールドとして書く
             // (印の前後で run を割る)。中の「1」は開く側が計算し直す種
-            // 0=普通 1=挿入(w:ins) 2=削除(w:del)。変更履歴の印で切り替える
             let mut chunks: Vec<(u8, Option<char>, String)> =
                 vec![(0, None, String::new())];
-            let mut mode = 0u8;
+            let mode = 0u8;
             for (bi, ch) in run.text.char_indices() {
                 match ch {
-                    TRK_INS_S => { mode = 1; chunks.push((mode, None, String::new())); }
-                    TRK_DEL_S => { mode = 2; chunks.push((mode, None, String::new())); }
-                    TRK_INS_E | TRK_DEL_E => {
-                        mode = 0;
-                        chunks.push((mode, None, String::new()));
-                    }
                     // Inside a field that was read the instruction is written by
                     // its marks, and the result is a number the reader of the file
                     // works out again
@@ -1907,7 +2103,7 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                     _ => chunks.last_mut().unwrap().2.push(ch),
                 }
             }
-            for (mode, mark, chunk) in chunks {
+            for (_, mark, chunk) in chunks {
             if let Some(mk) = mark {
                 let instr = if mk == PAGE_MARK { " PAGE " } else { " NUMPAGES " };
                 let _ = w.get_mut().write_all(format!(
@@ -1915,19 +2111,9 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 ).as_bytes());
             }
             if chunk.is_empty() { continue }
-            // 変更履歴。挿入・削除は w:ins / w:del で包む(著者と日時つき)。
-            // 日時は保存した時刻です。Word はこれを「いつ直したか」に出します
-            if mode != 0 {
-                *trkn += 1;
-                let tag = if mode == 1 { "ins" } else { "del" };
-                let _ = w.get_mut().write_all(format!(
-                    r#"<w:{tag} w:id="{}" w:author="{}" w:date="{}">"#,
-                    *trkn, esc(author), iso_now()
-                ).as_bytes());
-            }
-            let ttag = if mode == 2 { "w:delText" } else { "w:t" };
+            let ttag = "w:t";
             // 記入欄(コンテンツコントロール)。run を w:sdt で包む
-            let sdt = if mode == 0 { run.fmt.sdt.as_deref() } else { None };
+            let sdt = run.fmt.sdt.as_deref();
             if let Some(sd) = sdt {
                 use kumihan::SdtKind as K;
                 let mut pr = String::new();
@@ -1988,11 +2174,7 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 );
             }
             // ルビ。基底の run を w:ruby(rt + rubyBase)で包む(Word の作法)
-            let ruby_rt = if mode == 0 {
-                run.fmt.ruby.as_deref().filter(|t| !t.is_empty())
-            } else {
-                None
-            };
+            let ruby_rt = run.fmt.ruby.as_deref().filter(|t| !t.is_empty());
             if let Some(rt) = ruby_rt {
                 // ルビの寸法は無くても書く(hps が無いと Word がルビを出さない)。
                 // 無指定の run は文書の既定で導く — run 自身の w:sz とは別の話
@@ -2048,18 +2230,14 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             if linked.is_some() {
                 w.write_event(Event::End(BytesEnd::new("w:hyperlink"))).unwrap();
             }
-            if mode != 0 {
-                let tag = if mode == 1 { "ins" } else { "del" };
-                let _ = w.get_mut().write_all(format!("</w:{tag}>").as_bytes());
-            }
             }
         }
         // The end of a field that ends with the last run stays in the hyperlink
         while mi < in_marks.len() && matches!(&in_marks[mi].2, Mk::Fld(f) if f.part == kumihan::FieldPart::End) {
-            let x = mark_xml(bmn, &in_marks[mi].2);
-            let _ = w.get_mut().write_all(x.as_bytes());
+            flush_mark!(&in_marks[mi].2);
             mi += 1;
         }
+        close_rev!();
         if open_link.take().is_some() {
             let _ = w.get_mut().write_all(b"</w:hyperlink>");
         }
@@ -2092,8 +2270,7 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
         }
         // The marks left, at the end of the text
         while mi < in_marks.len() {
-            let x = mark_xml(bmn, &in_marks[mi].2);
-            let _ = w.get_mut().write_all(x.as_bytes());
+            flush_mark!(&in_marks[mi].2);
             mi += 1;
         }
         w.write_event(Event::End(BytesEnd::new("w:p"))).unwrap();
@@ -2214,8 +2391,7 @@ fn group_link(run: &kumihan::Run, in_field: bool) -> Option<(Option<String>, Opt
     let plain = !run.text.is_empty()
         && f.footnote.is_none() && (in_field || (f.field.is_none() && f.merge.is_none()))
         && f.ruby.is_none() && f.sdt.is_none()
-        && (in_field || !run.text.chars().any(|c| matches!(c, TRK_INS_S | TRK_DEL_S | TRK_INS_E | TRK_DEL_E | PAGE_MARK | PAGES_MARK)))
-        && !run.text.chars().any(|c| matches!(c, TRK_INS_S | TRK_DEL_S | TRK_INS_E | TRK_DEL_E));
+        && (in_field || !run.text.chars().any(|c| matches!(c, PAGE_MARK | PAGES_MARK)));
     (plain && has_link(f)).then(|| (f.link.clone(), f.link_attrs.clone()))
 }
 
@@ -2877,11 +3053,6 @@ fn styles_new_xml(doc: &Document, existing: &str) -> String {
     out
 }
 
-/// Why a document with tracked changes is not saved as a docx. The model
-/// has nowhere to keep the changes (ECMA-376 17.13.5), and saving would
-/// accept them all without the user knowing (2026-10-21).
-pub const TRACKED_CHANGES_REFUSED: &str = "この文書には変更履歴があります。officework は変更履歴を表示できないので、docx に保存しません。先に Word で変更履歴を承諾するか元に戻してから、開き直してください。";
-
 pub fn write_with<R: Read + Seek, W: Write + Seek>(
     doc: &Document,
     original: Option<R>,
@@ -2903,12 +3074,9 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
     theme: Option<&kumihan::theme::Theme>,
     dst: W,
 ) -> Result<(), String> {
-    // A document read with tracked changes is not saved: nothing is written
-    // to `dst`. The callers that open the file first check
-    // `Document::tracked_changes` themselves, so the file is not touched.
-    if doc.tracked_changes {
-        return Err(TRACKED_CHANGES_REFUSED.to_string());
-    }
+    // The tracked changes of the document are written back as they were read
+    // (ECMA-376 17.13.5): the elements are numbered from 1 in this package
+    super::revision::reset_ids();
     // **The header and footer as the original holds them**, to tell whether
     // this document changed them. Filling a template changes the body only,
     // and writing an unchanged header again from the model loses what the

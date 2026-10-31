@@ -323,6 +323,7 @@ fn float_pos_of(e: &BytesStart) -> kumihan::FloatPos {
 
 /// docx を読む。返るのは文書と、読めなかったものの帳簿。
 pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
+    super::revision::reset_authors();
     let mut zip = zip::ZipArchive::new(src).map_err(|e| format!("zipを開けません: {e}"))?;
     let mut xml = String::new();
     zip.by_name("word/document.xml")
@@ -1016,6 +1017,12 @@ pub(super) struct TblBuild {
     row_x: RowX,
     /// The bookmark marks that sit in the table outside every paragraph
     marks: Vec<kumihan::TableMark>,
+    /// Tracked changes of the table, its rows and cells (17.13.5)
+    revs: Vec<kumihan::TableRev>,
+    /// How many `w:tc` of the row being read have begun, and the number of
+    /// the one being read (among the `w:tc` of its row)
+    tc_no: usize,
+    cell_no: usize,
     /// Inside a `w:tr`, and inside a `w:tc` of it: tells where a bookmark
     /// that sits outside every paragraph belongs
     in_row: bool,
@@ -1098,7 +1105,99 @@ fn bookmark_mark(e: &BytesStart, start: bool) -> Option<kumihan::BookmarkMark> {
         col_first: if start { attr(e, "colFirst").and_then(|v| v.parse().ok()) } else { None },
         col_last: if start { attr(e, "colLast").and_then(|v| v.parse().ok()) } else { None },
         displaced: attr(e, "displacedByCustomXml").and_then(|v| kumihan::Displaced::from_docx(&v)),
+        kind: kumihan::RangeKind::Bookmark,
     })
+}
+
+/// The range mark of a tracked change an element makes (`w:moveFromRangeStart`
+/// and the others of ECMA-376 17.13.5.4 to 17.13.5.12): a mark that stands in
+/// the text as a bookmark's does. `None` for any other element
+fn range_mark(e: &BytesStart, name: &[u8]) -> Option<kumihan::BookmarkMark> {
+    const TAGS: [&str; 6] = [
+        "moveFromRange", "moveToRange", "customXmlInsRange", "customXmlDelRange",
+        "customXmlMoveFromRange", "customXmlMoveToRange",
+    ];
+    let name = std::str::from_utf8(name).ok()?;
+    let (tag, start) = match (name.strip_suffix("RangeStart"), name.strip_suffix("RangeEnd")) {
+        (Some(t), _) => (t, true),
+        (_, Some(t)) => (t, false),
+        _ => return None,
+    };
+    let tag = format!("{tag}Range");
+    if !TAGS.contains(&tag.as_str()) {
+        return None;
+    }
+    Some(kumihan::BookmarkMark {
+        start,
+        id: format!("{tag}:{}", attr(e, "id").unwrap_or_default()),
+        name: if start { attr(e, "name").unwrap_or_default() } else { String::new() },
+        off: 0,
+        place: kumihan::MarkPlace::In,
+        col_first: if start { attr(e, "colFirst").and_then(|v| v.parse().ok()) } else { None },
+        col_last: if start { attr(e, "colLast").and_then(|v| v.parse().ok()) } else { None },
+        displaced: attr(e, "displacedByCustomXml").and_then(|v| kumihan::Displaced::from_docx(&v)),
+        kind: kumihan::RangeKind::Revision {
+            tag,
+            author: if start { attr(e, "author").map(|a| unesc(&a)).unwrap_or_default() } else { String::new() },
+            date: if start { attr(e, "date").map(|a| unesc(&a)) } else { None },
+        },
+    })
+}
+
+/// Where a revision element that holds no runs belongs (ECMA-376 17.13.5):
+/// the paragraph mark (`w:pPr/w:rPr`), the numbering (`w:numPr`), a row
+/// (`w:trPr`) or a cell (`w:tcPr`). The old properties of a change of
+/// properties go with the character format, the paragraph, or the table that is
+/// being read
+fn put_revision(
+    rev: kumihan::Revision,
+    in_ppr: bool,
+    in_rpr: bool,
+    in_numpr: bool,
+    in_trpr: bool,
+    fmt: &mut CharFormat,
+    para_rev: &mut kumihan::ParaRev,
+    stack: &mut [TblBuild],
+) {
+    use kumihan::{RevKind as K, TableRev, TableRevAt as At};
+    let row = stack.last().map_or(0, |b| b.rows.len());
+    let cell = stack.last().map_or(0, |b| b.cell_no);
+    let at = match rev.kind {
+        K::RPrChange if in_ppr => {
+            para_rev.mark_rpr_change = Some(rev);
+            return;
+        }
+        K::RPrChange => {
+            fmt.rpr_change = Some(std::sync::Arc::new(rev));
+            return;
+        }
+        K::PPrChange => {
+            para_rev.ppr_change = Some(rev);
+            return;
+        }
+        K::NumberingChange => {
+            para_rev.num.push(rev);
+            return;
+        }
+        K::Ins | K::Del | K::MoveFrom | K::MoveTo if in_ppr && in_rpr => {
+            para_rev.mark.push(rev);
+            return;
+        }
+        K::Ins | K::Del | K::MoveFrom | K::MoveTo if in_numpr => {
+            para_rev.num.push(rev);
+            return;
+        }
+        K::Ins | K::Del if in_trpr => At::Row(row),
+        K::TrPrChange => At::Row(row),
+        K::TblPrExChange => At::RowEx(row),
+        K::TblPrChange | K::SectPrChange => At::Table,
+        K::TblGridChange => At::Grid,
+        K::CellIns | K::CellDel | K::CellMerge | K::TcPrChange => At::Cell(row, cell),
+        _ => return,
+    };
+    if let Some(b) = stack.last_mut() {
+        b.revs.push(TableRev { at, rev });
+    }
 }
 
 /// **Put a bookmark mark where it was in the file.** Inside a paragraph it
@@ -3183,6 +3282,16 @@ pub(super) fn parse_document_rels_num(
     let mut sdt_cur: Option<Box<kumihan::Sdt>> = None;
     let mut in_text = false;
     let mut in_rpr = false;
+    // Tracked changes (ECMA-376 17.13.5). The insertion (`w:ins`, `w:moveTo`)
+    // the runs being read are in; what came before it, for each open element
+    // (`None` for an element that holds no runs); the changes of the
+    // paragraph that are not in its runs; and the contexts that tell where a
+    // revision element belongs
+    let mut cur_ins: Option<std::sync::Arc<kumihan::Revision>> = None;
+    let mut ins_stack: Vec<Option<Option<std::sync::Arc<kumihan::Revision>>>> = Vec::new();
+    let mut para_rev = kumihan::ParaRev::default();
+    let mut in_numpr = false;
+    let mut in_trpr = false;
     let mut cur_link: Option<String> = None;
     // The rest of the enclosing `w:hyperlink` (ECMA-376 17.16.22)
     let mut cur_link_attrs: Option<Box<kumihan::LinkAttrs>> = None;
@@ -3335,6 +3444,7 @@ pub(super) fn parse_document_rels_num(
                     },
                     b"tr" => if let Some(b) = stack.last_mut() {
                         b.row.clear();
+                        b.tc_no = 0;
                         b.in_row = true;
                         b.row_x = RowX::default();
                         row_grid_before = 0;
@@ -3342,6 +3452,8 @@ pub(super) fn parse_document_rels_num(
                     },
                     b"tc" => if let Some(b) = stack.last_mut() {
                         b.cell.clear();
+                        b.cell_no = b.tc_no;
+                        b.tc_no += 1;
                         b.in_cell = true;
                         b.cell_x = CellX::default();
                         cell_span = 0;
@@ -3401,6 +3513,7 @@ pub(super) fn parse_document_rels_num(
                               para_border = kumihan::ParaBorder::default();
                               pstyle = ParaStyle::Body; pstyle_id = None; ilvl = 0; ilvl_seen = false;
                               para_comments.clear();
+                              para_rev = kumihan::ParaRev::default();
                               // The marks that waited between blocks sit before this paragraph
                               para_marks = std::mem::take(&mut pending_marks);
                               dropcap = false; }
@@ -3410,10 +3523,13 @@ pub(super) fn parse_document_rels_num(
                             sdt: sdt_cur.clone(),
                             link: cur_link.clone(),
                             link_attrs: cur_link_attrs.clone(),
+                            rev: cur_ins.clone(),
                             ..Default::default()
                         };
                     }
                     b"pPr" => in_ppr = true,
+                    b"numPr" => in_numpr = true,
+                    b"trPr" => in_trpr = true,
                     b"tblPr" => in_tblpr = true,
                     // リンク。**外部の的(URL)は関係から解く** — 解けない
                     // 内部リンク(しおりへ)は今は持たない(字は残る)
@@ -3835,6 +3951,7 @@ pub(super) fn parse_document_rels_num(
                         fmt.sdt = sdt_cur.clone();
                         fmt.link = cur_link.clone();
                         fmt.link_attrs = cur_link_attrs.clone();
+                        fmt.rev = cur_ins.clone();
                     }
                     b"t" => { in_text = true; cur.clear(); }
                     // 脚注・文末脚注の印。空要素で来るのが普通なので実際に効くのは
@@ -4019,8 +4136,84 @@ pub(super) fn parse_document_rels_num(
                     // shown as if the changes were accepted. The model cannot keep
                     // them, so `Document::tracked_changes` is set (from every part,
                     // in `read`) and the document is not saved as a docx
-                    b"ins" | b"del" => {
-                        rep.note("変更履歴(確定後の姿で表示。変更履歴のある文書は docx に保存できない)");
+                    // **Tracked changes** (ECMA-376 17.13.5). Inserted text is
+                    // read as text and every run in it carries the insertion;
+                    // deleted text is not part of the text: it becomes a
+                    // `DelSpan` at the place it stood (the model keeps its XML
+                    // as it was, and the runs the layout draws)
+                    b"ins" | b"moveTo" | b"del" | b"moveFrom" => {
+                        let kind = match n.as_slice() {
+                            b"ins" => kumihan::RevKind::Ins,
+                            b"moveTo" => kumihan::RevKind::MoveTo,
+                            b"del" => kumihan::RevKind::Del,
+                            _ => kumihan::RevKind::MoveFrom,
+                        };
+                        let holds_none = (in_ppr && in_rpr) || in_numpr || in_trpr;
+                        if holds_none {
+                            // The paragraph mark, numbering or row: no runs inside
+                            ins_stack.push(None);
+                            let rev = super::revision::revision_of(&e, kind, String::new(), String::new());
+                            put_revision(rev, in_ppr, in_rpr, in_numpr, in_trpr, &mut fmt, &mut para_rev, &mut stack);
+                        } else if kind.adds_text() {
+                            ins_stack.push(Some(cur_ins.take()));
+                            cur_ins = Some(std::sync::Arc::new(
+                                super::revision::revision_of(&e, kind, String::new(), String::new())));
+                        } else {
+                            let name = e.name().to_owned();
+                            if r.read_to_end_into(name, &mut Vec::new()).is_ok() {
+                                let end = r.buffer_position() as usize;
+                                let raw = &xml[start_pos..end];
+                                last_pos = end;
+                                match para.as_ref() {
+                                    Some(ps) => {
+                                        let off = ps.iter().map(|r| r.text.len()).sum::<usize>();
+                                        let rev = super::revision::revision_of(&e, kind, String::new(), String::new());
+                                        para_rev.deleted.push(kumihan::DelSpan {
+                                            off,
+                                            rev: std::sync::Arc::new(rev),
+                                            outer: cur_ins.clone(),
+                                            raw: carry_math(raw, &ns_decls),
+                                            runs: super::revision::deleted_runs(raw),
+                                        });
+                                        rep.note("変更履歴(削除された字。取り消し線で表示し、保存で残る)");
+                                    }
+                                    None => rep.note("変更履歴(段落の外の削除。保存で失われる)"),
+                                }
+                            }
+                        }
+                    }
+                    // Changes of properties hold the old properties; they are
+                    // kept as the XML the file had
+                    b"rPrChange" | b"pPrChange" | b"tblPrChange" | b"tblPrExChange" | b"tblGridChange"
+                    | b"trPrChange" | b"tcPrChange" | b"cellIns" | b"cellDel" | b"cellMerge"
+                    | b"numberingChange" => {
+                        let kind = kumihan::RevKind::from_tag(std::str::from_utf8(&n).unwrap_or("")).unwrap();
+                        let name = e.name().to_owned();
+                        let (mut inner, mut xmlns) = (String::new(), String::new());
+                        if r.read_to_end_into(name, &mut Vec::new()).is_ok() {
+                            let end = r.buffer_position() as usize;
+                            inner = super::revision::inner_of(&xml[start_pos..end]);
+                            last_pos = end;
+                        }
+                        match ns_attrs(&inner, &ns_decls, false) {
+                            Some(x) => xmlns = x,
+                            None => {
+                                inner.clear();
+                                rep.note("変更履歴(元の書式の接頭辞が解決できず、保存で失われる)");
+                            }
+                        }
+                        let rev = super::revision::revision_of(&e, kind, inner, xmlns);
+                        put_revision(rev, in_ppr, in_rpr, in_numpr, in_trpr, &mut fmt, &mut para_rev, &mut stack);
+                    }
+                    // The range marks of moves and of custom XML changes
+                    b"moveFromRangeStart" | b"moveFromRangeEnd" | b"moveToRangeStart" | b"moveToRangeEnd"
+                    | b"customXmlInsRangeStart" | b"customXmlInsRangeEnd"
+                    | b"customXmlDelRangeStart" | b"customXmlDelRangeEnd"
+                    | b"customXmlMoveFromRangeStart" | b"customXmlMoveFromRangeEnd"
+                    | b"customXmlMoveToRangeStart" | b"customXmlMoveToRangeEnd" => {
+                        if let Some(m) = range_mark(&e, &n) {
+                            place_mark(m, &para, &mut para_marks, &mut pending_marks, &mut stack);
+                        }
                     }
                     // ページの色(w:background。root 直下)
                     b"background" => {
@@ -4765,6 +4958,27 @@ pub(super) fn parse_document_rels_num(
                         doc.page_color = attr(&e, "color")
                             .filter(|v| !v.is_empty() && v != "auto");
                     }
+                    // Tracked changes as empty elements: the mark of a paragraph, of a
+                    // row, of numbering; a cell's; the range marks
+                    b"ins" | b"moveTo" | b"del" | b"moveFrom" if (in_ppr && in_rpr) || in_numpr || in_trpr => {
+                        let kind = kumihan::RevKind::from_tag(std::str::from_utf8(&n).unwrap_or("")).unwrap();
+                        let rev = super::revision::revision_of(&e, kind, String::new(), String::new());
+                        put_revision(rev, in_ppr, in_rpr, in_numpr, in_trpr, &mut fmt, &mut para_rev, &mut stack);
+                    }
+                    b"cellIns" | b"cellDel" | b"cellMerge" | b"numberingChange" => {
+                        let kind = kumihan::RevKind::from_tag(std::str::from_utf8(&n).unwrap_or("")).unwrap();
+                        let rev = super::revision::revision_of(&e, kind, String::new(), String::new());
+                        put_revision(rev, in_ppr, in_rpr, in_numpr, in_trpr, &mut fmt, &mut para_rev, &mut stack);
+                    }
+                    b"moveFromRangeStart" | b"moveFromRangeEnd" | b"moveToRangeStart" | b"moveToRangeEnd"
+                    | b"customXmlInsRangeStart" | b"customXmlInsRangeEnd"
+                    | b"customXmlDelRangeStart" | b"customXmlDelRangeEnd"
+                    | b"customXmlMoveFromRangeStart" | b"customXmlMoveFromRangeEnd"
+                    | b"customXmlMoveToRangeStart" | b"customXmlMoveToRangeEnd" => {
+                        if let Some(m) = range_mark(&e, &n) {
+                            place_mark(m, &para, &mut para_marks, &mut pending_marks, &mut stack);
+                        }
+                    }
                     // Bookmarks (ECMA-376 17.13.6): both marks are kept at the place
                     // they have in the file ([`place_mark`])
                     b"bookmarkStart" | b"bookmarkEnd" => {
@@ -4901,6 +5115,14 @@ pub(super) fn parse_document_rels_num(
                         hint_ea = false;
                     }
                     b"pBdr" => in_pbdr = false,
+                    b"numPr" => in_numpr = false,
+                    b"trPr" => in_trpr = false,
+                    // The end of an element that held runs of an insertion, or none
+                    b"ins" | b"del" | b"moveFrom" | b"moveTo" => {
+                        if let Some(Some(prev)) = ins_stack.pop() {
+                            cur_ins = prev;
+                        }
+                    }
                     b"tblPr" => in_tblpr = false,
                     b"p" => {
                         // decided before the fields below take `images` and `anchors`
@@ -4930,7 +5152,7 @@ pub(super) fn parse_document_rels_num(
                             }
                             br_kara = false;
                             fr.paragraph_closed();
-                            let mut p = Paragraph { toc: fr.toc_open(), fields: std::mem::take(&mut para_fields), align, raw_adoc: None, list_text: list_text.take(), list_fmt: list_fmt.take(),
+                            let mut p = Paragraph { toc: fr.toc_open(), fields: std::mem::take(&mut para_fields), rev: std::mem::take(&mut para_rev), align, raw_adoc: None, list_text: list_text.take(), list_fmt: list_fmt.take(),
                                             anchors: std::mem::take(&mut anchors),
                                 sect: para_sect.take(),
                                 images: std::mem::take(&mut images),
@@ -5018,6 +5240,9 @@ pub(super) fn parse_document_rels_num(
                                         if m.off != 0 && m.place == kumihan::MarkPlace::Before {
                                             m.place = kumihan::MarkPlace::In;
                                         }
+                                    }
+                                    for d in &mut p.rev.deleted {
+                                        d.off += cap_len;
                                     }
                                     let mut marks = std::mem::take(&mut pending_cap_marks);
                                     marks.append(&mut p.bookmarks);
@@ -5169,6 +5394,7 @@ pub(super) fn parse_document_rels_num(
                                 alt_title: b.alt_title,
                                 alt_descr: b.alt_descr,
                                 marks: b.marks,
+                                revs: b.revs,
                                 bidi_visual: b.bidi_visual,
                                 // **`w:tblInd` はここでは原文のまま**(mm に
                                 // 直すだけ)です。セルの余白を引く補正は

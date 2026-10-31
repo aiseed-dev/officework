@@ -3,7 +3,8 @@
 //! of the Flet Doc control, docs/sekkei/flet-client.ja.adoc):
 //!
 //! * a document with tracked changes (ECMA-376 17.13.5) in any part is flagged
-//!   when it is read, and writing it as a docx is refused without writing,
+//!   when it is read, and writing it as a docx keeps the changes
+//!   (`tracked_changes_round_trip.rs`),
 //! * `w:keepNext` (17.3.1.15), `w:widowControl` (17.3.1.44), `w:snapToGrid`
 //!   (17.3.1.32), `w:ind` (17.3.1.12), `w:spacing` (17.3.1.33), `w:jc`
 //!   (17.3.1.13), `w:pBdr` (17.3.1.24) and `w:numPr` (17.3.1.19) are written
@@ -164,28 +165,32 @@ fn the_element_is_told_by_its_namespace_not_its_prefix() {
 }
 
 #[test]
-fn saving_a_document_with_tracked_changes_is_refused_and_writes_nothing() {
+fn saving_a_document_with_tracked_changes_keeps_them() {
     let src = docx(
-        r#"<w:p><w:ins w:id="1" w:author="a"><w:r><w:t>new</w:t></w:r></w:ins><w:del w:id="2" w:author="a"><w:r><w:delText>old</w:delText></w:r></w:del></w:p>"#,
+        r#"<w:p><w:ins w:id="1" w:author="a" w:date="2026-10-31T00:00:00Z"><w:r><w:t>new</w:t></w:r></w:ins><w:del w:id="2" w:author="a" w:date="2026-10-31T00:00:00Z"><w:r><w:delText>old</w:delText></w:r></w:del></w:p>"#,
         vec![],
     );
     let doc = read(&src);
     assert!(doc.tracked_changes);
-    // Showing is unchanged: the inserted text is there, the deleted text is not
+    // The text is the document as if every change were accepted
     assert!(doc.body_text().contains("new"));
     assert!(!doc.body_text().contains("old"));
-
-    let mut out = Cursor::new(Vec::new());
-    let r = ooxml::write_with(&doc, Some(Cursor::new(&src)), &mut out);
-    assert_eq!(r, Err(ooxml::TRACKED_CHANGES_REFUSED.to_string()));
-    assert!(out.into_inner().is_empty(), "something was written");
-    // The same without an original
-    let mut out = Cursor::new(Vec::new());
-    assert!(ooxml::write(&doc, &mut out).is_err());
-    assert!(out.into_inner().is_empty());
-    // The message says why and what to do
-    for w in ["変更履歴", "Word", "承諾", "元に戻"] {
-        assert!(ooxml::TRACKED_CHANGES_REFUSED.contains(w), "{w}");
+    // Saving works, with and without the original, and both changes are written
+    for original in [true, false] {
+        let mut out = Cursor::new(Vec::new());
+        let r = if original {
+            ooxml::write_with(&doc, Some(Cursor::new(&src)), &mut out)
+        } else {
+            ooxml::write(&doc, &mut out)
+        };
+        assert_eq!(r, Ok(()));
+        let saved = out.into_inner();
+        let xml = part(&saved, "word/document.xml").unwrap();
+        assert!(xml.contains(r#"w:author="a" w:date="2026-10-31T00:00:00Z"><w:r"#), "{xml}");
+        assert_eq!(xml.matches("<w:ins ").count(), 1, "{xml}");
+        assert_eq!(xml.matches("<w:del ").count(), 1, "{xml}");
+        assert!(xml.contains("<w:delText"), "{xml}");
+        assert!(xml.contains("old"), "{xml}");
     }
 }
 

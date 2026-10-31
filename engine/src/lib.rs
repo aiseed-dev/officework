@@ -70,12 +70,14 @@ mod doc;
 mod field;
 mod field_update;
 mod layout;
+pub mod revision;
 
 pub use bookmark::*;
 pub use field::*;
 pub use field_update::*;
 pub use doc::*;
 pub use layout::*;
+pub use revision::{DelSpan, ParaRev, RevKind, Revision, TableRev, TableRevAt, REV_MOVE_COLOUR, REV_PALETTE};
 
 #[cfg(test)]
 mod holes_tests;

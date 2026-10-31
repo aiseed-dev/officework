@@ -414,7 +414,7 @@ impl Writer {
             let mut at = 0usize;
             for p in self.doc.paragraphs() {
                 let len: usize = p.runs.iter().map(|r| r.text.len()).sum();
-                for m in p.bookmarks.iter().filter(|m| m.start) {
+                for m in p.bookmarks.iter().filter(|m| m.start && m.is_bookmark()) {
                     let pos = if m.place == kumihan::MarkPlace::After { at + len + 1 } else { at + m.off.min(len) };
                     items.push((m.name.clone(), pos));
                 }

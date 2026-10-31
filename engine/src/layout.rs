@@ -321,6 +321,9 @@ fn eq_fitted(p: &Paragraph, m: &Metrics, base: f32) -> Option<Paragraph> {
     Some(q)
 }
 
+/// How far left of the text area the change bar of a tracked change stands (mm)
+pub const REV_BAR_MM: f32 = 3.0;
+
 pub(super) fn tokenize(
     p: &Paragraph, m: &Metrics, notes: &mut NoteCount, base: f32, moji: f32,
 ) -> (Vec<Tok>, std::collections::HashMap<usize, f32>) {
@@ -331,7 +334,17 @@ pub(super) fn tokenize(
     let mut kerns = std::collections::HashMap::new();
     // 段落の頭からのバイト位置。run をまたいで通しで数える
     let mut off = 0usize;
-    for run in &p.runs {
+    // **Tracked changes** ([`crate::revision`]): the runs of deleted text are
+    // put in at their places, and inserted and deleted runs carry the colour
+    // and the underline or the strike of the change. The deleted text is not
+    // part of the text of the paragraph, so it takes no byte offsets: its
+    // characters have the offset of the character that follows
+    let shown = p.display_runs();
+    let items: Vec<(&Run, bool)> = match &shown {
+        Some(v) => v.iter().map(|(r, g)| (r, *g)).collect(),
+        None => p.runs.iter().map(|r| (r, false)).collect(),
+    };
+    for (run, gone) in items {
         // 無指定(None)はここで文書の既定に解く — Tok/Cell は紙面の産物なので
         // 解決済みの数を持つ(模型の Option を紙面まで運ばない)
         let rpt = run.pt(base);
@@ -393,7 +406,7 @@ pub(super) fn tokenize(
                 }
                 _ => 0.0,
             };
-            if kern != 0.0 {
+            if kern != 0.0 && !gone {
                 kerns.insert(off, kern);
             }
             let okuri = |c: char| okuri(c) + kern;
@@ -408,7 +421,7 @@ pub(super) fn tokenize(
                 for c in ue {
                     word.push((c, okuri(c), off));
                 }
-                off += moto.len_utf8();
+                if !gone { off += moto.len_utf8(); }
                 let kazu = word.iter().all(|(c, ..)| c.is_ascii_digit() || matches!(c, '/' | '.' | ','));
                 let tsuzuku = match moji_it.peek() {
                     Some('/') => true,
@@ -424,7 +437,7 @@ pub(super) fn tokenize(
                 for c in ue {
                     word.push((c, okuri(c), off));
                 }
-                off += moto.len_utf8();
+                if !gone { off += moto.len_utf8(); }
                 continue;
             }
             if !word.is_empty() {
@@ -438,7 +451,7 @@ pub(super) fn tokenize(
                 out.push(Tok::One(ch, okuri(ch), rpt,
                                   run.fmt.clone(), run.font.clone(), off));
             }
-            off += moto.len_utf8();
+            if !gone { off += moto.len_utf8(); }
         }
         if !word.is_empty() {
             out.push(Tok::Word(word, rpt, run.fmt.clone(), run.font.clone()));
@@ -1623,6 +1636,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                 // **段落の背景色の始まり**を覚えます。終わりは行を積んだ
                 // 後に分かるので、そこで四角にします
                 let shade_top = y;
+                let first_line_no = sheet.lines.len();
                 // インデント1段 = 全角2文字ぶん(日本の書類の慣習)
                 // **作業のリスト**(`* [ ] やること`)。
                 // 印をそのまま組むと `* [ ]` が紙に出ます。この版は
@@ -2041,6 +2055,34 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                                             before_mm: if line_no == 0 { space_before_mm(para, base) } else { 0.0 },
                                             head: if line_no == 0 { marker_len } else { 0 } });
                     y += lh_of(para, frame, base, pfont.as_deref(), pitch);
+                }
+                // **The change bar** of tracked changes ([`crate::revision`]): a
+                // vertical line in the left margin along the lines that hold a
+                // change, as Word draws it. The paper and the screen draw the
+                // rule as they draw any other, so they agree
+                if para.has_revisions() && !doc.vertical {
+                    let lh = lh_of(para, frame, base, pfont.as_deref(), pitch);
+                    let head = !para.rev.mark.is_empty()
+                        || para.rev.ppr_change.is_some()
+                        || !para.rev.num.is_empty();
+                    let mut run: Option<(f32, f32)> = None;
+                    let lines = &sheet.lines[first_line_no.min(sheet.lines.len())..];
+                    let mut bars: Vec<(f32, f32)> = Vec::new();
+                    for (k, ln) in lines.iter().enumerate() {
+                        let changed = (k == 0 && head)
+                            || ln.cells.iter().any(|c| c.fmt.rev.is_some() || c.fmt.rpr_change.is_some());
+                        let (top, bottom) = (ln.y_mm - lh * 0.8, ln.y_mm + lh * 0.2);
+                        match (&mut run, changed) {
+                            (Some(r), true) => r.1 = bottom,
+                            (None, true) => run = Some((top, bottom)),
+                            (Some(_), false) => bars.extend(run.take()),
+                            (None, false) => {}
+                        }
+                    }
+                    bars.extend(run.take());
+                    for (top, bottom) in bars {
+                        sheet.rules.push(Rule { at: [-REV_BAR_MM, top, -REV_BAR_MM, bottom], pt: 1.0, rgb: None });
+                    }
                 }
                 // **段落の罫線**(docx の `w:pBdr`)。記入欄の下線はこれです。
                 // 前は「囲みが付いている」という札だけで、辺の区別も無く、

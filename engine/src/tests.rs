@@ -5142,11 +5142,11 @@ mod bookmark_edit_tests {
         let mut d = Document::plain("head\nbody");
         if let Block::Para(p) = &mut d.blocks[0] {
             p.bookmarks.push(BookmarkMark { start: true, id: "0".into(), name: "h".into(), off: 0,
-                place: MarkPlace::Before, col_first: None, col_last: None, displaced: None });
+                place: MarkPlace::Before, col_first: None, col_last: None, displaced: None, kind: crate::RangeKind::Bookmark });
         }
         if let Block::Para(p) = &mut d.blocks[1] {
             p.bookmarks.push(BookmarkMark { start: false, id: "0".into(), name: String::new(), off: 0,
-                place: MarkPlace::Before, col_first: None, col_last: None, displaced: None });
+                place: MarkPlace::Before, col_first: None, col_last: None, displaced: None, kind: crate::RangeKind::Bookmark });
         }
         assert_eq!(text(&d, "h").as_deref(), Some("head\n"));
         // Text typed at the head of the first paragraph goes inside: the mark is
@@ -5192,7 +5192,7 @@ mod bookmark_edit_tests {
     #[test]
     fn table_marks_follow_the_rows_and_columns() {
         let mk = |at| TableMark { at, mark: BookmarkMark { start: true, id: "1".into(), name: "n".into(), off: 0,
-            place: MarkPlace::In, col_first: None, col_last: None, displaced: None } };
+            place: MarkPlace::In, col_first: None, col_last: None, displaced: None, kind: crate::RangeKind::Bookmark } };
         let mut t = Table::default();
         t.marks = vec![mk(TableAt::Row(1)), mk(TableAt::Cell(1, 2)), mk(TableAt::Cell(0, 0)), mk(TableAt::Row(3))];
         t.marks_row_inserted(1);
@@ -5593,5 +5593,238 @@ mod field_update_tests {
         d.update_fields(&spec_time());
         let t: Vec<String> = d.paragraphs().map(|p| p.runs.iter().map(|r| r.text.as_str()).collect()).collect();
         assert_eq!(t, vec!["山田", "報告書", "x"], "a field that sets the property is not worked out");
+    }
+}
+
+/// Tracked changes in the model (ECMA-376 17.13.5): how the text is seen, how
+/// the layout draws the changes, and what editing does to them
+mod revision_tests {
+    use super::*;
+    use crate::{RevKind, Revision};
+
+    fn rev(kind: RevKind, author: &str, no: usize) -> Revision {
+        Revision::new(kind, author, Some("2026-10-31T00:00:00Z".into()), no)
+    }
+
+    /// "abcdef" with "XY" deleted between "abc" and "def"
+    fn with_deleted() -> Document {
+        let mut d = Document::plain("abcdef");
+        if let Block::Para(p) = &mut d.blocks[0] {
+            let look = p.runs[0].clone();
+            p.push_deleted(3, rev(RevKind::Del, "A", 0), "XY", &look);
+        }
+        d
+    }
+
+    fn spans(d: &Document) -> Vec<(usize, String)> {
+        d.paragraphs().flat_map(|p| p.rev.deleted.iter().map(|s| (s.off, s.text()))).collect()
+    }
+
+    #[test]
+    fn deleted_text_is_not_part_of_the_text() {
+        let d = with_deleted();
+        assert_eq!(d.body_text(), "abcdef");
+        assert_eq!(spans(&d), vec![(3, "XY".to_string())]);
+        assert!(d.paragraphs().next().unwrap().has_revisions());
+    }
+
+    #[test]
+    fn text_typed_at_the_place_of_a_deletion_goes_after_it() {
+        let mut d = with_deleted();
+        d.set_body_text("abcZdef");
+        assert_eq!(spans(&d), vec![(3, "XY".to_string())], "the deletion stays in front of the typed text");
+        // Typed before the place: the deletion moves with the text
+        let mut d = with_deleted();
+        d.set_body_text("0abcdef");
+        assert_eq!(spans(&d), vec![(4, "XY".to_string())]);
+        // Typed after
+        let mut d = with_deleted();
+        d.set_body_text("abcdef!");
+        assert_eq!(spans(&d), vec![(3, "XY".to_string())]);
+    }
+
+    #[test]
+    fn deleting_text_around_a_deletion_keeps_it_unless_it_lies_inside() {
+        // The part deleted ends at the place: kept
+        let mut d = with_deleted();
+        d.set_body_text("def");
+        assert_eq!(spans(&d), vec![(0, "XY".to_string())]);
+        // The part deleted starts at the place: kept
+        let mut d = with_deleted();
+        d.set_body_text("abc");
+        assert_eq!(spans(&d), vec![(3, "XY".to_string())]);
+        // The place lies inside the part deleted: the deleted text goes with it
+        let mut d = with_deleted();
+        d.set_body_text("aef");
+        assert!(spans(&d).is_empty(), "{:?}", spans(&d));
+        // Text replaced across the place
+        let mut d = with_deleted();
+        d.set_body_text("a--ef");
+        assert!(spans(&d).is_empty());
+    }
+
+    #[test]
+    fn splitting_and_joining_paragraphs_carry_the_deletion() {
+        let mut d = with_deleted();
+        d.set_body_text("ab\ncdef");
+        let ps: Vec<_> = d.paragraphs().collect();
+        assert!(ps[0].rev.deleted.is_empty());
+        assert_eq!((ps[1].rev.deleted[0].off, ps[1].rev.deleted[0].text()), (1, "XY".to_string()));
+        // Joined again
+        d.set_body_text("abcdef");
+        assert_eq!(spans(&d), vec![(3, "XY".to_string())]);
+        assert_eq!(d.paragraphs().count(), 1);
+    }
+
+    /// "ab" + inserted "CD" + "ef"
+    fn with_inserted() -> Document {
+        let mut d = Document::plain("abCDef");
+        if let Block::Para(p) = &mut d.blocks[0] {
+            p.mark_inserted(2, 4, &rev(RevKind::Ins, "A", 0));
+        }
+        d
+    }
+
+    fn inserted_text(d: &Document) -> String {
+        d.paragraphs().next().unwrap().runs.iter()
+            .filter(|r| r.fmt.rev.is_some()).map(|r| r.text.as_str()).collect()
+    }
+
+    #[test]
+    fn text_typed_inside_an_insertion_is_part_of_it() {
+        assert_eq!(inserted_text(&with_inserted()), "CD");
+        // Between C and D
+        let mut d = with_inserted();
+        d.set_body_text("abCxDef");
+        assert_eq!(inserted_text(&d), "CxD");
+        // At the end of the insertion (after the last inserted character)
+        let mut d = with_inserted();
+        d.set_body_text("abCDxef");
+        assert_eq!(inserted_text(&d), "CDx");
+        // At the start: the character before is not inserted, so neither is the new one
+        let mut d = with_inserted();
+        d.set_body_text("abxCDef");
+        assert_eq!(inserted_text(&d), "CD");
+        // Outside, further on
+        let mut d = with_inserted();
+        d.set_body_text("abCDefg");
+        assert_eq!(inserted_text(&d), "CD");
+        // Deleting a part of it shrinks it
+        let mut d = with_inserted();
+        d.set_body_text("abCef");
+        assert_eq!(inserted_text(&d), "C");
+    }
+
+    #[test]
+    fn typed_text_does_not_take_the_old_properties_of_a_reformatted_run() {
+        let mut d = Document::plain("abc");
+        if let Block::Para(p) = &mut d.blocks[0] {
+            let mut r = rev(RevKind::RPrChange, "A", 0);
+            r.inner = "<w:rPr><w:i/></w:rPr>".into();
+            p.runs[0].fmt.rpr_change = Some(std::sync::Arc::new(r));
+        }
+        d.set_body_text("abcd");
+        let p = d.paragraphs().next().unwrap();
+        let last = p.runs.last().unwrap();
+        assert!(last.text.contains('d') && last.fmt.rpr_change.is_none(), "{:?}", p.runs.iter().map(|r| (&r.text, r.fmt.rpr_change.is_some())).collect::<Vec<_>>());
+    }
+
+    fn sheet(d: &Document) -> Sheet {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        layout(d, &m, &Frame { measure_mm: 120.0, line_height_mm: 6.0, y0_mm: 20.0 })
+    }
+
+    #[test]
+    fn the_layout_draws_inserted_text_underlined_and_deleted_text_struck_through() {
+        let mut d = with_deleted();
+        if let Block::Para(p) = &mut d.blocks[0] {
+            p.mark_inserted(0, 1, &rev(RevKind::Ins, "B", 1));
+        }
+        let s = sheet(&d);
+        let l = &s.lines[0];
+        assert_eq!(l.text(), "abcXYdef");
+        let colour_of = |i: usize| l.cells[i].fmt.color.clone();
+        // "a" is inserted by the second author: underlined, in its colour
+        assert!(l.cells[0].fmt.underline && !l.cells[0].fmt.strike);
+        assert_eq!(colour_of(0).as_deref(), Some(crate::REV_PALETTE[1]));
+        // "b" is plain
+        assert!(!l.cells[1].fmt.underline && colour_of(1).is_none());
+        // "XY" is deleted: struck through, in the first author's colour
+        for i in [3, 4] {
+            assert!(l.cells[i].fmt.strike && !l.cells[i].fmt.underline);
+            assert!(l.cells[i].fmt.is_deleted_text());
+            assert_eq!(colour_of(i).as_deref(), Some(crate::REV_PALETTE[0]));
+        }
+        // The deleted text takes no room in the text: the cells have the offset of the next character
+        assert_eq!((l.cells[3].off, l.cells[4].off, l.cells[5].off), (3, 3, 3));
+        assert_eq!(l.byte_end() - l.byte0, "abcdef".len(), "the line is as long as the text");
+        // The caret at 3 stands at "d", after the deleted text
+        assert_eq!(l.x_at(3), l.cells[5].x_mm);
+        // And the line has a change bar in the margin
+        assert!(s.rules.iter().any(|r| r.at[0] == -crate::REV_BAR_MM && r.at[2] == -crate::REV_BAR_MM), "{:?}", s.rules);
+    }
+
+    #[test]
+    fn a_document_without_changes_is_laid_out_without_a_bar_or_a_colour() {
+        let d = Document::plain("abcdef");
+        let s = sheet(&d);
+        assert!(s.rules.is_empty());
+        assert!(s.lines[0].cells.iter().all(|c| c.fmt.color.is_none() && !c.fmt.underline && !c.fmt.strike));
+    }
+
+    #[test]
+    fn deleted_text_at_the_end_of_a_paragraph_and_a_paragraph_that_is_all_deleted() {
+        let mut d = Document::plain("abc");
+        if let Block::Para(p) = &mut d.blocks[0] {
+            let look = p.runs[0].clone();
+            p.push_deleted(3, rev(RevKind::Del, "A", 0), "gone", &look);
+        }
+        let s = sheet(&d);
+        assert_eq!(s.lines[0].text(), "abcgone");
+        assert_eq!(s.lines[0].byte_end() - s.lines[0].byte0, 3);
+        // The caret at the end of the text stands after the deleted text
+        let l = &s.lines[0];
+        assert!((l.x_at(3) - (l.cells.last().unwrap().x_mm + l.cells.last().unwrap().w_mm)).abs() < 0.01);
+        // A paragraph with nothing but deleted text and a deleted mark
+        let mut d = Document::plain("");
+        if let Block::Para(p) = &mut d.blocks[0] {
+            let look = p.runs[0].clone();
+            p.push_deleted(0, rev(RevKind::Del, "A", 0), "whole", &look);
+            p.rev.mark.push(rev(RevKind::Del, "A", 0));
+        }
+        let s = sheet(&d);
+        assert_eq!(s.lines[0].text(), "whole");
+        assert_eq!(s.lines[0].byte_end(), s.lines[0].byte0);
+    }
+
+    #[test]
+    fn rows_and_cells_carry_their_revisions() {
+        use crate::{TableRev, TableRevAt as At};
+        let mut t = Table::default();
+        for at in [At::Row(0), At::Row(1), At::Cell(0, 0), At::Cell(1, 2), At::Table] {
+            t.revs.push(TableRev { at, rev: rev(RevKind::Ins, "A", 0) });
+        }
+        t.revs_row_inserted(1);
+        let ats: Vec<_> = t.revs.iter().map(|r| r.at).collect();
+        assert_eq!(ats, vec![At::Row(0), At::Row(2), At::Cell(0, 0), At::Cell(2, 2), At::Table]);
+        t.revs_row_removed(0);
+        assert_eq!(t.revs.iter().map(|r| r.at).collect::<Vec<_>>(), vec![At::Row(1), At::Cell(1, 2), At::Table]);
+        t.revs_col_removed(2);
+        assert_eq!(t.revs.iter().map(|r| r.at).collect::<Vec<_>>(), vec![At::Row(1), At::Table]);
+    }
+
+    #[test]
+    fn the_authors_are_numbered_in_the_order_they_appear() {
+        let mut d = Document::plain("abc");
+        assert_eq!(d.rev_author_no("Newcomer"), 0);
+        if let Block::Para(p) = &mut d.blocks[0] {
+            p.mark_inserted(0, 1, &rev(RevKind::Ins, "First", 0));
+            let look = p.runs[0].clone();
+            p.push_deleted(2, rev(RevKind::Del, "Second", 1), "x", &look);
+        }
+        assert_eq!(d.rev_authors(), ["First", "Second"]);
+        assert_eq!(d.rev_author_no("Second"), 1);
+        assert_eq!(d.rev_author_no("Third"), 2);
     }
 }

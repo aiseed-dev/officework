@@ -2470,7 +2470,7 @@ fn bookmark_page_labels(
         // A mark that stands between two paragraphs (the `_Toc` anchor of a heading
         // is written so) is at the head of the paragraph it is before, or at the end
         // of the one it is after: the offset of the mark says so
-        for m in p.bookmarks.iter().filter(|m| m.start) {
+        for m in p.bookmarks.iter().filter(|m| m.start && m.is_bookmark()) {
             shiori.entry(m.name.clone()).or_insert(at + m.off.min(len));
         }
         at += len + 1;

@@ -1133,14 +1133,22 @@ impl Writer {
         if ops::table::has_formula(&doc) {
             ops::table::fill_with(&mut doc, ui::calc_iter_setting());
         }
-        // 変更履歴: 記録開始時点との差分を印の字にする(ooxml が w:ins/w:del に)
+        // Tracked changes: the difference from the text when recording began is put
+        // in the copy as revisions of the model (ECMA-376 17.13.5), which the docx
+        // writer writes as `w:ins` and `w:del` with the author and the time of
+        // saving. The recording is per paragraph (a changed paragraph has the
+        // characters between the common head and tail replaced). Changes the
+        // document already had are kept: a run that has a change of its own is
+        // not marked again.
         if self.track {
             if let Some(base) = &self.track_base {
-                use kumihan::{TRK_DEL_E, TRK_DEL_S, TRK_INS_E, TRK_INS_S};
+                use kumihan::{RevKind, Revision};
                 let cur: Vec<String> = doc.paragraphs().map(para_text).collect();
                 let (marks, deleted) = track_diff(base, &cur);
-                doc.track_author =
-                    Some(std::env::var("USER").unwrap_or_else(|_| "writer".into()));
+                let author = std::env::var("USER").unwrap_or_else(|_| "writer".into());
+                let date = Some(ooxml::iso_now());
+                let no = doc.rev_author_no(&author);
+                let rev = |kind| Revision::new(kind, &author, date.clone(), no);
                 let mut pi = 0usize;
                 for b in &mut doc.blocks {
                     let kumihan::Block::Para(p) = b else { continue };
@@ -1148,39 +1156,28 @@ impl Writer {
                     match mark {
                         PMark::Same => {}
                         PMark::New => {
-                            let t = para_text(p);
-                            let (pt, font, fmt) = p.runs.first()
-                                .map(|r| (r.size_pt, r.font.clone(), r.fmt.clone()))
-                                .unwrap_or((None, None, Default::default()));
-                            p.runs = vec![kumihan::Run {
-                                text: format!("{TRK_INS_S}{t}{TRK_INS_E}"),
-                                size_pt: pt, font, fmt,
-                            }];
+                            let len = p.text_len();
+                            p.mark_inserted(0, len, &rev(RevKind::Ins));
+                            p.rev.mark.push(rev(RevKind::Ins));
                         }
                         PMark::Changed(bi) => {
                             let t = para_text(p);
-                            let (pre, del, ins, suf) = split_diff(&base[bi], &t);
-                            let (pt, font, fmt) = p.runs.first()
-                                .map(|r| (r.size_pt, r.font.clone(), r.fmt.clone()))
-                                .unwrap_or((None, None, Default::default()));
-                            let mut text = pre;
-                            if !del.is_empty() {
-                                text.push(TRK_DEL_S);
-                                text.push_str(&del);
-                                text.push(TRK_DEL_E);
-                            }
+                            let (pre, del, ins, _suf) = split_diff(&base[bi], &t);
                             if !ins.is_empty() {
-                                text.push(TRK_INS_S);
-                                text.push_str(&ins);
-                                text.push(TRK_INS_E);
+                                p.mark_inserted(pre.len(), pre.len() + ins.len(), &rev(RevKind::Ins));
                             }
-                            text.push_str(&suf);
-                            p.runs = vec![kumihan::Run { text, size_pt: pt, font, fmt }];
+                            if !del.is_empty() {
+                                let look = p.runs.first().cloned().unwrap_or(kumihan::Run {
+                                    text: String::new(), size_pt: None, font: None, fmt: Default::default(),
+                                });
+                                p.push_deleted(pre.len(), rev(RevKind::Del), &del, &look);
+                            }
                         }
                     }
                     pi += 1;
                 }
-                // 消えた段落は、その場所に「全部削除」の段落として置く
+                // A paragraph that is gone is put where it was, with all its text and
+                // its mark deleted
                 let pbi: Vec<usize> = doc.blocks.iter().enumerate()
                     .filter(|(_, b)| matches!(b, kumihan::Block::Para(_)))
                     .map(|(i, _)| i)
@@ -1189,16 +1186,15 @@ impl Writer {
                 dels.sort_by_key(|(at, _)| *at);
                 for (at, bi) in dels.into_iter().rev() {
                     let pos = pbi.get(at).copied().unwrap_or(doc.blocks.len());
-                    doc.blocks.insert(pos, kumihan::Block::Para(kumihan::Paragraph {
+                    let mut p = kumihan::Paragraph {
                         line_spacing: 1.0,
-                        runs: vec![kumihan::Run {
-                            text: format!("{TRK_DEL_S}{}{TRK_DEL_E}", base[bi]),
-                            size_pt: None,
-                            font: None,
-                            fmt: Default::default(),
-                        }],
+                        runs: vec![kumihan::Run { text: String::new(), size_pt: None, font: None, fmt: Default::default() }],
                         ..Default::default()
-                    }));
+                    };
+                    let look = p.runs[0].clone();
+                    p.push_deleted(0, rev(RevKind::Del), &base[bi], &look);
+                    p.rev.mark.push(rev(RevKind::Del));
+                    doc.blocks.insert(pos, kumihan::Block::Para(p));
                 }
             }
         }
@@ -1442,12 +1438,6 @@ impl Writer {
     /// 名前つき記入欄への記入(macro_script 参照)。戻すのは Ctrl+Z の1手
     pub(crate) fn run_macro_file(&mut self, py_file: PathBuf, cx: &mut Context<Self>) {
         self.flush_target();
-        // The copy the macro works on is a docx written from the document, so
-        // a document with tracked changes is refused here as it is on saving
-        if self.doc.tracked_changes {
-            self.refuse_tracked_changes();
-            return;
-        }
         let user_code = match std::fs::read_to_string(&py_file) {
             Ok(c) => c,
             Err(e) => {
@@ -4257,25 +4247,6 @@ impl Writer {
         .detach();
     }
 
-    /// Says why a docx with tracked changes is not saved: in the status bar,
-    /// and in a part (which has none) in the notice drawn over the pages
-    pub(crate) fn refuse_tracked_changes(&mut self) {
-        let msg: SharedString = ui::t!("tracked_changes_not_saved").into();
-        self.status = msg.clone();
-        if let Some(p) = self.part.as_mut() {
-            p.notice = Some(msg);
-        }
-    }
-
-    /// Whether saving to `p` is a docx write that is refused because the
-    /// document has tracked changes (the text forms and the .adoc are not)
-    pub(crate) fn refuses_tracked_changes(&self, p: &std::path::Path) -> bool {
-        self.doc.tracked_changes
-            && !p
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| is_native_ext(e) || is_plain_ext(e))
-    }
 
     pub(crate) fn save_to(&mut self, p: PathBuf) {
         // A docx or workbook shown only is not written back (Ctrl+S and the
@@ -4379,13 +4350,6 @@ impl Writer {
             return;
         }
         self.flush_target();
-        // A document read with tracked changes is not written as a docx: the
-        // model cannot keep the changes, and saving would accept them all.
-        // Nothing is touched, not even the version history
-        if self.doc.tracked_changes {
-            self.refuse_tracked_changes();
-            return;
-        }
         // 元のファイルの部品(画像・スタイル・ヘッダー等)を持ち越す。
         // 上書き保存では読み終えてから書く(同じファイルを同時に開かない)
         let original: Option<std::io::Cursor<Vec<u8>>> =

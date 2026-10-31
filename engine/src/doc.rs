@@ -246,6 +246,16 @@ pub struct CharFormat {
     /// with both, the anchor is a place inside the document that `link`
     /// names. Kept here for the same reason as `link`
     pub link_attrs: Option<Box<LinkAttrs>>,
+    /// **The run is inserted or moved here** (`w:ins`, `w:moveTo`, ECMA-376
+    /// 17.13.5.18 and 17.13.5.26) by the author and at the time the revision
+    /// says. Kept here for the reason `link` is: cutting, pasting and typing
+    /// inside the run keep it. Deleted text is not in a run; it is held by
+    /// the paragraph ([`crate::DelSpan`]). The layout's display copy of a
+    /// deleted run carries the `w:del` here
+    pub rev: Option<std::sync::Arc<crate::Revision>>,
+    /// The run's formatting was changed (`w:rPrChange`, 17.13.5.31): the
+    /// revision holds the old run properties as the file wrote them
+    pub rpr_change: Option<std::sync::Arc<crate::Revision>>,
     /// 文字スタイル(docx の `w:rStyle w:val`。原文のまま)。
     /// 定義は styles.xml が持ち、こちらは名前を運んで返すだけ
     /// (2026-08-12 発注者確定 — スタイルを捨てない)
@@ -733,6 +743,10 @@ pub struct Paragraph {
     /// text, so a bookmark may begin and end anywhere, in another paragraph
     /// too. See [`BookmarkMark`]
     pub bookmarks: Vec<BookmarkMark>,
+    /// **The tracked changes of this paragraph** that are not in its runs:
+    /// deleted text, the state of the paragraph mark, changes of properties
+    /// ([`crate::revision`])
+    pub rev: crate::revision::ParaRev,
     /// **The field marks that sit in this paragraph** (ECMA-376 17.16.18,
     /// 17.16.19), each at its byte offset in the text. The result of a field
     /// is ordinary runs; the marks hold the instruction and where the field
@@ -1806,6 +1820,10 @@ impl Cellbox {
 #[derive(Debug, Clone, Default)]
 pub struct Table {
     pub rows: Vec<Vec<Cellbox>>,
+    /// **Tracked changes of the table, its rows and cells** (`w:tblPrChange`,
+    /// `w:trPr/w:ins`, `w:cellDel` ..., ECMA-376 17.13.5): what the file said
+    /// is held as it was and written back ([`crate::revision`])
+    pub revs: Vec<crate::revision::TableRev>,
     /// **どこに罫線を引くか**(docx の `w:tblBorders`)。
     ///
     /// 既定は6か所とも引きます。docx に `w:tblBorders` が書いてあれば、
@@ -2330,8 +2348,8 @@ pub struct Document {
     /// 2026-08-29 発注者「docx の図形をやって」。それまで文書は
     /// [`Stroke`](手描きの筆)しか持てず、xlsx の側にだけ図形がありました
     pub shapes: Vec<DocShape>,
-    /// 変更履歴の書き手(w:ins / w:del の author)。
-    /// 保存用の写しにだけ入る — 印([`TRK_INS_S`] 等)と対で使う
+    /// Not used any more: the author of a change is held by the change itself
+    /// ([`crate::Revision::author`]). Kept so that documents built with the field still compile
     pub track_author: Option<String>,
     /// 欧文のハイフネーション(docx の settings の autoHyphenation)。
     /// 日本語には掛からない(禁則で折る)。英語の語を音節で折って - を付ける
@@ -2726,16 +2744,6 @@ pub struct CoreProps {
     pub description: String,
 }
 
-/// 変更履歴の印。保存用の写しの本文に埋め、docx の w:ins / w:del になる。
-/// PAGE の印と同じ作法(私用領域の字。画面には出さない)。
-pub const TRK_INS_S: char = '\u{E010}';
-/// 挿入の終わり
-pub const TRK_INS_E: char = '\u{E011}';
-/// 削除の始まり(中の字は w:delText — 消された字として残る)
-pub const TRK_DEL_S: char = '\u{E012}';
-/// 削除の終わり
-pub const TRK_DEL_E: char = '\u{E013}';
-
 /// **ページに貼り付く図形1つ。** 座標はそのページの中の mm(紙の左上が原点)。
 ///
 /// 形・塗り・線・中の文字は [`book::SheetShape`] をそのまま使います。
@@ -2916,6 +2924,8 @@ pub fn set_paras_text(paras: &mut Vec<Paragraph>, text: &str) {
                     q.comments = Vec::new();
                     q.bookmarks = Vec::new();
                     q.fields = Vec::new();
+                    q.rev.deleted = Vec::new();
+                    q.rev.mark = Vec::new();
                     q.sect = None;
                     q.nested = None;
                     q
@@ -3107,6 +3117,10 @@ impl Document {
             // ルビも同じ(打った字に読みは付いてこない)
             fmt.field = None;
             fmt.ruby = None;
+            // Text typed inside an insertion (`w:ins`) is part of it; the old
+            // properties of a reformatted run (`w:rPrChange`) are not the
+            // typed text's
+            fmt.rpr_change = None;
             Run { text: t.to_string(), size_pt: ins_pt, font: ins_font.clone(), fmt }
         };
 
@@ -3125,6 +3139,9 @@ impl Document {
             let mut first = head_para.clone();
             first.runs = head_runs;
             first.runs.push(ins_run(segs[0]));
+            // The paragraph mark that ends the first half is a new one: the
+            // tracked state of the mark stays with the second half
+            first.rev.mark = Vec::new();
             out.push(first);
             for seg in &segs[1..segs.len() - 1] {
                 let mut mid = head_para.clone();
@@ -3134,6 +3151,8 @@ impl Document {
                 mid.comments = Vec::new();
                 mid.bookmarks = Vec::new();
                 mid.fields = Vec::new();
+                mid.rev.deleted = Vec::new();
+                mid.rev.mark = Vec::new();
                 mid.runs = vec![ins_run(seg)];
                 out.push(mid);
             }
@@ -3150,6 +3169,7 @@ impl Document {
                 last.comments = Vec::new();
                 last.bookmarks = Vec::new();
                 last.fields = Vec::new();
+                last.rev.deleted = Vec::new();
             }
             out.push(last);
         }
@@ -3944,7 +3964,11 @@ impl Line {
     pub fn byte_end(&self) -> usize {
         let body = self.body_cells();
         let base = body.iter().map(|c| c.off).min().unwrap_or(0);
-        body.last()
+        // Deleted text of a tracked change (drawn, but not in the text) does
+        // not count: the line ends at its last character of the text
+        body.iter()
+            .rev()
+            .find(|c| !c.fmt.is_deleted_text())
             .map(|c| self.byte0 + (c.off + c.ch.len_utf8()) - base)
             .unwrap_or(self.byte0)
     }
@@ -3959,7 +3983,7 @@ impl Line {
     pub fn cell_at(&self, upto: usize) -> Option<&Cell> {
         let body = self.body_cells();
         let base = body.iter().map(|c| c.off).min().unwrap_or(0);
-        body.iter().find(|c| c.off - base >= upto)
+        body.iter().find(|c| c.off - base >= upto && !c.fmt.is_deleted_text())
     }
 
     /// 行頭から `upto` バイト目のキャレットの x(行の座標 mm)。
