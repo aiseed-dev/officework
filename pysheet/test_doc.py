@@ -312,10 +312,14 @@ with tempfile.TemporaryDirectory() as t:
     check("経歴.3.内容" in f3, f"別紙の欄が無い: {f3}")
 print("fill_form: ok")
 
-# --- 変更履歴のある docx は保存を断る(2026-10-21)---------------------------
-# 変更履歴(ECMA-376 17.13.5)は模型に持てないので、docx への保存は理由を言って断る。
-# 読んで見せるのは今までどおり(挿入は本文、削除は見せない)。ファイルには触らない
+# --- 変更履歴のある docx は変更履歴を付けたまま保存する(2026-10-31)---------------
+# 変更履歴(ECMA-376 17.13.5)は模型に持つ。本文は変更をすべて承諾した姿(挿入は入り、
+# 削除は入らない)。保存は変更を、書いた人と日時もそのままで書き戻す
 if os.path.exists(SAMPLE):
+    def document_xml(path):
+        with zipfile.ZipFile(path) as z:
+            return z.read("word/document.xml").decode("utf-8")
+
     with tempfile.TemporaryDirectory() as t:
         tracked = os.path.join(t, "tracked.docx")
         with zipfile.ZipFile(SAMPLE) as zin, zipfile.ZipFile(tracked, "w") as zout:
@@ -324,34 +328,36 @@ if os.path.exists(SAMPLE):
                 if item.filename == "word/document.xml":
                     x = data.decode("utf-8")
                     at = x.index("</w:p>")
-                    x = (x[:at] + '<w:ins w:id="9001" w:author="t"><w:r><w:t>追加の字</w:t></w:r></w:ins>'
-                         '<w:del w:id="9002" w:author="t"><w:r><w:delText>消えた字</w:delText></w:r></w:del>' + x[at:])
+                    x = (x[:at] + '<w:ins w:id="9001" w:author="t" w:date="2026-10-31T00:00:00Z"><w:r><w:t>追加の字</w:t></w:r></w:ins>'
+                         '<w:del w:id="9002" w:author="u" w:date="2026-10-31T01:00:00Z"><w:r><w:delText>消えた字</w:delText></w:r></w:del>' + x[at:])
                     data = x.encode("utf-8")
                 zout.writestr(item, data)
         d = doc.Doc.open(tracked)
         check("追加の字" in d.text and "消えた字" not in d.text, "変更履歴のある文書が確定後の姿で読めない")
-        check(any("変更履歴" in str(u) for u in d.unsupported), f"変更履歴が読めなかった物に出ない: {d.unsupported}")
         out = os.path.join(t, "out.docx")
-        try:
-            d.save(out)
-            check(False, "変更履歴のある文書が docx に保存できた")
-        except OSError as e:
-            msg = str(e)
-            check("変更履歴" in msg and "Word" in msg, f"断る理由が言われない: {msg}")
-        check(not os.path.exists(out), "断ったのにファイルができた")
-        # 元のファイルへの上書きも断り、中身を変えない
-        before = open(tracked, "rb").read()
-        try:
-            d.save(tracked)
-            check(False, "変更履歴のある文書が上書きできた")
-        except OSError:
-            pass
-        check(open(tracked, "rb").read() == before, "断ったのに元のファイルが変わった")
+        d.save(out)
+        xml = document_xml(out)
+        check('w:author="t" w:date="2026-10-31T00:00:00Z"' in xml and "<w:ins " in xml, f"挿入が戻らない: {xml[:200]}")
+        check('w:author="u" w:date="2026-10-31T01:00:00Z"' in xml and "消えた字</w:delText>" in xml, "削除が戻らない")
+        # 開き直しても同じ本文で、もう一度保存しても残る
+        d2 = doc.Doc.open(out)
+        check(d2.text == d.text, "開き直すと本文が変わる")
+        d2.save(out)
+        check("消えた字</w:delText>" in document_xml(out), "2回保存すると削除が消える")
+        # 本文を直した後の保存でも、削除された字は残る
+        p = d2.paragraphs[0]
+        p.text = p.text + "!"
+        d2.save(out)
+        xml = document_xml(out)
+        check("消えた字</w:delText>" in xml and "!" in xml, "本文を直すと削除が消える")
+        # 元のファイルへの上書きもできる
+        d.save(tracked)
+        check("消えた字</w:delText>" in document_xml(tracked), "上書きで削除が消える")
         # docx 以外への書き出しは今までどおり
         d.save(os.path.join(t, "out.adoc"))
         check(os.path.exists(os.path.join(t, "out.adoc")), "adoc に書き出せない")
-        # 変更履歴の無い文書は保存できる
-        d2 = doc.Doc.open(SAMPLE)
-        d2.save(out)
-        check(os.path.exists(out), "変更履歴の無い文書が保存できない")
+        # 変更履歴の無い文書は変更履歴を書かない
+        d3 = doc.Doc.open(SAMPLE)
+        d3.save(out)
+        check("<w:ins " not in document_xml(out) and "<w:del " not in document_xml(out), "変更履歴の無い文書に変更履歴が出る")
 print("tracked changes: ok")

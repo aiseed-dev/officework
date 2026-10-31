@@ -70,11 +70,22 @@ pub(super) fn revision_of(e: &BytesStart, kind: RevKind, inner: String, xmlns: S
     for a in e.attributes().flatten() {
         let key = String::from_utf8_lossy(a.key.as_ref()).to_string();
         let val = String::from_utf8_lossy(&a.value).to_string();
+        // Namespace declarations are not attributes of the change
+        if key == "xmlns" || key.starts_with("xmlns:") {
+            continue;
+        }
         match std::str::from_utf8(local(a.key.as_ref())).unwrap_or("") {
             "id" => id = val,
             "author" => author = unesc(&val),
             "date" => date = Some(unesc(&val)),
-            _ => attrs.push((key, val)),
+            // The other attributes of these elements are all in the
+            // WordprocessingML namespace (`w:vMerge`, `w:original`); a file that
+            // names the namespace with another prefix gets `w:` as the document
+            // we write declares it
+            other => {
+                let key = if key.starts_with("xml:") { key } else { format!("w:{other}") };
+                attrs.push((key, val))
+            }
         }
     }
     Revision {

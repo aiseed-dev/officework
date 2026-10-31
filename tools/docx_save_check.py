@@ -325,6 +325,78 @@ REVISIONS = {"ins", "del", "moveFrom", "moveTo", "moveFromRangeStart", "moveFrom
              "trPrChange", "numberingChange"}
 
 
+def revision_elements(path):
+    """{part: sorted list} of the tracked change elements (ECMA-376 17.13.5) of every word/*.xml
+    part. An item is the tag, the attributes without `w:id` (the writer numbers them again) and,
+    for the elements that hold old properties, their children in canonical form"""
+    out = {}
+    for n, v in read_zip(path).items():
+        if not (n.startswith("word/") and n.endswith(".xml")):
+            continue
+        try:
+            root = ET.fromstring(v)
+        except ET.ParseError:
+            continue
+        items = []
+        for e in root.iter():
+            if e.tag.startswith(W) and e.tag[len(W):] in REVISIONS:
+                attrs = tuple(sorted((k, a) for k, a in e.attrib.items() if k != W + "id"))
+                body = ""
+                if len(e) and e.tag[len(W):] not in ("ins", "del", "moveFrom", "moveTo"):
+                    kids = []
+                    for c in e:
+                        c2 = ET.fromstring(ET.tostring(c))
+                        for x in c2.iter():
+                            x.attrib.pop(W + "id", None)
+                        kids.append(ET.canonicalize(ET.tostring(c2)))
+                    body = "".join(kids)
+                items.append((e.tag[len(W):], attrs, body))
+        if items:
+            out[n] = sorted(items)
+    return out
+
+
+def deleted_text(path):
+    """The text of all w:delText elements of the document, in order"""
+    z = read_zip(path)
+    out = []
+    for n in sorted(z):
+        if n.startswith("word/") and n.endswith(".xml"):
+            try:
+                out += [e.text or "" for e in ET.fromstring(z[n]).iter(W + "delText")]
+            except ET.ParseError:
+                pass
+    return "".join(out)
+
+
+def revision_report(out, report):
+    """For the files with tracked changes: are the same elements (with author, date and old
+    properties) in the saved file? Returns the totals and the bad ones"""
+    r = {"files": 0, "elements": 0, "same": 0, "bad": [], "kinds": collections.Counter(), "deleted_text_lost": []}
+    for x in report:
+        if "error" in x or not x.get("tracked"):
+            continue
+        d = os.path.join(out, x["dir"])
+        a = revision_elements(os.path.join(d, "orig.docx"))
+        b = revision_elements(os.path.join(d, "saved.docx"))
+        r["files"] += 1
+        n = sum(len(v) for v in a.values())
+        r["elements"] += n
+        for v in a.values():
+            for t in v:
+                r["kinds"][t[0]] += 1
+        if a == b:
+            r["same"] += 1
+        else:
+            for part in sorted(set(a) | set(b)):
+                if a.get(part) != b.get(part):
+                    ca, cb = collections.Counter(a.get(part, [])), collections.Counter(b.get(part, []))
+                    r["bad"].append((x["dir"], part, dict(ca - cb), dict(cb - ca)))
+        if deleted_text(os.path.join(d, "orig.docx")) != deleted_text(os.path.join(d, "saved.docx")):
+            r["deleted_text_lost"].append(x["dir"])
+    return r
+
+
 def has_tracked_changes(path):
     """Whether any word/*.xml part holds an element of ECMA-376 17.13.5 (tracked changes)"""
     z = read_zip(path)
@@ -753,10 +825,17 @@ def main():
         report.append(r)
     if args.json:
         json.dump(report, open(args.json, "w"), ensure_ascii=False, indent=1)
-    print("with tracked changes:", sum(x["tracked"] for x in report), " refused (not saved):",
-          sum(x["refused"] for x in report), " tracked but saved:",
-          sum(x["tracked"] and not x["refused"] for x in report))
-    # The refused files are left out of the comparison below (their saved file is the original)
+    print("with tracked changes:", sum(x["tracked"] for x in report), " saved:",
+          sum(x["tracked"] and "save: Ok" in x["status"] for x in report), " refused (not saved):",
+          sum(x["refused"] for x in report))
+    rr = revision_report(out, report)
+    print(f"tracked changes: {rr['elements']} elements in {rr['files']} files; files whose elements are all "
+          f"in the saved file with the same author, date and old properties: {rr['same']}; "
+          f"kinds {dict(rr['kinds'])}")
+    for d_, part, lost, gained in rr["bad"][:20]:
+        print("   revision differs:", d_, part, "lost", lost, "gained", gained)
+    if rr["deleted_text_lost"]:
+        print("   deleted text differs in", rr["deleted_text_lost"])
     report_all = report
     report = [x for x in report if not x["refused"]]
     ok = [x for x in report if "text_ok" in x]

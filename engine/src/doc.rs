@@ -2425,10 +2425,10 @@ pub struct Document {
     /// (ECMA-376 17.13.5: `w:ins`, `w:del`, `w:moveFrom`, `w:moveTo`, the
     /// `*PrChange` elements, the cell and numbering marks and the custom XML
     /// markers). The reader sets it from every part of the package, not only
-    /// the body. The document shows the text as if the changes were accepted
-    /// and has nowhere to keep them, so saving it as a docx is refused
-    /// (`ooxml::write_with_theme`, and the callers that save before they
-    /// get there). 2026-10-21
+    /// the body. The changes are held by the paragraphs, tables and runs
+    /// ([`crate::revision`]) and written back on saving; the text of the model
+    /// is the text as if the changes were accepted. The flag only says the file
+    /// had some (it blocked saving until 2026-10-31)
     pub tracked_changes: bool,
 }
 
@@ -2963,9 +2963,15 @@ impl Document {
                     .flat_map(|c| c.paragraphs.iter())
                     .collect(),
             };
+            // The deleted text of tracked changes is drawn, so its characters count too
             paras
                 .into_iter()
-                .flat_map(|p| p.runs.iter().flat_map(|r| r.text.chars()))
+                .flat_map(|p| {
+                    p.runs
+                        .iter()
+                        .chain(p.rev.deleted.iter().flat_map(|d| d.runs.iter()))
+                        .flat_map(|r| r.text.chars())
+                })
                 .collect::<Vec<_>>()
         })
     }

@@ -350,3 +350,17 @@ fn the_authors_get_their_colours_in_the_order_they_appear() {
         p.runs[1].fmt.rev.as_ref().unwrap().colour()
     );
 }
+
+#[test]
+fn a_file_that_names_the_namespace_with_another_prefix_is_written_with_ours() {
+    let src = package(&[
+        ("[Content_Types].xml", r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>"#.to_string()),
+        ("_rels/.rels", format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="word/document.xml"/></Relationships>"#)),
+        ("word/document.xml", format!(r#"<x:document xmlns:x="{W}"><x:body><x:tbl><x:tblGrid><x:gridCol x:w="1000"/></x:tblGrid><x:tr><x:tc><x:tcPr><x:cellMerge x:id="1" x:author="a" x:vMerge="rest"/></x:tcPr><x:p><x:ins x:id="2" x:author="a"><x:r><x:t>x</x:t></x:r></x:ins></x:p></x:tc></x:tr></x:tbl></x:body></x:document>"#)),
+    ]);
+    let doc = read(&src);
+    let saved = save(&doc, &src);
+    let xml = part(&saved, "word/document.xml").unwrap();
+    assert!(xml.contains(r#"<w:cellMerge w:id="1" w:author="a" w:vMerge="rest"/>"#), "{xml}");
+    assert!(!xml.contains("x:"), "{xml}");
+}
