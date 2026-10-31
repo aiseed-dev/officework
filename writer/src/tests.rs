@@ -3410,6 +3410,13 @@ mod marker_tests {
             let tail_of = this.doc.body_text().len();
             assert_eq!(this.page_of_byte()(tail_of), paper_pages,
                        "目次が画面の枚数で数えている");
+            // The number printed on the page is the number of its section's numbering
+            // (`w:pgNumType`, ECMA-376 17.6.12): the sheet count here, and from 5 when
+            // the document says it starts at 5
+            assert_eq!(this.page_label_of_byte()(tail_of), paper_pages.to_string());
+            this.doc.page_start = Some(5);
+            assert_eq!(this.page_label_of_byte()(tail_of), (paper_pages + 4).to_string(),
+                       "a document that numbers its pages from 5");
         });
         let _ = std::fs::remove_dir_all(&dir);
     }

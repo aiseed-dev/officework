@@ -1380,6 +1380,68 @@ mod tests {
         assert_eq!(&buf[..5], b"%PDF-");
     }
 
+    /// **A continuous section that restarts the numbering** (`w:pgNumType
+    /// w:start`, ECMA-376 17.6.12) gives its number to the page it starts in:
+    /// "the page number that appears on the first page of the section". The
+    /// roman pages of a front matter end with it, as in Word's contents
+    /// template b1c069f4 (2026-10-21)
+    #[test]
+    fn a_continuous_section_that_restarts_numbers_the_page_it_starts_in() {
+        use kumihan::{Block, NoteNumFmt, PageSetup, Paragraph, Run, SectionHf};
+        let (fam, _) = font::for_document(None).unwrap();
+        let data = font::load(fam).unwrap();
+        let m = Metrics::new(&data).unwrap();
+        let page = |fmt: NoteNumFmt| PageSetup {
+            w_mm: 210.0, h_mm: 297.0, left_mm: 20.0, right_mm: 20.0,
+            top_mm: 20.0, bottom_mm: 20.0, columns: 1, line_pitch_pt: 0.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, page_fmt: fmt,
+        };
+        let para = |t: &str, sect: Option<(PageSetup, bool)>| Block::Para(Paragraph {
+            runs: vec![Run { text: t.into(), size_pt: None, font: None, fmt: Default::default() }],
+            line_spacing: 1.0,
+            sect: sect.map(|(page, continuous)| kumihan::SectionBreak { raw: String::new(), page, continuous }),
+            ..Default::default()
+        });
+        let mut d = Document {
+            page: Some(page(NoteNumFmt::Decimal)),
+            page_start: Some(1),
+            blocks: vec![
+                para("表紙", Some((page(NoteNumFmt::LowerRoman), false))),
+                // About one and a half pages
+                para(&"あ".repeat(2700), Some((page(NoteNumFmt::LowerRoman), true))),
+                para(&"い".repeat(4500), None),
+            ],
+            ..Default::default()
+        };
+        d.sect_hf.insert(0, SectionHf::default());
+        d.sect_hf.insert(1, SectionHf::default());
+        let s = layout(&d, &m, &Frame { measure_mm: 170.0, line_height_mm: 6.4, y0_mm: 24.0 });
+        assert_eq!(s.num_sects.len(), 3, "{:?}", s.num_sects);
+        let pn = paginate_full(&s, Paper::default());
+        let nums = page_numbers(&d, &s.num_sects, &pn.starts, pn.offsets.len(), NoteNumFmt::Decimal);
+        let label: Vec<String> = nums.iter().map(|(n, f)| f.label(*n)).collect();
+        // The cover is i, the front matter's first page ii; the third sheet holds the end of the
+        // front matter and the start of the section that restarts, so it is 1
+        assert!(label.len() >= 4, "{label:?}");
+        assert_eq!(&label[..4], &["i", "ii", "1", "2"], "{label:?}");
+    }
+
+    /// The date of a `DATE` field is today's when the document is printed, and
+    /// the document itself keeps the result it had
+    #[test]
+    fn a_date_field_is_worked_out_again_when_printed() {
+        use kumihan::{Block, Paragraph, Run};
+        let mut p = Paragraph {
+            runs: vec![Run { text: "2000".into(), size_pt: None, font: None, fmt: Default::default() }],
+            ..Default::default()
+        };
+        p.add_field(r#" DATE \@ "yyyy" "#, 0, 4);
+        let d = Document { blocks: vec![Block::Para(p)], ..Default::default() };
+        let year = kumihan::FieldTime::now().year.to_string();
+        let (shown, _, _) = doc_laid(&d, None).unwrap();
+        assert_eq!(shown.body_text(), year);
+        assert_eq!(d.body_text(), "2000", "the file's own result is not touched");
+    }
+
     #[test]
     fn single_section_keeps_the_old_layout() {
         let (s, _) = sheet("いろはにほへと。".repeat(200).as_str(), Align::Left);
@@ -2371,8 +2433,33 @@ fn fill_page_refs(
     d: &mut kumihan::Document,
     sheet: &kumihan::Sheet,
     pn: &Pagination,
-    printed: &[usize],
+    printed: &[String],
 ) -> bool {
+    let labels = bookmark_page_labels(d, sheet, pn, printed);
+    let mut kawatta = false;
+    for b in d.blocks.iter_mut() {
+        let kumihan::Block::Para(p) = b else { continue };
+        for r in p.runs.iter_mut() {
+            let Some(f) = r.fmt.field.as_ref().filter(|f| f.page) else { continue };
+            let Some(moji) = labels.get(&f.name) else { continue };
+            if r.text != *moji {
+                r.text = moji.clone();
+                kawatta = true;
+            }
+        }
+    }
+    kawatta
+}
+
+/// **The number printed on the page of each bookmark** (the text a `PAGEREF`
+/// shows), by the bookmark's name. `printed` holds the number of every page in
+/// its format ([`page_numbers`]).
+fn bookmark_page_labels(
+    d: &kumihan::Document,
+    sheet: &kumihan::Sheet,
+    pn: &Pagination,
+    printed: &[String],
+) -> std::collections::BTreeMap<String, String> {
     // The place of each bookmark: the byte where its start mark stands, counted
     // as `Line::byte0` counts (the paragraphs joined by a newline)
     let mut shiori: std::collections::BTreeMap<String, usize> = Default::default();
@@ -2380,13 +2467,10 @@ fn fill_page_refs(
     for b in &d.blocks {
         let kumihan::Block::Para(p) = b else { continue };
         let len = p.text_len();
-        // Only the bookmarks that start inside a paragraph are looked up. The ones
-        // outside (a `_Toc` anchor between paragraphs) were lost on reading until
-        // bookmarks kept their places, so the page numbers that point at them kept
-        // the stored value; working them out is left to the step that treats the
-        // fields, because our page numbers differ from Word's where a continuous
-        // section restarts the numbering (the contents of Word's b1c069f4)
-        for m in p.bookmarks.iter().filter(|m| m.start && m.place == kumihan::MarkPlace::In) {
+        // A mark that stands between two paragraphs (the `_Toc` anchor of a heading
+        // is written so) is at the head of the paragraph it is before, or at the end
+        // of the one it is after: the offset of the mark says so
+        for m in p.bookmarks.iter().filter(|m| m.start) {
             shiori.entry(m.name.clone()).or_insert(at + m.off.min(len));
         }
         at += len + 1;
@@ -2407,56 +2491,76 @@ fn fill_page_refs(
             .or_else(|| kami.iter().rev().find(|(b0, _, _)| *b0 <= pos))
             .map(|(_, _, k)| *k)
     };
-    let mut kawatta = false;
-    for b in d.blocks.iter_mut() {
-        let kumihan::Block::Para(p) = b else { continue };
-        for r in p.runs.iter_mut() {
-            let Some(f) = r.fmt.field.as_ref().filter(|f| f.page) else { continue };
-            let Some(byte0) = shiori.get(&f.name) else { continue };
-            let Some(k) = page_of(*byte0) else { continue };
-            let ban = printed.get(k.saturating_sub(1)).copied().unwrap_or(k);
-            let moji = ban.to_string();
-            if r.text != moji {
-                r.text = moji;
-                kawatta = true;
-            }
-        }
-    }
-    kawatta
+    shiori
+        .into_iter()
+        .filter_map(|(name, byte0)| {
+            let k = page_of(byte0)?;
+            Some((name, printed.get(k.saturating_sub(1)).cloned().unwrap_or_else(|| k.to_string())))
+        })
+        .collect()
 }
 
-/// **The number each sheet prints** (`w:pgNumType w:start`, ECMA-376
-/// 17.6.12).
+/// **The number each sheet prints, and its format** (`w:pgNumType`,
+/// ECMA-376 17.6.12).
 ///
-/// A section that names a start begins its numbering there; one that does
-/// not carries on from the section before. The business plan e22e6b47
-/// starts its contents section at 0, and Word prints 1 on the third sheet
-/// where the count says 3 (2026-09-22).
+/// A section that names a start (`w:start`) gives that number to the first
+/// page that starts in it, and one that does not carries on from the page
+/// before ("numbering continues from the highest page number in the previous
+/// section"). A section that goes on in the same page as the one before it
+/// (`w:type="continuous"`) is the same: "the page number that appears on the
+/// first page of the section" is that of the page it starts in. Word's
+/// contents template b1c069f4 has a continuous section that restarts at 1
+/// and starts just below the top of the first chapter's page; Word prints 1
+/// on that page (checked against its PDF, 2026-10-21).
 ///
-/// `sect_of` answers which section a page belongs to, counting pages from 0.
-pub fn printed_pages(
+/// The business plan e22e6b47 starts its contents section at 0, and Word
+/// prints 1 on the third sheet where the count says 3 (2026-09-22).
+///
+/// `starts` is the height where each page starts; `num_sects`
+/// ([`kumihan::Sheet::num_sects`]) is empty for a document of one section,
+/// whose first page takes `w:start` of the body's section.
+pub fn page_numbers(
     doc: &kumihan::Document,
-    sect_hfs: &[Option<kumihan::SectionHf>],
-    sect_of: &dyn Fn(usize) -> Option<usize>,
+    num_sects: &[kumihan::NumSect],
+    starts: &[f32],
     total: usize,
-) -> Vec<usize> {
+    default_fmt: kumihan::NoteNumFmt,
+) -> Vec<(usize, kumihan::NoteNumFmt)> {
+    // The page each section starts in. One that begins a page of its own is in
+    // the first page whose first line is at or after the break (`starts` is the
+    // place of each page's first line, a little below the break); one that goes
+    // on in the page is in the page that holds its place
+    let tops: Vec<f32> = starts.iter().map(|st| st.max(0.0)).collect();
+    let sect_page: Vec<Option<usize>> = num_sects
+        .iter()
+        .map(|s| {
+            if s.new_page {
+                tops.iter().position(|st| *st >= s.at - 0.01)
+            } else {
+                tops.iter().rposition(|st| *st <= s.at + 0.01)
+            }
+        })
+        .collect();
+    // The section of a page is the last one that has started by it
+    let sect_at = |idx: usize| -> Option<usize> {
+        sect_page.iter().rposition(|p| p.is_some_and(|p| p <= idx))
+    };
     let mut out = Vec::with_capacity(total);
     let mut n: i32 = 1;
     for idx in 0..total {
-        let si = sect_of(idx);
-        let atama = idx == 0 || sect_of(idx.saturating_sub(1)) != si;
-        let start = si
-            .and_then(|i| sect_hfs.get(i))
-            .and_then(|h| h.as_ref())
-            .and_then(|h| h.page_start)
-            .or(if si.is_none() { doc.page_start } else { None });
+        let si = sect_at(idx);
+        let atama = idx == 0 || sect_at(idx - 1) != si;
+        let start = match si {
+            Some(i) => num_sects[i].start,
+            None => doc.page_start,
+        };
         n = match (atama, start) {
             (true, Some(v)) => v,
-            (true, None) if idx == 0 => doc.page_start.unwrap_or(1),
-            (true, None) => n + 1,
-            (false, _) => n + 1,
+            (true, None) if idx == 0 => 1,
+            _ => n + 1,
         };
-        out.push(n.max(0) as usize);
+        let fmt = si.map(|i| num_sects[i].fmt).unwrap_or(default_fmt);
+        out.push((n.max(0) as usize, fmt));
     }
     out
 }
@@ -2534,13 +2638,16 @@ fn doc_hf_with<'a, T>(
     // 0. Until 2026-09-19 they took `k` as 0-based, so the first page was
     // never the "first page" of `w:titlePg` and got the default footer,
     // and every section boundary was seen one page late
-    let printed: Vec<usize> = printed_pages(doc, &sect_hfs, &sect_of, total);
+    let printed = page_numbers(doc, &sheet.num_sects, &pn.starts, total, page.page_fmt);
     Ok(move |k: usize| {
         let idx = k.saturating_sub(1);
         let si = sect_of(idx);
-        let k = printed.get(idx).copied().unwrap_or(k);
+        let (k, page_fmt) = printed.get(idx).copied().unwrap_or((k, page.page_fmt));
         let atama = idx == 0 || sect_of(idx.saturating_sub(1)) != si;
-        let pg = si.and_then(|i| sect_pages.get(i)).map(|(_, p)| *p).unwrap_or(page);
+        let mut pg = si.and_then(|i| sect_pages.get(i)).map(|(_, p)| *p).unwrap_or(page);
+        // The number is printed in the format of the section the page starts in,
+        // which may be a continuous section that has no paper of its own
+        pg.page_fmt = page_fmt;
         let kara = kumihan::HeadFoot::default();
         let (head, foot): (&kumihan::HeadFoot, &kumihan::HeadFoot) =
             match si.and_then(|i| sect_hfs.get(i)).and_then(|h| h.as_ref()) {
@@ -2632,6 +2739,12 @@ pub fn doc_laid(
     theme: Option<&kumihan::theme::Theme>,
 ) -> Result<(kumihan::Document, LaidDoc, Vec<(String, Vec<u8>)>), String> {
     let mut d = compose_doc(doc, theme);
+    // **The fields that need no layout are worked out again**, as Word does
+    // when it prints: the date and the time are today's, the sequence numbers
+    // count again (ECMA-376 17.16.5.13, 17.16.5.65, 17.16.5.56). This is on the
+    // printed copy only; the screen shows the results the file holds, so the
+    // text it edits keeps its length
+    d.update_fields(&kumihan::FieldTime::now());
     let mut fonts = resolve_run_fonts(&mut d);
     let laid = layout_doc(&d, &DocOpts::default(), &fonts)?;
     fonts.insert(0, (laid.family.clone(), laid.font.clone()));
@@ -2943,6 +3056,9 @@ pub struct DocOpts {
     pub page: Option<kumihan::PageSetup>,
     /// 頁や段に折らない(画面の「区切り = なし」。1本の流れ)
     pub endless: bool,
+    /// Work out the page number printed on the page of every bookmark
+    /// ([`LaidDoc::page_labels`]) even when the document holds no `PAGEREF`
+    pub page_labels: bool,
 }
 
 /// 組んだ結果
@@ -2952,6 +3068,10 @@ pub struct LaidDoc {
     /// 測るのに使った書体の実体(画面の Metrics もこれから作る)
     pub font: Vec<u8>,
     pub family: String,
+    /// The number printed on the page of each bookmark, in the format of its
+    /// section, by name. Filled when the document holds a `PAGEREF` or the
+    /// options ask for it ([`DocOpts::page_labels`]); empty otherwise
+    pub page_labels: std::collections::BTreeMap<String, String>,
 }
 
 /// **文書を組む本体。** 書体を選び、行に組み、縦書き・段組みは紙の座標へ折る。
@@ -3076,23 +3196,16 @@ pub fn layout_doc(d: &kumihan::Document, opts: &DocOpts, run_fonts: &[(String, V
         kumihan::Block::Para(p) => p.runs.iter().any(|r| r.fmt.field.as_ref().is_some_and(|f| f.page)),
         _ => false,
     });
-    if page_ref && !opts.endless {
+    let mut page_labels = std::collections::BTreeMap::new();
+    if (page_ref || opts.page_labels) && !opts.endless {
         let pn = paginate_full(&sheet, Paper::from_page(&page));
-        let starts = pn.starts.clone();
-        let sect_ys: Vec<f32> = sheet.sect_pages.iter().map(|(at, _)| *at).collect();
-        let sect_of = move |k: usize| -> Option<usize> {
-            let y = starts.get(k).copied().unwrap_or(f32::NEG_INFINITY);
-            let mut hit = None;
-            for (i, at) in sect_ys.iter().enumerate() {
-                if *at <= y.max(0.0) {
-                    hit = Some(i);
-                }
-            }
-            hit
-        };
-        let printed = printed_pages(d, &sheet.sect_hfs.clone(), &sect_of, pn.offsets.len().max(1));
+        let printed: Vec<String> = page_numbers(d, &sheet.num_sects, &pn.starts, pn.offsets.len().max(1), page.page_fmt)
+            .into_iter()
+            .map(|(n, f)| f.label(n))
+            .collect();
+        page_labels = bookmark_page_labels(d, &sheet, &pn, &printed);
         let mut d2 = d.clone();
-        if fill_page_refs(&mut d2, &sheet, &pn, &printed) {
+        if page_ref && fill_page_refs(&mut d2, &sheet, &pn, &printed) {
             sheet = kumu(&d2);
         }
     }
@@ -3117,7 +3230,7 @@ pub fn layout_doc(d: &kumihan::Document, opts: &DocOpts, run_fonts: &[(String, V
             pg.first_bottom_mm = Some(kumihan::hf_push_mm(ff.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, true, &sty));
         }
     }
-    Ok(LaidDoc { sheet, page, font: bytes, family: family.name.clone() })
+    Ok(LaidDoc { sheet, page, font: bytes, family: family.name.clone(), page_labels })
 }
 
 #[cfg(test)]

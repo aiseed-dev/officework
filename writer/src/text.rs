@@ -860,27 +860,49 @@ impl Writer {
     }
 
     /// The value of a cross reference: for text, the text the bookmark covers; for
-    /// a page, the number as the paper breaks the pages.
+    /// a page, the number the paper prints on it, in the format of its section
+    /// (`w:pgNumType`, ECMA-376 17.6.12), which restarts where a section says so.
     ///
-    /// Only a bookmark that starts inside a paragraph is looked up. One that stands
-    /// between paragraphs was lost on reading until bookmarks kept their places, so
-    /// the fields that point at it kept the value stored in the file; refreshing
-    /// them belongs to the step that treats fields, because the page numbers here
-    /// are the physical pages and Word's restart where a section says so
-    /// (2026-10-21)
+    /// A bookmark that stands between two paragraphs (the `_Toc` anchor of a
+    /// heading is written so) is looked up like any other.
     pub(crate) fn ref_value(&self, name: &str, page: bool) -> Option<String> {
-        let inside = self.doc.paragraphs().any(|p| {
-            p.bookmarks.iter().any(|m| m.start && m.name == name && m.place == kumihan::MarkPlace::In)
-        });
-        if !inside {
-            return None;
-        }
-        let range = self.doc.bookmark_range(name)?;
+        self.ref_value_with(name, page, &mut None)
+    }
+
+    /// [`Self::ref_value`], with the page numbers of the bookmarks laid out once
+    /// and kept in `labels` for the calls that follow (laying the document out is
+    /// the costly part)
+    pub(crate) fn ref_value_with(
+        &self,
+        name: &str,
+        page: bool,
+        labels: &mut Option<std::collections::BTreeMap<String, String>>,
+    ) -> Option<String> {
         if !page {
+            let range = self.doc.bookmark_range(name)?;
             let t = self.doc.body_text();
             return t.get(range).map(|s| s.trim().to_string());
         }
-        Some(self.page_of_byte()(range.start).to_string())
+        self.doc.bookmark_range(name)?;
+        labels.get_or_insert_with(|| self.print_page_labels()).get(name).cloned()
+    }
+
+    /// **The number printed on the page of each bookmark**, laid out as the
+    /// paper does: with the sections (a section may restart the numbering or
+    /// change its format, `w:pgNumType`, ECMA-376 17.6.12), which the screen
+    /// leaves out
+    pub(crate) fn print_page_labels(&self) -> std::collections::BTreeMap<String, String> {
+        let default_theme;
+        let theme: &kumihan::theme::Theme = if self.native {
+            &self.tmpl
+        } else {
+            default_theme = kumihan::theme::default_theme();
+            &default_theme
+        };
+        let mut composed = paper::compose_doc(&self.doc, Some(theme));
+        let run_fonts = paper::resolve_run_fonts(&mut composed);
+        let opts = paper::DocOpts { page_labels: true, ..Default::default() };
+        paper::layout_doc(&composed, &opts, &run_fonts).map(|l| l.page_labels).unwrap_or_default()
     }
 
     /// 相互参照を挿す。値を普通の字として打ってから、その範囲を参照にする。
@@ -907,13 +929,14 @@ impl Writer {
     pub(crate) fn refresh_refs(&mut self) {
         self.switch_target(Target::Body);
         self.flush_target();
+        let mut labels = None;
         let vals: std::collections::BTreeMap<(String, bool), String> = self
             .doc
             .paragraphs()
             .flat_map(|p| p.runs.iter())
             .filter_map(|r| r.fmt.field.clone())
             .map(|f| {
-                let v = self.ref_value(&f.name, f.page).unwrap_or_else(|| "?".into());
+                let v = self.ref_value_with(&f.name, f.page, &mut labels).unwrap_or_else(|| "?".into());
                 ((f.name, f.page), v)
             })
             .collect();
@@ -1009,11 +1032,15 @@ impl Writer {
         };
     }
 
-    /// **本文のバイト位置 → ページ番号**(紙の折り方で数える)。
+    /// **Byte of the body → sheet number**, counted the way the paper breaks the
+    /// pages.
     ///
-    /// 画面と紙は同じとは限りません(印刷用のテンプレートを置けば違います)。
-    /// 目次・図表目次・相互参照のページ番号は**必ず紙で数えます** — 「3ページ」と
-    /// 書いてあるのに紙の3ページに無い、が起きないためです(2026-08-18)。
+    /// The screen and the paper are not always the same (a print template makes
+    /// them differ). The page numbers of the contents, the table of figures and
+    /// cross-references are counted on paper, so that "page 3" is always on the
+    /// third sheet (2026-08-18). The number printed on the sheet is
+    /// [`Self::page_label_of_byte`].
+    #[cfg(test)]
     pub(crate) fn page_of_byte(&self) -> impl Fn(usize) -> usize + use<> {
         let (sheet, pg) = match self.print_layout() {
             Some((s, pg, _)) => (s, pg),
@@ -1028,6 +1055,31 @@ impl Writer {
                 }
             }
             hit
+        }
+    }
+
+    /// **The page number printed on the page that holds a byte of the body**:
+    /// the number of the page as its section numbers it, in the format of the
+    /// section (`w:pgNumType`, ECMA-376 17.6.12). [`Self::page_of_byte`] counts
+    /// the sheets of paper
+    pub(crate) fn page_label_of_byte(&self) -> impl Fn(usize) -> String + use<> {
+        let (sheet, pg) = match self.print_layout() {
+            Some((s, pg, _)) => (s, pg),
+            None => (self.page.clone(), self.pg),
+        };
+        let pn = paper::paginate_full(&sheet, paper::Paper::from_page(&pg));
+        let nums = paper::page_numbers(&self.doc, &sheet.num_sects, &pn.starts, pn.offsets.len().max(1), pg.page_fmt);
+        move |byte: usize| {
+            let mut hit = 1usize;
+            for (l, p) in sheet.lines.iter().zip(&pn.pages) {
+                if l.from_body && l.byte0 <= byte {
+                    hit = *p;
+                }
+            }
+            match nums.get(hit.saturating_sub(1)) {
+                Some((n, f)) => f.label(*n),
+                None => hit.to_string(),
+            }
         }
     }
 
@@ -1055,7 +1107,7 @@ impl Writer {
             return;
         }
         // 行 → ページ番号は**紙の折り方**で出します
-        let page_of = self.page_of_byte();
+        let page_of = self.page_label_of_byte();
         // 目次の行。レベルぶん字下げし、点線(…)を実フォントの字幅で詰めて
         // 番号を右端に着地させる(揃えの機構は使わず、文字で作る —
         // 静的な本文なので、開いた Word でもそのままの見た目になる)
@@ -1194,7 +1246,7 @@ impl Writer {
                 ui::t!("no_captions_add_them").into();
             return;
         }
-        let page_of = self.page_of_byte();
+        let page_of = self.page_label_of_byte();
         let m = Metrics::new(&self.font_bytes).expect("フォント");
         let measure = self.pg.measure_mm();
         let w_of = |s: &str| -> f32 { s.chars().map(|c| m.advance_mm(c, SIZE_PT)).sum() };
