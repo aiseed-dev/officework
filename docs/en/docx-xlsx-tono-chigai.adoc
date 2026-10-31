@@ -295,7 +295,9 @@ back*.
 A docx that has tracked changes opens as if they were accepted, but it is
 not saved as a docx: officework cannot show or keep the changes, so accept
 or reject them in Word first. Footnote marks that sit outside a paragraph
-are lost. What could not be read is listed under the
+are lost. Fields (a table of contents, page numbers, dates, cross-references,
+EQ and the like) keep their instruction, switches and result, and are written
+back as they were, so Word can update the contents. What could not be read is listed under the
 right-click item
 link:../ja/commands/右クリック/この版で読み飛ばしたもの.adoc[この版で読み飛ばしたもの].
 What happens on the way back out is listed on

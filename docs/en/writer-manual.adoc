@@ -874,12 +874,17 @@ These settings are treated as Word treats them.
 * *Headers and footers*: a footer of two or more lines is stacked upwards from its distance to the edge of the paper. A paragraph of half-width characters only is advanced by the height of the Latin font
 * *A page break at the start of a paragraph*: that paragraph starts on a new page. A paragraph holding nothing but a page break starts the next paragraph on a new page
 * *Paragraphs that only set an outline level*: they are not treated as headings, and their formatting is left alone. They used to be treated as headings, so saving rewrote the paragraph style to a heading style
+* *Page numbers that start again*: a section that states a starting number gives it to the page the section begins in. A section that goes on in the middle of a page (a "continuous" section break) does the same: the page it begins in takes the new number. The number's format (roman numerals and so on) follows the section the page begins in. The page numbers of the contents and of cross-references are counted again by this
+* *EQ fields that spread a heading evenly*: `EQ \o\ad(商号又は名称,　　　　　　)`, common in government forms, is drawn from the text inside the instruction, spread evenly over the width of the spaces after it. Saving keeps it as it is
+* *Date, time and sequence fields*: when printing, DATE and TIME give today's date and time and SEQ gives the numbers counted again in order. AUTHOR, TITLE, SUBJECT, KEYWORDS and COMMENTS give the values of the document's properties. A field set not to update keeps the result in the file. The screen shows the results the file holds
 
 Some things still differ from Word.
 
 * *Embedded objects* (an Excel worksheet, for example) are not drawn. Room of the same size is left, so the page breaks match Word, but that area stays blank
 * *A table with text wrapping* is placed in the flow of the body text
 * Some of the conditions under which Word splits a table row across pages are not matched yet
+* *EQ fields*: only the form that spreads a heading (`\o\ad`) is drawn. Other forms (fractions, superscripts) show the result the file holds, or nothing when it holds none. Whether the spacing between the characters is distributed as Word does it has not been checked
+* *STYLEREF, SECTIONPAGES, NOTEREF and the like* are not counted again when printing; they show the result the file holds
 
 == All commands
 
