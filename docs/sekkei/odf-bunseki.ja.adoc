@@ -328,5 +328,5 @@ docx から作った odt(`docx_odt` の例、`sample/` の docx)は、LibreOffic
 
 === LibreOffice で決まらなかったこと
 
-* 縦書き(`style:writing-mode`)を、読み込みが読みません。書き出しは、文書全体が縦書きのときだけ、用紙に書きます。
+* 段落の `style:writing-mode`(右から左、上から下)は、読み込みが模型の `flags.bidi`、`flags.text_dir` に持ち、書き出しが書き戻します。組む処理はまだ使いません(右から左の段落を右に寄せて組む、上から下の段落を縦に組む、は未実装です)。文書全体の縦書きは、用紙の `style:writing-mode` に書きます。
 * モデルの `Itta`(言った・言わない)は、odt には直しようがありません。書式は、言った物だけを書きます。
