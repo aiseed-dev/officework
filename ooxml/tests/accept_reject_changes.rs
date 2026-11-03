@@ -324,3 +324,15 @@ fn the_next_change_does_not_wrap_around() {
     assert_eq!(doc.neighbour_change(Some(n - 1), &kumihan::Place { cell: None, start: 0, end: 0 }, true), Some(n - 1));
     assert_eq!(doc.neighbour_change(Some(0), &kumihan::Place { cell: None, start: 0, end: 0 }, false), Some(0));
 }
+
+#[test]
+fn a_property_change_in_a_row_that_goes_is_not_counted_as_left() {
+    let body = format!(
+        r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:trPr><w:ins w:id="1" {D}/><w:trPrChange w:id="2" {D}><w:trPr><w:cantSplit/></w:trPr></w:trPrChange></w:trPr><w:tc><w:tcPr><w:tcPrChange w:id="3" {D}><w:tcPr><w:tcW w:w="100" w:type="dxa"/></w:tcPr></w:tcPrChange></w:tcPr><w:p><w:r><w:t>b</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#
+    );
+    let (mut doc, _) = read(&body);
+    let r = resolve(&mut doc, RevAction::Reject, &RevScope::All);
+    assert_eq!(r.skipped, 0, "{r:?}");
+    assert_eq!(doc.tables().next().unwrap().rows.len(), 1);
+    assert!(!doc.has_tracked_changes());
+}

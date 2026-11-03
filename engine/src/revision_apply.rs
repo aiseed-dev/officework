@@ -411,7 +411,7 @@ impl Document {
                     n_para += 1;
                 }
                 Block::Table(t) => {
-                    collect_table(t, &mut out, bi, table_no, at);
+                    collect_table(t, &mut out, bi, table_no);
                     table_no += 1;
                 }
             }
@@ -478,14 +478,14 @@ impl Document {
         }
         let mut ctx = Ctx { action, sel: &sel, props, res: &mut res };
         let mut blocks = std::mem::take(&mut self.blocks);
-        process_blocks(&mut blocks, &mut vec![], &mut ctx, true);
+        process_blocks(&mut blocks, &mut vec![], &mut ctx);
         // Rejecting every change: a deletion that was inside an insertion
         // with no text of its own comes back as that insertion, which is
         // rejected in a second turn
         if action == RevAction::Reject && matches!(sel, Sel::All) {
             let mut again = Resolved::default();
             let mut ctx2 = Ctx { action, sel: &sel, props, res: &mut again };
-            process_blocks(&mut blocks, &mut vec![], &mut ctx2, true);
+            process_blocks(&mut blocks, &mut vec![], &mut ctx2);
             ctx.res.done += again.done;
         }
         self.blocks = blocks;
@@ -538,8 +538,7 @@ fn sect_change_attr(raw: &str, attr: &str) -> String {
     }
 }
 
-fn collect_table(t: &Table, out: &mut Vec<ChangeInfo>, bi: usize, table_no: usize, at: usize) {
-    let _ = at;
+fn collect_table(t: &Table, out: &mut Vec<ChangeInfo>, bi: usize, table_no: usize) {
     // The changes of the table, rows and cells first, at the cell they belong to
     for (ri, tr) in t.revs.iter().enumerate() {
         let (row, col) = match tr.at {
@@ -744,10 +743,8 @@ struct ParaOutcome {
 }
 
 /// Handle the paragraphs and tables of one container. `path` is the path of
-/// the container; `top` is true for the body (the numbering of the blocks is
-/// then the block index). Paragraph indexes are the block indexes
-fn process_blocks(blocks: &mut Vec<Block>, path: &mut Path, ctx: &mut Ctx, top: bool) {
-    let _ = top;
+/// the container (empty for the body). Paragraph indexes are the block indexes
+fn process_blocks(blocks: &mut Vec<Block>, path: &mut Path, ctx: &mut Ctx) {
     let mut joins: Vec<usize> = Vec::new();
     let mut remove_tables: Vec<usize> = Vec::new();
     for bi in 0..blocks.len() {
@@ -779,7 +776,7 @@ fn process_blocks(blocks: &mut Vec<Block>, path: &mut Path, ctx: &mut Ctx, top: 
                         }
                         let mut paras: Vec<Block> =
                             std::mem::take(&mut t.rows[r][c].paragraphs).into_iter().map(Block::Para).collect();
-                        process_blocks(&mut paras, &mut cp, ctx, false);
+                        process_blocks(&mut paras, &mut cp, ctx);
                         t.rows[r][c].paragraphs = paras
                             .into_iter()
                             .filter_map(|b| match b {
@@ -1255,6 +1252,9 @@ fn process_table(t: &mut Table, path: &mut Path, ctx: &mut Ctx) -> bool {
     let mut drop: Vec<usize> = Vec::new();
     let mut rows_remove: Vec<usize> = Vec::new();
     let mut cells_remove: Vec<(usize, usize)> = Vec::new();
+    // Changes of properties that are not rejected; they count only when the row
+    // or the cell they are in is not removed in this turn
+    let mut skipped: Vec<TableRevAt> = Vec::new();
     for (i, tr) in t.revs.iter().enumerate() {
         let a = Addr::Table { path: path.clone(), rev: i };
         if !(matches!(ctx.sel, Sel::All) || ctx.sel.has(&a)) {
@@ -1315,7 +1315,7 @@ fn process_table(t: &mut Table, path: &mut Path, ctx: &mut Ctx) -> bool {
                     drop.push(i);
                     ctx.res.done += 1;
                 } else {
-                    ctx.res.skipped += 1;
+                    skipped.push(tr.at);
                 }
             }
             _ => {
@@ -1358,6 +1358,16 @@ fn process_table(t: &mut Table, path: &mut Path, ctx: &mut Ctx) -> bool {
     }
     rows_remove.sort_unstable();
     rows_remove.dedup();
+    for at in skipped {
+        let gone = match at {
+            TableRevAt::Row(r) | TableRevAt::RowEx(r) => rows_remove.contains(&r),
+            TableRevAt::Cell(r, c) => rows_remove.contains(&r) || removed_cells.contains(&(r, c)),
+            _ => false,
+        };
+        if !gone {
+            ctx.res.skipped += 1;
+        }
+    }
     for &r in rows_remove.iter().rev() {
         if r < t.rows.len() {
             t.rows.remove(r);
