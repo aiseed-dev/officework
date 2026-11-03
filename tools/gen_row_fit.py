@@ -20,6 +20,15 @@ The workbooks' standard font is Yu Gothic 11pt, as in a Japanese Excel. The
 height of a line moves by up to a pixel with the standard font (Yu Gothic 9pt
 lines are 21.0 pixels with Arial, 21.25 with Yu Gothic, 21.5 with Meiryo).
 
+The height of a line and the default row move with the workbook's standard font
+(the first workbooks are all Yu Gothic 11pt). `std-probes` makes workbooks of
+another standard font, and `std-table` sets what Excel measured in them beside
+the table; see `book/src/row_default.txt`:
+
+    python3 tools/gen_row_fit.py std-probes DIR2
+    python3 tools/winvm_geom.py DIR2/*.xlsx --out DIR2
+    python3 tools/gen_row_fit.py std-table DIR2 [book/src/row_fit.txt]
+
 The table keeps the height of a line in pixels at 96 dpi, as the four-line
 measure gives it, and the one-line measure where four lines would pass the
 409.5pt Excel stops a row at.
@@ -95,11 +104,73 @@ def table(dirp, outp):
     print(f"{len(rows)} lines in {outp}")
 
 
+STD_SIZES = [10, 11, 12]
+CELL_SIZES = [9, 10, 11, 12, 14, 18, 24, 36]
+
+
+def std_probes(out):
+    """One workbook per standard font and size (and kind, as `probes`): row 1
+    holds a 6pt cell, so it is as tall as the default row; the rows after it
+    are `CELL_SIZES` of each font in `FONTS`."""
+    out.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for sk, std in enumerate(FONTS):
+        for zk, zs in enumerate(STD_SIZES):
+            fonts = "".join(f'<font><sz val="{z}"/><name val="{f}"/><family val="3"/></font>'
+                            for f in FONTS for z in [6] + CELL_SIZES)
+            for kind, text, wrap in (("s", "あ", ""), ("l", "あ\nあ\nあ\nあ", ' applyAlignment="1"><alignment wrapText="1"/></xf>')):
+                count = len(FONTS) * (1 + len(CELL_SIZES))
+                xfs = "".join(f'<xf numFmtId="0" fontId="{i + 1}" fillId="0" borderId="0" xfId="0" applyFont="1"' + (wrap or "/>")
+                              for i in range(count))
+                # row 1 is the first font's 6pt cell; each next row is one font and size
+                order = [0] + [1 + f * (1 + len(CELL_SIZES)) + 1 + z for f in range(len(FONTS)) for z in range(len(CELL_SIZES))]
+                rows = "".join(f'<row r="{r + 1}"><c r="A{r + 1}" s="{x + 1}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c></row>'
+                               for r, x in enumerate(order))
+                package(out / f"{kind}_{sk:02d}_{zk}.xlsx", std, zs, fonts, xfs, rows,
+                        '<cols><col min="1" max="1" width="30" customWidth="1"/></cols>')
+                n += 1
+    print(f"{n} workbooks in {out}")
+
+
+def std_table(dirp, outp):
+    """For each standard font and size: the default row, and how far each
+    font and size is from the Yu Gothic table, in pixels."""
+    ref = {}
+    for line in outp.read_text(encoding="utf-8").splitlines():
+        if ":" in line and not line.startswith("#"):
+            names, vals = line.split(":")
+            for nm in names.split("|"):
+                ref[nm] = [float(v) for v in vals.split()]
+    for sk, std in enumerate(FONTS):
+        for zk, zs in enumerate(STD_SIZES):
+            try:
+                sh = json.load(open(dirp / f"l_{sk:02d}_{zk}.geom.json", encoding="utf-8-sig"))["sheets"][0]
+                s1 = json.load(open(dirp / f"s_{sk:02d}_{zk}.geom.json", encoding="utf-8-sig"))["sheets"][0]
+            except FileNotFoundError:
+                continue
+            default_px = s1["row_pt"][0] * 4 / 3
+            diffs = []
+            for f, font in enumerate(FONTS):
+                for z, size in enumerate(CELL_SIZES):
+                    r = 1 + f * len(CELL_SIZES) + z
+                    if sh["row_pt"][r] * 4 / 3 / 4 * 4 >= 545.9:
+                        continue
+                    here = sh["row_pt"][r] * 4 / 3 / 4
+                    there = ref[font][int((size - 6) * 2)]
+                    diffs.append(round(here - there, 2))
+            print(f"{std} {zs}pt: default row {default_px:g}px; "
+                  f"lines differ from the Yu Gothic table by {min(diffs):g}..{max(diffs):g}px (mean {sum(diffs) / len(diffs):.2f})")
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if len(a) == 2 and a[0] == "probes":
         probes(Path(a[1]))
     elif len(a) == 3 and a[0] == "table":
         table(Path(a[1]), Path(a[2]))
+    elif len(a) == 2 and a[0] == "std-probes":
+        std_probes(Path(a[1]))
+    elif a and a[0] == "std-table" and len(a) in (2, 3):
+        std_table(Path(a[1]), Path(a[2]) if len(a) == 3 else Path(__file__).resolve().parent.parent / "book/src/row_fit.txt")
     else:
         raise SystemExit(__doc__)
