@@ -591,6 +591,7 @@ impl Conv {
             c.iter().any(|(n, _, v)| n == "ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph" && v == "true")
         });
         let marker = n.attr("loext:marker-style-name");
+        let level_formats = p.list_size_pt.is_some();
         let look = match marker {
             Some(m) => self.look(&tp, &[self.st.props("text", m, "text")]),
             None => tp.clone(),
@@ -602,8 +603,14 @@ impl Conv {
         let mark = Run { text: String::new(), size_pt: self.size_of(&look, asian), font: self.face(&look, asian), fmt: self.char_fmt(&look, asian) };
         if p.runs.is_empty() {
             p.runs.push(mark);
-        } else if word_mark {
-            // The mark of a paragraph with text gives the height of its last line
+        } else if word_mark && !(list.is_some() && marker.is_none() && level_formats) {
+            // The mark of a paragraph with text gives the height of its last line. A list item
+            // that has no mark of its own in the file, and whose list level formats its label
+            // (the size, the weight, the face or the colour), is left without one: the writer
+            // writes a mark as the paragraph's `loext:marker-style-name`, and LibreOffice then
+            // formats the label by it over the character style of the level, where the file's
+            // paragraph had its paragraph style under the level (the label of the first heading
+            // of 2f890747 went up by 2pt and no longer stood in the line of the text)
             p.mark = Some(Box::new(mark));
         }
         // A tab stop counts from the left indent, which a list may have given (the model counts
@@ -825,10 +832,14 @@ impl Conv {
         if old_mode {
             p.list_gap_pt = lv.props.get("text:min-label-distance").and_then(|v| len_pt(v)).unwrap_or(0.0);
         }
-        if old_mode || !pp.contains_key("fo:margin-left") {
+        // (An indent that the paragraph has only from a style further up, such as the Standard
+        // style the list paragraph style stands on, does not count: checked on 972db91c, where
+        // LibreOffice puts the label at the level's indent and not at the 1.27cm of Standard)
+        let own = |key: &str| pp.contains_key(key) && self.st.says("paragraph", style, "para", key);
+        if old_mode || !own("fo:margin-left") {
             p.left_twips = l;
         }
-        if old_mode || !pp.contains_key("fo:text-indent") {
+        if old_mode || !own("fo:text-indent") {
             p.first_line_twips = f;
         }
         p.ind_itta = true;

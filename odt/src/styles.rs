@@ -202,6 +202,17 @@ impl Styles {
         self.defaults.get(family).is_some_and(has) || self.styles.values().any(|s| s.family == family && has(s))
     }
 
+    /// Whether the style itself, or the named style an automatic style stands on, gives `key` in
+    /// `group` (the parents further up do not count)
+    pub fn says(&self, family: &str, name: &str, group: &str, key: &str) -> bool {
+        let has = |s: &Style| s.groups.get(group).is_some_and(|g| g.contains_key(key));
+        match self.style(family, name) {
+            Some(s) if has(s) => true,
+            Some(s) if s.auto => s.parent.as_deref().and_then(|p| self.style(family, p)).is_some_and(has),
+            _ => false,
+        }
+    }
+
     /// The effective properties of a group of a style
     pub fn props(&self, family: &str, name: &str, group: &str) -> Props {
         let mut out = Props::new();

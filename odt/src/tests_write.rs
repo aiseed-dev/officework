@@ -1166,6 +1166,46 @@ fn the_mark_of_a_paragraph_with_text_goes_through_an_odt() {
 }
 
 #[test]
+fn a_list_item_with_no_mark_whose_level_sets_the_size_keeps_no_mark() {
+    // LibreOffice formats the label by the mark over the character style of the level, where a
+    // paragraph with no mark of its own has its paragraph style under the level. A mark read
+    // from the paragraph style and written back as the marker would put the 9pt of the style
+    // over the 10pt of the level
+    let on = r#"<office:document-settings><office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph" config:type="boolean">true</config:config-item></config:config-item-set></office:settings></office:document-settings>"#;
+    let level = |text: &str| {
+        format!(r#"<text:list-style style:name="N"><text:list-level-style-number text:level="1" style:num-format="1"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" fo:text-indent="-18pt" fo:margin-left="36pt"/></style:list-level-properties>{text}</text:list-level-style-number></text:list-style>"#)
+    };
+    let mark_of = |d: &Document| match &d.blocks[0] {
+        kumihan::Block::Para(p) => p.mark.as_ref().and_then(|m| m.size_pt),
+        _ => None,
+    };
+    let body = r#"<text:list text:style-name="N"><text:list-item><text:p>item</text:p></text:list-item></text:list>"#;
+    let auto = r#"<style:style style:name="T9" style:family="text"><style:text-properties fo:font-size="9pt"/></style:style>"#;
+    let styles = |l: &str| format!(r#"<office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="9pt"/></style:default-style>{}</office:styles>"#, level(l));
+    // The level says a size: no mark. It says none: the mark is kept
+    assert_eq!(mark_of(&from_parts(body, auto, &styles(r#"<style:text-properties fo:font-size="10pt"/>"#), on)), None);
+    assert_eq!(mark_of(&from_parts(body, auto, &styles(""), on)), Some(9.0));
+    // A mark the file gives is kept either way
+    let with = r#"<text:list text:style-name="N"><text:list-item><text:p loext:marker-style-name="T9">item</text:p></text:list-item></text:list>"#;
+    assert_eq!(mark_of(&from_parts(with, auto, &styles(r#"<style:text-properties fo:font-size="10pt"/>"#), on)), Some(9.0));
+}
+
+#[test]
+fn the_indents_of_a_list_level_win_over_the_indent_a_style_has_further_up() {
+    // LibreOffice puts the label at the indent of the level, not at the first line indent that
+    // the list paragraph style gets from Standard (checked on 972db91c). The paragraph's own style
+    // (or the named style under an automatic one) still wins
+    let styles = r#"<office:styles><style:style style:name="Standard" style:family="paragraph"><style:paragraph-properties fo:margin-left="10pt" fo:text-indent="25pt"/></style:style><style:style style:name="Item" style:family="paragraph" style:parent-style-name="Standard"/><style:style style:name="Own" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-left="5pt"/></style:style><text:list-style style:name="N"><text:list-level-style-number text:level="1" style:num-format="1"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" fo:text-indent="-18pt" fo:margin-left="36pt"/></style:list-level-properties></text:list-level-style-number></text:list-style></office:styles>"#;
+    let item = |style: &str| format!(r#"<text:list text:style-name="N"><text:list-item><text:p text:style-name="{style}">item</text:p></text:list-item></text:list>"#);
+    let indents = |style: &str| match &from_parts(&item(style), "", styles, "").blocks[0] {
+        kumihan::Block::Para(p) => (p.left_twips, p.first_line_twips),
+        _ => (0, 0),
+    };
+    assert_eq!(indents("Item"), (720, -360));
+    assert_eq!(indents("Own"), (100, -360));
+}
+
+#[test]
 fn an_empty_heading_of_a_style_of_the_file_is_not_written_under_heading_n() {
     let styles = r#"<style:style style:name="Subtitle" style:family="paragraph"><style:paragraph-properties fo:margin-top="0pt"/></style:style><style:style style:name="Heading_20_1" style:family="paragraph" style:default-outline-level="1"/>"#;
     let body = r#"<text:h text:style-name="Subtitle" text:outline-level="2"/><text:h text:style-name="Heading_20_1" text:outline-level="1"/><text:h text:style-name="Subtitle" text:outline-level="2">text</text:h>"#;
