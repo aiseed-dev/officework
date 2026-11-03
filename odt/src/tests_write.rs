@@ -1032,3 +1032,34 @@ fn a_cell_past_the_last_declared_column_is_not_part_of_the_table() {
     assert_eq!(t.col_mm.len(), 2);
     assert_eq!(t.rows[0].len(), 2);
 }
+
+const FRAME_BODY: &str = r#"<text:p text:style-name="Standard"><draw:frame draw:style-name="fr1" draw:name="F" text:anchor-type="paragraph" svg:x="0cm" svg:y="0cm" svg:width="10cm"><draw:text-box fo:min-height="0cm"><table:table table:name="T"><table:table-column/><table:table-row><table:table-cell office:value-type="string"><text:p>outer cell</text:p><text:p><draw:frame draw:style-name="fr2" draw:name="G" text:anchor-type="paragraph" svg:x="0cm" svg:y="0cm" svg:width="3cm"><draw:text-box fo:min-height="0cm"><text:p>inner box</text:p></draw:text-box></draw:frame></text:p></table:table-cell></table:table-row></table:table></draw:text-box></draw:frame></text:p>"#;
+
+fn frame_doc() -> Document {
+    // The default graphic style gives a stroke and no padding; the frame style `Frame` pads all
+    // four sides at once and the frame's own style takes the padding and the border away
+    let defaults = r##"<style:default-style style:family="graphic"><style:graphic-properties svg:stroke-color="#3465a4" fo:padding-left="0.25cm" fo:padding-top="0.125cm"/></style:default-style><style:style style:name="Frame" style:family="graphic"><style:graphic-properties fo:padding="0.15cm" fo:border="0.06pt solid #000000"/></style:style>"##;
+    let auto = r##"<style:style style:name="fr1" style:family="graphic" style:parent-style-name="Frame"><style:graphic-properties fo:padding="0cm" fo:border="none"/></style:style><style:style style:name="fr2" style:family="graphic" style:parent-style-name="Frame"><style:graphic-properties fo:padding="0.2cm" fo:border="1pt solid #ff0000"/></style:style>"##;
+    from_parts(FRAME_BODY, auto, &format!("<office:styles>{defaults}</office:styles>"), "")
+}
+
+#[test]
+fn a_text_box_that_holds_a_table_with_a_text_box_in_it_is_written_whole() {
+    let (_, bytes) = again(&frame_doc());
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains("outer cell") && c.contains("inner box"), "{c}");
+    assert_eq!(c.matches("<draw:text-box").count(), 2, "{c}");
+}
+
+#[test]
+fn a_frame_keeps_its_own_border_and_padding_not_those_of_the_shapes() {
+    let (_, bytes) = again(&frame_doc());
+    let c = part(&bytes, "content.xml");
+    // The outer frame: no border (the default stroke is for shapes) and no padding, as its style
+    // says over the sides that `Frame` and the defaults give. The inner one: its own border and padding
+    let styles: Vec<&str> = c.split("<style:style ").filter(|s| s.contains(r#"style:family="graphic""#)).collect();
+    let outer = styles.iter().find(|s| s.contains(r#"fo:border="none""#)).expect("a frame with no border");
+    assert!(outer.contains(r#"fo:padding-left="0mm""#), "{outer}");
+    let inner = styles.iter().find(|s| s.contains("#ff0000")).expect("the inner frame's border");
+    assert!(inner.contains(r#"fo:padding-left="2mm""#), "{inner}");
+}

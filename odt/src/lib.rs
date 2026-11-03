@@ -1054,7 +1054,7 @@ impl Conv {
                     look.flip_v = (x2 - x1) * (y2 - y1) < 0.0;
                 }
                 if drawn {
-                    self.look_of(&g, &mut look);
+                    self.look_of(&g, &mut look, false);
                 }
                 let mut text = Vec::new();
                 self.blocks_in_shape(n, &mut text);
@@ -1093,14 +1093,16 @@ impl Conv {
     }
 
     /// The fill, line and insets of a graphic style
-    fn look_of(&self, g: &Props, look: &mut anchor::Look) {
+    fn look_of(&self, g: &Props, look: &mut anchor::Look, frame: bool) {
         let colour = |k: &str| g.get(k).and_then(|v| color_of(v));
         look.fill = match g.get("draw:fill").map(String::as_str) {
             Some("solid") => colour("draw:fill-color"),
             Some("none") => None,
             _ => colour("fo:background-color"),
         };
-        if g.get("draw:stroke").map(String::as_str) != Some("none") {
+        // A text frame draws its border with `fo:border`; `draw:stroke` is the line of a shape. The
+        // default graphic style gives every style a blue solid stroke, which a frame does not draw
+        if !frame && g.get("draw:stroke").map(String::as_str) != Some("none") {
             if let Some(c) = colour("svg:stroke-color") {
                 let w = g.get("svg:stroke-width").and_then(|v| len_pt(v)).unwrap_or(0.75).max(0.25);
                 look.line = Some((c, w));
@@ -1136,7 +1138,7 @@ impl Conv {
             return;
         }
         let mut look = anchor::Look::default();
-        self.look_of(g, &mut look);
+        self.look_of(g, &mut look, true);
         let mut place = place.clone();
         // A box that grows with its text says no height
         if place.h_mm <= 0.0 {

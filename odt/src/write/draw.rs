@@ -220,12 +220,30 @@ impl W<'_> {
     }
 }
 
-/// The text between two markers
+/// The text between two markers. A pair inside the first one (a text box in a cell of the table
+/// that fills a text box) belongs to the first one, so the closing marker is the one that
+/// balances the opening marker
 fn between<'a>(s: &'a str, open: &str, close: &str) -> Option<&'a str> {
     let i = s.find(open)?;
     let from = s[i..].find('>')? + i + 1;
-    let to = s[from..].find(close)? + from;
-    Some(&s[from..to])
+    let mut depth = 1usize;
+    let mut at = from;
+    loop {
+        let next_close = s[at..].find(close)? + at;
+        match s[at..next_close].find(open) {
+            Some(k) => {
+                depth += 1;
+                at = at + k + open.len();
+            }
+            None => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&s[from..next_close]);
+                }
+                at = next_close + close.len();
+            }
+        }
+    }
 }
 
 /// The value of an attribute of the first element of this name
@@ -349,6 +367,12 @@ impl Shape {
             let w = attr_of(seg, "<a:ln", "w").and_then(|v| v.parse::<f32>().ok()).map_or(0.75, |v| v / 12700.0);
             Some((c, w))
         });
+        // The body properties of the shape itself come after its text; the text can hold shapes
+        // with body properties of their own
+        let a = match between(a, "<w:txbxContent>", "</w:txbxContent>") {
+            Some(t) => &a[(t.as_ptr() as usize - a.as_ptr() as usize) + t.len()..],
+            None => a,
+        };
         let ins = |n: &str| attr_of(a, "<wps:bodyPr", n).map_or(0.0, |v| emu_mm(&v));
         Shape {
             prst,

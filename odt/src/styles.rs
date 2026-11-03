@@ -200,6 +200,19 @@ impl Styles {
         let mut out = Props::new();
         for s in self.chain(family, name) {
             let Some(g) = s.groups.get(group) else { continue };
+            // A shorthand (`fo:padding`, `fo:border`) in this style sets all four sides, over the
+            // sides a parent style gave one by one (the default graphic style gives a text frame
+            // `fo:padding-left` and the like, and the frame style's `fo:padding="0cm"` has to win)
+            for short in ["fo:padding", "fo:border"] {
+                if g.contains_key(short) {
+                    for side in ["top", "bottom", "left", "right"] {
+                        let long = format!("{short}-{side}");
+                        if !g.contains_key(&long) {
+                            out.remove(&long);
+                        }
+                    }
+                }
+            }
             for (k, v) in g {
                 let v = if group == "text" && is_size(k) { relative_size(v, out.get(k)) } else { v.clone() };
                 out.insert(k.clone(), v);
