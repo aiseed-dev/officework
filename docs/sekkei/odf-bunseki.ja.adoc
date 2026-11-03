@@ -244,21 +244,23 @@ LibreOffice のソースは、書くべき要素と属性の名前だけを `xml
 * タブの位置は、LibreOffice が `TabsRelativeToIndent`(既定は真)のとき、段落の左のインデントから数えます。インデント 2cm、タブ 5cm の段落で、
   タブの後の字は余白から 7cm の所に出ることを確かめました。モデルは余白から数えます(docx と同じ)。そこで、読み込みは、この設定が真なら
   タブの位置にインデントを足します。書き出しは、`settings.xml` に `TabsRelativeToIndent` を偽で書いて、余白からの位置をそのまま書きます。
-* 用紙は `style:page-layout` と `style:master-page` に書きます。読み込みは、レイアウトの上の余白をヘッダーの位置、本文の始まりをヘッダーの高さと下の空きを足した所と読みます。
-  書き出しはその逆で、`header_mm` を余白に、`top_mm - header_mm` をヘッダーの高さと下の空き(5mm まで)に分けます。
+* 用紙は `style:page-layout` と `style:master-page` に書きます。読み込みは、レイアウトの上の余白をヘッダーの位置、本文の始まりを `fo:min-height`(ヘッダーの高さ)の下と読みます。
+  ヘッダーの下の空き(`fo:margin-bottom`)は、高さの内側にあります。高さに足す物ではありません(2026-11-04 に LibreOffice 25.2.3.2 で、高さ 68.4pt のヘッダーに、空きを 0、14.2pt、65.5pt と変えて確かめました。最初の行は毎回同じ所に出ました)。
+  ヘッダーの字が高さより高いときだけ、ヘッダーは字の高さに空きを足した高さになります。この空きは `PageSetup::header_gap_mm`(フッターは `footer_gap_mm`)に持ち、組版が数えます。
+  `style:dynamic-spacing` が真なら、字が空きの所まで使えるので、空きは 0 です。書き出しは、`header_mm` を余白に、`top_mm - header_mm` を高さに、`header_gap_mm` を空きに書きます。
 * 禁則の表は、LibreOffice の ja_JP の表と違うときだけ、`settings.xml` の `ForbiddenCharacters`(言語 ja、国 JP)に書きます。
 
 === 書くもの(ODF の要素ごと)
 
 * `office:meta`:`meta:generator`、`dc:title`、`dc:subject`、`dc:description`、`meta:keyword`、`meta:initial-creator`、`dc:creator`、`meta:creation-date`、`dc:date`
 * `office:settings`:`TabsRelativeToIndent`、`ForbiddenCharacters`
-* `styles.xml`:`style:default-style`(段落)、名前つきスタイル、`text:notes-configuration`(脚注と文末脚注の番号の形)、`style:page-layout`(用紙・余白・背景色・段組み・縦書き・ヘッダーとフッターの高さ)、`style:master-page`(`style:header`、`style:footer`、`style:header-first`、`style:footer-first`)
+* `styles.xml`:`style:default-style`(段落)、名前つきスタイル、`text:notes-configuration`(脚注と文末脚注の番号の形)、`style:page-layout`(用紙・余白・背景色・段組み・縦書き・ページ番号の書式 `style:num-format`・ヘッダーとフッターの高さと空き)、`style:master-page`(`style:header`、`style:footer`、`style:header-first`、`style:footer-first`)
 * `content.xml` の段落:`text:p`、`text:h`(`text:outline-level`)、`fo:text-align`、`fo:margin-left`、`fo:margin-right`、`fo:text-indent`、`fo:margin-top`、`fo:margin-bottom`、`fo:line-height`、`style:line-height-at-least`、
   `style:line-break`、`style:punctuation-wrap`、`style:text-autospace`(なしのとき)、`fo:word-wrap`、`style:writing-mode`、`fo:break-before`、`fo:keep-with-next`、`fo:keep-together`、`fo:orphans`、`fo:widows`、
   `fo:background-color`、`fo:border-*`、`fo:padding`、`style:tab-stops`(種類と点線)、`style:drop-cap`
 * 文字:`fo:font-size`、`style:font-name`(欧文と東アジア)、`fo:font-weight`、`fo:font-style`、`style:text-underline-style`、`style:text-line-through-style`、`fo:text-transform`、`style:text-position`、`fo:color`、`fo:background-color`、`fo:letter-spacing`、`style:text-scale`
 * 本文の中:`text:span`、`text:a`(`xlink:href`)、`text:s`、`text:tab`、`text:line-break`、`text:page-number`、`text:page-count`、`text:bookmark`、`text:bookmark-start`、`text:bookmark-end`、`text:bookmark-ref`、`text:note`(脚注と文末脚注)、`text:ruby`、`office:annotation`
-* 箇条書きと番号:`text:list`、`text:list-item`、`text:list-header`、`text:list-style`(`text:list-level-style-bullet`、`text:list-level-style-number`。印・書式・前と後の字・表示する段数・インデント・色)、`text:continue-numbering`
+* 箇条書きと番号:`text:list`、`text:list-item`、`text:list-header`、`text:list-style`(`text:list-level-style-bullet`、`text:list-level-style-number`。印・書式・前と後の字・表示する段数・インデント・印の色と大きさと書体と太字・印と字の最小の間隔 `text:min-label-distance`)、`text:continue-numbering`
 * 表:`table:table`、`table:table-column`、`table:table-header-rows`、`table:table-row`、`table:table-cell`(`table:number-columns-spanned`、`table:number-rows-spanned`)、`table:covered-table-cell`、入れ子の表、`style:table-properties`(幅・位置)、`style:table-column-properties`、`style:table-row-properties`(高さ・割らない)、`style:table-cell-properties`(罫線・塗り・縦の揃え・余白)
 * 図:`draw:frame`(`draw:image`、`draw:text-box`)、`draw:custom-shape`(`draw:enhanced-geometry` の `draw:type`)、`draw:line`、`style:graphic-properties`(位置・折り返し・重なり・塗り・線・余白)、`Pictures/`
 * フィールド:`text:date`、`text:time`(`number:date-style`、`number:time-style` の書式を、`DATE \@ "…"`、`TIME \@ "…"` のピクチャーにして持ちます)、`text:text-input`(`FILLIN`)
@@ -319,6 +321,36 @@ LibreOffice の PDF 同士を比べているので、エンジンの組版は関
 LibreOffice の PDF を作る回数が多いと、同じファイルでも結果が変わることが分かりました(190 個目の文書で、日本語の行が 4 字短くなりました)。`tools/odt_write_compare.py` は、10 ファイルずつ LibreOffice に渡します。
 また、書き出した絵の名前を `Pictures/image1.png` から、中身から決めた名前に変えました(LibreOffice の付け方に合わせました)。ページ数が変わる原因ではありませんでした。
 
+=== 二度目の確かめ(2026-11-04)
+
+最初の確かめの後、前のコミットで増えたページと、残っていた原因を調べ直しました。元の odt を LibreOffice で PDF にした物と、読んで書き直した odt を LibreOffice で PDF にした物を比べています。
+`tools/odt_effective.py` で段落ごとの実際の書式を比べ、書き直した odt を手で直して LibreOffice に開かせて、原因を 1 つずつ確かめました。
+
+* `a60c389b`(1 ページが 2 ページ)と `f71d060c`(3 ページが 4 ページ):見出しの名前つきスタイルに `style:list-style-name=""` を書いていませんでした。
+  LibreOffice は、これが無い見出しにアウトラインの番号を付けて、2cm 字下げします。字下げで見出しが折り返し、ページがあふれました。書き出しは、見出し 1 から 9 に `style:list-style-name=""` を書きます。
+* `6418b60a`(20 ページが 26 ページ、今は 23 ページ):原因は 4 つあり、順に直しました。
+** ヘッダーの高さです。元の odt は高さ 68.4pt、下の空き 65.5pt の `style:dynamic-spacing` が真のヘッダーで、書き出しは高さと空きを足して、本文を 60pt ほど低く出していました。
+** `style:contextual-spacing` です。同じスタイルの段落の間は、前の段落の下の空きと次の段落の上の空きを足しません。モデルにはこの設定の読み込みが無く、表紙の 2 段落の間が 6pt 開きました。
+   読み込みは、隣り合う段落が同じ名前つきスタイルで、スタイルが真のとき、間の空きを 0 にします(LibreOffice は段落スタイルの名前で比べます)。
+** 箇条書きの印です。印の書体(Symbol の記号)、太字、色、大きさを書き出しが落としていて、記号が四角で出て、番号が細く出ました。
+** 番号の続きです。`text:continue-numbering` を読んでおらず、目次の番号が I. II. III. でなく I. I. I. になりました。
+   残りの違いは、見出しの番号の字の大きさ(行の高さがずれる)と、箇条書きの印と字の間です。
+* `e22e6b47`(19 ページが 18 ページ):番号の続きは直りました。ページ数は元より 1 つ少ないままです。2 ページ目の本文が、見出しの後で次のページに送られており、原因はまだ分かっていません。
+* `972db91c`(17 ページが 21 ページ):ページ番号の書式(`style:num-format` の `i`、`a`)を読み書きするようにして、ページ数が元と同じ 17 になりました。
+* `be192d22`(90 行が全部ずれる):今は元と同じです。グループ(`draw:g`)の中の図形は、位置の指定を持たず、グループが「どこに固定するか」を持ちます。
+  読み込みが、図形の既定のスタイル(中央・上・周りを回り込む)を使っていたので、グループの指定を図形に引き継ぎます。枠(`draw:frame`)も同じです。
+* `2228e0d1`(2 ページが 4 ページ、今は 2 ページ):同じ原因です。ページ全体の大きさの絵がグループの中にあり、表が次のページに送られていました。
+  もう 1 つは、表の 1 行に、宣言した列より 1 つ多いセルがあることです。LibreOffice はこのセルを出さないので、読み込みも捨てます(4 列目を作ると、ほかの列が細くなりました)。
+  残りは、1 段落目に枠があるとき、表が 6.8pt 低く出ることです(枠を消すと元と同じ高さになります)。原因は分かっていません。
+* `a60c389b` と `b72b748c` のページ全体の長方形:LibreOffice は DrawingML の図形を `draw:type="ooxml-rect"` のように書きます。読み込みが知らない名前なので、塗りと線が落ちていました。`ooxml-` の後の名前が DrawingML の図形の名前なら、その図形として読みます。
+
+この確かめで、元と全部同じ(字も位置も)になった物は、次の 18 個です(from-docx の odt)。
+`a60c389b`、`be192d22`、`c48edb3f`、`c690aa38`、`80a325a1`、`e93a3c0c`、`e45d4108`、`a51be22f`、`a521c539`、`55bfa8c9`、`5543cb47`、`ce343500`、`164be44f`、`1dd4b3a8`、`19515b70`、`1b4c752f`、`16267850`、`daf06f46`。
+以前から同じだった物で、違いが出た物はありません。
+
+残っている物(ページ数が元と違う物)は、`6418b60a`(20 に対して 23)、`e22e6b47`(19 に対して 18)、`b72b748c`(2 に対して 3)、`7e53ee0d`(2 に対して 1。表紙の 4 行が出ません)、`tdf103025`(5 に対して 4)、`5da08db9`(3 に対して 2)です。
+多くは、1〜3pt の縦のずれが、ページの終わりで積もった物です。空の段落の高さ(段落記号の書式)と、見出しの番号の字の大きさが主な原因です。
+
 === 決めたこと
 
 * タブの位置は、余白から数えて持ちます。LibreOffice は `TabsRelativeToIndent` が真のとき(既定)、段落の左のインデントから数えます(インデント 2cm、タブ 5cm で、字が余白から 7cm の所に出ることを確かめました)。
@@ -361,6 +393,19 @@ LibreOffice の PDF を作る回数が多いと、同じファイルでも結果
 * 日付と時刻のフィールドは、`text:fixed` が真なら保存した日付(`locked`)、偽なら開いた時の今日の日付を出します。LibreOffice も、開くときに偽の日付を今日に直します。
   書き出しは、真の日付の `text:date-value` を表示している字から取り戻します(数字の年月日と英語の月名だけ)。取り戻せない書式、四半期・元号・言語で変わる書式は、フィールドにせず字だけを残します。
 * 別の人に削除された挿入は、`text:deletion`、`text:insertion` の順に書きます。逆の順にすると、LibreOffice は削除を読みません。
+* ヘッダーとフッターの下と上の空きは、高さの内側にあります(上の「用紙」の項)。
+* ページ番号の書式は `PageSetup::page_fmt` に持ちます(`style:num-format` の `1`、`i`、`I`、`a`、`A`)。節ごとに持つので、前付けの `ii` と本文の `2` が分かれます。`text:page-number` が持つ `style:num-format` は、まだ読んでいません。
+* 古い方式の箇条書きの印と字の間は、`text:min-label-width`(ぶら下げの幅)と、印の幅に `text:min-label-distance` を足した幅の、大きい方です(LibreOffice の `SwNumberPortion` の動きを、`tdf115079` の PDF で確かめました)。
+  `Paragraph::list_gap_pt` に持ち、組版が使い、書き出しは古い方式の `text:space-before`、`text:min-label-width`、`text:min-label-distance` で書き戻します。印の幅が違うと、字の位置は 1〜2pt ずれます(印の書体の字送りの違いです)。
+  新しい方式(`style:list-level-label-alignment`)は、印がタブの位置より広いとき、LibreOffice は次のタブの位置に進みます。これは組版にまだ入れていません。
+* 印の書体・太字は `Paragraph::list_font`、`list_bold` に持ちます。印の書式は、水準が指す文字スタイル(`text:style-name`)の上に、水準の `style:text-properties` を重ねた物です。
+* docx から作ったモデル(`Document::sect_raw` か `styles` がある物)の `settings.xml` は、LibreOffice が docx を開いて odt に保存したときの互換の設定を書きます。
+  LibreOffice 25.2.3.2(Linux)で Word のひな形 2 つ(`6418b60a`、`4329e40b`)を odt に変換し、印刷・表示・埋め込み・版の番号の項目を除いた 72 項目です(`DOCX_COMPAT`)。
+  2 つで違った `DoNotJustifyLinesWithManualBreak` は、docx 自身の互換の設定(`w:doNotExpandShiftReturn`)に従うので、無い docx の値(偽)を書きます。
+  `sample/` の docx を odt にして比べると、カタログの 188 行のうち、字が元と同じ行が 153 から 157 に増えました。ほかの文書は変わりません。
+* 既定のスタイルの東アジアの字の言語は `Document::lang_asian` に持ち、書き出しはこれを書きます(ファイルが言っていなければ `ja-JP`)。LibreOffice は、この言語で禁則の表を選びます。
+* 同じ名前つきスタイルで続く段落の間の空き(`style:contextual-spacing`)は、読み込みが 0 にしてモデルに持ちます。スタイルの設定そのものは持たないので、間に段落を足すと、空きは足されません。
+* 番号つきの箇条書きで `text:continue-numbering` が真なら、同じスタイルの直前の箇条書きの続きにします(同じ `list_id`)。
 
 === LibreOffice で決まらなかったこと
 
