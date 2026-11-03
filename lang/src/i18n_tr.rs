@@ -2250,4 +2250,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("excel_tables", "Tablolar"),
     ("save_keeps_only_text", "Bu formatta kaydederseniz, metin dışındaki tüm özellikler kaybolacak."),
     ("csv_saved_current_sheet_only", "CSV biçimi birden çok sayfalı dosyayı kaydetmeyi desteklemez, bu yüzden yalnızca geçerli sayfa kaydedildi."),
+    ("scenario_part", "Senaryo"),
 ];

@@ -2250,4 +2250,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("excel_tables", "Tabelas"),
     ("save_keeps_only_text", "Se você salvar neste formato, algumas formatações podem ser perdidas."),
     ("csv_saved_current_sheet_only", "O formato CSV não permite salvar um arquivo com várias folhas, então apenas a folha atual foi salva."),
+    ("scenario_part", "Cenário"),
 ];

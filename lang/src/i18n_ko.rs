@@ -2250,4 +2250,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("excel_tables", "표"),
     ("save_keeps_only_text", "이 형식으로 저장하면 텍스트를 제외한 모든 기능이 손실됩니다."),
     ("csv_saved_current_sheet_only", "CSV 형식은 다중 시트 파일을 저장하지 않으므로 현재 시트만 저장했습니다."),
+    ("scenario_part", "시나리오"),
 ];

@@ -9570,5 +9570,9 @@
   {
     "key": "csv_saved_current_sheet_only",
     "kind": "msg"
+  },
+  {
+    "key": "scenario_part",
+    "kind": "msg"
   }
 ]

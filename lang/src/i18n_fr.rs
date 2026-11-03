@@ -2250,4 +2250,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("excel_tables", "Tableaux"),
     ("save_keeps_only_text", "Si vous enregistrez dans ce format, toutes les fonctions sauf le texte seront perdues."),
     ("csv_saved_current_sheet_only", "Le format CSV ne permet pas d'enregistrer un fichier à plusieurs feuilles : seule la feuille en cours a été enregistrée."),
+    ("scenario_part", "Scénario"),
 ];

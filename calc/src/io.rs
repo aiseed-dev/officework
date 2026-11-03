@@ -1724,7 +1724,7 @@ fn ods_part_name(what: &str) -> String {
         "data_validation" => ui::t!("data_validation"),
         "shape" => ui::t!("shapes_images"),
         "table" => ui::t!("excel_tables"),
-        "scenario" => ui::t!("scenario"),
+        "scenario" => ui::t!("scenario_part"),
         "sheet_protection" => ui::t!("protect_sheet_2"),
         _ => return what.to_string(),
     }

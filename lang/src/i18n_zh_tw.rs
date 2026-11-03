@@ -2250,4 +2250,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("excel_tables", "表格"),
     ("save_keeps_only_text", "如果您以此格式儲存，除了文字外的所有功能都將遺失。"),
     ("csv_saved_current_sheet_only", "CSV格式不支持保存多工作表文件，因此僅保存了當前工作表。"),
+    ("scenario_part", "分析藍本"),
 ];
