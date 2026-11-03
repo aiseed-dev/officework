@@ -1543,6 +1543,31 @@ fn draw_sheet(
         ext_rows = ext_rows.max(shita);
         ext_cols = ext_cols.max(sp.at.col + 1);
     }
+    // **So does a picture, and over the columns it covers** (Excel 16.0.20527,
+    // 2026-11-04): the page of a photo ledger holds a picture 480pt wide from
+    // column A, and Excel prints the columns under it, so that the part in
+    // the column that does not fit the page goes on a page of its own.
+    // Rows are counted as for a shape above
+    for im in grid.images.iter().chain(grid.images_new.iter()) {
+        let mm = 25.4 / 96.0;
+        let shita = im.at.row + ((im.dy_px + im.height_px) * mm / ROW_MM).ceil() as u32 + 1;
+        ext_rows = ext_rows.max(shita);
+        let mut right = (im.dx_px + im.width_px) * mm;
+        let mut c = im.at.col;
+        loop {
+            let w = if grid.col_hidden.contains(&c) {
+                0.0
+            } else {
+                grid.col_haba_mm(c, &setup.col_basis) * setup.col_basis.col_print
+            };
+            right -= w;
+            if right <= 0.01 || c >= 16383 {
+                break;
+            }
+            c += 1;
+        }
+        ext_cols = ext_cols.max(c + 1);
+    }
     // 印刷範囲があればそこだけ(行も列も)。**複数あれば域ごとに刷る**
     let areas: Vec<(u32, u32, u32, u32)> = if setup.areas.is_empty() {
         vec![(0, ext_rows, 0, ext_cols)]
@@ -2383,6 +2408,15 @@ fn draw_sheet(
                     _ if right => x + ma_w - MASU_PAD_MM - migi_haba(g),
                     _ => tx,
                 };
+                // The text of a cell left of this page is drawn here only
+                // when it reaches the page; Excel's page two of the quotation
+                // has the one address that runs over the break, not the short
+                // lines of the cells beside it, which were drawn off the paper
+                // and cut away (2026-11-04)
+                if ghost && gx + w <= ink.clip.map_or(f32::MIN, |c| c[0]) + 0.01 {
+                    ty -= hiraki_of(g);
+                    continue;
+                }
                 // **均等割付は字をセルの幅いっぱいに配ります**(2026-08-31。
                 // Fable の指摘5)。役所の表は「清 酒」「合成清酒」のように
                 // 区分の列を割り付けます。前は左に詰めていました
@@ -2748,19 +2782,29 @@ fn draw_sheet(
         // 通らないと数式も出ません
         let mm = 25.4 / 96.0;
         let n_read_images = grid.images.len();
-        let mut e_kumi: Vec<(usize, i32, &book::SheetImage)> = grid
-            .images
-            .iter()
-            .chain(grid.images_new.iter())
-            .enumerate()
-            .map(|(k, im)| (cell_at(im.at).0, if k < n_read_images { 1 + im.z as i32 } else { z_new }, im))
-            .collect();
-        e_kumi.sort_by_key(|(p, _, _)| *p);
-        for (page, z, im) in e_kumi {
+        // **A picture that runs over a page break is drawn on each page it
+        // reaches, cut to that page's part of the sheet**, as a shape is
+        // (`places`): the box of a picture is the shape's
+        let mut e_kumi: Vec<(usize, i32, &book::SheetImage, f32, f32, Option<[f32; 4]>)> = Vec::new();
+        for (k, im) in grid.images.iter().chain(grid.images_new.iter()).enumerate() {
+            let z = if k < n_read_images { 1 + im.z as i32 } else { z_new };
+            let boxed = book::SheetShape {
+                at: im.at,
+                dx_px: im.dx_px,
+                dy_px: im.dy_px,
+                width_px: im.width_px,
+                height_px: im.height_px,
+                ..Default::default()
+            };
+            for (page, x, y_top, clip) in places(&boxed) {
+                e_kumi.push((page, z, im, x, y_top, clip));
+            }
+        }
+        e_kumi.sort_by_key(|(p, ..)| *p);
+        for (page, z, im, x, y_top, clip) in e_kumi {
             if page >= board.leaves.len() {
                 continue;
             }
-            let (_, x, y_top) = cell_at(im.at);
             let (w, h) = (im.width_px * mm * scale, im.height_px * mm * scale);
             // 紙面は上端の y。PDF は左下からなので、高さのぶん下げます
             board.ink(page).leaf.images.push(pdfw::Image {
@@ -2770,7 +2814,7 @@ fn draw_sheet(
                 h_mm: h,
                 data: std::sync::Arc::new(im.data.clone()),
                 z,
-                clip: None,
+                clip,
                 turn: Default::default(),
             });
         }
@@ -4370,6 +4414,28 @@ mod zukei_tests {
         assert!((start - (ml - colw + MASU_PAD_MM)).abs() < 0.1, "the rest starts at {start}");
         let [x, _, w, _] = b[0].clip.expect("the rest is not cut");
         assert!((x - ml).abs() < 0.1 && (w - 2.0 * colw).abs() < 0.1, "the rest shows in {x}..{}", x + w);
+    }
+
+    /// A cell left of a page's first column draws on that page only if its
+    /// text reaches the page. A short text beside a long one that runs over
+    /// the break was drawn too, off the paper (2026-11-04, Excel 16.0.20527:
+    /// the quotation's page two has the one address that runs over, and our
+    /// PDF had every text of column E)
+    #[test]
+    fn a_short_text_before_the_break_is_not_drawn_on_the_next_page() {
+        let mut g = Grid::default();
+        g.set(book::Pos::new(0, 1), book::Cell::input("短い"));
+        g.set(book::Pos::new(1, 1), book::Cell::input("請求書請求書請求書請求書請求書請求書請求書請求書"));
+        g.set(book::Pos::new(0, 4), book::Cell::input("右"));
+        g.set(book::Pos::new(1, 4), book::Cell::input("右"));
+        g.col_breaks.push(2);
+        let basis = book::ColBasis::default();
+        let setup = PrintSetup { date1904: false, col_basis: basis, ..Default::default() };
+        let leaves = sheet_leaves(&g, Paper::default(), &setup).expect("not laid out");
+        assert_eq!(leaves.len(), 2);
+        let on_two = |t: &str| leaves[1].pieces.iter().any(|p| p.text.contains(t));
+        assert!(!on_two("短"), "the short text is on the second page");
+        assert!(on_two("請"), "the long text does not run on to the second page");
     }
 
     /// A merge over a column break shows its text and fill on both pages,
