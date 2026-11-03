@@ -1,0 +1,518 @@
+//! A text document of the model written as an odt (ODF 1.3).
+//!
+//! The reader (`crate::read`) works the styles of an odt out and leaves the
+//! result on every paragraph and run, so the model holds no styles of an odt.
+//! This writer does the opposite: what a paragraph or a run says is written as
+//! an *automatic style* (`office:automatic-styles`), one style for each
+//! distinct set of properties. The named styles of `styles.xml` are a small
+//! fixed set (Standard, Heading 1 to 9, Title and so on) with no properties of
+//! their own, so that the document looks the same in LibreOffice as it does
+//! here. The page, its header and footer are written the way LibreOffice
+//! writes them (`style:page-layout` and `style:master-page`), and the lists
+//! of characters that may not begin or end a line go to `settings.xml`.
+//!
+//! What the model holds and ODF cannot say is not written; the writer returns
+//! it in [`WriteReport`], so that the app can tell the user (the same road as
+//! what the reader could not read).
+//!
+//! The XML follows what LibreOffice's `xmloff` writes (`XMLTextParagraphExport`,
+//! `XMLTextStyleContext`, `XMLPageExport`); only the names and the order of
+//! attributes are copied, not the code.
+
+mod block;
+mod changes;
+mod draw;
+mod page;
+mod text;
+
+use std::collections::{BTreeSet, HashMap};
+use std::fmt::Write as _;
+use std::io::{Seek, Write};
+use std::sync::Arc;
+
+use kumihan::{Document, Footnote};
+
+/// What was left out when a document was written
+#[derive(Debug, Default, Clone)]
+pub struct WriteReport {
+    /// One line for each kind of thing that the model holds and the odt does
+    /// not get (in the words of the notes the readers give: `…(odt に書けない。保存で失われる)`)
+    pub notes: Vec<String>,
+}
+
+/// The namespaces of the three XML parts
+pub(crate) const NS: &str = concat!(
+    r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" "#,
+    r#"xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" "#,
+    r#"xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" "#,
+    r#"xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" "#,
+    r#"xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" "#,
+    r#"xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" "#,
+    r#"xmlns:xlink="http://www.w3.org/1999/xlink" "#,
+    r#"xmlns:dc="http://purl.org/dc/elements/1.1/" "#,
+    r#"xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" "#,
+    r#"xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0" "#,
+    r#"xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" "#,
+    r#"xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0" "#,
+    r#"xmlns:dr3d="urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0" "#,
+    r#"xmlns:math="http://www.w3.org/1998/Math/MathML" "#,
+    r#"xmlns:form="urn:oasis:names:tc:opendocument:xmlns:form:1.0" "#,
+    r#"xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0" "#,
+    r#"xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" "#,
+    r#"xmlns:ooo="http://openoffice.org/2004/office" "#,
+    r#"xmlns:ooow="http://openoffice.org/2004/writer" "#,
+    r#"xmlns:oooc="http://openoffice.org/2004/calc" "#,
+    r#"xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" "#,
+    r#"xmlns:xhtml="http://www.w3.org/1999/xhtml" "#,
+    r#"office:version="1.3""#
+);
+
+/// The automatic styles of one XML part, each once
+#[derive(Default)]
+pub(crate) struct AutoStyles {
+    xml: Vec<String>,
+    names: HashMap<String, String>,
+}
+
+/// The state while a document is written
+pub(crate) struct W<'a> {
+    pub doc: &'a Document,
+    /// Automatic styles of `content.xml` and of `styles.xml` (a header or a
+    /// footer is written in `styles.xml`)
+    content: AutoStyles,
+    styles: AutoStyles,
+    /// Whether the styles go to `styles.xml` now
+    pub in_styles: bool,
+    /// The faces used, for `office:font-face-decls`
+    pub fonts: BTreeSet<String>,
+    /// Counters of the names of automatic styles, by prefix
+    counters: HashMap<String, u32>,
+    /// The list styles by the key of the list
+    pub lists: block::Lists,
+    /// The pictures: path in the package, the data, the media type
+    pub pictures: Vec<(String, Arc<Vec<u8>>, &'static str)>,
+    pub notes: Vec<String>,
+    pub tables: u32,
+    /// Footnotes and endnotes counted in the order of the text
+    pub note_count: [usize; 2],
+    pub tracked: changes::Tracked,
+    pub next_frame: u32,
+}
+
+impl<'a> W<'a> {
+    fn new(doc: &'a Document) -> W<'a> {
+        W {
+            doc,
+            content: AutoStyles::default(),
+            styles: AutoStyles::default(),
+            in_styles: false,
+            fonts: BTreeSet::new(),
+            counters: HashMap::new(),
+            lists: block::Lists::default(),
+            pictures: Vec::new(),
+            notes: Vec::new(),
+            tables: 0,
+            note_count: [0, 0],
+            tracked: changes::Tracked::default(),
+            next_frame: 0,
+        }
+    }
+
+    /// Say that something of the model is not written (once)
+    pub fn note(&mut self, what: &str) {
+        if !self.notes.iter().any(|n| n == what) {
+            self.notes.push(what.to_string());
+        }
+    }
+
+    /// The next name `prefix` + number
+    pub fn fresh(&mut self, prefix: &str) -> String {
+        let n = self.counters.entry(prefix.to_string()).or_insert(0);
+        *n += 1;
+        format!("{prefix}{n}")
+    }
+
+    /// An automatic style, made once for each distinct content. `attrs` are
+    /// the attributes after the name and the family; `inner` is what is in it
+    pub fn auto_style(&mut self, family: &str, prefix: &str, parent: Option<&str>, attrs: &str, inner: &str) -> String {
+        let key = format!("{family}|{}|{attrs}|{inner}", parent.unwrap_or(""));
+        let known = if self.in_styles { self.styles.names.get(&key) } else { self.content.names.get(&key) };
+        if let Some(n) = known {
+            return n.clone();
+        }
+        let name = self.fresh(prefix);
+        let mut x = format!(r#"<style:style style:name="{name}" style:family="{family}""#);
+        if let Some(p) = parent {
+            let _ = write!(x, r#" style:parent-style-name="{}""#, esc(p));
+        }
+        x.push_str(attrs);
+        if inner.is_empty() {
+            x.push_str("/>");
+        } else {
+            let _ = write!(x, ">{inner}</style:style>");
+        }
+        let t = if self.in_styles { &mut self.styles } else { &mut self.content };
+        t.xml.push(x);
+        t.names.insert(key, name.clone());
+        name
+    }
+
+    /// Put a piece of XML in the automatic styles that is not a `style:style`
+    /// (a list style, a page layout)
+    pub fn raw_auto(&mut self, key: String, name_prefix: &str, make: impl FnOnce(&str) -> String) -> String {
+        let known = if self.in_styles { self.styles.names.get(&key) } else { self.content.names.get(&key) };
+        if let Some(n) = known {
+            return n.clone();
+        }
+        let name = self.fresh(name_prefix);
+        let x = make(&name);
+        let t = if self.in_styles { &mut self.styles } else { &mut self.content };
+        t.xml.push(x);
+        t.names.insert(key, name.clone());
+        name
+    }
+
+    pub(crate) fn styles_push(&mut self, x: String) {
+        self.styles.xml.push(x);
+    }
+
+    pub(crate) fn content_push(&mut self, x: String) {
+        self.content.xml.push(x);
+    }
+
+    /// Say what the model holds and the odt does not get
+    pub(crate) fn unwritten_notes(&mut self) {
+        let doc = self.doc;
+        if !doc.shapes.is_empty() || !doc.ink.is_empty() {
+            self.note("ページに貼り付く図形・手描きの線(odt に書けない。保存で失われる)");
+        }
+        if doc.watermark.is_some() {
+            self.note("透かし(odt に書いていない。保存で失われる)");
+        }
+        if !doc.sect_hf.is_empty() {
+            self.note("節ごとのヘッダー・フッター(odt に書いていない。保存で失われる)");
+        }
+        let mut sect = false;
+        for b in &doc.blocks {
+            if let kumihan::Block::Para(p) = b {
+                sect |= p.sect.is_some();
+            }
+        }
+        if sect {
+            self.note("途中の節の用紙の設定(odt に書いていない。保存で失われる)");
+        }
+    }
+
+    /// Register a face and give back its name for `style:font-name`
+    pub fn font(&mut self, name: &str) -> String {
+        self.fonts.insert(name.to_string());
+        name.to_string()
+    }
+
+    fn font_decls(&self) -> String {
+        let mut s = String::from("<office:font-face-decls>");
+        for f in &self.fonts {
+            let fam = if f.chars().any(|c| !c.is_ascii_alphanumeric() && c != '-') { format!("'{f}'") } else { f.clone() };
+            let _ = write!(s, r#"<style:font-face style:name="{}" svg:font-family="{}"/>"#, esc(f), esc(&fam));
+        }
+        s.push_str("</office:font-face-decls>");
+        s
+    }
+
+    /// The note with this id, in the order of the document
+    pub fn footnote(&self, id: &str, endnote: bool) -> Option<&'a Footnote> {
+        self.doc.footnotes.iter().find(|f| f.id == id && f.endnote == endnote)
+    }
+}
+
+/// Write an odt
+pub fn write<D: Write + Seek>(doc: &Document, dst: D) -> Result<WriteReport, String> {
+    let mut w = W::new(doc);
+    // Order matters for the names only: the body first, then the page (it
+    // writes the header and footer, which go to styles.xml)
+    let body = w.body();
+    let masters = w.page_styles();
+    w.finish_lists();
+    w.unwritten_notes();
+    let content = w.content_xml(&body);
+    let styles = w.styles_xml(&masters);
+    let meta = meta_xml(doc);
+    let settings = settings_xml(doc);
+
+    let mut z = zip::ZipWriter::new(dst);
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let packed = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let mut put = |name: &str, opts, data: &[u8]| -> Result<(), String> {
+        z.start_file(name, opts).map_err(|e| e.to_string())?;
+        z.write_all(data).map_err(|e| e.to_string())
+    };
+    // The mimetype comes first and unpacked (ODF 1.3 part 2, 3.3)
+    put("mimetype", stored, b"application/vnd.oasis.opendocument.text")?;
+    put("content.xml", packed, content.as_bytes())?;
+    put("styles.xml", packed, styles.as_bytes())?;
+    put("meta.xml", packed, meta.as_bytes())?;
+    put("settings.xml", packed, settings.as_bytes())?;
+    for (path, data, _) in &w.pictures {
+        put(path, stored, data)?;
+    }
+    let mut m = String::from(concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+        r#"<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3">"#,
+        r#"<manifest:file-entry manifest:full-path="/" manifest:version="1.3" manifest:media-type="application/vnd.oasis.opendocument.text"/>"#,
+        r#"<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>"#,
+        r#"<manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/>"#,
+        r#"<manifest:file-entry manifest:full-path="meta.xml" manifest:media-type="text/xml"/>"#,
+        r#"<manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/>"#,
+    ));
+    for (path, _, mime) in &w.pictures {
+        let _ = write!(m, r#"<manifest:file-entry manifest:full-path="{path}" manifest:media-type="{mime}"/>"#);
+    }
+    m.push_str("</manifest:manifest>");
+    put("META-INF/manifest.xml", packed, m.as_bytes())?;
+    z.finish().map_err(|e| e.to_string())?;
+    Ok(WriteReport { notes: w.notes })
+}
+
+/// Write an odt into memory
+pub fn write_bytes(doc: &Document) -> Result<(Vec<u8>, WriteReport), String> {
+    let mut buf = std::io::Cursor::new(Vec::new());
+    let rep = write(doc, &mut buf)?;
+    Ok((buf.into_inner(), rep))
+}
+
+impl W<'_> {
+    fn content_xml(&mut self, body: &str) -> String {
+        let mut s = format!(r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content {NS}>"#);
+        s.push_str(&self.font_decls());
+        s.push_str("<office:automatic-styles>");
+        for x in &self.content.xml {
+            s.push_str(x);
+        }
+        s.push_str("</office:automatic-styles><office:body><office:text>");
+        s.push_str(body);
+        s.push_str("</office:text></office:body></office:document-content>");
+        s
+    }
+
+    fn styles_xml(&mut self, masters: &str) -> String {
+        let doc = self.doc;
+        let mut s = format!(r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles {NS}>"#);
+        s.push_str(&self.font_decls());
+        s.push_str("<office:styles>");
+        s.push_str(&self.default_style());
+        s.push_str(&named_styles());
+        s.push_str(&notes_configuration(doc));
+        s.push_str("</office:styles><office:automatic-styles>");
+        for x in &self.styles.xml {
+            s.push_str(x);
+        }
+        s.push_str("</office:automatic-styles><office:master-styles>");
+        s.push_str(masters);
+        s.push_str("</office:master-styles></office:document-styles>");
+        s
+    }
+
+    /// The default paragraph style: the face, the size and the language of
+    /// the document (and what the document says for all its paragraphs)
+    fn default_style(&mut self) -> String {
+        let doc = self.doc;
+        let mut t = String::new();
+        if let Some(sz) = doc.size_pt {
+            let _ = write!(t, r#" fo:font-size="{}""#, pt(sz));
+            let _ = write!(t, r#" style:font-size-asian="{}""#, pt(sz));
+        }
+        if let Some(f) = &doc.font_latin {
+            let f = self.font(f);
+            let _ = write!(t, r#" style:font-name="{}""#, esc(&f));
+        }
+        // (A document with no East Asian face of its own has the Western one
+        // in `font`: it is not written as an East Asian face)
+        if let Some(f) = doc.font.as_ref().filter(|_| doc.font != doc.font_latin || doc.font_latin.is_none()).filter(|f| !f.is_empty()) {
+            let f = self.font(f);
+            let _ = write!(t, r#" style:font-name-asian="{}""#, esc(&f));
+        }
+        if let Some(c) = &doc.color {
+            let _ = write!(t, r##" fo:color="#{c}""##);
+        }
+        // The text is Japanese for the line breaking rules of LibreOffice,
+        // which look at the language of the East Asian text (the lists of
+        // characters in settings.xml are those of ja-JP)
+        t.push_str(r#" fo:language="en" fo:country="US" style:language-asian="ja" style:country-asian="JP""#);
+        let mut p = String::new();
+        if let Some(a) = doc.align {
+            let _ = write!(p, r#" fo:text-align="{}""#, text_align(a));
+        }
+        if let Some(v) = doc.space_after_pt {
+            let _ = write!(p, r#" fo:margin-bottom="{}""#, pt(v));
+        }
+        if let Some(l) = doc.line_spacing {
+            if (l - 1.0).abs() > 0.001 {
+                let _ = write!(p, r#" fo:line-height="{}%""#, trim(l * 100.0, 1));
+            }
+        }
+        format!(
+            r#"<style:default-style style:family="paragraph"><style:paragraph-properties{p}/><style:text-properties{t}/></style:default-style>"#
+        )
+    }
+}
+
+/// The named styles. They carry a name and a place in the outline only: what
+/// a paragraph looks like is on the paragraph
+fn named_styles() -> String {
+    let mut s = String::new();
+    s.push_str(r#"<style:style style:name="Standard" style:family="paragraph" style:class="text"/>"#);
+    s.push_str(r#"<style:style style:name="Heading" style:family="paragraph" style:parent-style-name="Standard" style:next-style-name="Standard" style:class="text"/>"#);
+    for n in 1..=9 {
+        let _ = write!(
+            s,
+            r#"<style:style style:name="Heading_20_{n}" style:display-name="Heading {n}" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Standard" style:default-outline-level="{n}" style:class="text"/>"#
+        );
+    }
+    s.push_str(r#"<style:style style:name="Title" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Standard" style:class="chapter"/>"#);
+    s.push_str(r#"<style:style style:name="Quotations" style:family="paragraph" style:parent-style-name="Standard" style:class="html"/>"#);
+    for n in 1..=3 {
+        let _ = write!(
+            s,
+            r#"<style:style style:name="Contents_20_{n}" style:display-name="Contents {n}" style:family="paragraph" style:parent-style-name="Standard" style:class="index"/>"#
+        );
+    }
+    s.push_str(r#"<style:style style:name="Illustration_20_Index_20_1" style:display-name="Illustration Index 1" style:family="paragraph" style:parent-style-name="Standard" style:class="index"/>"#);
+    s.push_str(r#"<style:style style:name="Header" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>"#);
+    s.push_str(r#"<style:style style:name="Footer" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>"#);
+    s.push_str(r#"<style:style style:name="Footnote" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>"#);
+    s.push_str(r#"<style:style style:name="Endnote" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>"#);
+    s.push_str(r#"<style:style style:name="Graphics" style:family="graphic"><style:graphic-properties text:anchor-type="paragraph" svg:x="0mm" svg:y="0mm" style:wrap="dynamic" style:number-wrap="none" style:vertical-pos="top" style:vertical-rel="paragraph" style:horizontal-pos="center" style:horizontal-rel="paragraph"/></style:style>"#);
+    s.push_str(r#"<style:style style:name="Footnote_20_Symbol" style:display-name="Footnote Symbol" style:family="text"/>"#);
+    s.push_str(r#"<style:style style:name="Footnote_20_anchor" style:display-name="Footnote anchor" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style>"#);
+    s.push_str(r#"<style:style style:name="Endnote_20_Symbol" style:display-name="Endnote Symbol" style:family="text"/>"#);
+    s.push_str(r#"<style:style style:name="Endnote_20_anchor" style:display-name="Endnote anchor" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style>"#);
+    s
+}
+
+fn note_format(f: kumihan::NoteNumFmt) -> &'static str {
+    match f {
+        kumihan::NoteNumFmt::Decimal => "1",
+        kumihan::NoteNumFmt::LowerRoman => "i",
+        kumihan::NoteNumFmt::UpperRoman => "I",
+        kumihan::NoteNumFmt::LowerLetter => "a",
+        kumihan::NoteNumFmt::UpperLetter => "A",
+    }
+}
+
+fn notes_configuration(doc: &Document) -> String {
+    format!(
+        concat!(
+            r#"<text:notes-configuration text:note-class="footnote" style:num-format="{f}" text:start-value="0" "#,
+            r#"text:footnotes-position="page" text:start-numbering-at="document" "#,
+            r#"text:citation-style-name="Footnote_20_Symbol" text:citation-body-style-name="Footnote_20_anchor"/>"#,
+            r#"<text:notes-configuration text:note-class="endnote" style:num-format="{e}" text:start-value="0" "#,
+            r#"text:citation-style-name="Endnote_20_Symbol" text:citation-body-style-name="Endnote_20_anchor"/>"#
+        ),
+        f = note_format(doc.footnote_fmt),
+        e = note_format(doc.endnote_fmt),
+    )
+}
+
+fn meta_xml(doc: &Document) -> String {
+    let p = &doc.props;
+    let now = ooxml::iso_now();
+    let mut s = format!(r#"<?xml version="1.0" encoding="UTF-8"?><office:document-meta {NS}><office:meta>"#);
+    s.push_str("<meta:generator>aiseed office</meta:generator>");
+    if !p.title.is_empty() {
+        let _ = write!(s, "<dc:title>{}</dc:title>", esc(&p.title));
+    }
+    if !p.description.is_empty() {
+        let _ = write!(s, "<dc:description>{}</dc:description>", esc(&p.description));
+    }
+    if !p.subject.is_empty() {
+        let _ = write!(s, "<dc:subject>{}</dc:subject>", esc(&p.subject));
+    }
+    for k in p.keywords.split([',', ';']).map(str::trim).filter(|k| !k.is_empty()) {
+        let _ = write!(s, "<meta:keyword>{}</meta:keyword>", esc(k));
+    }
+    if !p.creator.is_empty() {
+        let _ = write!(s, "<meta:initial-creator>{c}</meta:initial-creator><dc:creator>{c}</dc:creator>", c = esc(&p.creator));
+    }
+    let _ = write!(s, "<meta:creation-date>{now}</meta:creation-date><dc:date>{now}</dc:date>");
+    s.push_str("</office:meta></office:document-meta>");
+    s
+}
+
+/// `settings.xml`: the lists of characters that may not begin or end a line,
+/// when they are not the lists of LibreOffice for Japanese
+fn settings_xml(doc: &Document) -> String {
+    let mut s = format!(r#"<?xml version="1.0" encoding="UTF-8"?><office:document-settings {NS}><office:settings>"#);
+    let odf = kumihan::KinsokuRules::odf();
+    let r = &doc.kinsoku_rules;
+    if (r.no_start.is_some() || r.no_end.is_some()) && (r.no_start != odf.no_start || r.no_end != odf.no_end) {
+        let begin = r.no_start.clone().or(odf.no_start.clone()).unwrap_or_default();
+        let end = r.no_end.clone().or(odf.no_end.clone()).unwrap_or_default();
+        let item = |name: &str, v: &str| format!(r#"<config:config-item config:name="{name}" config:type="string">{}</config:config-item>"#, esc(v));
+        let _ = write!(
+            s,
+            r#"<config:config-item-set config:name="ooo:configuration-settings"><config:config-item-map-indexed config:name="ForbiddenCharacters"><config:config-item-map-entry>{}{}{}{}{}</config:config-item-map-entry></config:config-item-map-indexed></config:config-item-set>"#,
+            item("Language", "ja"),
+            item("Country", "JP"),
+            item("Variant", ""),
+            item("BeginLine", &begin),
+            item("EndLine", &end),
+        );
+    }
+    s.push_str("</office:settings></office:document-settings>");
+    s
+}
+
+// ---- small helpers shared by the parts -----------------------------------------
+
+/// Escape text and attribute values
+pub(crate) fn esc(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => o.push_str("&amp;"),
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
+            '"' => o.push_str("&quot;"),
+            '\t' | '\n' | '\r' => {
+                let _ = write!(o, "&#{};", c as u32);
+            }
+            c if (c as u32) < 0x20 || matches!(c as u32, 0xFFFE | 0xFFFF) => {}
+            c => o.push(c),
+        }
+    }
+    o
+}
+
+/// `v` with at most `digits` decimals and no trailing zeros
+pub(crate) fn trim(v: f32, digits: usize) -> String {
+    let s = format!("{v:.digits$}");
+    let s = if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s };
+    if s == "-0" { "0".into() } else { s }
+}
+
+pub(crate) fn pt(v: f32) -> String {
+    format!("{}pt", trim(v, 3))
+}
+
+pub(crate) fn mm(v: f32) -> String {
+    format!("{}mm", trim(v, 3))
+}
+
+pub(crate) fn twips(t: i32) -> String {
+    pt(t as f32 / 20.0)
+}
+
+/// `RRGGBB` as `#rrggbb`
+pub(crate) fn hex(c: &str) -> String {
+    format!("#{}", c.trim_start_matches('#').to_ascii_lowercase())
+}
+
+pub(crate) fn text_align(a: kumihan::Align) -> &'static str {
+    match a {
+        kumihan::Align::Left => "start",
+        kumihan::Align::Center => "center",
+        kumihan::Align::Right => "end",
+        kumihan::Align::Justify | kumihan::Align::Distribute => "justify",
+    }
+}
+

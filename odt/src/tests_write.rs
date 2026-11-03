@@ -1,0 +1,386 @@
+//! The writer: what is written is read back as the same model.
+
+use kumihan::Document;
+
+/// What the reader makes of the same text may be cut into runs in another
+/// way: runs of one format are one run, a paragraph with one empty run has none,
+/// and a table that states no width has the width of its columns
+fn norm_para(p: &mut kumihan::Paragraph) {
+    let mut out: Vec<kumihan::Run> = Vec::new();
+    for r in std::mem::take(&mut p.runs) {
+        match out.last_mut() {
+            Some(l) if l.size_pt == r.size_pt && l.font == r.font && l.fmt == r.fmt && l.fmt.footnote.is_none() => l.text.push_str(&r.text),
+            _ => out.push(r),
+        }
+    }
+    if out.len() == 1 && out[0].text.is_empty() && out[0].fmt.footnote.is_none() {
+        out.clear();
+    }
+    p.runs = out;
+    if let Some(t) = p.nested.as_mut() {
+        norm_table(t);
+    }
+}
+
+fn norm_table(t: &mut kumihan::Table) {
+    let sum: f32 = t.col_mm.iter().sum();
+    if t.width_mm.is_some_and(|w| (w - sum).abs() < 0.2) {
+        t.width_mm = None;
+    }
+    for c in t.rows.iter_mut().flatten() {
+        c.paragraphs.iter_mut().for_each(norm_para);
+    }
+}
+
+fn norm(d: &Document) -> Document {
+    let mut d = d.clone();
+    for b in d.blocks.iter_mut() {
+        match b {
+            kumihan::Block::Para(p) => norm_para(p),
+            kumihan::Block::Table(t) => norm_table(t),
+        }
+    }
+    for h in [&mut d.header, &mut d.footer] {
+        h.paragraphs.iter_mut().for_each(norm_para);
+        for b in h.blocks.iter_mut() {
+            match b {
+                kumihan::Block::Para(p) => norm_para(p),
+                kumihan::Block::Table(t) => norm_table(t),
+            }
+        }
+    }
+    for f in d.footnotes.iter_mut() {
+        f.paragraphs.iter_mut().for_each(norm_para);
+    }
+    // A page with no header has no place for it, and a first page that is said
+    // to differ has an empty header when none is given
+    let (no_h, no_f) = (d.header.paragraphs.is_empty() && d.header.blocks.is_empty(), d.footer.paragraphs.is_empty() && d.footer.blocks.is_empty());
+    let mut pg = d.page.clone().unwrap_or_default();
+    if no_h {
+        pg.header_mm = pg.top_mm;
+    }
+    if no_f {
+        pg.footer_mm = pg.bottom_mm;
+    }
+    d.page = Some(pg);
+    if d.title_pg {
+        d.first_header.get_or_insert_with(Default::default);
+        d.first_footer.get_or_insert_with(Default::default);
+    }
+    d
+}
+
+/// The model as text, with the numbers rounded: a length goes through points,
+/// millimetres and twips and may come back a hair different
+fn shown(d: &Document) -> String {
+    let d = &norm(d);
+    let s = format!(
+        "{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}",
+        d.blocks, d.header, d.footer, d.first_header, d.first_footer, d.page, d.footnotes, (&d.font, &d.font_latin, d.size_pt, &d.props.title, &d.kinsoku_rules, d.title_pg, &d.page_color)
+    );
+    s
+}
+
+/// Whether two lines are the same but for numbers that differ by a hair
+fn line_equal(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let split = |s: &str| -> (String, Vec<f64>) {
+        let mut skel = String::new();
+        let mut nums = Vec::new();
+        let c: Vec<char> = s.chars().collect();
+        let mut i = 0;
+        while i < c.len() {
+            if (c[i].is_ascii_digit() || (c[i] == '-' && i + 1 < c.len() && c[i + 1].is_ascii_digit())) && !(i > 0 && (c[i - 1].is_alphanumeric() || c[i - 1] == '_')) {
+                let mut j = i + 1;
+                while j < c.len() && (c[j].is_ascii_digit() || c[j] == '.') {
+                    j += 1;
+                }
+                nums.push(c[i..j].iter().collect::<String>().parse().unwrap_or(0.0));
+                skel.push('#');
+                i = j;
+            } else {
+                skel.push(c[i]);
+                i += 1;
+            }
+        }
+        (skel, nums)
+    };
+    let (sa, na) = split(a);
+    let (sb, nb) = split(b);
+    sa == sb && na.iter().zip(&nb).all(|(x, y)| (x - y).abs() < 0.2)
+}
+
+/// The first line where two texts differ
+fn first_diff(x: &str, y: &str) -> Option<usize> {
+    x.lines().zip(y.lines()).position(|(p, q)| !line_equal(p, q)).or_else(|| (x.lines().count() != y.lines().count()).then(|| x.lines().count().min(y.lines().count())))
+}
+
+/// Every number with a fraction rounded to one decimal
+#[allow(dead_code)]
+fn round_numbers(s: &str) -> String {
+    let b: Vec<char> = s.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i].is_ascii_digit() && !(i > 0 && (b[i - 1].is_alphanumeric() || b[i - 1] == '_')) {
+            let mut j = i;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j + 1 < b.len() && b[j] == '.' && b[j + 1].is_ascii_digit() {
+                let mut k = j + 1;
+                while k < b.len() && b[k].is_ascii_digit() {
+                    k += 1;
+                }
+                let t: String = b[i..k].iter().collect();
+                let v: f64 = t.parse().unwrap_or(0.0);
+                let r = format!("{v:.1}");
+                out.push_str(if r == "-0.0" { "0.0" } else { &r });
+                i = k;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    out
+}
+
+/// Read a file, write it, read the result
+pub(crate) fn round(src: &[u8]) -> (Document, Document, Vec<String>) {
+    let (a, _) = super::read(std::io::Cursor::new(src)).expect("read");
+    let (bytes, rep) = super::write_bytes(&a).expect("write");
+    let (b, _) = super::read(std::io::Cursor::new(&bytes)).expect("read again");
+    (a, b, rep.notes)
+}
+
+fn same(name: &str) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata").join(name);
+    let src = std::fs::read(&path).expect("test file");
+    let (a, b, _) = round(&src);
+    let (x, y) = (shown(&a), shown(&b));
+    if let Some(i) = first_diff(&x, &y) {
+        panic!("{name} differs at line {i}: {:?} | {:?}", x.lines().nth(i), y.lines().nth(i));
+    }
+}
+
+/// Exploration: `ODT_RT_DIR=~/odt-corpus/lo cargo test -p odt --lib explore -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn explore() {
+    let Ok(dir) = std::env::var("ODT_RT_DIR") else { return };
+    let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "odt")).collect();
+    files.sort();
+    for f in files {
+        let src = std::fs::read(&f).unwrap();
+        let r = std::panic::catch_unwind(|| round(&src));
+        match r {
+            Ok((a, b, _)) => {
+                let (x, y) = (shown(&a), shown(&b));
+                let d = first_diff(&x, &y);
+                if d.is_none() {
+                    println!("{}: same", f.file_name().unwrap().to_string_lossy());
+                } else {
+                    let l = d.map(|i| format!("line {i}: {} | {}", x.lines().nth(i).unwrap_or("").trim(), y.lines().nth(i).unwrap_or("").trim()));
+                    println!("{}: DIFF {:?}", f.file_name().unwrap().to_string_lossy(), l);
+                    if std::env::var("ODT_RT_V").is_ok() {
+                        if let Some(i) = d {
+                            let (xs, ys): (Vec<_>, Vec<_>) = (x.lines().collect(), y.lines().collect());
+                            for k in i.saturating_sub(12)..(i + 6).min(xs.len()).min(ys.len()) {
+                                println!("   {k:5} {:<60} | {}", xs[k], ys[k]);
+                            }
+                        }
+                    }
+                }
+            }
+            Err(_) => println!("{}: PANIC", f.file_name().unwrap().to_string_lossy()),
+        }
+    }
+}
+
+#[test]
+fn the_revision_samples_without_changes_come_back_the_same() {
+    same("changes-recording.odt");
+}
+
+#[test]
+#[ignore]
+fn dump_tables() {
+    let Ok(f) = std::env::var("ODT_DUMP") else { return };
+    let (d, _) = super::read(std::io::BufReader::new(std::fs::File::open(f).unwrap())).unwrap();
+    for b in &d.blocks {
+        if let kumihan::Block::Table(t) = b {
+            println!("table cols {:?}", t.col_mm);
+            for r in &t.rows {
+                println!("  {:?}", r.iter().map(|c| (c.col_span, format!("{:?}", c.v_merge))).collect::<Vec<_>>());
+            }
+        }
+    }
+}
+
+// ---- hand-written documents ---------------------------------------------------
+
+/// An odt of a body, automatic styles and master styles
+fn built(body: &str, auto: &str, styles: &str) -> Document {
+    let content = format!(
+        r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f" xmlns:table="tb"><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:text>{body}</office:text></office:body></office:document-content>"##
+    );
+    let styles = format!(
+        r##"<office:document-styles><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="12pt" style:font-name="Serif" style:font-name-asian="Noto Serif CJK JP"/></style:default-style>{styles}</office:styles></office:document-styles>"##
+    );
+    super::parse(&content, &styles, "").0
+}
+
+/// Write a document and read it again
+fn again(d: &Document) -> (Document, Vec<u8>) {
+    let (bytes, _) = super::write_bytes(d).expect("write");
+    let (b, _) = super::read(std::io::Cursor::new(&bytes)).expect("read");
+    (b, bytes)
+}
+
+fn part(bytes: &[u8], name: &str) -> String {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("zip");
+    let mut s = String::new();
+    z.by_name(name).expect(name).read_to_string(&mut s).expect("text");
+    s
+}
+
+fn assert_same(a: &Document, b: &Document) {
+    let (x, y) = (shown(a), shown(b));
+    if let Some(i) = first_diff(&x, &y) {
+        let ctx: Vec<String> = (i.saturating_sub(8)..i + 3).map(|k| format!("{k}: {:?} | {:?}", x.lines().nth(k), y.lines().nth(k))).collect();
+        panic!("differs at line {i}:\n{}", ctx.join("\n"));
+    }
+}
+
+#[test]
+fn the_package_has_the_mimetype_first_and_unpacked_and_every_part_is_listed() {
+    let d = built("<text:p>x</text:p>", "", "");
+    let (_, bytes) = again(&d);
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+    let first = z.by_index(0).unwrap();
+    assert_eq!(first.name(), "mimetype");
+    assert_eq!(first.compression(), zip::CompressionMethod::Stored);
+    drop(first);
+    let manifest = part(&bytes, "META-INF/manifest.xml");
+    for p in ["content.xml", "styles.xml", "meta.xml", "settings.xml"] {
+        assert!(manifest.contains(&format!("full-path=\"{p}\"")), "{p}");
+        // Every part is well formed
+        let x = part(&bytes, p);
+        let mut r = quick_xml::Reader::from_str(&x);
+        loop {
+            match r.read_event() {
+                Ok(quick_xml::events::Event::Eof) => break,
+                Ok(_) => {}
+                Err(e) => panic!("{p}: {e}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn text_with_marks_and_spaces_comes_back() {
+    let d = built(
+        r#"<text:p text:style-name="P1">  Hello   <text:span text:style-name="B">bold</text:span> world<text:s text:c="2"/>!<text:tab/>x<text:line-break/> y <text:s/></text:p><text:h text:outline-level="2">Head</text:h>"#,
+        r##"<style:style style:name="B" style:family="text"><style:text-properties fo:font-weight="bold" fo:color="#ff0000" style:text-underline-style="solid" fo:font-size="20pt"/></style:style><style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-left="1cm" fo:text-indent="-0.5cm" fo:margin-top="6pt" fo:line-height="150%" fo:keep-with-next="always" style:line-break="strict" style:punctuation-wrap="simple"><style:tab-stops><style:tab-stop style:position="5cm" style:type="right" style:leader-text="."/></style:tab-stops></style:paragraph-properties></style:style>"##,
+        "",
+    );
+    let (b, bytes) = again(&d);
+    assert_same(&d, &b);
+    let c = part(&bytes, "content.xml");
+    // A space that a reader would drop is a text:s
+    assert!(c.contains("<text:tab/>") && c.contains("<text:line-break/>"));
+    assert!(c.contains(r#"<text:s text:c="2"/>"#), "{c}");
+    assert!(c.contains(r#"text:outline-level="2""#));
+}
+
+#[test]
+fn japanese_and_western_text_keep_their_faces_and_sizes() {
+    let d = built(
+        r#"<text:p>日本語 and English <text:span text:style-name="S">混在 mixed</text:span></text:p>"#,
+        r##"<style:style style:name="S" style:family="text"><style:text-properties style:font-name="Serif" style:font-name-asian="MS Mincho" fo:font-size="9pt" style:font-size-asian="14pt" style:font-weight-asian="bold" style:font-style-asian="italic"/></style:style>"##,
+        "",
+    );
+    let (b, bytes) = again(&d);
+    assert_same(&d, &b);
+    let st = part(&bytes, "styles.xml");
+    assert!(st.contains(r#"style:country-asian="JP""#) && st.contains(r#"style:language-asian="ja""#), "{st}");
+    assert!(st.contains(r#"style:font-name-asian="Noto Serif CJK JP""#));
+}
+
+#[test]
+fn a_list_comes_back_with_its_levels_marks_and_indents() {
+    let d = built(
+        r#"<text:list text:style-name="L1"><text:list-item><text:p>one</text:p><text:p>still one</text:p><text:list><text:list-item><text:p>sub</text:p></text:list-item></text:list></text:list-item><text:list-item><text:p>two</text:p></text:list-item></text:list><text:p>between</text:p><text:list text:style-name="L2"><text:list-item><text:p>bullet</text:p></text:list-item></text:list>"#,
+        r##"<text:list-style style:name="L1"><text:list-level-style-number text:level="1" style:num-format="a" style:num-prefix="(" style:num-suffix=")"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment fo:margin-left="1cm" fo:text-indent="-0.5cm"/></style:list-level-properties></text:list-level-style-number><text:list-level-style-number text:level="2" style:num-format="I" style:num-suffix="."><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment fo:margin-left="2cm" fo:text-indent="-0.5cm"/></style:list-level-properties></text:list-level-style-number></text:list-style><text:list-style style:name="L2"><text:list-level-style-bullet text:level="1" text:bullet-char="●"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment fo:margin-left="1.5cm" fo:text-indent="-0.5cm"/></style:list-level-properties></text:list-level-style-bullet></text:list-style>"##,
+        "",
+    );
+    let (b, bytes) = again(&d);
+    assert_same(&d, &b);
+    let c = part(&bytes, "content.xml");
+    assert_eq!(c.matches("<text:list ").count() + c.matches("<text:list>").count(), 3);
+    assert!(c.contains(r#"style:num-prefix="(""#) && c.contains(r#"style:num-format="a""#));
+}
+
+#[test]
+fn a_table_comes_back_with_spans_borders_and_row_heights() {
+    let d = built(
+        r#"<table:table table:style-name="T"><table:table-column table:style-name="C" table:number-columns-repeated="3"/><table:table-header-rows><table:table-row table:style-name="R"><table:table-cell table:number-columns-spanned="2" table:style-name="X"><text:p>wide</text:p></table:table-cell><table:covered-table-cell/><table:table-cell table:number-rows-spanned="2"><text:p>tall</text:p></table:table-cell></table:table-row></table:table-header-rows><table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell><text:p>b</text:p><table:table><table:table-column/><table:table-row><table:table-cell><text:p>inner</text:p></table:table-cell></table:table-row></table:table></table:table-cell><table:covered-table-cell/></table:table-row></table:table>"#,
+        r##"<style:style style:name="T" style:family="table"><style:table-properties style:width="12cm" fo:margin-left="1cm"/></style:style><style:style style:name="C" style:family="table-column"><style:table-column-properties style:column-width="4cm"/></style:style><style:style style:name="R" style:family="table-row"><style:table-row-properties style:row-height="1.5cm" style:use-optimal-row-height="false"/></style:style><style:style style:name="X" style:family="table-cell"><style:table-cell-properties fo:border-top="1pt solid #ff0000" fo:border-bottom="none" fo:background-color="#00ff00" style:vertical-align="middle" fo:padding="1mm"/></style:style>"##,
+        "",
+    );
+    let (b, _) = again(&d);
+    assert_same(&d, &b);
+    let kumihan::Block::Table(t) = &b.blocks[0] else { panic!("no table") };
+    assert_eq!(t.rows[0][0].col_span, 2);
+    assert_eq!(t.rows[0][1].v_merge, kumihan::VMerge::Start);
+    assert!(t.header_row);
+}
+
+#[test]
+fn the_page_header_footer_and_notes_come_back() {
+    let content = r##"<office:document-content><office:body><office:text><text:p>Text<text:note text:id="ftn1" text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>The note.</text:p></text:note-body></text:note> more<text:note text:id="ftn2" text:note-class="endnote"><text:note-citation>i</text:note-citation><text:note-body><text:p>An end note.</text:p></text:note-body></text:note></text:p></office:text></office:body></office:document-content>"##;
+    let styles = r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="1cm" fo:margin-bottom="2cm" fo:margin-left="2.5cm" fo:margin-right="3cm" fo:background-color="#ffffcc"/><style:header-style><style:header-footer-properties fo:min-height="0.5cm" fo:margin-bottom="0.3cm"/></style:header-style><style:footer-style><style:header-footer-properties fo:min-height="0.7cm" fo:margin-top="0.2cm"/></style:footer-style></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"><style:header><text:p>H<text:page-number/></text:p></style:header><style:footer><text:p>F of <text:page-count/></text:p></style:footer><style:header-first><text:p>First</text:p></style:header-first></style:master-page></office:master-styles></office:document-styles>"##;
+    let (d, _) = super::parse(content, styles, "");
+    let (b, bytes) = again(&d);
+    assert_same(&d, &b);
+    assert!(b.title_pg && b.first_header.is_some());
+    let pg = b.page.unwrap();
+    assert_eq!((pg.w_mm, pg.left_mm, pg.right_mm), (210.0, 25.0, 30.0));
+    assert!((pg.top_mm - 18.0).abs() < 0.01 && (pg.bottom_mm - 29.0).abs() < 0.01, "{} {}", pg.top_mm, pg.bottom_mm);
+    assert_eq!(b.footnotes.len(), 2);
+    assert!(b.footnotes.iter().any(|f| f.endnote));
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains("text:note-class=\"endnote\"") && c.contains("<text:note-body>"));
+}
+
+#[test]
+fn the_lists_of_forbidden_characters_go_to_settings_when_they_are_not_libreoffices() {
+    let mut d = built("<text:p>x</text:p>", "", "");
+    let (_, bytes) = again(&d);
+    assert!(!part(&bytes, "settings.xml").contains("ForbiddenCharacters"));
+    d.kinsoku_rules.no_start = Some("、。".into());
+    d.kinsoku_rules.no_end = Some("（".into());
+    let (b, bytes) = again(&d);
+    assert!(part(&bytes, "settings.xml").contains("ForbiddenCharacters"));
+    assert_eq!(b.kinsoku_rules.no_start.as_deref(), Some("、。"));
+    assert_eq!(b.kinsoku_rules.no_end.as_deref(), Some("（"));
+}
+
+#[test]
+fn a_picture_in_the_line_comes_back_with_its_data_and_size() {
+    let mut d = built("<text:p>a</text:p>", "", "");
+    let png = std::sync::Arc::new(vec![0x89, b'P', b'N', b'G', 1, 2, 3]);
+    if let kumihan::Block::Para(p) = &mut d.blocks[0] {
+        p.images.push(kumihan::InlineImage { bytes: png.clone(), shape: None, w_mm: 30.0, h_mm: 20.0, tex: None, src: None, off: 1, fill: None, parts: Vec::new() });
+    }
+    let (b, bytes) = again(&d);
+    let kumihan::Block::Para(p) = &b.blocks[0] else { panic!() };
+    assert_eq!(p.images.len(), 1);
+    assert_eq!(*p.images[0].bytes, *png);
+    assert_eq!((p.images[0].w_mm, p.images[0].h_mm), (30.0, 20.0));
+    assert!(part(&bytes, "META-INF/manifest.xml").contains("Pictures/image1.png"));
+}

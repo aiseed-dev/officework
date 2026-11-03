@@ -132,8 +132,9 @@ impl Styles {
                     layout: m.attr("style:page-layout-name").unwrap_or_default().to_string(),
                     header: m.child("style:header").cloned(),
                     footer: m.child("style:footer").cloned(),
-                    header_first: m.child("style:header-first").filter(|h| h.attr("style:display") != Some("false")).cloned(),
-                    footer_first: m.child("style:footer-first").filter(|h| h.attr("style:display") != Some("false")).cloned(),
+                    // (LibreOffice before 7.? wrote the first page's own header as `loext:header-first`)
+                    header_first: m.child("style:header-first").or_else(|| m.child("loext:header-first")).filter(|h| h.attr("style:display") != Some("false")).cloned(),
+                    footer_first: m.child("style:footer-first").or_else(|| m.child("loext:footer-first")).filter(|h| h.attr("style:display") != Some("false")).cloned(),
                 });
             }
         }

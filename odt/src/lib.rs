@@ -15,7 +15,10 @@
 mod anchor;
 mod changes;
 mod styles;
+mod write;
 mod xml;
+
+pub use write::{write, write_bytes, WriteReport};
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
@@ -271,7 +274,7 @@ impl Conv {
     /// One paragraph (a heading too). `list` is `Some(has_mark)` inside a
     /// list item
     fn para(&mut self, n: &Node, ctx: &Ctx, list: Option<bool>) -> Vec<Block> {
-        let sname = n.attr("text:style-name").unwrap_or_default().to_string();
+        let sname = self.style_name(n);
         let pp = self.st.props("paragraph", &sname, "para");
         let (mut p, tp) = self.shell(n);
         if self.pending_break {
@@ -302,10 +305,24 @@ impl Conv {
         out
     }
 
+    /// The paragraph style of a `text:p` or `text:h`. A heading that names no
+    /// style takes "Heading N" of its outline level, as LibreOffice's import does
+    fn style_name(&self, n: &Node) -> String {
+        let named = n.attr("text:style-name").unwrap_or_default();
+        if named.is_empty() && n.name == "text:h" {
+            let lv = n.attr("text:outline-level").and_then(|v| v.parse::<u8>().ok()).unwrap_or(1).clamp(1, 10);
+            let heading = format!("Heading_20_{lv}");
+            if self.st.style("paragraph", &heading).is_some() {
+                return heading;
+            }
+        }
+        named.to_string()
+    }
+
     /// A paragraph with its properties and no content, and the text properties
     /// of its style
     fn shell(&mut self, n: &Node) -> (Paragraph, Props) {
-        let sname = n.attr("text:style-name").unwrap_or_default().to_string();
+        let sname = self.style_name(n);
         let pp = self.st.props("paragraph", &sname, "para");
         let tp = self.st.props("paragraph", &sname, "text");
         let mut p = Paragraph::default();
@@ -891,6 +908,9 @@ impl Conv {
             let reprow = r.attr("table:number-rows-repeated").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).min(128);
             let mut cells: Vec<Cellbox> = Vec::new();
             let mut col = 0usize;
+            // The covered cells that complete a cell spanning columns (they have
+            // taken their columns with the cell, so they do not move on)
+            let mut covered_by_span = 0usize;
             for c in r.nodes() {
                 match c.name.as_str() {
                     "table:table-cell" => {
@@ -909,11 +929,16 @@ impl Conv {
                             }
                             cells.push(cb);
                             col += span;
+                            covered_by_span = span - 1;
                         }
                     }
                     "table:covered-table-cell" => {
                         let rep = c.attr("table:number-columns-repeated").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).min(64);
                         for _ in 0..rep {
+                            if covered_by_span > 0 {
+                                covered_by_span -= 1;
+                                continue;
+                            }
                             // Covered by a row span from above: a continuing cell
                             // (the first column of a span only; the rest is its span)
                             if col < open.len() && open[col] > 0 {
@@ -1327,3 +1352,5 @@ fn num_fmt(v: &str) -> ListNumFmt {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_write;

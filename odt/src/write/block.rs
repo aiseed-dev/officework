@@ -1,0 +1,558 @@
+//! The blocks of the body: the order of paragraphs, lists and tables, the list
+//! styles, and the tables with their styles (ODF 1.3, 5.3, 9 and 16.30).
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+use kumihan::{Align, Block, Cellbox, ListKind, ListNumFmt, Paragraph, Table, VMerge};
+
+use super::text::Skip;
+use super::{esc, hex, mm, pt, trim, twips, W};
+
+/// A block of the flow
+pub(crate) enum Item<'a> {
+    Para(&'a Paragraph),
+    Table(&'a Table),
+}
+
+pub(crate) fn items_of_blocks(blocks: &[Block]) -> Vec<Item<'_>> {
+    blocks
+        .iter()
+        .map(|b| match b {
+            Block::Para(p) => Item::Para(p),
+            Block::Table(t) => Item::Table(t),
+        })
+        .collect()
+}
+
+/// The paragraphs of a cell, a note or a header. A paragraph that holds a
+/// table (a table in a cell) is that table
+pub(crate) fn items_of_paras(paras: &[Paragraph]) -> Vec<Item<'_>> {
+    paras
+        .iter()
+        .map(|p| match &p.nested {
+            Some(t) => Item::Table(t),
+            None => Item::Para(p),
+        })
+        .collect()
+}
+
+// ---- list styles -----------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum ListKey {
+    Id(u32),
+    Anon(u32),
+}
+
+/// What a level of a list says
+#[derive(Clone, Debug)]
+struct Level {
+    bullet: bool,
+    /// The mark of a bullet
+    mark: String,
+    fmt: ListNumFmt,
+    prefix: String,
+    suffix: String,
+    display_levels: u32,
+    left_twips: i32,
+    first_twips: i32,
+    no_tab: bool,
+    color: Option<String>,
+    size_pt: Option<f32>,
+}
+
+struct ListStyle {
+    name: String,
+    in_styles: bool,
+    key: ListKey,
+    levels: BTreeMap<u32, Level>,
+    /// The list has been written once
+    started: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Lists {
+    styles: Vec<ListStyle>,
+    anon: u32,
+}
+
+/// The text of a mark of a numbered level cut into prefix, suffix and the
+/// number of levels shown: `(%1)` is `(`, `)` and 1
+fn num_text(t: &str) -> (String, String, u32) {
+    let b = t.as_bytes();
+    let (mut first, mut last_end) = (None, 0usize);
+    let mut seen: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i + 1 < b.len() {
+        if b[i] == b'%' && b[i + 1].is_ascii_digit() {
+            first.get_or_insert(i);
+            last_end = i + 2;
+            if !seen.contains(&b[i + 1]) {
+                seen.push(b[i + 1]);
+            }
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    match first {
+        Some(f) => (t[..f].to_string(), t[last_end..].to_string(), seen.len().max(1) as u32),
+        None => (String::new(), t.to_string(), 1),
+    }
+}
+
+fn level_of(p: &Paragraph) -> Level {
+    let bullet = p.list != ListKind::Number;
+    let mark = if bullet {
+        p.list_text
+            .as_deref()
+            .and_then(|t| t.chars().next())
+            .map(String::from)
+            .or_else(|| p.marker(0).map(|m| m.trim().to_string()))
+            .filter(|m| !m.is_empty())
+            .unwrap_or_else(|| "•".into())
+    } else {
+        String::new()
+    };
+    let (prefix, suffix, display_levels) = match (&p.list_text, bullet) {
+        (Some(t), false) => num_text(t),
+        (None, false) => (String::new(), ".".into(), 1),
+        _ => (String::new(), String::new(), 1),
+    };
+    Level {
+        bullet,
+        mark,
+        fmt: p.list_fmt.unwrap_or_default(),
+        prefix,
+        suffix,
+        display_levels,
+        left_twips: p.left_twips,
+        first_twips: p.first_line_twips,
+        no_tab: p.list_no_tab,
+        color: p.list_color.clone(),
+        size_pt: p.list_size_pt,
+        // (the level number is the key of the map)
+    }
+}
+
+fn num_format(f: ListNumFmt) -> &'static str {
+    match f {
+        ListNumFmt::Decimal | ListNumFmt::DecimalZero => "1",
+        ListNumFmt::UpperRoman => "I",
+        ListNumFmt::LowerRoman => "i",
+        ListNumFmt::UpperLetter => "A",
+        ListNumFmt::LowerLetter => "a",
+    }
+}
+
+fn level_xml(n: u32, l: &Level) -> String {
+    let mut x = String::new();
+    if l.bullet {
+        let _ = write!(x, r#"<text:list-level-style-bullet text:level="{n}" text:bullet-char="{}">"#, esc(&l.mark));
+    } else {
+        let _ = write!(x, r#"<text:list-level-style-number text:level="{n}" style:num-format="{}""#, num_format(l.fmt));
+        if !l.prefix.is_empty() {
+            let _ = write!(x, r#" style:num-prefix="{}""#, esc(&l.prefix));
+        }
+        if !l.suffix.is_empty() {
+            let _ = write!(x, r#" style:num-suffix="{}""#, esc(&l.suffix));
+        }
+        if l.display_levels > 1 {
+            let _ = write!(x, r#" text:display-levels="{}""#, l.display_levels);
+        }
+        x.push('>');
+    }
+    let followed = if l.no_tab { "space" } else { "listtab" };
+    let _ = write!(
+        x,
+        r#"<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="{followed}""#
+    );
+    if !l.no_tab && l.left_twips > 0 {
+        let _ = write!(x, r#" text:list-tab-stop-position="{}""#, twips(l.left_twips));
+    }
+    let _ = write!(x, r#" fo:text-indent="{}" fo:margin-left="{}"/></style:list-level-properties>"#, twips(l.first_twips), twips(l.left_twips));
+    let mut t = String::new();
+    if let Some(c) = &l.color {
+        let _ = write!(t, r#" fo:color="{}""#, hex(c));
+    }
+    if let Some(s) = l.size_pt {
+        let _ = write!(t, r#" fo:font-size="{}""#, pt(s));
+    }
+    if !t.is_empty() {
+        let _ = write!(x, "<style:text-properties{t}/>");
+    }
+    x.push_str(if l.bullet { "</text:list-level-style-bullet>" } else { "</text:list-level-style-number>" });
+    x
+}
+
+impl W<'_> {
+    /// Write the list styles into the automatic styles of their parts, once
+    /// all the paragraphs are written
+    pub(super) fn finish_lists(&mut self) {
+        let styles = std::mem::take(&mut self.lists.styles);
+        for s in styles {
+            let mut x = format!(r#"<text:list-style style:name="{}">"#, s.name);
+            for (n, l) in &s.levels {
+                x.push_str(&level_xml(*n, l));
+            }
+            x.push_str("</text:list-style>");
+            if s.in_styles {
+                self.styles_push(x);
+            } else {
+                self.content_push(x);
+            }
+        }
+    }
+
+    /// The list style of a key in this part, made when it is new
+    fn list_style(&mut self, key: &ListKey) -> usize {
+        let in_styles = self.in_styles;
+        if let Some(i) = self.lists.styles.iter().position(|s| s.in_styles == in_styles && &s.key == key) {
+            return i;
+        }
+        let name = self.fresh("L");
+        self.lists.styles.push(ListStyle { name, in_styles, key: key.clone(), levels: BTreeMap::new(), started: false });
+        self.lists.styles.len() - 1
+    }
+}
+
+/// Where the lists stand while the paragraphs of one flow are written
+#[derive(Default)]
+struct ListState {
+    key: Option<ListKey>,
+    style: usize,
+    depth: u32,
+    /// The kind of the first level of an anonymous list
+    first_bullet: bool,
+    /// The element of the open item at each depth
+    open: Vec<&'static str>,
+}
+
+impl ListState {
+    fn close_to(&mut self, out: &mut String, depth: u32) {
+        while self.depth > depth {
+            let tag = self.open.pop().unwrap_or("text:list-item");
+            let _ = write!(out, "</{tag}></text:list>");
+            self.depth -= 1;
+        }
+        if depth == 0 {
+            self.key = None;
+        }
+    }
+}
+
+impl W<'_> {
+    /// The blocks of a flow (the body, a cell, a note, a header)
+    pub(crate) fn items(&mut self, items: Vec<Item<'_>>, parent: &str) -> String {
+        let mut out = String::new();
+        let mut st = ListState::default();
+        for it in items {
+            match it {
+                Item::Table(t) => {
+                    st.close_to(&mut out, 0);
+                    out.push_str(&self.table(t));
+                }
+                Item::Para(p) => {
+                    let level = list_level(p);
+                    let continues = p.list == ListKind::None
+                        && p.list_id.is_some()
+                        && st.depth > 0
+                        && st.key == p.list_id.map(ListKey::Id);
+                    // A paragraph of a list that has no mark and follows no item is the
+                    // header of the list (`text:list-header`)
+                    let header = p.list == ListKind::None && p.list_id.is_some() && !continues;
+                    if p.list == ListKind::None && !continues && !header {
+                        st.close_to(&mut out, 0);
+                        out.push_str(&self.para(p, parent, Skip::default(), false));
+                        continue;
+                    }
+                    // Which list
+                    let key = match p.list_id {
+                        Some(i) => ListKey::Id(i),
+                        None => {
+                            let same = matches!(st.key, Some(ListKey::Anon(_)))
+                                && st.depth > 0
+                                && (level > 1 || st.first_bullet == (p.list != ListKind::Number));
+                            if same {
+                                st.key.clone().unwrap_or(ListKey::Anon(0))
+                            } else {
+                                self.lists.anon += 1;
+                                ListKey::Anon(self.lists.anon)
+                            }
+                        }
+                    };
+                    if st.key.as_ref() != Some(&key) {
+                        st.close_to(&mut out, 0);
+                        st.key = Some(key.clone());
+                        st.first_bullet = p.list != ListKind::Number;
+                        st.style = self.list_style(&key);
+                    }
+                    let si = st.style;
+                    let lv = self.lists.styles[si].levels.entry(level).or_insert_with(|| level_of(p)).clone();
+                    // The tree of lists: close what is deeper, open what is missing
+                    if level < st.depth || (level == st.depth && !continues) {
+                        st.close_to(&mut out, level);
+                        if level == st.depth && !continues {
+                            let tag = st.open.pop().unwrap_or("text:list-item");
+                            let new = if header { "text:list-header" } else { "text:list-item" };
+                            let _ = write!(out, "</{tag}><{new}>");
+                            st.open.push(new);
+                        }
+                    }
+                    if continues && level < st.depth {
+                        // (closed above)
+                    }
+                    while st.depth < level {
+                        if st.depth == 0 {
+                            let s = &mut self.lists.styles[si];
+                            let cont = if s.started { r#" text:continue-numbering="true""# } else { "" };
+                            s.started = true;
+                            let _ = write!(out, r#"<text:list text:style-name="{}"{cont}>"#, s.name);
+                        } else {
+                            out.push_str("<text:list>");
+                        }
+                        let new = if p.list == ListKind::None && st.depth + 1 == level { "text:list-header" } else { "text:list-item" };
+                        let _ = write!(out, "<{new}>");
+                        st.open.push(new);
+                        st.depth += 1;
+                    }
+                    let skip = Skip { left: p.left_twips == lv.left_twips, first: p.first_line_twips == lv.first_twips };
+                    out.push_str(&self.para(p, parent, skip, true));
+                }
+            }
+        }
+        st.close_to(&mut out, 0);
+        out
+    }
+
+    /// The body of the document
+    pub(super) fn body(&mut self) -> String {
+        let doc = self.doc;
+        let items = items_of_blocks(&doc.blocks);
+        let mut s = String::new();
+        // The tracked changes come first in the text
+        let body = self.items(items, "Standard");
+        s.push_str(&self.tracked_changes_xml());
+        s.push_str(&body);
+        s
+    }
+}
+
+/// The level of a paragraph of a list, from 1
+fn list_level(p: &Paragraph) -> u32 {
+    let l = match p.list_level {
+        Some(l) if l.indent_at_read == p.indent => l.level,
+        _ => p.indent,
+    };
+    u32::from(l.min(8)) + 1
+}
+
+// ---- tables ----------------------------------------------------------------------
+
+/// The grid columns a cell takes
+fn span(c: &Cellbox) -> usize {
+    usize::from(c.col_span).max(1)
+}
+
+impl W<'_> {
+    pub(crate) fn table(&mut self, t: &Table) -> String {
+        let doc = self.doc;
+        self.tables += 1;
+        let name = format!("Table{}", self.tables);
+        let ncols = t.rows.iter().map(|r| r.iter().map(span).sum::<usize>()).max().unwrap_or(0).max(t.col_mm.len()).max(1);
+        let avail = doc.page.as_ref().map_or(170.0, |p| p.measure_mm());
+        // Column widths
+        let mut cols: Vec<f32> = t.col_mm.clone();
+        if cols.is_empty() && !t.col_ratio.is_empty() {
+            let sum: f32 = t.col_ratio.iter().sum::<f32>().max(0.001);
+            cols = t.col_ratio.iter().map(|r| avail * r / sum).collect();
+        }
+        if cols.len() < ncols {
+            let known: f32 = cols.iter().sum();
+            let rest = if known > 0.0 && !cols.is_empty() { known / cols.len() as f32 } else { avail / ncols as f32 };
+            cols.resize(ncols, rest);
+        }
+        let sum: f32 = cols.iter().sum();
+        let total = t.width_mm.unwrap_or(sum);
+        // The table
+        let mut ta = format!(r#" style:width="{}""#, mm(total));
+        if let Some(p) = t.width_pct {
+            let _ = write!(ta, r#" style:rel-width="{}%""#, trim(p, 2));
+        }
+        match t.align {
+            Some(Align::Center) => ta.push_str(r#" table:align="center""#),
+            Some(Align::Right) => ta.push_str(r#" table:align="right""#),
+            _ if t.indent_mm.abs() < 0.01 && (total - avail).abs() < 0.5 => ta.push_str(r#" table:align="margins""#),
+            _ => {
+                let _ = write!(ta, r#" table:align="left" fo:margin-left="{}""#, mm(t.indent_mm));
+            }
+        }
+        if t.bidi_visual {
+            ta.push_str(r#" style:writing-mode="rl-tb""#);
+        }
+        let tstyle = self.auto_style("table", "Tbl", None, "", &format!("<style:table-properties{ta}/>"));
+        let mut x = format!(r#"<table:table table:name="{name}" table:style-name="{tstyle}">"#);
+        for w in &cols {
+            let rel = (w / 25.4 * 1440.0).round().max(1.0) as u32;
+            let cs = self.auto_style(
+                "table-column",
+                "Tc",
+                None,
+                "",
+                &format!(r#"<style:table-column-properties style:column-width="{}" style:rel-column-width="{rel}*"/>"#, mm(*w)),
+            );
+            let _ = write!(x, r#"<table:table-column table:style-name="{cs}"/>"#);
+        }
+        // The grid position of every cell and the rows a merged cell spans
+        let grid: Vec<Vec<usize>> = t
+            .rows
+            .iter()
+            .map(|r| {
+                let mut at = 0;
+                r.iter()
+                    .map(|c| {
+                        let a = at;
+                        at += span(c);
+                        a
+                    })
+                    .collect()
+            })
+            .collect();
+        let covers = |r: usize, col: usize| -> bool {
+            t.rows[r].iter().zip(&grid[r]).any(|(c, &g)| c.v_merge == VMerge::Continue && g <= col && col < g + span(c))
+        };
+        for (ri, row) in t.rows.iter().enumerate() {
+            let mut r = String::new();
+            for (ci, c) in row.iter().enumerate() {
+                let g = grid[ri][ci];
+                let rows_spanned = if c.v_merge == VMerge::Start {
+                    1 + (ri + 1..t.rows.len()).take_while(|&k| covers(k, g)).count()
+                } else {
+                    1
+                };
+                r.push_str(&self.cell(t, c, ri, g, rows_spanned));
+            }
+            let used: usize = row.iter().map(span).sum();
+            for _ in used..ncols {
+                r.push_str(&self.empty_cell());
+            }
+            // The row
+            let h = t.row_mm.get(ri).copied().unwrap_or(0.0);
+            let exact = t.row_exact.get(ri).copied().unwrap_or(false);
+            let keep = t.row_keep.get(ri).copied().unwrap_or(false);
+            let mut ra = String::new();
+            if h > 0.0 {
+                if exact {
+                    let _ = write!(ra, r#" style:row-height="{}" style:use-optimal-row-height="false""#, mm(h));
+                } else {
+                    let _ = write!(ra, r#" style:min-row-height="{}" style:use-optimal-row-height="false""#, mm(h));
+                }
+            }
+            if keep {
+                ra.push_str(r#" fo:keep-together="always""#);
+            }
+            let row_open = if ra.is_empty() {
+                "<table:table-row>".to_string()
+            } else {
+                let rs = self.auto_style("table-row", "Tr", None, "", &format!("<style:table-row-properties{ra}/>"));
+                format!(r#"<table:table-row table:style-name="{rs}">"#)
+            };
+            let head = t.header_row && ri == 0;
+            if head {
+                x.push_str("<table:table-header-rows>");
+            }
+            x.push_str(&row_open);
+            x.push_str(&r);
+            x.push_str("</table:table-row>");
+            if head {
+                x.push_str("</table:table-header-rows>");
+            }
+        }
+        x.push_str("</table:table>");
+        x
+    }
+
+    fn empty_cell(&mut self) -> String {
+        r#"<table:table-cell office:value-type="string"><text:p/></table:table-cell>"#.to_string()
+    }
+
+    /// One cell and the covered cells that follow it
+    fn cell(&mut self, t: &Table, c: &Cellbox, ri: usize, col: usize, rows_spanned: usize) -> String {
+        let cols = span(c);
+        if c.v_merge == VMerge::Continue {
+            return "<table:covered-table-cell/>".repeat(cols);
+        }
+        let ncols = t.col_mm.len().max(col + cols);
+        let last_row = ri + rows_spanned == t.rows.len();
+        // The cell's style
+        let mut a = String::new();
+        let b = &c.borders;
+        let tb = &t.borders;
+        // (stated by the cell, else by the table: the outer edges, else the lines between)
+        let sides: [(&str, Option<bool>, f32, Option<[u8; 3]>, bool, usize); 4] = [
+            ("top", b.top, b.top_pt, b.top_rgb, if ri == 0 { tb.top } else { tb.inside_h }, if ri == 0 { 0 } else { 4 }),
+            ("bottom", b.bottom, b.bottom_pt, b.bottom_rgb, if last_row { tb.bottom } else { tb.inside_h }, if last_row { 2 } else { 4 }),
+            ("left", b.left, b.left_pt, b.left_rgb, if col == 0 { tb.left } else { tb.inside_v }, if col == 0 { 1 } else { 5 }),
+            (
+                "right",
+                b.right,
+                b.right_pt,
+                b.right_rgb,
+                if col + cols >= ncols { tb.right } else { tb.inside_v },
+                if col + cols >= ncols { 3 } else { 5 },
+            ),
+        ];
+        for (side, own, w, rgb, table_on, ti) in sides {
+            let (on, w, rgb) = match own {
+                Some(on) => (on, w, rgb),
+                None => (table_on, tb.pt[ti], tb.rgb[ti]),
+            };
+            // Only a cell that states a side, or a table that draws it, says it
+            if own.is_none() && !table_on {
+                continue;
+            }
+            if on {
+                let [r, g, bl] = rgb.unwrap_or([0, 0, 0]);
+                let _ = write!(a, r##" fo:border-{side}="{}pt solid #{r:02x}{g:02x}{bl:02x}""##, trim(if w > 0.0 { w } else { 0.5 }, 2));
+            } else {
+                let _ = write!(a, r#" fo:border-{side}="none""#);
+            }
+        }
+        if let Some(s) = &c.shade {
+            let _ = write!(a, r#" fo:background-color="{}""#, hex(s));
+        }
+        if c.valign_itta || c.valign != book::VAlign::Top {
+            let v = match c.valign {
+                book::VAlign::Middle => "middle",
+                book::VAlign::Bottom => "bottom",
+                _ => "top",
+            };
+            let _ = write!(a, r#" style:vertical-align="{v}""#);
+        }
+        if let Some([top, right, bottom, left]) = c.mar_mm.or(t.cell_mar_mm) {
+            let _ = write!(
+                a,
+                r#" fo:padding-top="{}" fo:padding-right="{}" fo:padding-bottom="{}" fo:padding-left="{}""#,
+                mm(top),
+                mm(right),
+                mm(bottom),
+                mm(left)
+            );
+        }
+        let style = self.auto_style("table-cell", "Tcl", None, "", &format!("<style:table-cell-properties{a}/>"));
+        let items = items_of_paras(&c.paragraphs);
+        let body = self.items(items, "Standard");
+        let body = if body.is_empty() { "<text:p/>".to_string() } else { body };
+        let mut x = format!(r#"<table:table-cell table:style-name="{style}" office:value-type="string""#);
+        if cols > 1 {
+            let _ = write!(x, r#" table:number-columns-spanned="{cols}""#);
+        }
+        if rows_spanned > 1 {
+            let _ = write!(x, r#" table:number-rows-spanned="{rows_spanned}""#);
+        }
+        let _ = write!(x, ">{body}</table:table-cell>");
+        x.push_str(&"<table:covered-table-cell/>".repeat(cols - 1));
+        x
+    }
+}
