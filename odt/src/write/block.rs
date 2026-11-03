@@ -408,7 +408,8 @@ impl W<'_> {
                 cur = pos;
                 body.push_str(&self.hidden_section(h));
             }
-            body.push_str(&self.items(items_of_blocks(&doc.blocks[cur..sec.end]), "Standard"));
+            let end = if sec.end > cur && super::page::is_section_stub(doc, sec.end - 1) { sec.end - 1 } else { sec.end };
+            body.push_str(&self.items(items_of_blocks(&doc.blocks[cur..end]), "Standard"));
             self.pending_master = None;
         }
         // The tracked changes come first in the text

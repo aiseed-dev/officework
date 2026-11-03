@@ -609,6 +609,22 @@ fn master_pages_are_sections_with_their_own_page_header_and_footer_and_come_back
 }
 
 #[test]
+fn the_empty_paragraph_that_ends_a_section_after_a_table_is_not_written() {
+    // The file has a table and then the paragraph that starts the next master page. The model
+    // needs a paragraph to end the first section, so the reader puts an empty one in; the writer
+    // leaves it out, and the file keeps the blocks it had
+    let content = r##"<office:document-content><office:automatic-styles><style:style style:name="P2" style:family="paragraph" style:master-page-name="Two"/></office:automatic-styles><office:body><office:text><table:table table:name="T"><table:table-column/><table:table-row><table:table-cell><text:p>cell</text:p></table:table-cell></table:table-row></table:table><text:p text:style-name="P2">C</text:p></office:text></office:body></office:document-content>"##;
+    let styles = r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="2cm" fo:margin-bottom="2cm" fo:margin-left="2cm" fo:margin-right="2cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="One" style:page-layout-name="pm1"/><style:master-page style:name="Two" style:page-layout-name="pm1"/></office:master-styles></office:document-styles>"##;
+    let (d, _) = super::parse(content, styles, "");
+    assert_eq!(d.blocks.len(), 3, "table, the paragraph that ends the section, C");
+    let (back, bytes) = again(&d);
+    assert_eq!(back.blocks.len(), 3);
+    let c = part(&bytes, "content.xml");
+    assert_eq!(c.matches("<text:p ").count(), 2, "{c}");
+    assert!(c.contains(r#"master-page-name="Converted1""#));
+}
+
+#[test]
 fn hidden_sections_are_not_shown_and_are_written_back_where_they_were() {
     // LibreOffice 25.2 hides display="none" and a condition that is true or that it cannot
     // work out; a condition that is false with the variables the file declares shows it

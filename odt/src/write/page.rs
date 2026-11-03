@@ -34,6 +34,22 @@ pub(super) struct Sec {
     pub number: Option<i32>,
 }
 
+/// Whether block `i` is the empty paragraph that the reader puts after a table to end a section
+/// (`odt::page_setup`): the file has no such paragraph, the table is directly followed by the
+/// paragraph or table that starts the next master page. It is not written, so that the file keeps
+/// the blocks it had
+pub(super) fn is_section_stub(doc: &kumihan::Document, i: usize) -> bool {
+    let Some(kumihan::Block::Para(p)) = doc.blocks.get(i) else { return false };
+    doc.odf_source
+        && i > 0
+        && matches!(doc.blocks[i - 1], kumihan::Block::Table(_))
+        && p.sect.as_ref().is_some_and(|s| s.raw.is_empty())
+        && p.line_pt == Some((1.0, true))
+        && p.runs.len() == 1
+        && p.runs[0].text.is_empty()
+        && p.runs[0].size_pt == Some(1.0)
+}
+
 /// The sections of the body, in order. A paragraph that ends a section
 /// (`Paragraph::sect`) has the page and, in `Document::sect_hf`, the header and
 /// footer of the section; the last section is the document's own. A section

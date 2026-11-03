@@ -138,7 +138,8 @@ def walk(el, st, ctx, out):
                     walk(cell, st, ctx + ["t[%d,%d]" % (r, c)], out)
                     c += 1
                 r += 1
-        elif t in ("section", "list", "list-item", "list-header", "span", "a", "tracked-changes") \
+        elif t in ("section", "list", "list-item", "list-header", "span", "a", "tracked-changes",
+                   "table-of-content", "index-body", "alphabetical-index", "illustration-index", "table-index", "user-index") \
                 or t in ("frame", "text-box", "g"):
             if t == "tracked-changes":
                 continue
@@ -260,7 +261,11 @@ def diff_props(a, b, skip=()):
     for k in sorted(set(a) | set(b)):
         if k in skip or NOISE.search(k):
             continue
-        if a.get(k) != b.get(k):
+        # (the property off and the property not given are the same for the layout)
+        va, vb = a.get(k), b.get(k)
+        if k == "contextual-spacing":
+            va, vb = va or "false", vb or "false"
+        if va != vb:
             out.append("%s: %s -> %s" % (k, a.get(k), b.get(k)))
     return out
 
