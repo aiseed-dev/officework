@@ -123,6 +123,9 @@ Word のヘルプが使う言葉を選びます。
 - 画面(リボン・ダイアログ・右パネル)は Euro-Office に合わせます。Word・Excel の
   並びや名前には合わせません。
 - Euro-Office に無い機能の画面は、Collabora Office を参考にします(2026-10-13 発注者)。
+- 編集の動き(保存のときの警告、変更履歴の表示、フィールドの更新など)も、
+  Euro-Office に合わせます。違ってよいのは、Python で動かせることです(2026-11-04 発注者)。
+  表示と印刷の正解は、これまでどおり LibreOffice と Word・Excel です。
 - **Word・Excel との違いは、直す前に OOXML(ECMA-376)で確かめます。** 要素・属性・
   値と規約の項の番号を確かめ、推測や勝手な数字で直しません。手順は
   `.claude/skills/ooxml-check/SKILL.md` にあります。
