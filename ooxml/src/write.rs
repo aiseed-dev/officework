@@ -1332,7 +1332,9 @@ pub(super) fn write_rpr(w: &mut Writer<Cursor<Vec<u8>>>, run: &kumihan::Run) {
     }
     // The old properties of a reformatted run (`w:rPrChange`, 17.13.5.31), the
     // last child of `w:rPr`
-    if let Some(rc) = &run.fmt.rpr_change {
+    // (An odt's format change has no old properties, and a `w:rPrChange` needs
+    // them (CT_RPrChange): it is not written)
+    if let Some(rc) = run.fmt.rpr_change.as_ref().filter(|rc| !rc.inner.is_empty()) {
         let x = super::revision::element_xml(rc, super::revision::next_id());
         let _ = w.get_mut().write_all(x.as_bytes());
     }

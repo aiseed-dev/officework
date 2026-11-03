@@ -13,6 +13,7 @@
 //! `sw/source/filter/xml` for the text, tables and page styles.
 
 mod anchor;
+mod changes;
 mod styles;
 mod xml;
 
@@ -30,6 +31,9 @@ use xml::{Kid, Node};
 #[derive(Debug, Default)]
 pub struct Report {
     pub notes: Vec<String>,
+    /// The file says that recording of changes is on (`text:tracked-changes`
+    /// with `text:track-changes` not false). The app turns Track changes on
+    pub record_changes: bool,
 }
 
 impl Report {
@@ -120,7 +124,7 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     let mut st = Styles::default();
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new() };
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default() };
     if let Some((begin, end)) = forbidden_chars(&xml::parse(settings)) {
         c.doc.kinsoku_rules.no_start = Some(begin);
         c.doc.kinsoku_rules.no_end = Some(end);
@@ -140,6 +144,8 @@ struct Conv {
     next_id: u32,
     /// Blocks that frames and shapes of a paragraph hold; they follow it
     extra: Vec<Block>,
+    /// The tracked changes (see [`changes`])
+    ch: changes::Changes,
 }
 
 /// Where a paragraph stands in lists: the list style and the level of each
@@ -166,10 +172,18 @@ impl Conv {
         let mut blocks = Vec::new();
         let mut master = None;
         if let Some(office_text) = root.child("office:body").and_then(|b| b.child("office:text")) {
+            if let Some(list) = office_text.child("text:tracked-changes") {
+                self.rep.record_changes = self.ch.read(list);
+            }
             master = self.first_master(office_text);
             self.blocks(office_text, &Ctx { avail_mm: self.text_width(master.as_deref()), ..Default::default() }, &mut blocks);
         }
         self.doc.blocks = blocks;
+        self.doc.tracked_changes = self.ch.used;
+        changes::renumber(&mut self.doc);
+        if self.ch.format_change {
+            self.rep.note("a format change of an odt has no old formatting: it can be accepted, not rejected");
+        }
         self.page_setup(master);
         if let Some(t) = meta.nodes().next().and_then(|m| m.child("office:meta")) {
             if let Some(Kid::Text(s)) = t.child("dc:title").and_then(|n| n.kids.first()) {
@@ -195,6 +209,7 @@ impl Conv {
                 | "text:illustration-index" | "text:table-index" | "text:object-index" | "text:user-index"
                 | "text:bibliography" | "loext:content-control" => self.blocks(c, ctx, out),
                 "text:index-title" => self.blocks(c, ctx, out),
+                "text:change-start" | "text:change-end" | "text:change" => self.block_marker(c),
                 "text:soft-page-break" | "text:sequence-decls" | "text:variable-decls" | "text:user-field-decls"
                 | "text:tracked-changes" | "text:forms" | "office:forms" | "text:dde-connection-decls"
                 | "text:alphabetical-index-auto-mark-file" | "text:table-of-content-source"
@@ -258,18 +273,7 @@ impl Conv {
     fn para(&mut self, n: &Node, ctx: &Ctx, list: Option<bool>) -> Vec<Block> {
         let sname = n.attr("text:style-name").unwrap_or_default().to_string();
         let pp = self.st.props("paragraph", &sname, "para");
-        let tp = self.st.props("paragraph", &sname, "text");
-        let mut p = Paragraph::default();
-        // Heading
-        if n.name == "text:h" {
-            let lv = n
-                .attr("text:outline-level")
-                .and_then(|v| v.parse::<u8>().ok())
-                .or_else(|| self.st.find("paragraph", &sname, |s| s.outline))
-                .unwrap_or(1);
-            p.style = ParaStyle::Heading(lv.clamp(1, 9));
-        }
-        self.para_props(&mut p, &pp, &sname);
+        let (mut p, tp) = self.shell(n);
         if self.pending_break {
             p.page_break_before = true;
             self.pending_break = false;
@@ -286,15 +290,36 @@ impl Conv {
         self.inline(n, &tp, &mut col, &mut Vec::new());
         p.images = col.images.iter().map(|(_, i)| i.clone()).collect();
         p.anchors = col.anchors.clone();
+        let events = col.events.clone();
         p.runs = col.finish(self);
         // A heading or paragraph with no run keeps its line
         if p.runs.is_empty() {
             let (size, font) = (None::<f32>, None::<String>);
             p.runs.push(Run { text: String::new(), size_pt: size, font, fmt: CharFormat::default() });
         }
-        let mut out = vec![Block::Para(p)];
+        let mut out: Vec<Block> = self.track(p, events).into_iter().map(Block::Para).collect();
         out.append(&mut self.extra);
         out
+    }
+
+    /// A paragraph with its properties and no content, and the text properties
+    /// of its style
+    fn shell(&mut self, n: &Node) -> (Paragraph, Props) {
+        let sname = n.attr("text:style-name").unwrap_or_default().to_string();
+        let pp = self.st.props("paragraph", &sname, "para");
+        let tp = self.st.props("paragraph", &sname, "text");
+        let mut p = Paragraph::default();
+        // Heading
+        if n.name == "text:h" {
+            let lv = n
+                .attr("text:outline-level")
+                .and_then(|v| v.parse::<u8>().ok())
+                .or_else(|| self.st.find("paragraph", &sname, |s| s.outline))
+                .unwrap_or(1);
+            p.style = ParaStyle::Heading(lv.clamp(1, 9));
+        }
+        self.para_props(&mut p, &pp, &sname);
+        (p, tp)
     }
 
     fn para_props(&mut self, p: &mut Paragraph, pp: &Props, style: &str) {
@@ -526,8 +551,18 @@ impl Conv {
                     "text:annotation" | "text:annotation-end" => {}
                     "text:bookmark" | "text:bookmark-start" | "text:bookmark-end" | "text:soft-page-break"
                     | "text:reference-mark" | "text:reference-mark-start" | "text:reference-mark-end"
-                    | "text:change-start" | "text:change-end" | "text:change" | "text:ruby-text"
-                    | "office:annotation" | "office:annotation-end" => {}
+                    | "text:ruby-text" | "office:annotation" | "office:annotation-end" => {}
+                    "text:change-start" | "text:change-end" | "text:change" => {
+                        if let Some(id) = c.attr("text:change-id") {
+                            let id = id.to_string();
+                            let ev = match c.name.as_str() {
+                                "text:change-start" => changes::Ev::Start(id),
+                                "text:change-end" => changes::Ev::End(id),
+                                _ => changes::Ev::Point(id),
+                            };
+                            col.events.push((col.len(), ev));
+                        }
+                    }
                     other if other.starts_with("draw:") => self.draw(c, col),
                     "text:p" | "text:h" => {}
                     other => {
@@ -1110,6 +1145,11 @@ struct Collector {
     images: Vec<(usize, InlineImage)>,
     /// DrawingML anchors of the boxes and shapes that are placed on a page
     anchors: Vec<String>,
+    /// The markers of tracked changes with the byte of the text they stand at
+    events: Vec<(usize, changes::Ev)>,
+    /// The text is a piece of a paragraph (the text of a deletion): the
+    /// spaces at its start and end are kept
+    fragment: bool,
 }
 
 impl Collector {
@@ -1167,7 +1207,10 @@ impl Collector {
     /// The runs, with the East Asian and the other text apart
     fn finish(mut self, c: &Conv) -> Vec<Run> {
         // A collapsed space at the end of the paragraph goes
-        if self.last_space {
+        // (not when a marker of a change stands there: the space is then in the
+        // middle of the paragraph that was changed)
+        let total = self.len();
+        if self.last_space && !self.fragment && !self.events.iter().any(|(at, _)| *at >= total) {
             if let Some((_, t, _, None)) = self.parts.last_mut() {
                 if t.ends_with(' ') {
                     t.pop();

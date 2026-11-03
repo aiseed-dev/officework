@@ -459,6 +459,79 @@ impl Paragraph {
     }
 }
 
+impl Paragraph {
+    /// Mark the bytes `from..to` of the text as reformatted by `rev` (a
+    /// `rPrChange`). A run that already carries a change of formatting is left
+    /// as it is
+    pub fn mark_formatted(&mut self, from: usize, to: usize, rev: &Revision) {
+        let (head, rest) = crate::doc::split_runs(&self.runs, from);
+        let (mid, tail) = crate::doc::split_runs(&rest, to - from);
+        let rev = Arc::new(rev.clone());
+        let mut runs = head;
+        for mut r in mid {
+            if r.fmt.rpr_change.is_none() && !r.text.is_empty() {
+                r.fmt.rpr_change = Some(rev.clone());
+            }
+            runs.push(r);
+        }
+        runs.extend(tail);
+        self.runs = runs;
+    }
+
+    /// **Cut the paragraph at byte `at` of its text** and return the part
+    /// after the cut, with the properties of the paragraph. A file that
+    /// deleted text over a paragraph end (ODF `text:deletion` with more than
+    /// one `text:p`) is read this way: the paragraphs are cut where the deleted
+    /// text was, as Word writes the same deletion (paragraph marks that were
+    /// deleted). Pictures at or after `at` go with the second part. Both parts
+    /// keep a run, so that an empty paragraph keeps its line.
+    pub fn cut_at(&mut self, at: usize) -> Paragraph {
+        let (mut left, mut right) = crate::doc::split_runs(&self.runs, at);
+        let look = self.runs.first().cloned();
+        let empty = |look: &Option<Run>| {
+            look.as_ref().map(|r| {
+                let mut e = r.clone();
+                e.text.clear();
+                e.fmt.rev = None;
+                e.fmt.rpr_change = None;
+                e.fmt.footnote = None;
+                e.fmt.link = None;
+                e.fmt.link_attrs = None;
+                e
+            })
+        };
+        if left.is_empty() {
+            left.extend(empty(&look));
+        }
+        if right.is_empty() {
+            right.extend(empty(&look));
+        }
+        let mut tail = self.clone();
+        tail.runs = right;
+        self.runs = left;
+        let (keep, go): (Vec<_>, Vec<_>) = std::mem::take(&mut self.images).into_iter().partition(|i| i.off < at);
+        self.images = keep;
+        tail.images = go.into_iter().map(|mut i| { i.off -= at; i }).collect();
+        // The things that belong to the paragraph once stay with the first part
+        tail.anchors.clear();
+        tail.comments.clear();
+        tail.page_break_before = false;
+        // A section break stands after the last part
+        self.sect = None;
+        // Deleted text stays on its side of the cut. The state of the
+        // paragraph mark belongs to the last part, the changes of the
+        // properties to the first
+        let (before, after): (Vec<_>, Vec<_>) = std::mem::take(&mut self.rev.deleted).into_iter().partition(|d| d.off <= at);
+        self.rev.deleted = before;
+        tail.rev.deleted = after.into_iter().map(|mut d| { d.off -= at; d }).collect();
+        tail.rev.ppr_change = None;
+        tail.rev.num.clear();
+        self.rev.mark.clear();
+        self.rev.mark_rpr_change = None;
+        tail
+    }
+}
+
 /// Where a revision of a table sits
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TableRevAt {

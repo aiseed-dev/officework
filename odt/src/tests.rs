@@ -8,6 +8,14 @@ fn doc(body: &str, auto: &str) -> kumihan::Document {
     super::parse(&content, styles, "").0
 }
 
+/// A body with the report of the reading
+fn doc_report(body: &str) -> (kumihan::Document, super::Report) {
+    let content = format!(
+        r##"<office:document-content><office:body><office:text>{body}</office:text></office:body></office:document-content>"##
+    );
+    super::parse(&content, "<x/>", "")
+}
+
 #[test]
 fn paragraphs_runs_and_spaces() {
     let d = doc(
@@ -163,4 +171,302 @@ fn the_documents_own_forbidden_characters_replace_the_lists() {
     // the ja-JP entry is found among others
     let d = with_settings(&settings(&format!("{}{}", entry("zh", "CN", "x", "y"), entry("ja", "JP", "あ", "い"))));
     assert_eq!(d.kinsoku_rules.no_start.as_deref(), Some("あ"));
+}
+
+// ---- tracked changes (ODF 1.3 part 3, 5.5) -----------------------------------------
+
+mod tracked {
+    use kumihan::{Block, Document, Paragraph, RevKind};
+
+    fn lo(name: &str) -> (Document, super::super::Report) {
+        let bytes: &[u8] = match name {
+            "basic" => include_bytes!("../testdata/changes-basic.odt"),
+            "format" => include_bytes!("../testdata/changes-format.odt"),
+            "join" => include_bytes!("../testdata/changes-join.odt"),
+            "whole" => include_bytes!("../testdata/changes-whole.odt"),
+            "table" => include_bytes!("../testdata/changes-table.odt"),
+            "recording" => include_bytes!("../testdata/changes-recording.odt"),
+            _ => panic!("no such file"),
+        };
+        super::super::read(std::io::Cursor::new(bytes)).expect("an odt")
+    }
+
+    /// A paragraph as text with its changes marked: `{+Author:inserted+}`,
+    /// `{-Author:deleted-}` (`(ins Author)` when the deleted text was inserted by
+    /// another), `{~Author:reformatted~}`, and `¶+` or `¶-` after a paragraph end
+    /// that was inserted or deleted
+    pub fn marked(p: &Paragraph) -> String {
+        let mut out = String::new();
+        let mut at = 0usize;
+        let mut spans = p.rev.deleted.iter().peekable();
+        let put_spans = |out: &mut String, at: usize, spans: &mut std::iter::Peekable<std::slice::Iter<kumihan::DelSpan>>| {
+            while let Some(d) = spans.next_if(|d| d.off <= at) {
+                let outer = d.outer.as_ref().map(|o| format!("(ins {})", o.author)).unwrap_or_default();
+                out.push_str(&format!("{{-{}{}:{}-}}", outer, d.rev.author, d.text()));
+            }
+        };
+        for r in &p.runs {
+            // Cut the run where a deleted span stands inside it
+            let mut rest = r.text.as_str();
+            loop {
+                put_spans(&mut out, at, &mut spans);
+                let cut = spans.peek().map(|d| d.off - at).filter(|k| *k > 0 && *k < rest.len());
+                let (piece, next) = match cut {
+                    Some(k) => rest.split_at(k),
+                    None => (rest, ""),
+                };
+                let (a, b) = match (&r.fmt.rev, &r.fmt.rpr_change) {
+                    (Some(x), _) if x.kind == RevKind::Ins => (format!("{{+{}:", x.author), "+}".to_string()),
+                    (_, Some(x)) => (format!("{{~{}:", x.author), "~}".to_string()),
+                    _ => (String::new(), String::new()),
+                };
+                if !piece.is_empty() {
+                    out.push_str(&a);
+                    out.push_str(piece);
+                    out.push_str(&b);
+                }
+                at += piece.len();
+                if next.is_empty() {
+                    break;
+                }
+                rest = next;
+            }
+        }
+        put_spans(&mut out, usize::MAX, &mut spans);
+        for m in &p.rev.mark {
+            out.push_str(if m.kind == RevKind::Ins { "¶+" } else { "¶-" });
+        }
+        out
+    }
+
+    /// Every paragraph of the body and of the cells, marked
+    fn all(d: &Document) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for b in &d.blocks {
+            match b {
+                Block::Para(p) => out.push(marked(p)),
+                Block::Table(t) => {
+                    for row in &t.rows {
+                        for c in row {
+                            out.extend(c.paragraphs.iter().map(marked));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn text(d: &Document) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for b in &d.blocks {
+            if let Block::Para(p) = b {
+                out.push(p.runs.iter().map(|r| r.text.as_str()).collect());
+            }
+        }
+        out
+    }
+
+    fn accepted(mut d: Document) -> (Vec<String>, kumihan::Resolved) {
+        let r = d.resolve_changes(kumihan::RevAction::Accept, &kumihan::RevScope::All, None);
+        (text(&d), r)
+    }
+
+    fn rejected(mut d: Document) -> (Vec<String>, kumihan::Resolved) {
+        let r = d.resolve_changes(kumihan::RevAction::Reject, &kumihan::RevScope::All, None);
+        (text(&d), r)
+    }
+
+    #[test]
+    fn insertions_and_deletions_of_two_authors() {
+        let (d, rep) = lo("basic");
+        assert!(d.tracked_changes);
+        assert!(rep.record_changes, "no text:track-changes attribute means recording is on");
+        assert!(rep.notes.is_empty(), "{:?}", rep.notes);
+        assert_eq!(
+            all(&d),
+            [
+                "The {-Aki Ito:quick -}brown{+Bo Kato: and red+} fox {-Bo Kato:jumps o-}ver the {-(ins Aki Ito)Bo Kato:very -}lazy dog.",
+                "A second paragraph stays as it is.",
+            ]
+        );
+        // The text of the model is the text with every change accepted
+        assert_eq!(text(&d)[0], "The brown and red fox ver the lazy dog.");
+        // The authors take their colours in the order the engine counts them (the runs of a
+        // paragraph before its deleted text)
+        assert_eq!(d.rev_authors(), ["Bo Kato", "Aki Ito"]);
+        let list = d.tracked_changes();
+        let kinds: Vec<&str> = list.iter().map(|c| c.kind.name()).collect();
+        assert_eq!(kinds, ["deletion", "insertion", "deletion", "deletion"]);
+        // The date is the one of office:change-info
+        assert!(list[0].date.as_deref().is_some_and(|s| s.starts_with("20") && s.contains('T')));
+    }
+
+    #[test]
+    fn accepting_and_rejecting_everything() {
+        let (a, ra) = accepted(lo("basic").0);
+        assert_eq!(a[0], "The brown and red fox ver the lazy dog.");
+        assert_eq!((ra.done, ra.skipped), (4, 0));
+        // Rejecting: the deletions are back; the insertion of Bo goes, and so does the
+        // one of Aki that Bo had deleted (the deletion comes back as the insertion
+        // and the insertion is rejected too)
+        let (r, rr) = rejected(lo("basic").0);
+        assert_eq!(r[0], "The quick brown fox jumps over the lazy dog.");
+        assert_eq!(rr.skipped, 0);
+    }
+
+    #[test]
+    fn a_deletion_over_paragraph_ends_cuts_the_paragraph() {
+        let (d, _) = lo("join");
+        assert_eq!(
+            all(&d),
+            [
+                "First paragraph {-Aki Ito:ends here.-}¶-",
+                "{-Aki Ito:Second paragraph -}starts here.",
+                "Third one.¶+",
+                "{+Bo Kato:An inserted paragraph.+}",
+            ]
+        );
+        // Accepted: the paragraphs are joined, and the inserted paragraph stays
+        let (a, _) = accepted(lo("join").0);
+        assert_eq!(a, ["First paragraph starts here.", "Third one.", "An inserted paragraph."]);
+        // Rejected: two paragraphs again, and the inserted paragraph is gone
+        let (r, _) = rejected(lo("join").0);
+        assert_eq!(r, ["First paragraph ends here.", "Second paragraph starts here.", "Third one."]);
+    }
+
+    #[test]
+    fn deletions_at_the_borders_of_paragraphs() {
+        let (d, _) = lo("whole");
+        assert_eq!(
+            all(&d),
+            [
+                "Alpha one.",
+                "{-Aki Ito:Beta two.-}¶-",
+                "Gamma three.",
+                "Delta {-Aki Ito:four.-}",
+                "Epsilon five.¶-",
+                "Zeta six.",
+            ]
+        );
+        let (a, _) = accepted(lo("whole").0);
+        assert_eq!(a, ["Alpha one.", "Gamma three.", "Delta ", "Epsilon five.Zeta six."]);
+        let (r, _) = rejected(lo("whole").0);
+        assert_eq!(r, ["Alpha one.", "Beta two.", "Gamma three.", "Delta four.", "Epsilon five.", "Zeta six."]);
+    }
+
+    #[test]
+    fn a_format_change_can_be_accepted_and_not_rejected() {
+        let (d, rep) = lo("format");
+        assert_eq!(all(&d)[0], "Make this word {~Aki Ito:bold~}, and this paragraph centred.");
+        assert!(rep.notes.iter().any(|n| n.contains("format change")), "{:?}", rep.notes);
+        let list = d.tracked_changes();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].kind.name(), "text_format");
+        // Accepting drops the record; rejecting cannot, an odt keeps no old properties
+        let mut a = lo("format").0;
+        let r = a.resolve_changes(kumihan::RevAction::Accept, &kumihan::RevScope::All, None);
+        assert_eq!((r.done, r.skipped), (1, 0));
+        assert!(a.tracked_changes().is_empty());
+        let mut j = lo("format").0;
+        let r = j.resolve_changes(kumihan::RevAction::Reject, &kumihan::RevScope::All, None);
+        assert_eq!((r.done, r.skipped), (0, 1));
+        assert_eq!(j.tracked_changes().len(), 1);
+    }
+
+    #[test]
+    fn changes_in_the_cells_of_a_table() {
+        let (d, _) = lo("table");
+        assert!(all(&d).iter().any(|s| s == "{+Aki Ito:new+}"), "{:?}", all(&d));
+        let list = d.tracked_changes();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].place.cell.map(|c| c.2), Some(0));
+    }
+
+    #[test]
+    fn recording_on_without_changes() {
+        let (d, rep) = lo("recording");
+        assert!(rep.record_changes);
+        assert!(!d.tracked_changes);
+        assert!(d.tracked_changes().is_empty());
+    }
+
+    #[test]
+    fn recording_is_off_without_the_element_or_with_false() {
+        let (_, rep) = super::doc_report("<text:p>x</text:p>");
+        assert!(!rep.record_changes);
+        let (d, rep) = super::doc_report(
+            r#"<text:tracked-changes text:track-changes="false"><text:changed-region text:id="a"><text:insertion><office:change-info><dc:creator>Z</dc:creator><dc:date>2026-01-02T03:04:05</dc:date></office:change-info></text:insertion></text:changed-region></text:tracked-changes><text:p>x<text:change-start text:change-id="a"/>y<text:change-end text:change-id="a"/></text:p>"#,
+        );
+        assert!(!rep.record_changes);
+        assert!(d.tracked_changes);
+    }
+
+    #[test]
+    fn markers_between_blocks_insert_whole_paragraphs() {
+        let (d, _) = super::doc_report(
+            r#"<text:tracked-changes><text:changed-region text:id="a"><text:insertion><office:change-info><dc:creator>Z</dc:creator><dc:date>2026-01-02T03:04:05</dc:date></office:change-info></text:insertion></text:changed-region></text:tracked-changes><text:p>before</text:p><text:change-start text:change-id="a"/><text:p>one</text:p><text:p>two</text:p><text:change-end text:change-id="a"/><text:p>after</text:p>"#,
+        );
+        assert_eq!(all(&d), ["before", "{+Z:one+}¶+", "{+Z:two+}¶+", "after"]);
+        let (r, _) = rejected(d);
+        assert_eq!(text_of(&r), "before\nafter");
+    }
+
+    fn text_of(v: &[String]) -> String {
+        v.join("\n")
+    }
+
+    #[test]
+    fn a_deletion_whose_last_paragraph_is_not_merged() {
+        let (d, _) = super::doc_report(
+            r#"<text:tracked-changes><text:changed-region text:id="a" text:merge-last-paragraph="false"><text:deletion><office:change-info><dc:creator>Z</dc:creator><dc:date>2026-01-02T03:04:05</dc:date></office:change-info><text:p>gone one</text:p><text:p>gone two</text:p></text:deletion></text:changed-region></text:tracked-changes><text:p>keep<text:change text:change-id="a"/>more</text:p>"#,
+        );
+        assert_eq!(all(&d), ["keep{-Z:gone one-}¶-", "{-Z:gone two-}¶-", "more"]);
+        let (a, _) = accepted(d);
+        assert_eq!(a, ["keepmore"]);
+    }
+
+    #[test]
+    fn the_changes_are_shown_as_in_a_docx() {
+        let (d, _) = lo("basic");
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        let shown = p.display_runs().expect("a paragraph with changes is drawn specially");
+        let struck: Vec<&str> = shown.iter().filter(|(r, _)| r.fmt.strike).map(|(r, _)| r.text.as_str()).collect();
+        assert_eq!(struck, ["quick ", "jumps o", "very "]);
+        let underlined: Vec<&str> = shown.iter().filter(|(r, _)| r.fmt.underline).map(|(r, _)| r.text.as_str()).collect();
+        assert_eq!(underlined, [" and red"]);
+        // One colour for each author, as the engine numbers them
+        let colour = |t: &str| shown.iter().find(|(r, _)| r.text == t).and_then(|(r, _)| r.fmt.color.clone());
+        assert_eq!(colour(" and red"), Some(kumihan::REV_PALETTE[0].to_string()));
+        assert_eq!(colour("quick "), Some(kumihan::REV_PALETTE[1].to_string()));
+        assert_eq!(colour("jumps o"), Some(kumihan::REV_PALETTE[0].to_string()));
+    }
+
+    /// Saving an odt writes a docx; the changes must come through it
+    #[test]
+    fn the_changes_survive_saving_as_a_docx() {
+        for name in ["basic", "join", "whole", "table"] {
+            let (d, _) = lo(name);
+            let before = all(&d);
+            let mut out = std::io::Cursor::new(Vec::new());
+            ooxml::write(&d, &mut out).expect("written");
+            let (back, _) = ooxml::read(std::io::Cursor::new(out.into_inner())).expect("read back");
+            assert!(back.tracked_changes, "{name}");
+            assert_eq!(all(&back), before, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_format_change_is_not_written_to_a_docx() {
+        let (d, _) = lo("format");
+        let mut out = std::io::Cursor::new(Vec::new());
+        ooxml::write(&d, &mut out).expect("written");
+        let bytes = out.into_inner();
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut z.by_name("word/document.xml").unwrap(), &mut xml).unwrap();
+        // CT_RPrChange needs the old properties, which an odt has not
+        assert!(!xml.contains("rPrChange"));
+        assert!(xml.contains("bold"));
+    }
 }
