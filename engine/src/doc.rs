@@ -853,6 +853,16 @@ pub struct Paragraph {
     /// 17.9.6 and 17.3.2.38, in pt), when the level gives one. Word's event
     /// brochure draws its pink bullets at 20pt beside 12pt text (2026-10-16)
     pub list_size_pt: Option<f32>,
+    /// **The least space between the mark and the text** (pt), which an odt list level in the old
+    /// mode gives (`text:min-label-distance`). The text starts after the mark at the larger of
+    /// the hanging indent (`text:min-label-width`) and the width of the mark plus this space, as
+    /// LibreOffice sets it. 0 for a docx, where the text goes to the tab stop whatever the mark's width
+    pub list_gap_pt: f32,
+    /// **The face of the list mark** when the level gives its own (an odt's
+    /// `style:text-properties style:font-name` of the list level: a bullet of a symbol face), and
+    /// whether the mark is bold. The mark takes them instead of the text's
+    pub list_font: Option<String>,
+    pub list_bold: bool,
     /// 左のインデント段数。1段 = 全角2文字ぶん(日本の書類の慣習)。
     ///
     /// **段数なので、1文字や3文字は表せません。** 箇条書きの深さでもあり
@@ -2129,6 +2139,13 @@ pub struct PageSetup {
     /// `w:pgNumType w:fmt`, ECMA-376 17.6.12). Word's non-fiction template
     /// numbers its front matter i, ii, iii, iv (2026-10-17)
     pub page_fmt: NoteNumFmt,
+    /// **The space between the header and the body** (mm), as an odt gives it
+    /// (`fo:margin-bottom` of `style:header-footer-properties`). LibreOffice makes the
+    /// header as tall as the larger of its height (`fo:min-height`, which `top_mm` holds) and its
+    /// text plus this space. 0 for a docx: Word starts the body right under the header text
+    pub header_gap_mm: f32,
+    /// The same for the footer (`fo:margin-top`)
+    pub footer_gap_mm: f32,
 }
 
 impl Default for PageSetup {
@@ -2138,7 +2155,7 @@ impl Default for PageSetup {
                     top_mm: 20.0, bottom_mm: 20.0, columns: 1, line_pitch_pt: 0.0,
                     header_mm: HEADER_MM, footer_mm: FOOTER_MM,
                     char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false,
-                    first_top_mm: None, first_bottom_mm: None, page_fmt: NoteNumFmt::Decimal }
+                    first_top_mm: None, first_bottom_mm: None, page_fmt: NoteNumFmt::Decimal, header_gap_mm: 0.0, footer_gap_mm: 0.0 }
     }
 }
 
@@ -2502,6 +2519,12 @@ pub struct Document {
     /// **The faces an odt declares** (`style:font-face`), for the slots the text uses them in.
     /// Saving an odt writes them back; a face that is not here is declared by its name only
     pub odf_fonts: Vec<FontDecl>,
+    /// **The language of East Asian text by default** (`style:language-asian` and
+    /// `style:country-asian` of an odt's default style), as `ja-JP`. LibreOffice picks the lists
+    /// of characters that may not begin or end a line by this language, so an odt that says
+    /// another one (`en-US`) breaks its Japanese lines differently. `None`: not stated, and
+    /// saving an odt writes `ja-JP`
+    pub lang_asian: Option<String>,
     /// **先頭頁だけ別のヘッダー・フッター**(docx の `w:titlePg`)。最後の節の分。
     /// 真で `first_header` が無ければ、先頭頁のヘッダーは空
     pub title_pg: bool,

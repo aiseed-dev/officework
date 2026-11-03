@@ -3,9 +3,10 @@
 //!
 //! The reader works the margins out like this: the page margin of the layout
 //! is the distance from the paper's edge to the header, and the body starts
-//! under the header and the space below it. The model holds the second
-//! (`top_mm`) and the first (`header_mm`), so the writer splits the difference
-//! into the height of the header and the space under it.
+//! under the header's height (`fo:min-height`; the space below the header is part of
+//! that height, not on top of it). The model holds the second (`top_mm`) and the
+//! first (`header_mm`), so the writer writes the difference as the height, and the
+//! space under the header text that the model keeps (`header_gap_mm`) as the space.
 
 use std::fmt::Write as _;
 
@@ -13,10 +14,6 @@ use kumihan::{HeadFoot, PageSetup};
 
 use super::block::{items_of_blocks, items_of_paras};
 use super::{hex, mm, W};
-
-/// The space between the header and the body that is not the header's own
-/// height (what LibreOffice's default page has: 0.499cm)
-const GAP_MM: f32 = 5.0;
 
 fn is_empty(h: &HeadFoot) -> bool {
     h.paragraphs.is_empty() && h.blocks.is_empty()
@@ -148,7 +145,7 @@ impl W<'_> {
         let doc = self.doc;
         let mut a = String::new();
         let _ = write!(a, r#" fo:page-width="{}" fo:page-height="{}""#, mm(pg.w_mm), mm(pg.h_mm));
-        a.push_str(r#" style:num-format="1""#);
+        let _ = write!(a, r#" style:num-format="{}""#, super::note_format(pg.page_fmt));
         let _ = write!(a, r#" style:print-orientation="{}""#, if pg.w_mm > pg.h_mm { "landscape" } else { "portrait" });
         // The reader takes the margin of the layout for the position of the header
         let top = if has_h { pg.header_mm } else { pg.top_mm };
@@ -177,21 +174,21 @@ impl W<'_> {
         let mut x = format!("<style:page-layout-properties{a}>{inner}</style:page-layout-properties>");
         if has_h {
             let total = (pg.top_mm - pg.header_mm).max(0.0);
-            let gap = total.min(GAP_MM);
+            let gap = pg.header_gap_mm;
             let _ = write!(
                 x,
                 r#"<style:header-style><style:header-footer-properties fo:min-height="{}" fo:margin-left="0mm" fo:margin-right="0mm" fo:margin-bottom="{}" style:dynamic-spacing="false"/></style:header-style>"#,
-                mm(total - gap),
+                mm(total),
                 mm(gap)
             );
         }
         if has_f {
             let total = (pg.bottom_mm - pg.footer_mm).max(0.0);
-            let gap = total.min(GAP_MM);
+            let gap = pg.footer_gap_mm;
             let _ = write!(
                 x,
                 r#"<style:footer-style><style:header-footer-properties fo:min-height="{}" fo:margin-left="0mm" fo:margin-right="0mm" fo:margin-top="{}" style:dynamic-spacing="false"/></style:footer-style>"#,
-                mm(total - gap),
+                mm(total),
                 mm(gap)
             );
         }

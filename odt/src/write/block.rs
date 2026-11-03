@@ -62,6 +62,11 @@ struct Level {
     no_tab: bool,
     color: Option<String>,
     size_pt: Option<f32>,
+    /// The least space after the mark (pt): a level that has one is written in the old mode
+    gap_pt: f32,
+    /// The face of the mark and whether it is bold
+    font: Option<String>,
+    bold: bool,
 }
 
 struct ListStyle {
@@ -134,6 +139,9 @@ fn level_of(p: &Paragraph) -> Level {
         no_tab: p.list_no_tab,
         color: p.list_color.clone(),
         size_pt: p.list_size_pt,
+        gap_pt: p.list_gap_pt,
+        font: p.list_font.clone(),
+        bold: p.list_bold,
         // (the level number is the key of the map)
     }
 }
@@ -148,7 +156,7 @@ fn num_format(f: ListNumFmt) -> &'static str {
     }
 }
 
-fn level_xml(n: u32, l: &Level) -> String {
+fn level_xml(n: u32, l: &Level, font: Option<&str>) -> String {
     let mut x = String::new();
     if l.bullet {
         let _ = write!(x, r#"<text:list-level-style-bullet text:level="{n}" text:bullet-char="{}">"#, esc(&l.mark));
@@ -165,21 +173,39 @@ fn level_xml(n: u32, l: &Level) -> String {
         }
         x.push('>');
     }
-    let followed = if l.no_tab { "space" } else { "listtab" };
-    let _ = write!(
-        x,
-        r#"<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="{followed}""#
-    );
-    if !l.no_tab && l.left_twips > 0 {
-        let _ = write!(x, r#" text:list-tab-stop-position="{}""#, twips(l.left_twips));
+    if l.gap_pt > 0.0 && l.first_twips < 0 {
+        // The old mode, which has the least space between the mark and the text: the mark
+        // stands `text:space-before` from the margin, the text `text:min-label-width` after it
+        let _ = write!(
+            x,
+            r#"<style:list-level-properties text:space-before="{}" text:min-label-width="{}" text:min-label-distance="{}"/>"#,
+            twips(l.left_twips + l.first_twips),
+            twips(-l.first_twips),
+            pt(l.gap_pt)
+        );
+    } else {
+        let followed = if l.no_tab { "space" } else { "listtab" };
+        let _ = write!(
+            x,
+            r#"<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="{followed}""#
+        );
+        if !l.no_tab && l.left_twips > 0 {
+            let _ = write!(x, r#" text:list-tab-stop-position="{}""#, twips(l.left_twips));
+        }
+        let _ = write!(x, r#" fo:text-indent="{}" fo:margin-left="{}"/></style:list-level-properties>"#, twips(l.first_twips), twips(l.left_twips));
     }
-    let _ = write!(x, r#" fo:text-indent="{}" fo:margin-left="{}"/></style:list-level-properties>"#, twips(l.first_twips), twips(l.left_twips));
     let mut t = String::new();
     if let Some(c) = &l.color {
         let _ = write!(t, r#" fo:color="{}""#, hex(c));
     }
     if let Some(s) = l.size_pt {
         let _ = write!(t, r#" fo:font-size="{}""#, pt(s));
+    }
+    if let Some(f) = font {
+        let _ = write!(t, r#" style:font-name="{}""#, esc(f));
+    }
+    if l.bold {
+        t.push_str(r#" fo:font-weight="bold""#);
     }
     if !t.is_empty() {
         let _ = write!(x, "<style:text-properties{t}/>");
@@ -196,7 +222,8 @@ impl W<'_> {
         for s in styles {
             let mut x = format!(r#"<text:list-style style:name="{}">"#, s.name);
             for (n, l) in &s.levels {
-                x.push_str(&level_xml(*n, l));
+                let font = l.font.clone().map(|f| self.font(&f, false));
+                x.push_str(&level_xml(*n, l, font.as_deref()));
             }
             x.push_str("</text:list-style>");
             if s.in_styles {

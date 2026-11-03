@@ -1779,6 +1779,8 @@ pub(super) fn parse_sect(raw: &str) -> kumihan::PageSetup {
         first_top_mm: None,
         first_bottom_mm: None,
         page_fmt: page_fmt_of(raw),
+        header_gap_mm: 0.0,
+        footer_gap_mm: 0.0,
     }
 }
 
@@ -5169,6 +5171,7 @@ pub(super) fn parse_document_rels_num(
                                 list_no_tab,
                                 list_color: list_color.take(),
                                 list_size_pt: list_size_pt.take(),
+                                list_gap_pt: 0.0, list_font: None, list_bold: false,
                                 first_line_twips: first_line,
                                 first_line_chars,
                                 align_itta,

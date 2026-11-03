@@ -45,6 +45,9 @@ pub struct Style {
     pub groups: BTreeMap<&'static str, Props>,
     /// `style:tab-stops` of the paragraph properties
     pub tabs: Option<Node>,
+    /// An automatic style (from `office:automatic-styles`): the named style of a paragraph is
+    /// the nearest one up the chain that is not
+    pub auto: bool,
 }
 
 /// One level of a list style
@@ -112,7 +115,8 @@ impl Styles {
             for n in sec.nodes() {
                 match n.name.as_str() {
                     "style:style" => {
-                        let s = read_style(n);
+                        let mut s = read_style(n);
+                        s.auto = part == "office:automatic-styles";
                         self.styles.insert((s.family.clone(), s.name.clone()), s);
                     }
                     "style:default-style" => {
@@ -173,6 +177,22 @@ impl Styles {
         let mut out: Vec<&Style> = self.defaults.get(family).into_iter().collect();
         out.extend(up.into_iter().rev());
         out
+    }
+
+    /// The named style behind a style: itself, or the nearest parent that is not an automatic
+    /// style (LibreOffice compares paragraphs by this one, not by their own automatic style)
+    pub fn named(&self, family: &str, name: &str) -> String {
+        let mut at = name.to_string();
+        for _ in 0..24 {
+            match self.style(family, &at) {
+                Some(s) if s.auto => match &s.parent {
+                    Some(p) => at = p.clone(),
+                    None => break,
+                },
+                _ => break,
+            }
+        }
+        at
     }
 
     /// The effective properties of a group of a style

@@ -192,7 +192,7 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     st.add(&xml::parse(&pool::styles_xml()));
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default() };
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, list_next: 0, list_by_style: BTreeMap::new(), doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default() };
     let settings = xml::parse(settings);
     if let Some((begin, end)) = forbidden_chars(&settings) {
         c.doc.kinsoku_rules.no_start = Some(begin);
@@ -226,6 +226,10 @@ struct Conv {
     st: Styles,
     rep: Report,
     list_seq: u32,
+    /// The last id handed out to a list, and the id of the latest list of each style: a list
+    /// with `text:continue-numbering` carries on the numbers of the one before it
+    list_next: u32,
+    list_by_style: BTreeMap<String, u32>,
     doc: Document,
     /// A break after a paragraph or table: the next paragraph starts a page
     pending_break: bool,
@@ -260,12 +264,42 @@ struct Ctx {
     avail_mm: f32,
 }
 
+/// Paragraphs of one style that stand next to each other, where the style says
+/// `style:contextual-spacing`, have no space between them: the lower space of the first and the
+/// upper space of the second are not added (LibreOffice compares the named paragraph styles).
+/// The marks `para` left are taken off again here
+fn contextual_spacing(blocks: &mut [Block]) {
+    for i in 1..blocks.len() {
+        let (a, b) = blocks.split_at_mut(i);
+        if let (Block::Para(x), Block::Para(y)) = (&mut a[i - 1], &mut b[0]) {
+            if x.contextual_spacing == Some(true) && y.contextual_spacing == Some(true) && x.style_id.is_some() && x.style_id == y.style_id {
+                x.space_after_pt = 0.0;
+                y.space_before_pt = 0.0;
+            }
+        }
+    }
+    for b in blocks.iter_mut() {
+        if let Block::Para(p) = b {
+            if p.style_id.is_some() && p.contextual_spacing == Some(true) {
+                p.style_id = None;
+                p.contextual_spacing = None;
+            }
+        }
+    }
+}
+
 impl Conv {
     fn run(&mut self, content: &Node, meta: &Node) {
         let Some(root) = content.nodes().next() else { return };
         // Defaults of the document: the default paragraph style's face and size
         let text = self.st.props("paragraph", "", "text");
         self.doc.size_pt = text.get("fo:font-size").and_then(|v| len_pt(v));
+        self.doc.lang_asian = text.get("style:language-asian").filter(|l| !l.is_empty() && l.as_str() != "zxx").map(|l| {
+            match text.get("style:country-asian").filter(|c| !c.is_empty() && c.as_str() != "none") {
+                Some(c) => format!("{}-{}", l.to_ascii_lowercase(), c.to_ascii_uppercase()),
+                None => l.to_ascii_lowercase(),
+            }
+        });
         // Kerning of the default style (`style:letter-kerning`): on at every size, or off
         self.doc.kern = (text.get("style:letter-kerning").map(String::as_str) == Some("true")).then_some(0.0);
         // A document with no East Asian default face takes the other face for both: a
@@ -326,6 +360,12 @@ impl Conv {
     // ---- the body -------------------------------------------------------
 
     fn blocks(&mut self, n: &Node, ctx: &Ctx, out: &mut Vec<Block>) {
+        let start = out.len();
+        self.blocks_in(n, ctx, out);
+        contextual_spacing(&mut out[start..]);
+    }
+
+    fn blocks_in(&mut self, n: &Node, ctx: &Ctx, out: &mut Vec<Block>) {
         for c in n.nodes() {
             match c.name.as_str() {
                 "text:p" | "text:h" => {
@@ -379,15 +419,15 @@ impl Conv {
                     if c.attr("text:style-name").is_some_and(|s| self.st.props("section", s, "section").get("officework:columns").and_then(|n| n.parse::<u32>().ok()).unwrap_or(1) > 1) {
                         self.rep.note("a section in columns is shown in one column");
                     }
-                    self.blocks(c, ctx, out)
+                    self.blocks_in(c, ctx, out)
                 }
                 "text:table-of-content" | "text:alphabetical-index" | "text:illustration-index" | "text:table-index"
                 | "text:object-index" | "text:user-index" | "text:bibliography" => {
                     self.rep.note("目次・索引(今の字だけが残る。保存で失われる)");
-                    self.blocks(c, ctx, out)
+                    self.blocks_in(c, ctx, out)
                 }
-                "text:index-body" | "loext:content-control" => self.blocks(c, ctx, out),
-                "text:index-title" => self.blocks(c, ctx, out),
+                "text:index-body" | "loext:content-control" => self.blocks_in(c, ctx, out),
+                "text:index-title" => self.blocks_in(c, ctx, out),
                 "text:change-start" | "text:change-end" | "text:change" => self.block_marker(c),
                 "text:forms" | "office:forms" => {
                     if c.child("form:form").is_some() {
@@ -420,7 +460,14 @@ impl Conv {
         let mut inner = ctx.clone();
         let level = inner.lists.last().map_or(0, |l| l.1) + 1;
         if inner.lists.is_empty() {
-            self.list_seq += 1;
+            let key = n.attr("text:style-name").unwrap_or_default().to_string();
+            let carry = n.attr("text:continue-numbering") == Some("true");
+            let id = carry.then(|| self.list_by_style.get(&key).copied()).flatten().unwrap_or_else(|| {
+                self.list_next += 1;
+                self.list_next
+            });
+            self.list_by_style.insert(key, id);
+            self.list_seq = id;
         }
         inner.lists.push((style, level));
         for item in n.nodes() {
@@ -490,6 +537,12 @@ impl Conv {
         p.fields = std::mem::take(&mut col.fields);
         p.comments = std::mem::take(&mut col.comments);
         p.runs = col.finish(self);
+        // `style:contextual-spacing`: no space between paragraphs of one style. `blocks` looks
+        // at the neighbours and takes the space out; the marks are for it alone
+        if pp.get("style:contextual-spacing").map(String::as_str) == Some("true") {
+            p.contextual_spacing = Some(true);
+            p.style_id = Some(self.st.named("paragraph", &sname));
+        }
         // A heading or paragraph with no run keeps its line. The paragraph mark
         // (`loext:marker-style-name`, on top of the paragraph style) gives the height of
         // that line, as the properties of the mark do in a docx
@@ -717,6 +770,10 @@ impl Conv {
         // alignment) sets the indents of its paragraphs whatever their own say: LibreOffice's
         // paragraphs of such a list carry `fo:margin-left="0cm"`, and stand at the list's place
         let old_mode = left.is_none() && (sb.is_some() || mw.is_some());
+        // The least space between the mark and the text (the old mode only)
+        if old_mode {
+            p.list_gap_pt = lv.props.get("text:min-label-distance").and_then(|v| len_pt(v)).unwrap_or(0.0);
+        }
         if old_mode || !pp.contains_key("fo:margin-left") {
             p.left_twips = l;
         }
@@ -724,8 +781,18 @@ impl Conv {
             p.first_line_twips = f;
         }
         p.ind_itta = true;
-        if let Some(c) = lv.text.get("fo:color").and_then(|v| color_of(v)) {
+        // The mark: the text style the level names, and the level's own text properties on top
+        let mut lt = lv.attrs.get("text:style-name").map(|n| self.st.props("text", n, "text")).unwrap_or_default();
+        for (k, v) in &lv.text {
+            lt.insert(k.clone(), v.clone());
+        }
+        if let Some(c) = lt.get("fo:color").and_then(|v| color_of(v)) {
             p.list_color = Some(c);
+        }
+        p.list_font = self.face(&lt, false);
+        p.list_bold = lt.get("fo:font-weight").is_some_and(|w| w == "bold" || w.parse::<u32>().is_ok_and(|n| n >= 600));
+        if let Some(sz) = lt.get("fo:font-size").filter(|v| v.ends_with("pt")).and_then(|v| len_pt(v)) {
+            p.list_size_pt = Some(sz);
         }
     }
 
@@ -1472,6 +1539,14 @@ impl Conv {
             }
         }
         let (mt, mb, ml, mr) = (mm("fo:margin-top"), mm("fo:margin-bottom"), mm("fo:margin-left"), mm("fo:margin-right"));
+        // The format of the page numbers of this page style (`style:num-format`)
+        pg.page_fmt = match l.props.get("style:num-format").map(String::as_str) {
+            Some("i") => kumihan::NoteNumFmt::LowerRoman,
+            Some("I") => kumihan::NoteNumFmt::UpperRoman,
+            Some("a") => kumihan::NoteNumFmt::LowerLetter,
+            Some("A") => kumihan::NoteNumFmt::UpperLetter,
+            _ => kumihan::NoteNumFmt::Decimal,
+        };
         pg.left_mm = ml.unwrap_or(pg.left_mm);
         pg.right_mm = mr.unwrap_or(pg.right_mm);
         let top = mt.unwrap_or(pg.top_mm);
@@ -1483,6 +1558,13 @@ impl Conv {
         // Header and footer: LibreOffice puts them inside the page margin;
         // the body starts under the header and its spacing
         let hf = |p: &Props, key: &str| p.get(key).and_then(|v| len_mm(v)).unwrap_or(0.0);
+        // The space below the header (`fo:margin-bottom`) is inside the header's height, not on
+        // top of it: LibreOffice starts the body under `fo:min-height` alone (checked with a
+        // header 68.4pt high and a space of 0, 14.2pt or 65.5pt: the first line came out at the
+        // same place every time). When the header's text is taller than that, the header is as
+        // tall as its text plus the space. With `style:dynamic-spacing` the text may take the
+        // space too, so there is none
+        let gap = |p: &Props, key: &str| if p.get("style:dynamic-spacing").map(String::as_str) == Some("true") { 0.0 } else { hf(p, key) };
         let (hdr, ftr) = (m.header.clone(), m.footer.clone());
         // The first page's own header and footer
         if let Some(h) = m.header_first.clone() {
@@ -1500,14 +1582,16 @@ impl Conv {
         if let Some(h) = hdr {
             let blocks = self.hf_blocks(&h);
             let height = hf(&l.header, "fo:min-height").max(hf(&l.header, "svg:height"));
-            pg.top_mm = top + height + hf(&l.header, "fo:margin-bottom");
+            pg.top_mm = top + height;
+            pg.header_gap_mm = gap(&l.header, "fo:margin-bottom");
             pg.header_mm = top;
             seg.header = HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() };
         }
         if let Some(f) = ftr {
             let blocks = self.hf_blocks(&f);
             let height = hf(&l.footer, "fo:min-height").max(hf(&l.footer, "svg:height"));
-            pg.bottom_mm = bottom + height + hf(&l.footer, "fo:margin-top");
+            pg.bottom_mm = bottom + height;
+            pg.footer_gap_mm = gap(&l.footer, "fo:margin-top");
             pg.footer_mm = bottom;
             seg.footer = HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() };
         }
@@ -1748,6 +1832,15 @@ fn split_script(t: &str) -> Vec<(String, bool)> {
 
 /// The DrawingML preset geometry of an ODF enhanced-geometry type
 fn shape_prst(t: &str) -> Option<&'static str> {
+    // LibreOffice names a shape it made from a DrawingML preset `ooxml-<preset>`
+    if let Some(prst) = t.strip_prefix("ooxml-") {
+        return [
+            "rect", "ellipse", "roundRect", "diamond", "triangle", "rtTriangle", "parallelogram", "trapezoid", "hexagon", "octagon", "pentagon",
+            "star4", "star5", "heart", "cloud", "can", "cube", "rightArrow", "leftArrow", "upArrow", "downArrow", "chevron",
+        ]
+        .into_iter()
+        .find(|k| *k == prst);
+    }
     Some(match t {
         "rectangle" => "rect",
         "ellipse" => "ellipse",

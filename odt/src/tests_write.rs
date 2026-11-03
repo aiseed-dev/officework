@@ -394,7 +394,7 @@ fn the_page_header_footer_and_notes_come_back() {
     assert!(b.title_pg && b.first_header.is_some());
     let pg = b.page.unwrap();
     assert_eq!((pg.w_mm, pg.left_mm, pg.right_mm), (210.0, 25.0, 30.0));
-    assert!((pg.top_mm - 18.0).abs() < 0.01 && (pg.bottom_mm - 29.0).abs() < 0.01, "{} {}", pg.top_mm, pg.bottom_mm);
+    assert!((pg.top_mm - 15.0).abs() < 0.01 && (pg.bottom_mm - 27.0).abs() < 0.01, "{} {}", pg.top_mm, pg.bottom_mm);
     assert_eq!(b.footnotes.len(), 2);
     assert!(b.footnotes.iter().any(|f| f.endnote));
     let c = part(&bytes, "content.xml");
@@ -787,4 +787,129 @@ fn the_indents_of_a_list_in_the_old_mode_win_over_the_margin_of_the_paragraph() 
     let kumihan::Block::Para(p) = &d.blocks[0] else { panic!("no paragraph") };
     // 1.69cm + 0.5cm to the text, and the label starts 0.5cm before it
     assert!((p.left_twips - 1242).abs() <= 2 && (p.first_line_twips + 283).abs() <= 2, "{} {}", p.left_twips, p.first_line_twips);
+}
+
+#[test]
+fn a_heading_style_says_it_has_no_list_style() {
+    // Without `style:list-style-name=""`, LibreOffice numbers the heading with the outline and
+    // indents it (every heading of a Word template came out 2cm to the right)
+    let d = built("<text:h text:outline-level=\"1\">T</text:h>", "", "");
+    let (_, bytes) = again(&d);
+    let s = part(&bytes, "styles.xml");
+    assert!(s.contains(r#"style:default-outline-level="1" style:list-style-name="""#), "{s}");
+}
+
+#[test]
+fn paragraphs_of_one_style_with_contextual_spacing_have_no_space_between_them() {
+    let styles = r#"<style:style style:name="Info" style:family="paragraph"><style:paragraph-properties fo:margin-top="6pt" fo:margin-bottom="6pt" style:contextual-spacing="true"/></style:style>"#;
+    let d = built(r#"<text:p text:style-name="Info">a</text:p><text:p text:style-name="Info">b</text:p><text:p>c</text:p>"#, "", styles);
+    let paras: Vec<&kumihan::Paragraph> = d.blocks.iter().filter_map(|b| if let kumihan::Block::Para(p) = b { Some(p) } else { None }).collect();
+    // The space between a and b goes, the space above a and below b stays
+    assert_eq!((paras[0].space_before_pt, paras[0].space_after_pt), (6.0, 0.0));
+    assert_eq!((paras[1].space_before_pt, paras[1].space_after_pt), (0.0, 6.0));
+    // The marks the reader uses for it are not left in the model
+    assert!(paras.iter().all(|p| p.style_id.is_none() && p.contextual_spacing.is_none()));
+}
+
+#[test]
+fn a_list_that_continues_the_numbering_is_the_same_list() {
+    let styles = r#"<text:list-style style:name="N"><text:list-level-style-number text:level="1" style:num-format="I" style:num-suffix="."/></text:list-style>"#;
+    let body = r#"<text:list text:style-name="N"><text:list-item><text:p>a</text:p></text:list-item></text:list><text:p>x</text:p><text:list text:continue-numbering="true" text:style-name="N"><text:list-item><text:p>b</text:p></text:list-item></text:list><text:list text:style-name="N"><text:list-item><text:p>c</text:p></text:list-item></text:list>"#;
+    let d = from_parts(body, "", &format!("<office:styles>{styles}</office:styles>"), "");
+    let ids: Vec<Option<u32>> = d.blocks.iter().filter_map(|b| if let kumihan::Block::Para(p) = b { Some(p.list_id) } else { None }).collect();
+    assert_eq!(ids[0], ids[2], "{ids:?}");
+    assert_ne!(ids[0], ids[3], "{ids:?}");
+}
+
+#[test]
+fn the_format_of_the_page_numbers_comes_back() {
+    let styles = r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" style:num-format="i" fo:margin-top="1cm" fo:margin-bottom="1cm" fo:margin-left="2cm" fo:margin-right="2cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"/></office:master-styles></office:document-styles>"##;
+    let content = r##"<office:document-content><office:body><office:text><text:p>x</text:p></office:text></office:body></office:document-content>"##;
+    let (d, _) = super::parse(content, styles, "");
+    assert_eq!(d.page.expect("page").page_fmt, kumihan::NoteNumFmt::LowerRoman);
+    let (b, bytes) = again(&d);
+    assert_eq!(b.page.expect("page").page_fmt, kumihan::NoteNumFmt::LowerRoman);
+    assert!(part(&bytes, "styles.xml").contains(r#"style:num-format="i""#));
+}
+
+#[test]
+fn the_space_under_the_header_is_inside_its_height_and_comes_back() {
+    // LibreOffice starts the body under `fo:min-height`; the space only counts when the text of
+    // the header is taller than the height less the space
+    let mk = |dynamic: &str| {
+        let styles = format!(
+            r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="1cm" fo:margin-bottom="1cm" fo:margin-left="2cm" fo:margin-right="2cm"/><style:header-style><style:header-footer-properties fo:min-height="2cm" fo:margin-bottom="1.5cm" style:dynamic-spacing="{dynamic}"/></style:header-style></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"><style:header><text:p>H</text:p></style:header></style:master-page></office:master-styles></office:document-styles>"##
+        );
+        let content = r##"<office:document-content><office:body><office:text><text:p>x</text:p></office:text></office:body></office:document-content>"##;
+        super::parse(content, &styles, "").0.page.expect("page")
+    };
+    let (fixed, dynamic) = (mk("false"), mk("true"));
+    assert!((fixed.top_mm - 30.0).abs() < 0.01 && (fixed.header_gap_mm - 15.0).abs() < 0.01, "{} {}", fixed.top_mm, fixed.header_gap_mm);
+    assert!((dynamic.top_mm - 30.0).abs() < 0.01 && dynamic.header_gap_mm == 0.0);
+}
+
+#[test]
+fn a_model_from_a_docx_gets_the_options_libreoffice_gives_a_docx() {
+    let mut d = built("<text:p>x</text:p>", "", "");
+    d.sect_raw = Some("<w:sectPr/>".into());
+    let (_, bytes) = again(&d);
+    let s = part(&bytes, "settings.xml");
+    assert!(s.contains(r#"config:name="AddParaTableSpacing" config:type="boolean">false<"#), "{s}");
+    assert!(s.contains(r#"config:name="ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph" config:type="boolean">true<"#));
+}
+
+#[test]
+fn a_shape_made_from_a_drawingml_preset_keeps_its_fill() {
+    let content = r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:draw="d" xmlns:svg="v"><office:automatic-styles><style:style style:name="g" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#fdfaec" draw:stroke="none"/></style:style></office:automatic-styles><office:body><office:text><text:p><draw:custom-shape text:anchor-type="char" draw:style-name="g" svg:width="5cm" svg:height="5cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></text:p></office:text></office:body></office:document-content>"##;
+    let (d, _) = super::parse(content, "<office:document-styles/>", "");
+    let kumihan::Block::Para(p) = &d.blocks[0] else { panic!("no paragraph") };
+    assert!(p.anchors.iter().any(|a| a.contains(r#"<a:srgbClr val="FDFAEC"/>"#)), "{:?}", p.anchors);
+}
+
+#[test]
+fn the_language_of_east_asian_text_comes_from_the_file() {
+    let content = r##"<office:document-content><office:body><office:text><text:p>x</text:p></office:text></office:body></office:document-content>"##;
+    let styles = r##"<office:document-styles><office:styles><style:default-style style:family="paragraph"><style:text-properties style:language-asian="en" style:country-asian="US"/></style:default-style></office:styles></office:document-styles>"##;
+    let (d, _) = super::parse(content, styles, "");
+    assert_eq!(d.lang_asian.as_deref(), Some("en-US"));
+    let (b, bytes) = again(&d);
+    assert_eq!(b.lang_asian.as_deref(), Some("en-US"));
+    assert!(part(&bytes, "styles.xml").contains(r#"style:language-asian="en" style:country-asian="US""#));
+    // A file that says nothing gets Japanese, which the lists of characters in the settings are for
+    let (_, bytes) = again(&built("<text:p>x</text:p>", "", ""));
+    assert!(part(&bytes, "styles.xml").contains(r#"style:language-asian="ja" style:country-asian="JP""#));
+}
+
+#[test]
+fn the_least_space_after_a_mark_of_an_old_mode_list_comes_back() {
+    let d = from_parts(
+        r#"<text:list text:style-name="L"><text:list-item><text:p>item</text:p></text:list-item></text:list>"#,
+        "",
+        r##"<office:styles><text:list-style style:name="L"><text:list-level-style-number text:level="1" style:num-format="1"><style:list-level-properties text:space-before="1cm" text:min-label-width="0.5cm" text:min-label-distance="0.3cm"/></text:list-level-style-number></text:list-style></office:styles>"##,
+        "",
+    );
+    let kumihan::Block::Para(p) = &d.blocks[0] else { panic!("no paragraph") };
+    assert!((p.list_gap_pt - 8.504).abs() < 0.01, "{}", p.list_gap_pt);
+    let (b, bytes) = again(&d);
+    let kumihan::Block::Para(q) = &b.blocks[0] else { panic!("no paragraph") };
+    assert!((q.list_gap_pt - p.list_gap_pt).abs() < 0.05, "{}", q.list_gap_pt);
+    assert!((q.left_twips - p.left_twips).abs() <= 2 && (q.first_line_twips - p.first_line_twips).abs() <= 2);
+    assert!(part(&bytes, "content.xml").contains("text:min-label-distance="));
+}
+
+#[test]
+fn the_face_of_a_list_mark_comes_back() {
+    let d = from_parts(
+        r#"<text:list text:style-name="L"><text:list-item><text:p>item</text:p></text:list-item></text:list>"#,
+        "",
+        r##"<office:styles><style:style style:name="Sym" style:family="text"><style:text-properties fo:font-weight="bold" fo:color="#107082"/></style:style><text:list-style style:name="L"><text:list-level-style-bullet text:level="1" text:style-name="Sym" text:bullet-char="o"><style:list-level-properties text:space-before="1cm" text:min-label-width="0.5cm"/><style:text-properties style:font-name="Symbol"/></text:list-level-style-bullet></text:list-style></office:styles>"##,
+        "",
+    );
+    let kumihan::Block::Para(p) = &d.blocks[0] else { panic!("no paragraph") };
+    assert_eq!(p.list_font.as_deref(), Some("Symbol"));
+    assert!(p.list_bold);
+    assert_eq!(p.list_color.as_deref(), Some("107082"));
+    let (b, _) = again(&d);
+    let kumihan::Block::Para(q) = &b.blocks[0] else { panic!("no paragraph") };
+    assert_eq!((q.list_font.as_deref(), q.list_bold, q.list_color.as_deref()), (Some("Symbol"), true, Some("107082")));
 }

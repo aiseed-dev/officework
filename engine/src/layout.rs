@@ -773,10 +773,10 @@ pub(super) fn list_hang_mm(para: &Paragraph, em: f32) -> f32 {
 pub(super) fn marker_cells(para: &Paragraph, m: &Metrics, marker: Option<&str>, base: f32) -> usize {
     let Some(mk) = marker else { return 0 };
     let base = base * para_scale(para);
-    let size = para.runs.first().and_then(|r| r.size_pt).unwrap_or(base);
-    let font = para.runs.first().and_then(|r| r.font.clone());
+    let size = para.list_size_pt.or_else(|| para.runs.first().and_then(|r| r.size_pt)).unwrap_or(base);
+    let font = para.list_font.clone().or_else(|| para.runs.first().and_then(|r| r.font.clone()));
     let w: f32 = mk.chars().map(|ch| m.advance_for(font.as_deref(), ch, size)).sum();
-    let hang = -first_line_mm(para, base);
+    let hang = (-first_line_mm(para, base)).max(if para.list_gap_pt > 0.0 { w + para.list_gap_pt * PT_TO_MM } else { 0.0 });
     mk.chars().count() + usize::from(hang > 0.0 && w < hang && !para.list_no_tab)
 }
 
@@ -868,7 +868,10 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
         if let Some(c) = &para.list_color {
             fmt.color = Some(c.clone());
         }
-        let font = para.runs.first().and_then(|r| r.font.clone());
+        if para.list_bold {
+            fmt.bold = true;
+        }
+        let font = para.list_font.clone().or_else(|| para.runs.first().and_then(|r| r.font.clone()));
         for ch in mk.chars() {
             let w = m.advance_for(font.as_deref(), ch, size);
             // 印は本文の一部ではないので off は段落頭(0)のまま
@@ -888,7 +891,9 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
         // width was dropped and Word's booklet template drew its bullet text
         // 9.43pt to the left of Word's (2026-09-21). A tab cell breaks that
         // run, and both writers already give it width without a glyph.
-        let hang = -first_mm;
+        // An odt list in the old mode gives a least space after the mark too: the text starts
+        // at the larger of the hanging indent and the mark's width plus that space
+        let hang = (-first_mm).max(if para.list_gap_pt > 0.0 { w_cur + para.list_gap_pt * PT_TO_MM } else { 0.0 });
         if hang > 0.0 && w_cur < hang && !para.list_no_tab {
             cur.push(Cell { kern_mm: 0.0, ch: '\t', x_mm: 0.0, w_mm: hang - w_cur, size_pt: size,
                             fmt: fmt.clone(), font: font.clone(), off: 0 });
@@ -2857,6 +2862,7 @@ pub fn hf_push_mm(
         (mae + gyou + ato) * PT_TO_MM
     };
     let kyori = if footer { pg.footer_mm } else { pg.header_mm };
+    let gap = if footer { pg.footer_gap_mm } else { pg.header_gap_mm };
     // A part made of a table is measured from its rows' heights. Its
     // paragraphs are measured the same way as a part without a table:
     // measuring them with the East Asian face alone made the header of
@@ -2871,10 +2877,10 @@ pub fn hf_push_mm(
                 Block::Para(p) => dan(p),
             })
             .sum();
-        return yohaku.max(kyori + takasa);
+        return yohaku.max(kyori + takasa + gap);
     }
     let takasa: f32 = hf.paragraphs.iter().map(dan).sum();
-    yohaku.max(kyori + takasa)
+    yohaku.max(kyori + takasa + gap)
 }
 
 /// 段組み。**細い行長(column_measure_mm)で組んだ巻物**を、

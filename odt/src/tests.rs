@@ -66,7 +66,8 @@ fn the_page_and_its_header_come_from_the_master_page() {
     let d = super::parse(content, styles, "").0;
     let pg = d.page.expect("page");
     assert_eq!((pg.w_mm, pg.h_mm, pg.left_mm, pg.right_mm), (210.0, 297.0, 25.0, 30.0));
-    assert!((pg.top_mm - 18.0).abs() < 0.01, "{}", pg.top_mm);
+    // The body starts under the height of the header; the space below it is part of the height
+    assert!((pg.top_mm - 15.0).abs() < 0.01, "{}", pg.top_mm);
     assert_eq!(pg.header_mm, 10.0);
     let Block::Para(h) = &d.header.blocks[0] else { panic!("no header") };
     assert!(h.runs.iter().any(|r| r.text.contains(kumihan::PAGE_MARK)));

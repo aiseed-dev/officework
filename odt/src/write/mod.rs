@@ -494,11 +494,16 @@ impl W<'_> {
         // The text is Japanese for the line breaking rules of LibreOffice,
         // which look at the language of the East Asian text (the lists of
         // characters in settings.xml are those of ja-JP)
-        let _ = write!(
-            t,
-            r#" fo:language="en" fo:country="US" style:language-asian="ja" style:country-asian="JP" style:letter-kerning="{}""#,
-            doc.kern.is_some()
-        );
+        let asian = doc.lang_asian.as_deref().unwrap_or("ja-JP");
+        let (al, ac) = match asian.split_once('-') {
+            Some((l, c)) => (l, Some(c)),
+            None => (asian, None),
+        };
+        let _ = write!(t, r#" fo:language="en" fo:country="US" style:language-asian="{}""#, esc(al));
+        if let Some(c) = ac {
+            let _ = write!(t, r#" style:country-asian="{}""#, esc(c));
+        }
+        let _ = write!(t, r#" style:letter-kerning="{}""#, doc.kern.is_some());
         // Space between East Asian text and Western letters and digits, which the
         // text here has unless a paragraph turns it off
         let mut p = String::from(r#" style:text-autospace="ideograph-alpha""#);
@@ -531,7 +536,7 @@ fn named_styles() -> String {
     for n in 1..=9 {
         let _ = write!(
             s,
-            r#"<style:style style:name="Heading_20_{n}" style:display-name="Heading {n}" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Standard" style:default-outline-level="{n}" style:class="text"/>"#
+            r#"<style:style style:name="Heading_20_{n}" style:display-name="Heading {n}" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Standard" style:default-outline-level="{n}" style:list-style-name="" style:class="text"/>"#
         );
     }
     s.push_str(r#"<style:style style:name="Title" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Standard" style:class="chapter"/>"#);
@@ -555,7 +560,7 @@ fn named_styles() -> String {
     s
 }
 
-fn note_format(f: kumihan::NoteNumFmt) -> &'static str {
+pub(super) fn note_format(f: kumihan::NoteNumFmt) -> &'static str {
     match f {
         kumihan::NoteNumFmt::Decimal => "1",
         kumihan::NoteNumFmt::LowerRoman => "i",
@@ -682,6 +687,90 @@ const COMPAT: &[(&str, &str)] = &[
     ("ApplyUserData", "true"),
 ];
 
+/// The compatibility settings LibreOffice writes when it opens a docx and saves it as an odt (the
+/// options of Word: `AddParaTableSpacing` off, `ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph`
+/// on, ...). Made by having LibreOffice 25.2.3.2 (Linux) convert two Word templates
+/// (`6418b60a`, `4329e40b`) and taking `ooo:configuration-settings` of the `settings.xml`, less
+/// the items of the printer, the view, the embedding and the revision ids, which differ per file
+/// (`DoNotJustifyLinesWithManualBreak` is the one that follows the docx's own compatibility
+/// setting; the value here is that of a docx that does not set it). The lines and pages come out
+/// differently with the options of a new document: the empty line after a table, the space
+/// above a paragraph at the top of a page, and the height of a line with only a mark
+const DOCX_COMPAT: &[(&str, &str, &str)] = &[
+    ("MsWordCompGridMetrics", "boolean", "true"),
+    ("PaintHellOverHeaderFooter", "boolean", "true"),
+    ("ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph", "boolean", "true"),
+    ("NoNumberingShowFollowBy", "boolean", "true"),
+    ("MinRowHeightInclBorder", "boolean", "true"),
+    ("HyphenateURLs", "boolean", "false"),
+    ("FootnoteInColumnToPageEnd", "boolean", "true"),
+    ("GutterAtTop", "boolean", "false"),
+    ("ContinuousEndnotes", "boolean", "true"),
+    ("FrameAutowidthWithMorePara", "boolean", "true"),
+    ("SubtractFlysAnchoredAtFlys", "boolean", "false"),
+    ("SurroundTextWrapSmall", "boolean", "true"),
+    ("TreatSingleColumnBreakAsPageBreak", "boolean", "true"),
+    ("TabOverSpacing", "boolean", "true"),
+    ("AutoFirstLineIndentDisregardLineSpace", "boolean", "true"),
+    ("TabOverMargin", "boolean", "false"),
+    ("ApplyTextAttrToEmptyLineAtEndOfParagraph", "boolean", "false"),
+    ("NoClippingWithWrapPolygon", "boolean", "true"),
+    ("DisableOffPagePositioning", "boolean", "true"),
+    ("BackgroundParaOverDrawings", "boolean", "true"),
+    ("TabOverflow", "boolean", "true"),
+    ("SmallCapsPercentage66", "boolean", "false"),
+    ("AddVerticalFrameOffsets", "boolean", "true"),
+    ("ProtectBookmarks", "boolean", "false"),
+    ("AddFrameOffsets", "boolean", "false"),
+    ("TableRowKeep", "boolean", "true"),
+    ("ApplyParagraphMarkFormatToNumbering", "boolean", "true"),
+    ("PrinterIndependentLayout", "string", "high-resolution"),
+    ("JustifyLinesWithShrinking", "boolean", "true"),
+    ("CollapseEmptyCellPara", "boolean", "true"),
+    ("MsWordCompTrailingBlanks", "boolean", "true"),
+    ("AddParaTableSpacing", "boolean", "false"),
+    ("OutlineLevelYieldsNumbering", "boolean", "false"),
+    ("UseOldNumbering", "boolean", "false"),
+    ("AddParaSpacingToTableCells", "boolean", "true"),
+    ("FieldAutoUpdate", "boolean", "true"),
+    ("PropLineSpacingShrinksFirstLine", "boolean", "true"),
+    ("TabAtLeftIndentForParagraphsInList", "boolean", "true"),
+    ("DoNotCaptureDrawObjsOnPage", "boolean", "true"),
+    ("HeaderSpacingBelowLastPara", "boolean", "true"),
+    ("UseFormerLineSpacing", "boolean", "false"),
+    ("DoNotMirrorRtlDrawObjs", "boolean", "true"),
+    ("AddParaLineSpacingToTableCells", "boolean", "true"),
+    ("IsKernAsianPunctuation", "boolean", "false"),
+    ("DoNotJustifyLinesWithManualBreak", "boolean", "false"),
+    ("CharacterCompressionType", "short", "0"),
+    ("UseVariableWidthNBSP", "boolean", "false"),
+    ("ApplyUserData", "boolean", "true"),
+    ("AddParaTableSpacingAtStart", "boolean", "true"),
+    ("InvertBorderSpacing", "boolean", "true"),
+    ("ProtectFields", "boolean", "false"),
+    ("AddExternalLeading", "boolean", "true"),
+    ("UseFormerObjectPositioning", "boolean", "false"),
+    ("UnxForceZeroExtLeading", "boolean", "false"),
+    ("UseFormerTextWrapping", "boolean", "false"),
+    ("ConsiderTextWrapOnObjPos", "boolean", "true"),
+    ("StylesNoDefault", "boolean", "false"),
+    ("IgnoreFirstLineIndentInNumbering", "boolean", "false"),
+    ("NoGapAfterNoteNumber", "boolean", "true"),
+    ("EmptyDbFieldHidesPara", "boolean", "false"),
+    ("DoNotResetParaAttrsForNumFont", "boolean", "false"),
+    ("IgnoreTabsAndBlanksForLineCalculation", "boolean", "true"),
+    ("ClippedPictures", "boolean", "true"),
+    ("MathBaselineAlignment", "boolean", "true"),
+    ("AlignTabStopPosition", "boolean", "true"),
+    ("IgnoreHiddenCharsForLineCalculation", "boolean", "true"),
+    ("ClipAsCharacterAnchoredWriterFlyFrames", "boolean", "false"),
+    ("DropCapPunctuation", "boolean", "true"),
+    ("UseOldPrinterMetrics", "boolean", "false"),
+    ("UpdateFromTemplate", "boolean", "true"),
+    ("ProtectForm", "boolean", "false"),
+    ("MsWordCompMinLineHeightByFly", "boolean", "false"),
+];
+
 /// `settings.xml`: the compatibility settings of LibreOffice, the position of a tab stop (the model
 /// counts from the margin, as in a docx, which LibreOffice reads when `TabsRelativeToIndent` is
 /// false) and the lists of characters that may not begin or end a line, when they are not
@@ -695,6 +784,12 @@ fn settings_xml(doc: &Document) -> String {
         Some(items) => {
             for (name, ty, v) in items {
                 let _ = write!(s, r#"<config:config-item config:name="{}" config:type="{}">{}</config:config-item>"#, esc(name), esc(ty), esc(v));
+            }
+        }
+        // A model that came from a docx gets the options LibreOffice gives a docx it opens
+        None if doc.sect_raw.is_some() || !doc.styles.is_empty() => {
+            for (name, ty, v) in DOCX_COMPAT {
+                let _ = write!(s, r#"<config:config-item config:name="{name}" config:type="{ty}">{v}</config:config-item>"#);
             }
         }
         None => {
