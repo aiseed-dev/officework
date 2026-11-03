@@ -1197,8 +1197,9 @@ impl Render for Writer {
             }
         }
 
-        // 変更履歴の記録中: 変わった段落の左に橙の棒(Word の変更バー)
-        if self.track {
+        // 変更履歴の記録中: 変わった段落の左に橙の棒(Word の変更バー)。
+        // Final and Original show a copy of the document, which is not an edit
+        if self.track && !self.review_locked() {
             if let Some(base) = &self.track_base {
                 let base_set: std::collections::HashSet<&str> =
                     base.iter().map(|s| s.as_str()).collect();
