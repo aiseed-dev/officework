@@ -1728,6 +1728,10 @@ impl Writer {
     /// 上書きの前に、いまの中身を控える(最大9世代)。**中身は `ops::history`**
     /// — writer と calc で同じ物を使います
     pub(crate) fn keep_version(&self, p: &std::path::Path) {
+        // A part whose program asked for no history writes none
+        if !self.part_keeps_history() {
+            return;
+        }
         ops::history::keep(p);
     }
 
@@ -4312,6 +4316,12 @@ impl Writer {
                     if self.ink_svg_count > 0 {
                         self.relayout();
                     }
+                    // A part has no status line: the program is told what was not kept
+                    let mut not_kept: Vec<String> = dropping.iter().map(|d| d.to_string()).collect();
+                    if self.ink_svg_count > 0 {
+                        not_kept.push(ui::tf!("saved_strokes_became_svg", name, self.ink_svg_count).to_string());
+                    }
+                    self.part_note_not_kept(not_kept);
                     // **必ず言います。** 紙の上の位置は残らず、本文の流れの
                     // 中の絵になるので、黙ると「消えた」に見えます
                     self.status = if self.ink_svg_count > 0 {
@@ -4400,6 +4410,10 @@ impl Writer {
                 let enc_note =
                     if self.encrypt_pw.is_some() { ui::t!("encrypted") } else { "" };
                 let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                // A part has no status line: the program is told what was not kept
+                if docx_tmpl.is_none() {
+                    self.part_note_not_kept(self.notes.iter().map(|n| n.to_string()).collect());
+                }
                 // **ネイティブ文書から作った docx は、渡すための形です。**
                 // 見た目はスタイル定義の側に入っているので、この writer で
                 // 開き直しても直接書式は付いていません。そこを黙らない

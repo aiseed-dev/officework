@@ -149,6 +149,11 @@ class Sheet(ft.LayoutControl):
 
     zoom: ft.Number = 1.0
 
+    history: bool = True
+    """True: a save writes the version before it under `.jo-history/<file name>/`
+    next to the file (up to 9 versions), as the application does. False: a save
+    writes no `.jo-history` folder. Applies to `save()` and to Ctrl+S."""
+
     on_change: Optional[ft.ControlEventHandler["Sheet"]] = None
     """A value in `watch` was confirmed. `e.data` is the changed range as text
     ("C5", or "B2:D9" after a paste). One event per confirmed edit."""
@@ -252,8 +257,20 @@ class Doc(ft.LayoutControl):
     pages: bool = True
     """True: sheets of paper one above the other. False: one continuous page."""
 
+    history: bool = True
+    """True: a save writes the version before it under `.jo-history/<file name>/`
+    next to the file (up to 9 versions), as the application does. False: a save
+    writes no `.jo-history` folder. Applies to `save()` and to Ctrl+S."""
+
     on_change: Optional[ft.ControlEventHandler["Doc"]] = None
     """About a second after typing stopped. No data."""
+
+    on_warning: Optional[ft.ControlEventHandler["Doc"]] = None
+    """Something will not be kept. `e.data` is a list of str, in the language the
+    engine writes them in (Japanese for a docx). Sent when a file that was opened
+    produced notes (the elements the reader could not take in, some of which a
+    save loses), and when a `save()` or Ctrl+S did not keep everything. Information
+    only: the file is shown and saved either way, and nothing is raised."""
 
     def before_update(self):
         super().before_update()
@@ -267,8 +284,15 @@ class Doc(ft.LayoutControl):
         """Replaces the document with `text`, written in AsciiDoc. One undo step."""
         await self._invoke_method("set_adoc", {"text": text})
 
+    async def get_warnings(self) -> list:
+        """What the reader noted when the file was opened, as a list of str
+        (empty when there is nothing). The strings are in the language the engine
+        writes them in. Information only; see `on_warning`."""
+        return await self._invoke_method("get_warnings", {})
+
     async def save(self, path: Optional[str] = None) -> str:
-        """Saves to `path`, or to the file that was opened. Returns the path."""
+        """Saves to `path`, or to the file that was opened. Returns the path.
+        What was not kept goes to `on_warning`; the save is done either way."""
         return await self._invoke_method(
             "save", {"path": _absolute(path) if path else None}
         )

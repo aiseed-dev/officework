@@ -619,6 +619,10 @@ impl Calc {
     /// 上書きの前に、いまの中身を控える(最大9世代)。**中身は `ops::history`**
     /// — writer と calc で同じ物を使います
     pub(crate) fn keep_version(&self, p: &std::path::Path) {
+        // A part whose program asked for no history writes none
+        if !self.part_keeps_history() {
+            return;
+        }
         ops::history::keep(p);
     }
 

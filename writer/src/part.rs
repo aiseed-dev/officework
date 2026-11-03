@@ -25,11 +25,14 @@ pub struct PartOptions {
     pub read_only: bool,
     /// True: sheets of paper one above the other. False: one continuous page.
     pub pages: bool,
+    /// True: a save writes the previous version under `.jo-history/<file name>/`
+    /// next to the file (`ops::history`, up to 9 versions). False: it does not.
+    pub history: bool,
 }
 
 impl Default for PartOptions {
     fn default() -> Self {
-        PartOptions { read_only: false, pages: true }
+        PartOptions { read_only: false, pages: true, history: true }
     }
 }
 
@@ -37,6 +40,11 @@ impl Default for PartOptions {
 pub(crate) struct Part {
     pub(crate) read_only: bool,
     pub(crate) pages: bool,
+    /// Whether a save keeps the previous version (`PartOptions::history`)
+    pub(crate) history: bool,
+    /// What the last save reported as not kept (empty: nothing was lost, or
+    /// no save yet). Information only: the save is done either way.
+    pub(crate) save_warnings: Vec<String>,
     /// `layout_gen` when the document was last reported or rebased
     gen_seen: u64,
     /// When the layout last changed after that, while it waits to be reported
@@ -64,7 +72,7 @@ impl Writer {
         self.code_open = false;
         // The rulers are an application's chrome
         self.ruler = false;
-        self.part = Some(Part { read_only: false, pages: true, gen_seen: 0, changed_at: None, hash: 0, notice: None });
+        self.part = Some(Part { read_only: false, pages: true, history: true, save_warnings: Vec::new(), gen_seen: 0, changed_at: None, hash: 0, notice: None });
         self.part_rebase();
     }
 
@@ -74,6 +82,7 @@ impl Writer {
         let was = p.pages;
         p.read_only = o.read_only;
         p.pages = o.pages;
+        p.history = o.history;
         if was != o.pages {
             // The pages are laid out again for the other form
             self.lay();
@@ -90,12 +99,15 @@ impl Writer {
                 }
                 let opened = self.opened;
                 self.dirty = false;
+                // What the reader notes about this file replaces the notes of the last one
+                self.notes.clear();
                 self.open(p.to_path_buf());
                 if self.opened == opened {
                     return Err(self.status.to_string());
                 }
             }
             None => {
+                self.notes.clear();
                 self.set_doc(Document::default());
                 self.path = None;
                 self.dirty = false;
@@ -132,8 +144,35 @@ impl Writer {
         Ok(())
     }
 
+    /// What the reader noted when the file was opened, such as elements that a
+    /// save will lose. Information only: opening goes on, and so does saving.
+    /// The strings are in the language the engine writes them in.
+    pub fn part_warnings(&self) -> Vec<String> {
+        self.notes.iter().map(|n| n.to_string()).collect()
+    }
+
+    /// What a save (the program's `save`, or Ctrl+S in the part) reported as
+    /// not kept, the same things the status line of the application says
+    /// after a save. Taken once: the next call is empty until the next save.
+    pub fn part_take_save_warnings(&mut self) -> Vec<String> {
+        self.part.as_mut().map(|p| std::mem::take(&mut p.save_warnings)).unwrap_or_default()
+    }
+
+    /// Whether a save keeps the previous version under `.jo-history`
+    pub(crate) fn part_keeps_history(&self) -> bool {
+        self.part.as_ref().is_none_or(|p| p.history)
+    }
+
+    /// Records what a save did not keep. Called from `save_to`.
+    pub(crate) fn part_note_not_kept(&mut self, items: Vec<String>) {
+        if let Some(p) = self.part.as_mut() {
+            p.save_warnings = items;
+        }
+    }
+
     /// Saves to `path`, or to the file that was opened. Returns the path.
     pub fn part_save(&mut self, path: Option<&std::path::Path>) -> Result<PathBuf, String> {
+        self.part_note_not_kept(Vec::new());
         let p = path
             .map(|p| p.to_path_buf())
             .or_else(|| self.path.clone())
@@ -267,7 +306,7 @@ mod tests {
     fn a_read_only_part_refuses_typing(cx: &mut gpui::TestAppContext) {
         let w = part(cx);
         w.update(cx, |this, _| {
-            this.part_options(&PartOptions { read_only: true, pages: true });
+            this.part_options(&PartOptions { read_only: true, pages: true, history: true });
             assert!(this.typing_blocked(false), "typing is not blocked");
             this.part_set_adoc("= 題\n\n本文\n").unwrap();
             assert!(this.part_get_adoc().contains("本文"));
@@ -291,7 +330,7 @@ mod tests {
         std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sample/報告書.docx"), &src).unwrap();
         let w = part(cx);
         w.update(cx, |this, cx| {
-            this.part_options(&PartOptions { read_only: false, pages: true });
+            this.part_options(&PartOptions { read_only: false, pages: true, history: true });
             this.part_open(Some(&src)).unwrap();
             assert!(!this.view_only, "a docx in a part with read_only=False is view only");
             assert!(!this.typing_blocked(false));
@@ -314,7 +353,7 @@ mod tests {
             assert_ne!(this.status.to_string(), ui::t!("docx_view_only"), "a command was refused");
             assert!(this.dirty, "the command changed nothing");
             // The same docx with read_only=True is refused as before
-            this.part_options(&PartOptions { read_only: true, pages: true });
+            this.part_options(&PartOptions { read_only: true, pages: true, history: true });
             let now = this.doc.body_text();
             ui::handler::replace(this, None, "漢");
             assert_eq!(this.doc.body_text(), now, "typing changed a read-only part");
@@ -350,7 +389,7 @@ mod tests {
             // recorded and the next file is tried
             let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             w.update(cx, |this, _| {
-                this.part_options(&PartOptions { read_only: false, pages: true });
+                this.part_options(&PartOptions { read_only: false, pages: true, history: true });
                 let r = this.part_open(Some(&saved));
                 let mut status = format!("open: {r:?}");
                 if r.is_ok() {
@@ -441,7 +480,7 @@ mod tests {
         docx_with_a_tracked_change(&src);
         let w = part(cx);
         w.update(cx, |this, _| {
-            this.part_options(&PartOptions { read_only: false, pages: true });
+            this.part_options(&PartOptions { read_only: false, pages: true, history: true });
             this.part_open(Some(&src)).unwrap();
             assert!(this.doc.tracked_changes, "the changes were not noticed");
             // The text is the accepted view: the inserted text is in the body
@@ -459,6 +498,101 @@ mod tests {
             assert_eq!(xml.matches("<w:ins ").count(), 1, "{xml}");
             assert!(xml.contains("追加"), "{xml}");
         });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A copy of sample/報告書.docx with a footnote mark that has no `w:id`
+    /// inside its first paragraph: the reader notes that a save loses it
+    fn docx_with_a_lossy_note(dst: &std::path::Path) {
+        use std::io::{Read, Write};
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sample/報告書.docx");
+        let mut zin = zip::ZipArchive::new(std::fs::File::open(src).unwrap()).unwrap();
+        let mut zout = zip::ZipWriter::new(std::fs::File::create(dst).unwrap());
+        let o: zip::write::FileOptions<'_, ()> = Default::default();
+        for i in 0..zin.len() {
+            let mut f = zin.by_index(i).unwrap();
+            let name = f.name().to_string();
+            let mut b = Vec::new();
+            f.read_to_end(&mut b).unwrap();
+            if name == "word/document.xml" {
+                let x = String::from_utf8(b).unwrap();
+                let at = x.find("</w:p>").unwrap();
+                let x = format!("{}<w:r><w:footnoteReference/></w:r>{}", &x[..at], &x[at..]);
+                b = x.into_bytes();
+            }
+            zout.start_file(name, o).unwrap();
+            zout.write_all(&b).unwrap();
+        }
+        zout.finish().unwrap();
+    }
+
+    /// What the reader notes is given to the program, and a save that reports
+    /// something not kept gives it too. Neither stops anything: opening and
+    /// saving go on as without notes.
+    #[gpui::test]
+    fn a_part_gives_the_warnings_and_goes_on(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("ow-part-warn-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("w.docx");
+        docx_with_a_lossy_note(&src);
+        let w = part(cx);
+        w.update(cx, |this, _| {
+            this.part_options(&PartOptions::default());
+            assert!(this.part_warnings().is_empty());
+            // Opening succeeds and the notes are there
+            this.part_open(Some(&src)).unwrap();
+            let warnings = this.part_warnings();
+            assert!(warnings.iter().any(|n| n.contains("保存で失われる")), "{warnings:?}");
+            // Nothing was saved yet: nothing to report from a save
+            assert!(this.part_take_save_warnings().is_empty());
+            // Saving succeeds and reports what was not kept
+            assert_eq!(this.part_save(None), Ok(src.clone()));
+            assert!(!this.dirty);
+            let lost = this.part_take_save_warnings();
+            assert!(lost.iter().any(|n| n.contains("保存で失われる")), "{lost:?}");
+            assert!(this.part_take_save_warnings().is_empty(), "reported twice");
+            // Another file replaces the warnings (this one may still have notes
+            // of its own, such as a font that is replaced), and a save reports
+            // the same notes it was opened with
+            let plain = dir.join("p.docx");
+            std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sample/報告書.docx"), &plain).unwrap();
+            this.part_open(Some(&plain)).unwrap();
+            let others = this.part_warnings();
+            assert!(!others.iter().any(|n| n.contains("保存で失われる")), "{others:?}");
+            assert_eq!(this.part_save(None), Ok(plain.clone()));
+            assert_eq!(this.part_take_save_warnings(), others);
+            // A save that keeps everything is only a save: no warning
+            this.part_open(None).unwrap();
+            assert!(this.part_warnings().is_empty());
+            this.part_set_adoc("= 題\n\n本文\n").unwrap();
+            let adoc = dir.join("p.adoc");
+            assert_eq!(this.part_save(Some(&adoc)), Ok(adoc.clone()));
+            let left = this.part_take_save_warnings();
+            assert!(left.is_empty(), "{left:?}");
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A save writes the version before it under `.jo-history`, unless the
+    /// program asked for no history
+    #[gpui::test]
+    fn history_follows_the_option(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("ow-part-hist-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (history, name) in [(true, "with"), (false, "without")] {
+            let d = dir.join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            let src = d.join("h.docx");
+            std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sample/報告書.docx"), &src).unwrap();
+            let w = part(cx);
+            w.update(cx, |this, _| {
+                this.part_options(&PartOptions { history, ..PartOptions::default() });
+                this.part_open(Some(&src)).unwrap();
+                ui::handler::replace(this, None, "字");
+                assert_eq!(this.part_save(None), Ok(src.clone()));
+            });
+            assert_eq!(d.join(".jo-history").exists(), history, "history = {history}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

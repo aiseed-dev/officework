@@ -95,6 +95,7 @@ The values are not kept in properties.
 |`show_headers` |Show row numbers and column letters |`True`
 |`show_grid` |Show grid lines |`True`
 |`zoom` |Magnification |`1.0`
+|`history` |When saving, keep the version before it in `.jo-history/<file name>/` next to the file (up to 9 versions). With `False`, a save does not create a `.jo-history` folder. It applies to `save` and to Ctrl+S. |`True`
 |===
 
 `expand`, `width`, `height` and the other properties that every Flet control has work as they do for other controls.
@@ -172,6 +173,7 @@ run(main)
 |`src` |The file to open (docx, odt or adoc). A relative path is made absolute from the working folder of the program. |none (an empty document)
 |`read_only` |Refuse typing by the user. `set_adoc` from the program still works. |`False`
 |`pages` |`True`: sheets of paper one above the other. `False`: one continuous page. |`True`
+|`history` |When saving, keep the version before it in `.jo-history/<file name>/` next to the file (up to 9 versions). With `False`, a save does not create a `.jo-history` folder. It applies to `save` and to Ctrl+S. |`True`
 |===
 
 A `Doc` with neither `expand` nor `height` in a Column or on the page is also 240 high.
@@ -186,6 +188,19 @@ It is not enlarged beyond 100 %.
 It carries no data.
 Changes made with `set_adoc` are not sent.
 
+`on_warning` is sent when something will not be kept.
+`e.data` is a list of warning strings (`list[str]`).
+It is sent in two cases:
+
+* The file that was opened has elements that could not be taken in. For example, a footnote mark outside a paragraph is lost when the file is saved.
+* A save with `save` or Ctrl+S did not keep everything. It is not sent when the save simply succeeded.
+
+A warning is information only.
+The file is still shown and saved.
+No exception is raised and no dialog is shown.
+A failure such as a missing file or a write error still raises an exception as before.
+The warning strings stay in the language the engine writes them in. They are not translated.
+
 === Methods
 
 [cols="2,3"]
@@ -194,7 +209,8 @@ Changes made with `set_adoc` are not sent.
 
 |`await get_adoc()` |Returns the text of the document as AsciiDoc.
 |`await set_adoc(text)` |Replaces the whole document with `text`, which is written in AsciiDoc. One undo step.
-|`await save(path=None)` |Saves to `path`, or to the file that was opened. Returns the path.
+|`await get_warnings()` |Returns the warnings from opening the file as a list of strings. The list is empty when there are none. It has the same content as what `on_warning` sends.
+|`await save(path=None)` |Saves to `path`, or to the file that was opened. Returns the path. When something was not kept, `on_warning` is sent.
 |===
 
 === Saving a docx

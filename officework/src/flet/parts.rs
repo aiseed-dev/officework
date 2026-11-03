@@ -36,6 +36,7 @@ struct SheetProps {
     show_headers: bool,
     show_grid: bool,
     zoom: f32,
+    history: bool,
 }
 
 impl SheetProps {
@@ -48,6 +49,7 @@ impl SheetProps {
             show_headers: c.get_bool("show_headers").unwrap_or(true),
             show_grid: c.get_bool("show_grid").unwrap_or(true),
             zoom: c.get_f64("zoom").unwrap_or(1.0) as f32,
+            history: c.get_bool("history").unwrap_or(true),
         }
     }
 }
@@ -58,6 +60,7 @@ struct DocProps {
     src: Option<String>,
     read_only: bool,
     pages: bool,
+    history: bool,
 }
 
 impl DocProps {
@@ -66,6 +69,7 @@ impl DocProps {
             src: c.get_str("src").filter(|s| !s.is_empty()).map(str::to_string),
             read_only: c.get_bool("read_only").unwrap_or(false),
             pages: c.get_bool("pages").unwrap_or(true),
+            history: c.get_bool("history").unwrap_or(true),
         }
     }
 }
@@ -208,6 +212,7 @@ impl FletView {
                 show_grid: now.show_grid,
                 zoom: now.zoom,
                 watch: now.watch.clone(),
+                history: now.history,
             };
             let reopen = before.as_ref().map(|b| (&b.src, &b.sheet)) != Some((&now.src, &now.sheet));
             let sheet_only = reopen && before.as_ref().is_some_and(|b| b.src == now.src);
@@ -246,7 +251,7 @@ impl FletView {
         if before.as_ref() == Some(&now) {
             return;
         }
-        let opts = writer::PartOptions { read_only: now.read_only, pages: now.pages };
+        let opts = writer::PartOptions { read_only: now.read_only, pages: now.pages, history: now.history };
         let reopen = before.as_ref().map(|b| &b.src) != Some(&now.src);
         let result = writer.update(cx, |w, cx| {
             let r = if reopen { w.part_open(now.src.as_deref().map(Path::new)) } else { Ok(()) };
@@ -254,12 +259,29 @@ impl FletView {
             cx.notify();
             r
         });
+        let opened_ok = result.is_ok();
         if let Some(Part::Doc(p)) = self.parts.get_mut(&id) {
             if reopen {
                 p.error = result.err();
             }
             p.props = Some(now);
         }
+        // What the reader noted about the file is information for the program;
+        // the file is shown either way
+        if reopen && opened_ok {
+            let warnings = writer.read(cx).part_warnings();
+            self.warning_event(id, warnings);
+        }
+    }
+
+    /// Tells the program what was not kept (`on_warning`): the list of
+    /// strings, in the language the engine wrote them in. Nothing is sent
+    /// when the list is empty.
+    fn warning_event(&mut self, id: ControlId, warnings: Vec<String>) {
+        if warnings.is_empty() {
+            return;
+        }
+        self.event(id, "warning", Value::Array(warnings.into_iter().map(Value::Str).collect()));
     }
 
     /// The Sheet's view was used: tell Python what changed, and what is
@@ -292,6 +314,9 @@ impl FletView {
             if w.update(cx, |w, _| w.part_poll()) {
                 self.event(id, "change", Value::Nil);
             }
+            // Ctrl+S in the part saves too, and may leave something out
+            let lost = w.update(cx, |w, _| w.part_take_save_warnings());
+            self.warning_event(id, lost);
         }
     }
 
@@ -362,6 +387,7 @@ impl FletView {
     pub(super) fn invoke_part(&mut self, req: &InvokeRequest, cx: &mut Context<Self>) -> bool {
         let Some(part) = self.parts.get(&req.control_id) else { return false };
         let sender = self.sender.clone();
+        let mut save_warnings = Vec::new();
         let result = match part {
             Part::Sheet(p) => {
                 let (calc, channel) = (p.calc.clone(), p.channel);
@@ -369,7 +395,13 @@ impl FletView {
             }
             Part::Doc(p) => {
                 let writer = p.writer.clone();
-                doc_method(&writer, req, cx)
+                let r = doc_method(&writer, req, cx);
+                // A save that did not keep everything tells the program; the
+                // save itself is done either way
+                if req.name == "save" && r.is_ok() {
+                    save_warnings = writer.update(cx, |w, _| w.part_take_save_warnings());
+                }
+                r
             }
         };
         if let Some(s) = sender {
@@ -378,6 +410,7 @@ impl FletView {
                 Err(e) => s.invoke_result(req, Value::Nil, Some(e)),
             };
         }
+        self.warning_event(req.control_id, save_warnings);
         true
     }
 
@@ -474,6 +507,7 @@ fn doc_method(writer: &Entity<Writer>, req: &InvokeRequest, cx: &mut Context<Fle
             })?;
             Ok(Value::Str(p.display().to_string()))
         }
+        "get_warnings" => Ok(Value::Array(writer.read(cx).part_warnings().into_iter().map(Value::Str).collect())),
         other => Err(format!("{other} は文書の部品にありません")),
     }
 }

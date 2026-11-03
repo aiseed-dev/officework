@@ -27,11 +27,14 @@ pub struct PartOptions {
     pub zoom: f32,
     /// The range `on_change` is reported for ("A2:F500"); None is the whole sheet
     pub watch: Option<String>,
+    /// True: a save writes the previous version under `.jo-history/<file name>/`
+    /// next to the file (`ops::history`, up to 9 versions). False: it does not.
+    pub history: bool,
 }
 
 impl Default for PartOptions {
     fn default() -> Self {
-        PartOptions { read_only: false, show_headers: true, show_grid: true, zoom: 1.0, watch: None }
+        PartOptions { read_only: false, show_headers: true, show_grid: true, zoom: 1.0, watch: None, history: true }
     }
 }
 
@@ -66,6 +69,8 @@ fn sig_of(c: &Cell) -> Option<Sig> {
 /// The view's state as a part
 pub(crate) struct Part {
     pub(crate) read_only: bool,
+    /// Whether a save keeps the previous version (`PartOptions::history`)
+    pub(crate) history: bool,
     watch: Option<(Pos, Pos)>,
     /// The watched cells as they were when the program last heard of them
     snap: HashMap<Pos, Sig>,
@@ -105,6 +110,7 @@ impl Calc {
         self.show_formula_bar = false;
         self.part = Some(Part {
             read_only: false,
+            history: true,
             watch: None,
             snap: HashMap::new(),
             snap_sheet: usize::MAX,
@@ -120,6 +126,7 @@ impl Calc {
         let watch = o.watch.as_deref().and_then(parse_range);
         let watch_changed = p.watch != watch;
         p.read_only = o.read_only;
+        p.history = o.history;
         p.watch = watch;
         // The same switch as View > Headings in the application
         self.show_headers = o.show_headers;
@@ -168,6 +175,11 @@ impl Calc {
             self.sync_input();
         }
         Ok(())
+    }
+
+    /// Whether a save keeps the previous version under `.jo-history`
+    pub(crate) fn part_keeps_history(&self) -> bool {
+        self.part.as_ref().is_none_or(|p| p.history)
     }
 
     /// The view is read only
@@ -402,6 +414,32 @@ mod tests {
             assert!(a.contains("\"ok\":true"), "{a}");
             assert_eq!(this.sheet().value(Pos::new(0, 0)), Value::Text("by program".into()));
         });
+    }
+
+    /// A save writes the version before it under `.jo-history`, unless the
+    /// program asked for no history
+    #[gpui::test]
+    fn history_follows_the_option(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("ow-sheet-hist-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (history, name) in [(true, "with"), (false, "without")] {
+            let d = dir.join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            let src = d.join("h.xlsx");
+            let c = part(cx);
+            c.update(cx, |this, _| {
+                this.part_options(&PartOptions { history, ..Default::default() });
+                this.sheet_mut().set(Pos::new(0, 0), Cell::input("1"));
+                let a = ops::handle(this, &format!(r#"{{"cmd":"save","path":{:?}}}"#, src.display().to_string()));
+                assert!(a.contains("\"ok\":true"), "{a}");
+                this.sheet_mut().set(Pos::new(0, 0), Cell::input("2"));
+                let a = ops::handle(this, r#"{"cmd":"save"}"#);
+                assert!(a.contains("\"ok\":true"), "{a}");
+            });
+            assert!(src.exists());
+            assert_eq!(d.join(".jo-history").exists(), history, "history = {history}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Showing another sheet brings its own text into the edit line, so that
