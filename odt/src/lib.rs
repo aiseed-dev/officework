@@ -975,8 +975,8 @@ impl Conv {
         };
         match n.name.as_str() {
             "draw:frame" => {
-                let g = gstyle(self, n);
-                let place = anchor::Place::of(n, &g);
+                let mut g = gstyle(self, n);
+                let place = self.place_in_group(n, &mut g);
                 let in_line = place.anchor_type == "as-char";
                 // The images of a frame are one picture in several forms (LibreOffice writes an
                 // SVG with a PNG after it): the first form the engine can draw is the picture,
@@ -1047,20 +1047,7 @@ impl Conv {
             }
             "draw:custom-shape" | "draw:rect" | "draw:ellipse" | "draw:circle" | "draw:line" | "draw:caption" => {
                 let mut g = gstyle(self, n);
-                let from_group = self.group.clone();
-                if let Some((_, gp)) = &from_group {
-                    for k in ["style:horizontal-pos", "style:horizontal-rel", "style:vertical-pos", "style:vertical-rel", "style:wrap", "style:run-through"] {
-                        // (The group is the object that is anchored: what it says wins over the
-                        // defaults a shape's own style gets from its parent style)
-                        if let Some(v) = gp.get(k) {
-                            g.insert(k.to_string(), v.clone());
-                        }
-                    }
-                }
-                let mut place = anchor::Place::of(n, &g);
-                if let (Some((at, _)), None) = (&from_group, n.attr("text:anchor-type")) {
-                    place.anchor_type = at.clone();
-                }
+                let mut place = self.place_in_group(n, &mut g);
                 let mut look = anchor::Look::default();
                 look.prst = match n.name.as_str() {
                     "draw:ellipse" | "draw:circle" => "ellipse".into(),
@@ -1108,6 +1095,25 @@ impl Conv {
             }
             other => self.rep.note(&format!("{other} は読み込めない。保存で失われる")),
         }
+    }
+
+    /// Where a frame or a shape stands. One in a group has no anchor and no position style of its
+    /// own: the group is the object that is anchored, so what the group says (its anchor type, what
+    /// the offsets count from, how the text goes round, in front or behind) wins over the defaults
+    /// the object's style gets from its parent style
+    fn place_in_group(&self, n: &Node, g: &mut Props) -> anchor::Place {
+        if let Some((_, gp)) = &self.group {
+            for k in ["style:horizontal-pos", "style:horizontal-rel", "style:vertical-pos", "style:vertical-rel", "style:wrap", "style:run-through"] {
+                if let Some(v) = gp.get(k) {
+                    g.insert(k.to_string(), v.clone());
+                }
+            }
+        }
+        let mut place = anchor::Place::of(n, g);
+        if let (Some((at, _)), None) = (&self.group, n.attr("text:anchor-type")) {
+            place.anchor_type = at.clone();
+        }
+        place
     }
 
     /// The fill, line and insets of a graphic style
@@ -1358,6 +1364,11 @@ impl Conv {
                         let rs = c.attr("table:number-rows-spanned").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1);
                         let rep = c.attr("table:number-columns-repeated").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).min(64);
                         for _ in 0..rep {
+                            // A cell past the last declared column is not part of the table (a
+                            // docx that LibreOffice made has such cells; LibreOffice shows none)
+                            if ncols > 0 && col >= ncols {
+                                break;
+                            }
                             let room = (col..(col + span).min(t.col_mm.len())).map(|k| t.col_mm[k]).sum::<f32>() - 4.0;
                             let mut cb = self.cell(c, &Ctx { avail_mm: room.max(10.0), top: false, ..ctx.clone() });
                             cb.col_span = span.min(255) as u8;

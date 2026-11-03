@@ -926,3 +926,18 @@ fn the_shapes_of_a_group_stand_where_the_group_says() {
     assert!(a.contains("<wp:wrapNone/>") && a.contains(r#"behindDoc="1""#), "{a}");
     assert!(a.contains("<wp:posOffset>360000</wp:posOffset>") && a.contains("<wp:posOffset>720000</wp:posOffset>"), "{a}");
 }
+
+#[test]
+fn a_cell_past_the_last_declared_column_is_not_part_of_the_table() {
+    // A docx that LibreOffice made can have a row with one cell more than the table has columns;
+    // LibreOffice shows none, and a fourth column made the others narrower
+    let d = from_parts(
+        r#"<table:table table:style-name="T"><table:table-column/><table:table-column/><table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell><text:p>b</text:p></table:table-cell><table:table-cell><text:p>extra</text:p></table:table-cell></table:table-row></table:table>"#,
+        "",
+        "",
+        "",
+    );
+    let kumihan::Block::Table(t) = &d.blocks[0] else { panic!("no table") };
+    assert_eq!(t.col_mm.len(), 2);
+    assert_eq!(t.rows[0].len(), 2);
+}
