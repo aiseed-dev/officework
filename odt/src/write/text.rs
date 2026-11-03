@@ -373,7 +373,7 @@ impl W<'_> {
         events.sort_by_key(|e| e.0);
         // A mark of a change at the end keeps the space before it: the reader drops
         // the space at the end of a paragraph only when no change stands there
-        let end_marked = events.iter().any(|e| e.0 >= off && e.1.starts_with("<text:change"));
+        let end_marked = self.tracked.suspend || events.iter().any(|e| e.0 >= off && e.1.starts_with("<text:change"));
         // Which spaces are written as they are
         let n = atoms.len();
         let mut literal = vec![false; n];

@@ -17,7 +17,7 @@ fn main() -> Result<(), String> {
         eprintln!("not read: {n}");
     }
     let g = std::fs::File::create(&dst).map_err(|e| e.to_string())?;
-    let w = odt::write(&doc, g)?;
+    let w = odt::write_with(&doc, g, &odt::WriteOptions { record_changes: rep.record_changes })?;
     for n in &w.notes {
         eprintln!("not written: {n}");
     }

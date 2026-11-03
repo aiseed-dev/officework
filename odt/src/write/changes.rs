@@ -105,7 +105,7 @@ pub(crate) struct Tracked {
     /// There is a paragraph after the one being written, in the same flow
     pub next_is_para: bool,
     /// The pieces of a deletion are being written: they hold no changes
-    suspend: bool,
+    pub suspend: bool,
     /// Recording of changes is on (`text:track-changes`)
     pub record: bool,
 }
@@ -237,9 +237,6 @@ impl W<'_> {
                 s.push_str(r#" text:merge-last-paragraph="false""#);
             }
             s.push('>');
-            if let Some(i) = &r.ins {
-                let _ = write!(s, "<text:insertion>{}</text:insertion>", i.xml());
-            }
             if let Some(d) = r.del {
                 let mut body = String::new();
                 self.tracked.suspend = true;
@@ -257,6 +254,9 @@ impl W<'_> {
                 }
                 self.tracked.suspend = false;
                 let _ = write!(s, "<text:deletion>{}{body}</text:deletion>", d.info.xml());
+            }
+            if let Some(i) = &r.ins {
+                let _ = write!(s, "<text:insertion>{}</text:insertion>", i.xml());
             }
             if let Some(f) = &r.fmt {
                 let _ = write!(s, "<text:format-change>{}</text:format-change>", f.xml());
