@@ -2249,4 +2249,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_not_written_listed", " (yang tidak dapat dimuat ods tercantum di bawah)"),
     ("excel_tables", "Tabel"),
     ("save_keeps_only_text", "Jika Anda menyimpan dengan format ini, semua fitur kecuali teks akan hilang."),
+    ("csv_saved_current_sheet_only", "Format CSV tidak mendukung penyimpanan file multi-sheet, sehingga hanya sheet ini yang disimpan."),
 ];

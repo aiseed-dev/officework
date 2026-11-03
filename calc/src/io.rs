@@ -986,6 +986,10 @@ impl Calc {
         };
         match std::fs::write(p, bytes) {
             Ok(()) => {
+                // Like Euro-Office, a part is told when a workbook with more than one
+                // sheet was saved as csv: only the current sheet was written
+                let many = self.book.sheets.len() > 1;
+                self.part_note_not_kept(if many { vec![ui::t!("csv_saved_current_sheet_only").to_string()] } else { Vec::new() });
                 // 何が入らないかを黙らない(CSV は値だけの形式)
                 self.status = ui::tf!(
                     "wrote_csv_values_sheet",
@@ -1547,6 +1551,13 @@ impl Calc {
 
     /// 決まった場所へ書く。成功すると dirty が消える。
     pub(crate) fn save_to(&mut self, p: PathBuf) {
+        // A csv holds the values of one sheet: it is written as csv, not as an
+        // xlsx under a csv name, and it does not become the file being edited
+        if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) {
+            self.commit();
+            self.write_csv(&p);
+            return;
+        }
         let as_ods = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ods"));
         // An ods is not encrypted by this writer; saving it in the clear
         // would quietly drop the password

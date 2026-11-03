@@ -267,10 +267,10 @@ impl FletView {
         }
     }
 
-    /// Tells the program that a save lost the formatting (`on_warning`): the
-    /// list of strings, in the interface language. Nothing is sent when the
-    /// list is empty. Nothing is sent on opening: like Euro-Office, only a
-    /// save to a format that loses things warns.
+    /// Tells the program that a save lost things because of its format
+    /// (`on_warning`): the list of strings, in the interface language. Nothing
+    /// is sent when the list is empty. Nothing is sent on opening: like
+    /// Euro-Office, only a save to a format that loses things warns.
     fn warning_event(&mut self, id: ControlId, warnings: Vec<String>) {
         if warnings.is_empty() {
             return;
@@ -291,6 +291,9 @@ impl FletView {
         if let Some(range) = ev.selected {
             self.event(id, "select", Value::Str(range));
         }
+        // A save from the part's own menus (Save As to csv) may warn too
+        let lost = calc.update(cx, |c, _| c.part_take_save_warnings());
+        self.warning_event(id, lost);
     }
 
     /// Every tick of the window's timer: a Doc is reported about a second
@@ -385,7 +388,13 @@ impl FletView {
         let result = match part {
             Part::Sheet(p) => {
                 let (calc, channel) = (p.calc.clone(), p.channel);
-                self.sheet_method(&calc, channel, req, cx)
+                let r = self.sheet_method(&calc, channel, req, cx);
+                // A save to csv of a workbook with more than one sheet tells the
+                // program; the save itself is done either way
+                if req.name == "save" && r.is_ok() {
+                    save_warnings = calc.update(cx, |c, _| c.part_take_save_warnings());
+                }
+                r
             }
             Part::Doc(p) => {
                 let writer = p.writer.clone();
@@ -444,6 +453,11 @@ impl FletView {
                     };
                     let answer = ops::handle(c, &line);
                     ops_ok(&answer)?;
+                    // A csv is written without becoming the file being edited:
+                    // the path returned is the csv that was written
+                    if let Some(p) = path.as_deref().filter(|p| p.to_ascii_lowercase().ends_with(".csv")) {
+                        return Ok(Value::Str(p.to_string()));
+                    }
                     Ok(c.opened_path().map(|p| Value::Str(p.display().to_string())).unwrap_or(Value::Nil))
                 })
             }

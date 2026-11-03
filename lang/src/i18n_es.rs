@@ -2249,4 +2249,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_not_written_listed", " (lo que el ods no pudo contener aparece abajo)"),
     ("excel_tables", "Tablas"),
     ("save_keeps_only_text", "Si guarda en este formato, todas las características a excepción del texto se perderán."),
+    ("csv_saved_current_sheet_only", "El formato CSV no admite guardar un archivo de varias hojas, por lo que solo se guardó la hoja actual."),
 ];

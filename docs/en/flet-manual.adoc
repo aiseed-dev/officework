@@ -114,7 +114,23 @@ Give it `expand=True` or a `height` to choose its size.
 
 |`on_change` |A value in `watch` is confirmed. A paste is one event. Changes made with `set` and `write_df` are not sent. |The changed range as text: `"C5"`, or `"B2:D9"` after a paste
 |`on_select` |The selection changes. It is sent only when a handler is set. |The selected range as text
+|`on_warning` |A workbook with more than one sheet is saved as csv. |A list of strings (`list[str]`) with one sentence
 |===
+
+`on_warning` is sent only when a workbook with more than one sheet is saved to a `.csv` file.
+A csv holds the values of the sheet that is on view and nothing of the other sheets.
+The list holds one sentence, for example "The CSV format does not support saving a multi-sheet file, so only the current sheet was saved."
+The sentence is in the language of the screen.
+
+It is not sent when the save writes an xlsx or an ods.
+It is not sent when a workbook with a single sheet is saved as csv.
+It is not sent when a file is opened either.
+`Sheet` has no `get_warnings`.
+
+A warning is information only.
+The save is already done, and no question is asked.
+No exception is raised and no dialog is shown.
+After a save to csv the workbook is still tied to the file that was opened, and the next `save()` writes that file.
 
 === Methods
 
@@ -129,7 +145,7 @@ Call them with `await` in an `async def` handler.
 |`await set(range, values)` |Writes `values` from the first cell of `range`. A value is one cell, a list of values is one row, and a list of lists is the rows. Text that starts with `=` is a formula. Formats stay. One call is one undo step. Returns the number of cells written.
 |`await read_df(range=None, header=True)` |Returns the range (the used range when `None`) as a DataFrame. With `header`, the first row names the columns. The result is a `polars.DataFrame` when polars is installed.
 |`await write_df(df, at="A1", header=True)` |Writes a DataFrame (polars, pyarrow or pandas) from `at`, with the column names first when `header` is true. Formats stay. Returns `(rows, columns)` written, the header row counted. A protected sheet refuses it.
-|`await save(path=None)` |Saves to `path`, or to the file that was opened. Returns the path.
+|`await save(path=None)` |Saves to `path`, or to the file that was opened. Returns the path. When the extension of `path` is `.csv`, it writes only the values of the sheet on view and returns `path`. When the workbook has more than one sheet, `on_warning` is sent.
 |===
 
 [source,python]

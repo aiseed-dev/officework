@@ -2249,4 +2249,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_not_written_listed", " (was die ods nicht aufnehmen konnte, steht unten)"),
     ("excel_tables", "Tabellen"),
     ("save_keeps_only_text", "Wenn Sie in diesem Format speichern, werden alle Objekte außer Text verloren gehen."),
+    ("csv_saved_current_sheet_only", "Das CSV-Format unterstützt nicht das Speichern einer Datei mit mehreren Blättern, daher wurde nur das aktuelle Blatt gespeichert."),
 ];

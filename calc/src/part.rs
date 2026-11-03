@@ -71,6 +71,9 @@ pub(crate) struct Part {
     pub(crate) read_only: bool,
     /// Whether a save keeps the previous version (`PartOptions::history`)
     pub(crate) history: bool,
+    /// What the last save warns about (empty: nothing). Information only:
+    /// the save is done either way.
+    pub(crate) save_warnings: Vec<String>,
     watch: Option<(Pos, Pos)>,
     /// The watched cells as they were when the program last heard of them
     snap: HashMap<Pos, Sig>,
@@ -111,6 +114,7 @@ impl Calc {
         self.part = Some(Part {
             read_only: false,
             history: true,
+            save_warnings: Vec::new(),
             watch: None,
             snap: HashMap::new(),
             snap_sheet: usize::MAX,
@@ -118,6 +122,21 @@ impl Calc {
             sel_sent: None,
         });
         self.part_rebase();
+    }
+
+    /// What a save (the program's `save`, or a save from the part's own
+    /// menus) warns about. Like Euro-Office, only a save to csv of a workbook
+    /// with more than one sheet does. Taken once: the next call is empty until
+    /// the next such save.
+    pub fn part_take_save_warnings(&mut self) -> Vec<String> {
+        self.part.as_mut().map(|p| std::mem::take(&mut p.save_warnings)).unwrap_or_default()
+    }
+
+    /// Records what a save warns about. Called from `write_csv`.
+    pub(crate) fn part_note_not_kept(&mut self, items: Vec<String>) {
+        if let Some(p) = self.part.as_mut() {
+            p.save_warnings = items;
+        }
     }
 
     /// Applies the control's properties
@@ -439,6 +458,47 @@ mod tests {
             assert!(src.exists());
             assert_eq!(d.join(".jo-history").exists(), history, "history = {history}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A save to csv writes the current sheet's values. Like Euro-Office, a
+    /// workbook with more than one sheet warns once about it; one sheet, xlsx
+    /// and opening do not.
+    #[gpui::test]
+    fn a_csv_save_of_many_sheets_warns_once(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("ow-sheet-csv-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let c = part(cx);
+        c.update(cx, |this, _| {
+            this.sheet_mut().set(Pos::new(0, 0), Cell::input("first"));
+            this.sync_input();
+            assert!(this.part_take_save_warnings().is_empty(), "nothing on opening");
+            // One sheet: a csv holds all of it, so there is nothing to warn about
+            let one = dir.join("one.csv");
+            let a = ops::handle(this, &format!(r#"{{"cmd":"save","path":{:?}}}"#, one.display().to_string()));
+            assert!(a.contains("\"ok\":true"), "{a}");
+            let t = std::fs::read_to_string(&one).unwrap(); assert!(t.contains("first"), "{t:?}");
+            assert!(this.part_take_save_warnings().is_empty());
+            // Two sheets: only the current sheet is written, and the program is told
+            let mut second = book::Sheet::default();
+            second.name = "Second".into();
+            second.set(Pos::new(0, 0), Cell::input("second"));
+            this.book.sheets.push(second);
+            let two = dir.join("two.csv");
+            let a = ops::handle(this, &format!(r#"{{"cmd":"save","path":{:?}}}"#, two.display().to_string()));
+            assert!(a.contains("\"ok\":true"), "{a}");
+            let text = std::fs::read_to_string(&two).unwrap();
+            assert!(text.contains("first") && !text.contains("second"), "{text:?}");
+            assert!(!text.starts_with("PK"), "an xlsx under a csv name");
+            assert_eq!(this.part_take_save_warnings(), vec![ui::t!("csv_saved_current_sheet_only").to_string()]);
+            assert!(this.part_take_save_warnings().is_empty(), "reported twice");
+            // xlsx keeps every sheet: no warning
+            let x = dir.join("x.xlsx");
+            let a = ops::handle(this, &format!(r#"{{"cmd":"save","path":{:?}}}"#, x.display().to_string()));
+            assert!(a.contains("\"ok\":true"), "{a}");
+            assert!(this.part_take_save_warnings().is_empty());
+        });
         let _ = std::fs::remove_dir_all(&dir);
     }
 

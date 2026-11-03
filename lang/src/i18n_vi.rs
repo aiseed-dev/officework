@@ -2249,4 +2249,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_not_written_listed", " (những gì ods không chứa được được liệt kê bên dưới)"),
     ("excel_tables", "Bảng"),
     ("save_keeps_only_text", "Nếu bạn lưu ở định dạng này, tất cả các tính năng trừ văn bản sẽ bị mất."),
+    ("csv_saved_current_sheet_only", "Định dạng CSV không hỗ trợ lưu tệp nhiều trang tính, vì vậy chỉ trang tính hiện tại được lưu."),
 ];

@@ -162,6 +162,14 @@ class Sheet(ft.LayoutControl):
     """The selection changed. `e.data` is the selected range as text. Sent only
     when a handler is set."""
 
+    on_warning: Optional[ft.ControlEventHandler["Sheet"]] = None
+    """A save kept only part of the workbook because of its format. `e.data` is a
+    list of str with one sentence, in the interface language. Sent after `save()`
+    wrote a csv of a workbook with more than one sheet: only the current sheet
+    was written (its values). Like Euro-Office, it is not sent when a file is
+    opened, and not for xlsx or ods. Information only: the save is done, and
+    nothing is raised or asked."""
+
     on_data_channel_open: Optional[ft.EventHandler[ft.DataChannelOpenEvent]] = None
 
     def init(self):
@@ -237,7 +245,9 @@ class Sheet(ft.LayoutControl):
     # -- files --------------------------------------------------------------
 
     async def save(self, path: Optional[str] = None) -> str:
-        """Saves to `path`, or to the file that was opened. Returns the path."""
+        """Saves to `path`, or to the file that was opened. Returns the path. A `.csv`
+        path writes the values of the current sheet only, and the workbook stays tied
+        to the file it was opened from; with more than one sheet it sends `on_warning`."""
         r = await self._invoke_method(
             "save", {"path": _absolute(path) if path else None}
         )

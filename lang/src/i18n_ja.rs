@@ -2249,4 +2249,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_not_written_listed", "(ods に書けなかった物は下に並べました)"),
     ("excel_tables", "テーブル"),
     ("save_keeps_only_text", "この形式で保存すると、テキスト以外のすべての機能が失われます。"),
+    ("csv_saved_current_sheet_only", "CSV 形式は複数のシートを保存できないため、現在のシートだけを保存しました。"),
 ];
