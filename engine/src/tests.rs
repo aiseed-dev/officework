@@ -5756,6 +5756,60 @@ mod field_update_tests {
         ]);
     }
 
+    /// A `REF` shows the text of its bookmark in the case the `\*` switch
+    /// names; a switch the model does not work out leaves the result as it is
+    /// (Word 16.0.20527, 2026-11-04: `REF target \* Upper` gave
+    /// `THE TARGET ON PAGE 2`)
+    #[test]
+    fn a_ref_field_shows_the_text_of_its_bookmark() {
+        let mut target = Paragraph {
+            runs: vec![Run { text: "the target on page 2".into(), size_pt: None, font: None, fmt: Default::default() }],
+            ..Default::default()
+        };
+        target.add_bookmark("target");
+        let mut d = Document::plain("");
+        d.blocks = vec![
+            Block::Para(field_para("a: ", " REF target \\h ", "STALE")),
+            Block::Para(field_para("b: ", " REF target \\* Upper ", "STALE")),
+            Block::Para(field_para("c: ", " REF target \\* FirstCap ", "STALE")),
+            Block::Para(field_para("d: ", " REF target \\n ", "STALE")),
+            Block::Para(field_para("e: ", " REF nowhere ", "STALE")),
+            Block::Para(target),
+        ];
+        d.update_fields(&spec_time());
+        let t: Vec<String> = d.paragraphs().map(|p| p.runs.iter().map(|r| r.text.as_str()).collect()).collect();
+        assert_eq!(t[..5], [
+            "a: the target on page 2",
+            "b: THE TARGET ON PAGE 2",
+            "c: The target on page 2",
+            "d: STALE",
+            "e: STALE",
+        ]);
+    }
+
+    /// The print works `DATE`, `TIME`, `SEQ` and `REF` out again and leaves
+    /// the document information as the file holds it (Word 16.0.20527,
+    /// 2026-11-04: a `TITLE` of `STALE` was printed as it was)
+    #[test]
+    fn the_print_leaves_the_document_information() {
+        let mut d = Document::plain("");
+        d.props.title = "Real Title".into();
+        d.props.creator = "Real Author".into();
+        d.blocks = vec![
+            Block::Para(field_para("", " TITLE ", "STALE")),
+            Block::Para(field_para("", " AUTHOR ", "STALE")),
+            Block::Para(field_para("", " SEQ F ", "99")),
+            Block::Para(field_para("", r#" DATE \@ "yyyy" "#, "2000")),
+        ];
+        let mut f = d.clone();
+        assert_eq!(f.update_fields(&spec_time()), 4);
+        let t: Vec<String> = f.paragraphs().map(|p| p.runs.iter().map(|r| r.text.as_str()).collect()).collect();
+        assert_eq!(t, vec!["Real Title", "Real Author", "1", "2006"]);
+        assert_eq!(d.update_fields_for_print(&spec_time()), 2);
+        let t: Vec<String> = d.paragraphs().map(|p| p.runs.iter().map(|r| r.text.as_str()).collect()).collect();
+        assert_eq!(t, vec!["STALE", "STALE", "1", "2006"]);
+    }
+
     #[test]
     fn a_locked_field_is_left_as_it_is() {
         let mut p = field_para("", " DATE ", "古い");

@@ -67,8 +67,12 @@ STYLES = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
           '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>')
 
 
-def core(created, title=""):
+def core(created, title="", props=None):
     t = f"<dc:title>{escape(title)}</dc:title>" if title else ""
+    # props: creator, subject, keywords, description (the real values of the document information)
+    for tag, key in (("dc:creator", "creator"), ("dc:subject", "subject"), ("cp:keywords", "keywords"), ("dc:description", "description")):
+        if props and props.get(key):
+            t += f"<{tag}>{escape(props[key])}</{tag}>"
     return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
             'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" '
@@ -95,7 +99,7 @@ def text(s, lang="ja"):
     return run(f'<w:t xml:space="preserve">{escape(s)}</w:t>', lang)
 
 
-def write(path, body, created, title=""):
+def write(path, body, created, title="", props=None):
     doc = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
            + body + '<w:sectPr><w:footerReference w:type="default" r:id="rId9" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>'
@@ -112,7 +116,7 @@ def write(path, body, created, title=""):
         z.writestr("word/document.xml", doc)
         z.writestr("word/footer1.xml", footer)
         z.writestr("word/styles.xml", STYLES)
-        z.writestr("docProps/core.xml", core(created, title))
+        z.writestr("docProps/core.xml", core(created, title, props))
 
 
 def pictures_body(kind, lang):
@@ -141,10 +145,16 @@ def build(out_dir):
         + p(text("DATE: "), field('DATE \\@ "yyyy/M/d"', "2000/1/1"))
         + p(text("TIME: "), field('TIME \\@ "H:mm"', "0:00"))
         + p(text("CREATEDATE: "), field('CREATEDATE \\@ "yyyy/M/d"', "2000/1/1"))
+        + p(text("AUTHOR: "), field("AUTHOR", "STALE"))
+        + p(text("SUBJECT: "), field("SUBJECT", "STALE"))
+        + p(text("KEYWORDS: "), field("KEYWORDS", "STALE"))
+        + p(text("COMMENTS: "), field("COMMENTS", "STALE"))
+        + p(text("REF upper: "), field("REF target \\* Upper", "STALE"))
         + '<w:p><w:r><w:br w:type="page"/></w:r></w:p>'
         + '<w:p><w:bookmarkStart w:id="0" w:name="target"/>' + text("the target on page 2") + '<w:bookmarkEnd w:id="0"/></w:p>'
     )
-    write(out / "stale.docx", body, MOMENTS[0], "Real Title")
+    write(out / "stale.docx", body, MOMENTS[0], "Real Title",
+          {"creator": "Real Author", "subject": "Real Subject", "keywords": "Real Keywords", "description": "Real Comments"})
 
 
 if __name__ == "__main__":

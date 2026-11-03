@@ -897,6 +897,38 @@ mod tests {
         assert_eq!(of(0), of(1), "the empty cell stayed behind its row");
     }
 
+    /// The print works a `REF` out again and leaves the document information
+    /// as the file holds it (Word 16.0.20527, 2026-11-04: with the saved
+    /// results `STALE` it printed the bookmark's text for `REF` and `STALE`
+    /// for `TITLE`)
+    #[test]
+    fn the_print_works_a_ref_out_and_leaves_the_title() {
+        let field = |prefix: &str, instr: &str| {
+            let mut p = kumihan::Paragraph {
+                runs: vec![kumihan::Run { text: format!("{prefix}STALE"), size_pt: None, font: None, fmt: Default::default() }],
+                ..Default::default()
+            };
+            p.add_field(instr, prefix.len(), prefix.len() + 5);
+            p
+        };
+        let mut target = kumihan::Paragraph {
+            runs: vec![kumihan::Run { text: "the target".into(), size_pt: None, font: None, fmt: Default::default() }],
+            ..Default::default()
+        };
+        target.add_bookmark("target");
+        let mut d = kumihan::Document::default();
+        d.props.title = "Real Title".into();
+        d.push_para(field("REF: ", " REF target \\h "));
+        d.push_para(field("TITLE: ", " TITLE "));
+        d.push_para(target);
+        let (shown, _, _) = doc_laid(&d, None).expect("not laid out");
+        let text = shown.body_text();
+        assert!(text.contains("REF: the target"), "{text}");
+        assert!(text.contains("TITLE: STALE"), "{text}");
+        // The document the caller holds is not touched
+        assert!(d.body_text().contains("REF: STALE"));
+    }
+
     /// Shape text that names no colour takes the colour of the style's
     /// `a:fontRef`; a colour of its own wins
     #[test]
@@ -2755,10 +2787,13 @@ pub fn doc_laid(
     let mut d = compose_doc(doc, theme);
     // **The fields that need no layout are worked out again**, as Word does
     // when it prints: the date and the time are today's, the sequence numbers
-    // count again (ECMA-376 17.16.5.13, 17.16.5.65, 17.16.5.56). This is on the
-    // printed copy only; the screen shows the results the file holds, so the
-    // text it edits keeps its length
-    d.update_fields(&kumihan::FieldTime::now());
+    // count again, a `REF` shows the text its bookmark has now (ECMA-376
+    // 17.16.5.13, 17.16.5.65, 17.16.5.56, 17.16.5.50). The document information
+    // (`TITLE`, `AUTHOR`, ...) is left as the file holds it: Word 16.0.20527
+    // printed `STALE` for a `TITLE` whose document title was another (2026-11-04).
+    // This is on the printed copy only; the screen shows the results the file
+    // holds, so the text it edits keeps its length
+    d.update_fields_for_print(&kumihan::FieldTime::now());
     let mut fonts = resolve_run_fonts(&mut d);
     let laid = layout_doc(&d, &DocOpts::default(), &fonts)?;
     fonts.insert(0, (laid.family.clone(), laid.font.clone()));

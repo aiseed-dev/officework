@@ -308,6 +308,41 @@ fn default_picture(name: &str) -> &'static str {
     if name == "TIME" { "H:mm" } else { "yyyy/M/d" }
 }
 
+/// The result of a `REF` to a bookmark (ECMA-376 17.16.5.50): the text the
+/// bookmark covers, in the case a `\* Upper`, `Lower`, `Caps` or `FirstCap`
+/// switch asks for (Word 16.0.20527 gave `THE TARGET ON PAGE 2` for
+/// `REF target \* Upper`). `None` leaves the result as it is: the bookmark is
+/// not there, or a switch asks for what the model does not work out (the
+/// paragraph number `\n`, `\r` and `\w`, the position `\p`, the footnote
+/// `\f`, the delimiter `\d`)
+fn ref_text(f: &FieldInstr, texts: &std::collections::HashMap<String, String>) -> Option<String> {
+    let mut text = texts.get(f.args.first()?)?.clone();
+    for (name, arg) in &f.switches {
+        match (name.as_str(), arg.as_deref().map(str::to_ascii_lowercase).as_deref()) {
+            ("h", _) | ("*", Some("mergeformat" | "charformat")) => {}
+            ("*", Some("upper")) => text = text.to_uppercase(),
+            ("*", Some("lower")) => text = text.to_lowercase(),
+            ("*", Some("firstcap")) => {
+                let mut cs = text.chars();
+                text = cs.next().map(|c| c.to_uppercase().chain(cs.flat_map(|c| c.to_lowercase())).collect()).unwrap_or_default();
+            }
+            ("*", Some("caps")) => {
+                let mut start = true;
+                text = text
+                    .chars()
+                    .flat_map(|c| {
+                        let r: Vec<char> = if start { c.to_uppercase().collect() } else { c.to_lowercase().collect() };
+                        start = c.is_whitespace();
+                        r
+                    })
+                    .collect();
+            }
+            _ => return None,
+        }
+    }
+    Some(text)
+}
+
 /// A number in the format of a `\*` switch (17.16.4.3)
 fn seq_format(n: i64, fmt: Option<&str>) -> String {
     let alpha = |n: i64, upper: bool| -> String {
@@ -345,7 +380,42 @@ impl Document {
     /// number it has there. `None` is every paragraph, those of the tables
     /// included. Returns how many results changed
     pub fn update_fields_in(&mut self, now: &FieldTime, only: Option<std::ops::Range<usize>>) -> usize {
+        self.work_fields_out(now, only, false)
+    }
+
+    /// **The fields Word works out again when it prints** (`PrintOut` and
+    /// `ExportAsFixedFormat`, with "Update fields before printing" off,
+    /// Word 16.0.20527, 2026-11-04): `DATE`, `TIME`, `SEQ` and `REF`, as
+    /// [`Self::update_fields`] does them, and not the document information
+    /// (`TITLE`, `AUTHOR`, `SUBJECT`, `KEYWORDS`, `COMMENTS`), which Word
+    /// leaves as the file holds them. `PAGEREF`, `NUMPAGES` and `PAGE` are
+    /// for the paper. Returns how many results changed
+    pub fn update_fields_for_print(&mut self, now: &FieldTime) -> usize {
+        self.work_fields_out(now, None, true)
+    }
+
+    fn work_fields_out(&mut self, now: &FieldTime, only: Option<std::ops::Range<usize>>, print: bool) -> usize {
         let props = self.props.clone();
+        // The text each bookmark that a `REF` names covers
+        let mut ref_texts: std::collections::HashMap<String, String> = Default::default();
+        let mut body: Option<String> = None;
+        for p in self.paragraphs() {
+            for sp in p.field_spans() {
+                let f = FieldInstr::parse(&sp.instr);
+                if f.name == "REF" {
+                    if let Some(name) = f.args.first() {
+                        if !ref_texts.contains_key(name) {
+                            if let Some(r) = self.bookmark_range(name) {
+                                let all = body.get_or_insert_with(|| self.body_text());
+                                if let Some(t) = all.get(r) {
+                                    ref_texts.insert(name.clone(), t.trim().to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let mut changed = 0usize;
         // SEQ: the counter of each identifier, and the heading level that
         // resets it (`\s`)
@@ -436,11 +506,12 @@ impl Document {
                             .filter(|a| !a.eq_ignore_ascii_case("mergeformat") && !a.eq_ignore_ascii_case("charformat"));
                         Some(if f.has("h") { String::new() } else { seq_format(e.0, fmt) })
                     }
-                    "AUTHOR" if f.args.is_empty() => Some(props.creator.clone()),
-                    "TITLE" if f.args.is_empty() => Some(props.title.clone()),
-                    "SUBJECT" if f.args.is_empty() => Some(props.subject.clone()),
-                    "KEYWORDS" if f.args.is_empty() => Some(props.keywords.clone()),
-                    "COMMENTS" if f.args.is_empty() => Some(props.description.clone()),
+                    "REF" => ref_text(&f, &ref_texts),
+                    "AUTHOR" if f.args.is_empty() && !print => Some(props.creator.clone()),
+                    "TITLE" if f.args.is_empty() && !print => Some(props.title.clone()),
+                    "SUBJECT" if f.args.is_empty() && !print => Some(props.subject.clone()),
+                    "KEYWORDS" if f.args.is_empty() && !print => Some(props.keywords.clone()),
+                    "COMMENTS" if f.args.is_empty() && !print => Some(props.description.clone()),
                     _ => None,
                 };
                 let Some(new) = new else { continue };
