@@ -625,6 +625,33 @@ fn the_empty_paragraph_that_ends_a_section_after_a_table_is_not_written() {
 }
 
 #[test]
+fn variables_show_their_value_in_a_header_and_are_written_back_as_fields() {
+    // The header has a variable-get with nothing in it (LibreOffice works the value out from the
+    // variable that the text sets with a setting that shows nothing); a user field has its value
+    // in its declaration
+    let styles = r##"<office:document-styles><office:automatic-styles><number:date-style style:name="N1" xmlns:number="n"><number:day/><number:text>/</number:text><number:month/><number:text>/</number:text><number:year number:style="long"/></number:date-style><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="2cm" fo:margin-bottom="2cm" fo:margin-left="2cm" fo:margin-right="2cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"><style:header><text:p><text:variable-get style:data-style-name="N1" office:value-type="date" text:name="Rdate"/> / <text:variable-get office:value-type="string" text:name="Grp"/> / <text:user-field-get text:name="Who"/></text:p></style:header></style:master-page></office:master-styles></office:document-styles>"##;
+    let content = r##"<office:document-content><office:body><office:text><text:variable-decls><text:variable-decl office:value-type="date" text:name="Rdate"/><text:variable-decl office:value-type="string" text:name="Grp"/></text:variable-decls><text:user-field-decls><text:user-field-decl office:value-type="string" office:string-value="Yamada" text:name="Who"/></text:user-field-decls><text:p>body<text:variable-set office:date-value="2016-10-05T00:00:00.0Z" office:value-type="date" text:name="Rdate" text:formula="ooow:Date(2016;10;05)" text:display="none"/><text:variable-set office:string-value="2014-01" office:value-type="string" text:name="Grp" text:display="none"/></text:p><text:p>later<text:variable-set office:string-value="2014-02" office:value-type="string" text:name="Grp" text:display="none"/> then <text:variable-get office:value-type="string" text:name="Grp"/></text:p></office:text></office:body></office:document-content>"##;
+    let (d, _) = super::parse(content, styles, "");
+    let shown = |p: &kumihan::Paragraph| p.runs.iter().map(|r| r.text.as_str()).collect::<String>();
+    // The header shows the first value of the variable; the text shows the value at its place
+    assert_eq!(shown(&d.header.paragraphs[0]), "5/10/2016 / 2014-01 / Yamada");
+    let kumihan::Block::Para(second) = &d.blocks[1] else { panic!("no paragraph") };
+    assert_eq!(shown(second), "later then 2014-02");
+    let (back, bytes) = again(&d);
+    assert_eq!(shown(&back.header.paragraphs[0]), "5/10/2016 / 2014-01 / Yamada");
+    let kumihan::Block::Para(second) = &back.blocks[1] else { panic!("no paragraph") };
+    assert_eq!(shown(second), "later then 2014-02");
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"<text:variable-decl office:value-type="date" text:name="Rdate"/>"#), "{c}");
+    assert!(c.contains(r#"<text:user-field-decl office:value-type="string" office:string-value="Yamada" text:name="Who"/>"#), "{c}");
+    assert!(c.contains(r#"office:date-value="2016-10-05T00:00:00.0Z""#) || c.contains(r#"office:date-value="2016-10-05T00:00:00""#), "{c}");
+    assert!(c.contains(r#"text:formula="ooow:Date(2016;10;05)""#) && c.contains(r#"text:display="none""#), "{c}");
+    let st = part(&bytes, "styles.xml");
+    assert!(st.contains("<text:variable-get") && st.contains("<text:user-field-get"), "{st}");
+    assert!(st.contains(r#"style:data-style-name="N"#), "{st}");
+}
+
+#[test]
 fn hidden_sections_are_not_shown_and_are_written_back_where_they_were() {
     // LibreOffice 25.2 hides display="none" and a condition that is true or that it cannot
     // work out; a condition that is false with the variables the file declares shows it

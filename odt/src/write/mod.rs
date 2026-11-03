@@ -392,6 +392,77 @@ fn bookmark_names(doc: &Document) -> HashMap<String, String> {
     starts
 }
 
+/// The attribute that holds the value of a variable or a user field of a type
+pub(crate) fn value_attr(kind: &str) -> &'static str {
+    match kind {
+        "float" | "percentage" | "currency" => "office:value",
+        "boolean" => "office:boolean-value",
+        "date" => "office:date-value",
+        "time" => "office:time-value",
+        _ => "office:string-value",
+    }
+}
+
+/// The variables and the user fields the fields of the document use, for their declarations:
+/// the variables (name, type), and the user fields (name, type, value)
+fn variables_of(doc: &Document) -> (BTreeMap<String, String>, BTreeMap<String, (String, String)>) {
+    let mut vars = BTreeMap::new();
+    let mut users = BTreeMap::new();
+    let mut para = |p: &kumihan::Paragraph| {
+        for m in p.fields.iter().filter(|m| m.part == kumihan::FieldPart::Begin) {
+            let f = kumihan::FieldInstr::parse(&m.instr);
+            let (Some(name), kind) = (f.args.first().cloned(), f.arg_of("t").unwrap_or("string").to_string()) else { continue };
+            match f.name.as_str() {
+                "SET" | "DOCVARIABLE" => {
+                    vars.entry(name).or_insert(kind);
+                }
+                "DOCPROPERTY" => {
+                    users.entry(name).or_insert((kind, f.arg_of("v").unwrap_or_default().to_string()));
+                }
+                _ => {}
+            }
+        }
+    };
+    fn blocks(b: &[kumihan::Block], para: &mut dyn FnMut(&kumihan::Paragraph)) {
+        for b in b {
+            match b {
+                kumihan::Block::Para(p) => {
+                    para(p);
+                    if let Some(t) = &p.nested {
+                        table(t, para);
+                    }
+                }
+                kumihan::Block::Table(t) => table(t, para),
+            }
+        }
+    }
+    fn table(t: &kumihan::Table, para: &mut dyn FnMut(&kumihan::Paragraph)) {
+        for c in t.rows.iter().flatten() {
+            for p in &c.paragraphs {
+                para(p);
+                if let Some(t) = &p.nested {
+                    table(t, para);
+                }
+            }
+        }
+    }
+    blocks(&doc.blocks, &mut para);
+    let mut parts: Vec<&kumihan::HeadFoot> = vec![&doc.header, &doc.footer];
+    parts.extend(doc.first_header.iter().chain(doc.first_footer.iter()));
+    for h in doc.sect_hf.values() {
+        parts.extend([&h.header, &h.footer]);
+        parts.extend(h.first_header.iter().chain(h.first_footer.iter()));
+    }
+    for h in parts {
+        h.paragraphs.iter().for_each(&mut para);
+        blocks(&h.blocks, &mut para);
+    }
+    for f in &doc.footnotes {
+        f.paragraphs.iter().for_each(&mut para);
+    }
+    (vars, users)
+}
+
 /// Write an odt
 pub fn write<D: Write + Seek>(doc: &Document, dst: D) -> Result<WriteReport, String> {
     write_with(doc, dst, &Options::default())

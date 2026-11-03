@@ -606,6 +606,10 @@ impl W<'_> {
                         close: format!("</{tag}>"),
                     });
                 }
+                "DOCVARIABLE" | "DOCPROPERTY" | "SET" => {
+                    let Some((open, close)) = self.variable_tags(&f, Some(&shown)) else { continue };
+                    out.push(FieldSpan { from: sp.from, to: sp.to, open, close });
+                }
                 "FILLIN" => {
                     let prompt = f.args.first().cloned().unwrap_or_default();
                     out.push(FieldSpan {
@@ -619,6 +623,44 @@ impl W<'_> {
             }
         }
         out
+    }
+
+    /// The element of a variable that is set (`SET`), a variable shown (`DOCVARIABLE`) or a user
+    /// field shown (`DOCPROPERTY`), as the reader keeps them (see `Conv::variable`): the opening
+    /// and the closing tag. `shown` is the text it shows; a setting that shows nothing is `None`
+    fn variable_tags(&mut self, f: &kumihan::FieldInstr, shown: Option<&str>) -> Option<(String, String)> {
+        let name = f.args.first()?.clone();
+        let kind = f.arg_of("t").unwrap_or("string").to_string();
+        let style = match f.arg_of("@") {
+            Some(pic) if matches!(kind.as_str(), "date" | "time") => {
+                let time = kind == "time";
+                crate::datefmt::style_of("x", pic, time)?;
+                let (key, pic2) = (format!("number|{time}|{pic}"), pic.to_string());
+                let st = self.raw_auto(key, "N", |n| crate::datefmt::style_of(n, &pic2, time).unwrap_or_default());
+                format!(r#" style:data-style-name="{st}""#)
+            }
+            _ => String::new(),
+        };
+        let name = esc(&name);
+        Some(match f.name.as_str() {
+            "DOCVARIABLE" => (format!(r#"<text:variable-get text:name="{name}" office:value-type="{}"{style}>"#, esc(&kind)), "</text:variable-get>".into()),
+            "DOCPROPERTY" => (format!(r#"<text:user-field-get text:name="{name}"{style}>"#), "</text:user-field-get>".into()),
+            _ => {
+                let value = f.args.get(1).cloned().unwrap_or_default();
+                let display = f.arg_of("d").unwrap_or(if shown.is_some() { "value" } else { "none" });
+                let formula = f.arg_of("f").map(|x| format!(r#" text:formula="{}""#, esc(x))).unwrap_or_default();
+                (
+                    format!(
+                        r#"<text:variable-set text:name="{name}" office:value-type="{}" {}="{}"{formula} text:display="{}"{style}>"#,
+                        esc(&kind),
+                        super::value_attr(&kind),
+                        esc(&value),
+                        esc(display)
+                    ),
+                    "</text:variable-set>".into(),
+                )
+            }
+        })
     }
 
     /// Ruby and cross references wrap the text of their run
@@ -742,6 +784,17 @@ impl W<'_> {
         }
         ev.extend(self.change_events(p));
         ev.extend(self.bookmark_events(p));
+        // A variable that is set and shows nothing stands where it is set
+        for sp in p.field_spans() {
+            if sp.depth == 0 && (!sp.has_result || sp.from >= sp.to) {
+                let f = kumihan::FieldInstr::parse(&sp.instr);
+                if f.name == "SET" {
+                    if let Some((open, _)) = self.variable_tags(&f, None) {
+                        ev.push((sp.from, format!("{}</text:variable-set>", open)));
+                    }
+                }
+            }
+        }
         // The comments of the paragraph stand at its start
         for c in &p.comments {
             self.next_comment += 1;

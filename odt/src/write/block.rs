@@ -414,20 +414,26 @@ impl W<'_> {
         }
         // The tracked changes come first in the text
         s.push_str(&self.tracked_changes_xml());
-        // The variables the conditions of the hidden sections look at
-        let mut vars: std::collections::BTreeMap<&str, (&str, &str)> = Default::default();
+        // The variables the conditions of the hidden sections look at, and those the fields use
+        let mut vars: std::collections::BTreeMap<String, (String, String)> = Default::default();
         for h in &doc.hidden_sections {
-            vars.extend(h.vars.iter().map(|(k, t, v)| (k.as_str(), (t.as_str(), v.as_str()))));
+            vars.extend(h.vars.iter().map(|(k, t, v)| (k.clone(), (t.clone(), v.clone()))));
+        }
+        let (simple, users) = super::variables_of(doc);
+        if !simple.is_empty() {
+            s.push_str("<text:variable-decls>");
+            for (k, t) in &simple {
+                let _ = write!(s, r#"<text:variable-decl office:value-type="{}" text:name="{}"/>"#, esc(t), esc(k));
+            }
+            s.push_str("</text:variable-decls>");
+        }
+        for (k, (t, v)) in users {
+            vars.entry(k).or_insert((t, v));
         }
         if !vars.is_empty() {
             s.push_str("<text:user-field-decls>");
             for (k, (t, v)) in vars {
-                let attr = match t {
-                    "float" | "percentage" | "currency" => "office:value",
-                    "boolean" => "office:boolean-value",
-                    _ => "office:string-value",
-                };
-                let _ = write!(s, r#"<text:user-field-decl office:value-type="{}" {attr}="{}" text:name="{}"/>"#, esc(t), esc(v), esc(k));
+                let _ = write!(s, r#"<text:user-field-decl office:value-type="{}" {}="{}" text:name="{}"/>"#, esc(&t), super::value_attr(&t), esc(&v), esc(&k));
             }
             s.push_str("</text:user-field-decls>");
         }

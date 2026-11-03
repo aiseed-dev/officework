@@ -192,7 +192,7 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     st.add(&xml::parse(&pool::styles_xml()));
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, list_next: 0, list_by_style: BTreeMap::new(), group: None, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), odf_source: true, ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default(), contextual_styles: false };
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, list_next: 0, list_by_style: BTreeMap::new(), group: None, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), odf_source: true, ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default(), contextual_styles: false, var_first: BTreeMap::new(), var_now: BTreeMap::new() };
     c.contextual_styles = c.st.any_prop("paragraph", "para", "style:contextual-spacing", "true");
     let settings = xml::parse(settings);
     if let Some((begin, end)) = forbidden_chars(&settings) {
@@ -257,6 +257,19 @@ struct Conv {
     /// its named style (`Paragraph::style_id`), because LibreOffice cuts the space between
     /// neighbours of one named style whether or not the neighbour has the property itself
     contextual_styles: bool,
+    /// The variables of the document as they are first set (a header and a footer show these:
+    /// they stand outside the text, and LibreOffice works them out for the page), and as they
+    /// stand at the place being read
+    var_first: BTreeMap<String, Var>,
+    var_now: BTreeMap<String, Var>,
+}
+
+/// A variable (`text:variable-set`) or a user field (`text:user-field-decl`) with the value it
+/// has: the type (`office:value-type`) and the value as the file writes it
+#[derive(Clone, Default, Debug)]
+struct Var {
+    kind: String,
+    value: String,
 }
 
 /// Where a paragraph stands in lists: the list style and the level of each
@@ -311,6 +324,33 @@ impl Conv {
                 }
             }
             sets(t, &mut self.vars);
+            // The values a variable-get shows: a user field has its value in the declaration; a
+            // variable has the value of its first setting
+            for d in t.nodes().filter(|n| n.name == "text:user-field-decls" || n.name == "text:variable-decls").flat_map(|n| n.nodes()) {
+                let Some(name) = d.attr("text:name") else { continue };
+                let kind = d.attr("office:value-type").unwrap_or("string").to_string();
+                let value = value_of(d);
+                if d.name == "text:user-field-decl" || value.is_some() {
+                    self.var_first.insert(name.to_string(), Var { kind, value: value.unwrap_or_default() });
+                }
+            }
+            self.var_now = self.var_first.clone();
+            fn first_sets(n: &Node, vars: &mut BTreeMap<String, Var>, seen: &mut std::collections::BTreeSet<String>) {
+                for k in n.nodes() {
+                    if k.name == "text:variable-set" {
+                        if let Some(name) = k.attr("text:name") {
+                            if seen.insert(name.to_string()) {
+                                let kind = k.attr("office:value-type").unwrap_or("string").to_string();
+                                let value = value_of(k).unwrap_or_else(|| plain_text(k));
+                                vars.insert(name.to_string(), Var { kind, value });
+                            }
+                        }
+                    }
+                    first_sets(k, vars, seen);
+                }
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            first_sets(t, &mut self.var_first, &mut seen);
         }
         // Body
         let mut blocks = Vec::new();
@@ -843,11 +883,12 @@ impl Conv {
                     "text:page-number" => col.exact(&PAGE_MARK.to_string(), &self.look(base, stack)),
                     "text:page-count" => col.exact(&PAGES_MARK.to_string(), &self.look(base, stack)),
                     "text:date" | "text:time" | "text:text-input" => self.field(c, base, col, stack),
+                    "text:variable-set" | "text:variable-get" | "text:user-field-get" => self.variable(c, base, col, stack),
                     // Fields and marks whose shown text is in them
                     "text:title" | "text:subject" | "text:author-name"
                     | "text:file-name" | "text:sheet-name" | "text:initial-creator" | "text:creator"
-                    | "text:description" | "text:keywords" | "text:variable-set"
-                    | "text:variable-get" | "text:user-defined" | "text:expression" | "text:sequence"
+                    | "text:description" | "text:keywords"
+                    | "text:user-defined" | "text:expression" | "text:sequence"
                     | "text:chapter" | "text:bookmark-ref" | "text:reference-ref" | "text:sequence-ref"
                     | "text:word-count" | "text:character-count" | "text:paragraph-count"
                     | "text:modification-date" | "text:creation-date" | "text:print-date"
@@ -972,6 +1013,65 @@ impl Conv {
             marks[0].simple = false;
             col.fields.extend(marks);
         }
+    }
+
+    /// A variable that is set (`text:variable-set`), a variable shown (`text:variable-get`) or a
+    /// user field shown (`text:user-field-get`). LibreOffice works the shown value out from the
+    /// variable, not from the text in the element (a header of a document the program wrote has
+    /// none), so the value is worked out here: a setting changes the variable from there on, a
+    /// header and a footer see the first setting. The shown text stays on the runs; the marks of
+    /// a field hold what the writer needs to write the element again (`SET`, `DOCVARIABLE` and
+    /// `DOCPROPERTY` of a docx hold the same things). A setting that shows nothing has marks with
+    /// no result between them
+    fn variable(&mut self, c: &Node, base: &Props, col: &mut Collector, stack: &mut Vec<Props>) {
+        let Some(name) = c.attr("text:name").map(str::to_string) else {
+            self.inline(c, base, col, stack);
+            return;
+        };
+        let cache = plain_text(c);
+        let pic = c.attr("style:data-style-name").and_then(|n| self.st.data.get(n)).and_then(datefmt::picture_of);
+        let q = |t: &str| format!("\"{}\"", t.replace('\\', "\\\\").replace('"', "\\\""));
+        let pic_switch = pic.as_ref().map(|p| format!(" \\@ {}", q(p))).unwrap_or_default();
+        let (instr, shown) = match c.name.as_str() {
+            "text:variable-set" => {
+                let kind = c.attr("office:value-type").unwrap_or("string").to_string();
+                let value = value_of(c).unwrap_or_else(|| cache.clone());
+                let display = c.attr("text:display").unwrap_or("value").to_string();
+                let formula = c.attr("text:formula").map(|f| format!(" \\f {}", q(f))).unwrap_or_default();
+                let shown = match display.as_str() {
+                    "none" => String::new(),
+                    "formula" => c.attr("text:formula").unwrap_or_default().trim_start_matches("ooow:").to_string(),
+                    _ => show_value(&kind, &value, pic.as_deref(), &cache),
+                };
+                self.var_now.insert(name.clone(), Var { kind: kind.clone(), value: value.clone() });
+                (format!(" SET {} {} \\t {kind} \\d {display}{formula}{pic_switch} ", q(&name), q(&value)), shown)
+            }
+            other => {
+                let known = self.var_now.get(&name).cloned();
+                let kind = c.attr("office:value-type").map(str::to_string).or_else(|| known.as_ref().map(|v| v.kind.clone())).unwrap_or_else(|| "string".into());
+                let shown = match &known {
+                    Some(v) => show_value(&kind, &v.value, pic.as_deref(), &cache),
+                    None => cache.clone(),
+                };
+                if other == "text:user-field-get" {
+                    let value = known.map(|v| v.value).unwrap_or_default();
+                    (format!(" DOCPROPERTY {} \\t {kind} \\v {}{pic_switch} ", q(&name), q(&value)), shown)
+                } else {
+                    (format!(" DOCVARIABLE {} \\t {kind}{pic_switch} ", q(&name)), shown)
+                }
+            }
+        };
+        let look = self.look(base, stack);
+        let from = col.len();
+        col.text(&shown, &look);
+        let to = col.len();
+        self.next_id += 1;
+        let id = format!("odt{}", self.next_id);
+        let mut marks = kumihan::FieldMark::field(&id, &instr, from, to - from).to_vec();
+        if to == from {
+            marks.remove(1);
+        }
+        col.fields.extend(marks);
     }
 
     /// A frame, a picture or a shape in a paragraph. One that stands in the
@@ -1499,6 +1599,8 @@ impl Conv {
     /// holds the page of the master page before, and the header and footer go to
     /// `Document::sect_hf`. The last master page is the document's own
     fn page_setup(&mut self, first: Option<String>) {
+        // A header or a footer shows the variables as they are first set
+        self.var_now = self.var_first.clone();
         let marks = std::mem::take(&mut self.seg_marks);
         let mut starts: Vec<(usize, Option<String>, Option<i32>)> = vec![(0, first, None)];
         for (at, m, n) in marks {
@@ -1694,6 +1796,30 @@ impl Conv {
 const RUBY_KEY: &str = "officework:ruby";
 
 /// The text of an element, with tabs, spaces and line breaks
+/// The text a variable of a type and value shows. A date or a time takes the picture of its
+/// number style; for anything else the text the file had in the element is kept when there is
+/// some (its number style is not worked out), or else the value
+fn show_value(kind: &str, value: &str, pic: Option<&str>, cache: &str) -> String {
+    match (kind, pic) {
+        ("date" | "time", Some(p)) => match datefmt::time_of_iso(value) {
+            Some(t) => kumihan::date_picture(p, &t),
+            None => cache.to_string(),
+        },
+        ("string", _) => value.to_string(),
+        _ if !cache.is_empty() => cache.to_string(),
+        ("float", _) => value.parse::<f64>().map(|v| v.to_string()).unwrap_or_else(|_| value.to_string()),
+        _ => value.to_string(),
+    }
+}
+
+/// The value of a variable, user field or setting, as the file writes it for its type
+fn value_of(n: &Node) -> Option<String> {
+    ["office:value", "office:string-value", "office:date-value", "office:time-value", "office:boolean-value"]
+        .iter()
+        .find_map(|k| n.attr(k))
+        .map(str::to_string)
+}
+
 fn plain_text(n: &Node) -> String {
     let mut s = String::new();
     for k in &n.kids {

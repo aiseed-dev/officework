@@ -213,3 +213,42 @@ pub fn time_of(picture: &str, text: &str) -> Option<String> {
     }
     (h < 24 && m < 60 && s < 60).then(|| format!("{h:02}:{m:02}:{s:02}"))
 }
+
+/// A date or time value of a file (`2016-10-05T00:00:00.0Z`, `2016-10-05`, `PT13H05M`) as a moment.
+/// A time takes today's date, as it does where it is shown
+pub fn time_of_iso(v: &str) -> Option<kumihan::FieldTime> {
+    let v = v.trim();
+    if let Some(rest) = v.strip_prefix("PT") {
+        let (mut h, mut m, mut s, mut num) = (0u32, 0u32, 0u32, String::new());
+        for c in rest.chars() {
+            match c {
+                '0'..='9' | '.' => num.push(c),
+                'H' => h = num.split('.').next()?.parse().ok()?,
+                'M' => m = num.split('.').next()?.parse().ok()?,
+                'S' => s = num.split('.').next()?.parse().ok()?,
+                _ => return None,
+            }
+            if c.is_alphabetic() {
+                num.clear();
+            }
+        }
+        let mut t = kumihan::FieldTime::now();
+        (t.hour, t.minute, t.second) = (h, m, s);
+        return Some(t);
+    }
+    let (date, time) = v.split_once('T').unwrap_or((v, ""));
+    let mut d = date.split('-');
+    let (y, mo, da): (i64, i64, i64) = (d.next()?.parse().ok()?, d.next()?.parse().ok()?, d.next()?.parse().ok()?);
+    let mut tm = time.trim_end_matches('Z').split(':');
+    let hh: i64 = tm.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+    let mi: i64 = tm.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+    let ss: i64 = tm.next().and_then(|x| x.split('.').next()?.parse().ok()).unwrap_or(0);
+    // Days from the civil date (Howard Hinnant's algorithm)
+    let y2 = if mo <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * (if mo > 2 { mo - 3 } else { mo + 9 }) + 2) / 5 + da - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    Some(kumihan::FieldTime::from_local_secs(days * 86400 + hh * 3600 + mi * 60 + ss))
+}
