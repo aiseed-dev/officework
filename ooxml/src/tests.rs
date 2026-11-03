@@ -4401,11 +4401,31 @@ mod bookmark_place_tests {
     }
 
     #[test]
-    fn the_hidden_bookmarks_and_the_displaced_marks_are_kept() {
+    fn the_hidden_bookmarks_are_kept_and_the_displaced_attribute_is_not_written() {
         let body = r#"<w:p><w:bookmarkStart w:id="0" w:name="_Toc1" w:displacedByCustomXml="next"/><w:r><w:t>a</w:t></w:r><w:bookmarkEnd w:id="0" w:displacedByCustomXml="prev"/></w:p><w:p><w:bookmarkStart w:id="1" w:name="_GoBack"/><w:bookmarkEnd w:id="1"/><w:r><w:t>b</w:t></w:r></w:p>"#;
         let (_, xml) = check(body, &[("_Toc1", "a"), ("_GoBack", "")]);
-        assert!(xml.contains(r#"w:name="_Toc1" w:displacedByCustomXml="next""#), "{xml}");
-        assert!(xml.contains(r#"<w:bookmarkEnd w:id="1" w:displacedByCustomXml="prev"/>"#), "{xml}");
+        // The block-level content control the attribute pointed at is not written either
+        assert!(xml.contains(r#"w:name="_Toc1"/>"#), "{xml}");
+        assert!(xml.contains(r#"<w:bookmarkEnd w:id="1"/>"#), "{xml}");
+        assert!(!xml.contains("displacedByCustomXml"), "{xml}");
+    }
+
+    #[test]
+    fn a_page_break_before_the_end_of_a_section_is_written_as_a_break_in_its_paragraph() {
+        // A page break and then a paragraph that ends a continuous section, as the
+        // Microsoft novel template has before each chapter. Word ignores
+        // `w:pageBreakBefore` on the paragraph that holds the `w:sectPr` (checked with
+        // Word 16.0.20527, 2026-11-04), so the break must stand in the paragraph itself
+        let body = r#"<w:p><w:r><w:t>a</w:t></w:r></w:p><w:p><w:r><w:br w:type="page"/></w:r></w:p><w:p><w:pPr><w:sectPr><w:type w:val="continuous"/><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:pPr></w:p><w:p><w:r><w:t>b</w:t></w:r></w:p>"#;
+        let (d, xml, d2) = round(body);
+        assert!(d.paragraphs().any(|p| p.page_break_before && p.sect.is_some()), "the fixture");
+        let sect_para = &xml[xml.find("<w:sectPr").map(|i| xml[..i].rfind("<w:p>").unwrap()).unwrap()..];
+        let sect_para = &sect_para[..sect_para.find("</w:p>").unwrap()];
+        assert!(!sect_para.contains("pageBreakBefore"), "{sect_para}");
+        assert!(sect_para.contains(r#"<w:br w:type="page"/>"#), "{sect_para}");
+        // Read again, a page break in an empty paragraph starts the next paragraph on a
+        // new page, as it does in a file from Word
+        assert!(d2.paragraphs().any(|p| p.page_break_before), "{xml}");
     }
 
     #[test]

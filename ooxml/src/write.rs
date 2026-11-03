@@ -484,9 +484,11 @@ impl BmIds {
             let Some(n) = self.map.get(&m.id) else { return out };
             out.push_str(&format!(r#"<w:{end_tag} w:id="{n}""#));
         }
-        if let Some(d) = m.displaced {
-            out.push_str(&format!(r#" w:displacedByCustomXml="{}""#, d.as_docx()));
-        }
+        // `w:displacedByCustomXml` (17.18.13) says the mark belongs inside the block-level
+        // `w:sdt` next to it. The writer does not write block-level content controls (only
+        // those of runs), so the attribute would point at nothing: Word then loses the
+        // bookmark ("Error! Bookmark not defined." in a TOC; checked with Word 16.0.20527,
+        // 2026-11-04). The mark is written between the paragraphs, where it is read.
         out.push_str("/>");
         out
     }
@@ -1507,7 +1509,12 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                     w.write_event(Event::Empty(e)).unwrap();
                 }
             }
-            if p.page_break_before {
+            // Word does not start a new page for `w:pageBreakBefore` on the paragraph that
+            // ends a section (it holds the `w:sectPr`); a page break at the head of its
+            // content does (checked with Word 16.0.20527, 2026-11-04: a template whose
+            // chapters start after a page break and a continuous section break lost three
+            // page breaks and one page)
+            if p.page_break_before && p.sect.is_none() {
                 w.write_event(Event::Empty(BS::new("w:pageBreakBefore"))).unwrap();
             }
             // `w:widowControl` (17.3.1.44): on is the default of Word, and a paragraph
@@ -1843,6 +1850,9 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 let _ = w.get_mut().write_all(x.as_bytes());
             }
             w.write_event(Event::End(BytesEnd::new("w:pPr"))).unwrap();
+        }
+        if p.page_break_before && p.sect.is_some() {
+            let _ = w.get_mut().write_all(br#"<w:r><w:br w:type="page"/></w:r>"#);
         }
         // The bookmark marks inside the paragraph (ECMA-376 17.13.6), each at
         // its place in the text. The runs are cut where a mark falls inside
