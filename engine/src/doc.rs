@@ -2523,12 +2523,15 @@ pub struct Document {
     /// were; one that the file does not have stays missing (LibreOffice then takes the old
     /// default of that option)
     pub odf_compat: Option<Vec<(String, String, String)>>,
-    /// **Contextual spacing follows LibreOffice's rule** (an odt). The space below a paragraph
-    /// that has the property is cut when the next one has the same named style; the space above
-    /// a paragraph is cut only when it has the property and the paragraph above has it too.
-    /// A docx follows ECMA-376 17.3.1.9: each paragraph's own property cuts its own space above
-    /// and below next to a paragraph of the same style, whatever the neighbour says
-    pub contextual_odf: bool,
+    /// **The document was read from an odt.** What the layout and the writer decide by the
+    /// format it came from: contextual spacing follows LibreOffice's rule (the space below a
+    /// paragraph that has the property is cut when the next one has the same named style; the
+    /// space above a paragraph is cut only when it has the property and the paragraph above has
+    /// it too, checked with LibreOffice 25.2), where a docx follows ECMA-376 17.3.1.9 (each
+    /// paragraph's own property cuts its own space above and below next to a paragraph of the
+    /// same style, whatever the neighbour says); a heading keeps the named style of the file
+    /// (`Paragraph::style_id`) when it is not one of Heading 1 to 10
+    pub odf_source: bool,
     /// **The faces an odt declares** (`style:font-face`), for the slots the text uses them in.
     /// Saving an odt writes them back; a face that is not here is declared by its name only
     pub odf_fonts: Vec<FontDecl>,

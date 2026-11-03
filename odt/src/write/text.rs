@@ -383,6 +383,15 @@ impl W<'_> {
             ParaStyle::Tof => ("text:p", "Illustration_20_Index_20_1".to_string()),
             ParaStyle::Body => ("text:p", parent.to_string()),
         };
+        // An empty heading of a style that is not Heading N in the file: LibreOffice gives the
+        // empty line of a paragraph under Heading N a height of the Western font (11.75pt for
+        // 10pt), and that of any other style the East Asian font's (14.5pt), so it is written
+        // under the plain Heading style (checked on `b49dc991`)
+        let empty = p.runs.iter().all(|r| r.text.is_empty() && r.fmt.footnote.is_none());
+        let base = match (&p.style, &p.style_id) {
+            (ParaStyle::Heading(_), Some(id)) if self.doc.odf_source && empty && !id.starts_with("Heading_20_") => "Heading".to_string(),
+            _ => base,
+        };
         let mut inner = self.para_props(p, skip, in_list);
         // A paragraph that starts a section starts a page of the section's master page
         let mut attrs = String::new();

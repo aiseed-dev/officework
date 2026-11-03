@@ -1632,7 +1632,7 @@ fn hyou_style_wo_ateru(
     doc_line: Option<f32>,
     doc_yose: Option<crate::doc::Align>,
     auto_pt: f32,
-    contextual_odf: bool,
+    odf_source: bool,
     hyou_style: &std::collections::BTreeMap<String, crate::doc::TableStyleLook>,
 ) {
     // 罫線とセルの余白は、表が自分で言っていなければスタイルの物
@@ -1733,7 +1733,7 @@ fn hyou_style_wo_ateru(
             for para in cell.paragraphs.iter_mut() {
                 if let Some(naka) = para.nested.as_deref_mut() {
                     let ts2 = naka.style.as_deref().and_then(|id| hyou_style.get(id)).cloned();
-                    hyou_style_wo_ateru(naka, ts2.as_ref(), jibun, kitei, doc_after, doc_line, doc_yose, auto_pt, contextual_odf, hyou_style);
+                    hyou_style_wo_ateru(naka, ts2.as_ref(), jibun, kitei, doc_after, doc_line, doc_yose, auto_pt, odf_source, hyou_style);
                 }
             }
             // The band's vertical alignment, for a cell that states none
@@ -1869,7 +1869,7 @@ fn hyou_style_wo_ateru(
                 }
             }
             for (para, (mae, tsugi)) in
-                cell.paragraphs.iter_mut().zip(tsuzuki_no_kiri(&ids, &tsuzuki_no, contextual_odf))
+                cell.paragraphs.iter_mut().zip(tsuzuki_no_kiri(&ids, &tsuzuki_no, odf_source))
             {
                 if mae {
                     para.space_before_pt = 0.0;
@@ -2340,7 +2340,7 @@ pub fn compose(doc: &Document, theme: &Theme) -> Document {
             doc_line,
             doc_yose,
             doc.auto_space_pt(),
-            doc.contextual_odf,
+            doc.odf_source,
             &hyou_style,
         );
     }
@@ -2424,7 +2424,7 @@ pub fn compose(doc: &Document, theme: &Theme) -> Document {
         }
     }
     for (block, (mae, tsugi)) in
-        out.blocks.iter_mut().zip(tsuzuki_no_kiri(&tsuzuki_ids, &tsuzuki_no, doc.contextual_odf))
+        out.blocks.iter_mut().zip(tsuzuki_no_kiri(&tsuzuki_ids, &tsuzuki_no, doc.odf_source))
     {
         let crate::doc::Block::Para(para) = block else { continue };
         if mae {

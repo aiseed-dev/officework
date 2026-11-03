@@ -821,7 +821,7 @@ fn contextual_spacing_stays_a_property_of_the_paragraph() {
     assert_eq!(paras[0].contextual_spacing, Some(true));
     assert_eq!(paras[0].style_id.as_deref(), Some("Info"));
     assert!(paras[2].contextual_spacing.is_none() && paras[2].style_id.is_none());
-    assert!(d.contextual_odf);
+    assert!(d.odf_source);
     // The layout cuts the space between a and b; the space above a and below b stays
     assert_eq!(spaces(&d), [(6.0, 0.0), (0.0, 6.0), (0.0, 0.0)]);
 }
@@ -871,7 +871,7 @@ fn libreoffice_cuts_the_space_above_only_when_both_paragraphs_have_the_property(
     let d = built(r#"<text:p text:style-name="Info">a</text:p><text:p text:style-name="Info">b</text:p>"#, "", INFO);
     let with_flags = |a: bool, b: bool, odf: bool| {
         let mut d = d.clone();
-        d.contextual_odf = odf;
+        d.odf_source = odf;
         for (i, on) in [a, b].into_iter().enumerate() {
             if let kumihan::Block::Para(p) = &mut d.blocks[i] {
                 p.contextual_spacing = on.then_some(true);
@@ -1098,4 +1098,20 @@ fn the_mark_of_a_paragraph_with_text_goes_through_an_odt() {
     // Without the option of Word the mark is not held
     let off = from_parts(r#"<text:p loext:marker-style-name="T9">text</text:p>"#, auto, "", "");
     assert!(matches!(&off.blocks[0], kumihan::Block::Para(p) if p.mark.is_none()));
+}
+
+#[test]
+fn an_empty_heading_of_a_style_of_the_file_is_not_written_under_heading_n() {
+    let styles = r#"<style:style style:name="Subtitle" style:family="paragraph"><style:paragraph-properties fo:margin-top="0pt"/></style:style><style:style style:name="Heading_20_1" style:family="paragraph" style:default-outline-level="1"/>"#;
+    let body = r#"<text:h text:style-name="Subtitle" text:outline-level="2"/><text:h text:style-name="Heading_20_1" text:outline-level="1"/><text:h text:style-name="Subtitle" text:outline-level="2">text</text:h>"#;
+    let d = built(body, "", styles);
+    let ids: Vec<Option<&str>> = d.blocks.iter().filter_map(|b| if let kumihan::Block::Para(p) = b { Some(p.style_id.as_deref()) } else { None }).collect();
+    assert_eq!(ids, [Some("Subtitle"), None, Some("Subtitle")]);
+    let (_, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    // The two empty headings differ in the style they stand on; the one with text keeps Heading N
+    let parents: Vec<&str> = c.split("<style:style ").filter_map(|s| s.split("style:parent-style-name=\"").nth(1)).filter_map(|s| s.split('"').next()).collect();
+    assert!(parents.contains(&"Heading"), "{c}");
+    assert!(parents.contains(&"Heading_20_2"), "{c}");
+    assert!(parents.contains(&"Heading_20_1"), "{c}");
 }

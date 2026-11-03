@@ -192,7 +192,7 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     st.add(&xml::parse(&pool::styles_xml()));
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, list_next: 0, list_by_style: BTreeMap::new(), group: None, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), contextual_odf: true, ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default() };
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, list_next: 0, list_by_style: BTreeMap::new(), group: None, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), odf_source: true, ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default() };
     let settings = xml::parse(settings);
     if let Some((begin, end)) = forbidden_chars(&settings) {
         c.doc.kinsoku_rules.no_start = Some(begin);
@@ -520,6 +520,16 @@ impl Conv {
         if pp.get("style:contextual-spacing").map(String::as_str) == Some("true") {
             p.contextual_spacing = Some(true);
             p.style_id = Some(self.st.named("paragraph", &sname));
+        }
+        // A heading whose paragraph style is not one of Heading 1 to 10 (Subtitle, a style of the
+        // file's own) keeps its style name: when it has no text, the writer must not put it under
+        // Heading N, whose height LibreOffice measures otherwise (see `write::text`)
+        if n.name == "text:h" && p.style_id.is_none() {
+            let named = self.st.named("paragraph", &sname);
+            let is_heading_n = named.strip_prefix("Heading_20_").is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()));
+            if !is_heading_n {
+                p.style_id = Some(named);
+            }
         }
         // A heading or paragraph with no run keeps its line. The paragraph mark
         // (`loext:marker-style-name`, on top of the paragraph style) gives the height of
