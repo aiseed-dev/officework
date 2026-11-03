@@ -382,6 +382,21 @@ impl PyDoc {
                 })),
             });
         }
+        // **An odt is read into the same model** (the odt crate). It is not
+        // written back as an odt: `save` writes a docx, a PDF, a PNG or an
+        // adoc. Tracked changes come with it (`changes`, `accept_all_changes`…)
+        if is_odt(path) {
+            let (doc, rep) = odt::read(std::io::Cursor::new(&bytes))
+                .map_err(|e| PyIOError::new_err(format!("{path}: odt として読めない: {e}")))?;
+            return Ok(PyDoc {
+                inner: Arc::new(Mutex::new(Inner {
+                    doc,
+                    original: None,
+                    unsupported: rep.notes.into_iter().map(|n| (n, 1)).collect(),
+                    made_from: None,
+                })),
+            });
+        }
         let (doc, rep) = ooxml::read(std::io::Cursor::new(&bytes))
             .map_err(|e| PyIOError::new_err(format!("{path}: docx として読めない: {e}")))?;
         Ok(PyDoc {
@@ -518,6 +533,12 @@ impl PyDoc {
         {
             return ops::pdf::doc(&g.doc, None, std::path::Path::new(path))
                 .map_err(|e| PyIOError::new_err(format!("{path}: PDF にできない: {e}")));
+        }
+        // An odt cannot be written yet; a docx must not be written under its name
+        if is_odt(path) {
+            return Err(PyIOError::new_err(format!(
+                "{path}: odt には書けません(docx・pdf・png・adoc に書けます)"
+            )));
         }
         // **図形はそのページの段落へ結び付けてから書きます。** docx は
         // 「何ページ目か」を持てないので、組み上がりを見ないと置き場が
@@ -3359,6 +3380,11 @@ fn align_of(v: &str) -> Option<kumihan::Align> {
 
 
 
+
+/// Whether the path ends in `.odt` (case does not matter)
+fn is_odt(path: &str) -> bool {
+    std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("odt"))
+}
 
 /// Whether the path ends in `.adoc` (case does not matter)
 fn is_adoc(path: &str) -> bool {

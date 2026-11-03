@@ -18,8 +18,46 @@ def check(cond, msg):
         sys.exit(1)
 
 
-# 実物の docx。試験の材料はリポジトリの sample/(writer が読み書きしている物)
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+# --- An odt with tracked changes (made by LibreOffice, tools/odt_revision_samples.py) ---
+ODT = os.environ.get("ODT", os.path.join(HERE, "..", "odt", "testdata", "changes-basic.odt"))
+
+
+def odt_changes():
+    d = doc.Doc.open(ODT)
+    kinds = [(c.kind, c.author) for c in d.changes]
+    check(kinds == [("deletion", "Aki Ito"), ("insertion", "Bo Kato"), ("deletion", "Bo Kato"), ("deletion", "Bo Kato")],
+          f"odt の変更の一覧: {kinds}")
+    check(d.changes[0].text == "quick " and d.changes[0].date is not None, f"odt の変更の中身: {d.changes[0]}")
+    check(d.text.splitlines()[0] == "The brown and red fox ver the lazy dog.", f"odt の本文: {d.text!r}")
+    check(d.original_text.splitlines()[0] == "The quick brown fox jumps over the lazy dog.", f"odt の元の文: {d.original_text!r}")
+    with tempfile.TemporaryDirectory() as t:
+        out = os.path.join(t, "out.docx")
+        d.save(out)
+        with zipfile.ZipFile(out) as z:
+            x = z.read("word/document.xml").decode("utf-8")
+        check(x.count("<w:del ") == 3 and x.count("<w:ins ") == 2, "odt の変更が docx に残らない")
+        try:
+            d.save(os.path.join(t, "out.odt"))
+            check(False, "odt に書けてしまった(中身は docx)")
+        except OSError:
+            pass
+    check(d.accept_all_changes() == 4 and d.changes == [], "odt の変更をすべて承諾")
+    d = doc.Doc.open(ODT)
+    # 5: the deletion inside the other author's insertion comes back, and then the insertion goes
+    check(d.reject_all_changes() == 5 and d.text.splitlines()[0] == "The quick brown fox jumps over the lazy dog.",
+          "odt の変更をすべて拒否")
+
+
+if os.path.exists(ODT):
+    odt_changes()
+    print("odt tracked changes: ok")
+else:
+    print(f"odt の見本({ODT})が無いので飛ばした", file=sys.stderr)
+
+
+# 実物の docx。試験の材料はリポジトリの sample/(writer が読み書きしている物)
 SAMPLE = os.environ.get("DOCX", os.path.join(HERE, "..", "sample", "報告書.docx"))
 
 # --- 空の文書を作って往復する ------------------------------------------------
@@ -448,3 +486,4 @@ with tempfile.TemporaryDirectory() as t:
     x = xml_of(out)
     check("<w:ins " not in x and "<w:del " not in x and "old" in x, "拒否した後の保存")
 print("accept/reject changes: ok")
+

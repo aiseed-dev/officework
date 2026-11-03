@@ -6845,6 +6845,7 @@ version = "0.9.0"
 dependencies = [
  "book",
  "kumihan",
+ "odt",
  "ooxml",
  "ops",
  "paper",

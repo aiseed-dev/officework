@@ -148,6 +148,8 @@ fn a_form_can_be_inserted_from_python() {
         let out = Command::new(py)
             .args(["-u", "-X", "faulthandler"])
             .arg(stage.join(script))
+            // The odt with tracked changes that test_doc.py reads (made by tools/odt_revision_samples.py)
+            .env("ODT", std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../odt/testdata/changes-basic.odt"))
             .output()
             .unwrap_or_else(|e| panic!("{py} を回せない: {e}"));
         assert!(
