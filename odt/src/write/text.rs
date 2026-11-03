@@ -123,6 +123,11 @@ impl W<'_> {
         if p.after_itta || p.space_after_pt != 0.0 {
             let _ = write!(a, r#" fo:margin-bottom="{}""#, pt(p.space_after_pt));
         }
+        // Contextual spacing is compared by the named style, which the paragraph is written
+        // under (`para`): without a named style the property is not written
+        if p.contextual_spacing == Some(true) && p.style_id.is_some() {
+            a.push_str(r#" style:contextual-spacing="true""#);
+        }
         // Line height
         match p.line_pt {
             Some((v, true)) => {
@@ -396,6 +401,10 @@ impl W<'_> {
         if let Some(m) = &mark {
             inner.push_str(m);
         }
+        let base = match &p.style_id {
+            Some(id) if p.contextual_spacing == Some(true) => self.contextual_style(id, &base),
+            _ => base,
+        };
         let style = if inner.is_empty() { base } else { self.auto_style("paragraph", "P", Some(&base), &attrs, &inner) };
         let mut x = format!(r#"<{tag} text:style-name="{}""#, esc(&style));
         if let Some(m) = mark.map(|m| self.auto_style("text", "T", None, "", &m)) {

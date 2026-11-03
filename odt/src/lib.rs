@@ -192,7 +192,7 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     st.add(&xml::parse(&pool::styles_xml()));
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, list_next: 0, list_by_style: BTreeMap::new(), group: None, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default() };
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, list_next: 0, list_by_style: BTreeMap::new(), group: None, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), contextual_odf: true, ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default() };
     let settings = xml::parse(settings);
     if let Some((begin, end)) = forbidden_chars(&settings) {
         c.doc.kinsoku_rules.no_start = Some(begin);
@@ -264,30 +264,6 @@ struct Ctx {
     /// The width a table here may take (mm): the text width of the page, or
     /// the width of the cell it stands in
     avail_mm: f32,
-}
-
-/// Paragraphs of one style that stand next to each other, where the style says
-/// `style:contextual-spacing`, have no space between them: the lower space of the first and the
-/// upper space of the second are not added (LibreOffice compares the named paragraph styles).
-/// The marks `para` left are taken off again here
-fn contextual_spacing(blocks: &mut [Block]) {
-    for i in 1..blocks.len() {
-        let (a, b) = blocks.split_at_mut(i);
-        if let (Block::Para(x), Block::Para(y)) = (&mut a[i - 1], &mut b[0]) {
-            if x.contextual_spacing == Some(true) && y.contextual_spacing == Some(true) && x.style_id.is_some() && x.style_id == y.style_id {
-                x.space_after_pt = 0.0;
-                y.space_before_pt = 0.0;
-            }
-        }
-    }
-    for b in blocks.iter_mut() {
-        if let Block::Para(p) = b {
-            if p.style_id.is_some() && p.contextual_spacing == Some(true) {
-                p.style_id = None;
-                p.contextual_spacing = None;
-            }
-        }
-    }
 }
 
 impl Conv {
@@ -362,9 +338,7 @@ impl Conv {
     // ---- the body -------------------------------------------------------
 
     fn blocks(&mut self, n: &Node, ctx: &Ctx, out: &mut Vec<Block>) {
-        let start = out.len();
         self.blocks_in(n, ctx, out);
-        contextual_spacing(&mut out[start..]);
     }
 
     fn blocks_in(&mut self, n: &Node, ctx: &Ctx, out: &mut Vec<Block>) {
@@ -539,8 +513,10 @@ impl Conv {
         p.fields = std::mem::take(&mut col.fields);
         p.comments = std::mem::take(&mut col.comments);
         p.runs = col.finish(self);
-        // `style:contextual-spacing`: no space between paragraphs of one style. `blocks` looks
-        // at the neighbours and takes the space out; the marks are for it alone
+        // `style:contextual-spacing`: no space between paragraphs of one style. The model keeps
+        // the property and the named style it is compared by (LibreOffice compares the named
+        // paragraph styles); the layout cuts the space (`theme::compose`), so an edit between
+        // two such paragraphs changes the spacing with it
         if pp.get("style:contextual-spacing").map(String::as_str) == Some("true") {
             p.contextual_spacing = Some(true);
             p.style_id = Some(self.st.named("paragraph", &sname));

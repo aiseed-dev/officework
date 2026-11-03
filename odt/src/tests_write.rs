@@ -799,16 +799,107 @@ fn a_heading_style_says_it_has_no_list_style() {
     assert!(s.contains(r#"style:default-outline-level="1" style:list-style-name="""#), "{s}");
 }
 
+fn paras_of(d: &Document) -> Vec<&kumihan::Paragraph> {
+    d.blocks.iter().filter_map(|b| if let kumihan::Block::Para(p) = b { Some(p) } else { None }).collect()
+}
+
+/// The spaces above and below each paragraph after the layout's own resolving
+fn spaces(d: &Document) -> Vec<(f32, f32)> {
+    let c = kumihan::theme::compose(d, &kumihan::theme::default_theme());
+    paras_of(&c).iter().map(|p| (p.space_before_pt, p.space_after_pt)).collect()
+}
+
+const INFO: &str = r#"<style:style style:name="Info" style:family="paragraph"><style:paragraph-properties fo:margin-top="6pt" fo:margin-bottom="6pt" style:contextual-spacing="true"/></style:style>"#;
+
 #[test]
-fn paragraphs_of_one_style_with_contextual_spacing_have_no_space_between_them() {
-    let styles = r#"<style:style style:name="Info" style:family="paragraph"><style:paragraph-properties fo:margin-top="6pt" fo:margin-bottom="6pt" style:contextual-spacing="true"/></style:style>"#;
-    let d = built(r#"<text:p text:style-name="Info">a</text:p><text:p text:style-name="Info">b</text:p><text:p>c</text:p>"#, "", styles);
-    let paras: Vec<&kumihan::Paragraph> = d.blocks.iter().filter_map(|b| if let kumihan::Block::Para(p) = b { Some(p) } else { None }).collect();
-    // The space between a and b goes, the space above a and below b stays
-    assert_eq!((paras[0].space_before_pt, paras[0].space_after_pt), (6.0, 0.0));
-    assert_eq!((paras[1].space_before_pt, paras[1].space_after_pt), (0.0, 6.0));
-    // The marks the reader uses for it are not left in the model
-    assert!(paras.iter().all(|p| p.style_id.is_none() && p.contextual_spacing.is_none()));
+fn contextual_spacing_stays_a_property_of_the_paragraph() {
+    let d = built(r#"<text:p text:style-name="Info">a</text:p><text:p text:style-name="Info">b</text:p><text:p>c</text:p>"#, "", INFO);
+    let paras = paras_of(&d);
+    // The model keeps the spaces, the property and the named style it is compared by
+    assert_eq!((paras[0].space_before_pt, paras[0].space_after_pt), (6.0, 6.0));
+    assert_eq!((paras[1].space_before_pt, paras[1].space_after_pt), (6.0, 6.0));
+    assert_eq!(paras[0].contextual_spacing, Some(true));
+    assert_eq!(paras[0].style_id.as_deref(), Some("Info"));
+    assert!(paras[2].contextual_spacing.is_none() && paras[2].style_id.is_none());
+    assert!(d.contextual_odf);
+    // The layout cuts the space between a and b; the space above a and below b stays
+    assert_eq!(spaces(&d), [(6.0, 0.0), (0.0, 6.0), (0.0, 0.0)]);
+}
+
+#[test]
+fn contextual_spacing_goes_through_an_odt_and_follows_an_edit() {
+    let d = built(r#"<text:p text:style-name="Info">a</text:p><text:p text:style-name="Info">b</text:p>"#, "", INFO);
+    let (b, bytes) = again(&d);
+    let ps = paras_of(&b);
+    assert_eq!(ps.len(), 2);
+    assert_eq!(ps[0].contextual_spacing, Some(true));
+    assert!(ps[0].style_id.is_some() && ps[0].style_id == ps[1].style_id);
+    assert_eq!(spaces(&b), [(6.0, 0.0), (0.0, 6.0)]);
+    // The paragraphs are written under a named style of their own, which LibreOffice compares
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"style:contextual-spacing="true""#), "{c}");
+    assert!(c.contains(r#"style:parent-style-name="Ctx_Info""#), "{c}");
+    assert!(part(&bytes, "styles.xml").contains(r#"style:name="Ctx_Info" style:family="paragraph" style:parent-style-name="Standard""#));
+    // Written again, the name stays (it does not grow a second prefix)
+    let (c2, bytes2) = again(&b);
+    assert_eq!(paras_of(&c2)[0].style_id, ps[0].style_id);
+    assert!(!part(&bytes2, "styles.xml").contains("Ctx_Ctx_"));
+
+    // An edit between the two: a paragraph of the other kind breaks the run of one style, and
+    // the space comes back; a paragraph of the same style (Enter in a, which copies it) closes up
+    let mut plain = b.clone();
+    let mut other = kumihan::Paragraph::default();
+    other.space_before_pt = 6.0;
+    other.space_after_pt = 6.0;
+    plain.blocks.insert(1, kumihan::Block::Para(other));
+    assert_eq!(spaces(&plain), [(6.0, 6.0), (6.0, 6.0), (6.0, 6.0)]);
+    let mut same = b.clone();
+    let copy = same.blocks[0].clone();
+    same.blocks.insert(1, copy);
+    assert_eq!(spaces(&same), [(6.0, 0.0), (0.0, 0.0), (0.0, 6.0)]);
+    // Taking one away: the two that are left are next to each other
+    same.blocks.remove(1);
+    assert_eq!(spaces(&same), [(6.0, 0.0), (0.0, 6.0)]);
+}
+
+#[test]
+fn libreoffice_cuts_the_space_above_only_when_both_paragraphs_have_the_property() {
+    // Checked with LibreOffice 25.2 on paragraphs of one named style: the space below a flagged
+    // paragraph goes whatever the next one has, and the space above a paragraph goes only when
+    // it and the one above both have the property. The docx rule (ECMA-376 17.3.1.9) lets the
+    // paragraph's own property decide for both its spaces
+    let d = built(r#"<text:p text:style-name="Info">a</text:p><text:p text:style-name="Info">b</text:p>"#, "", INFO);
+    let with_flags = |a: bool, b: bool, odf: bool| {
+        let mut d = d.clone();
+        d.contextual_odf = odf;
+        for (i, on) in [a, b].into_iter().enumerate() {
+            if let kumihan::Block::Para(p) = &mut d.blocks[i] {
+                p.contextual_spacing = on.then_some(true);
+            }
+        }
+        spaces(&d)
+    };
+    assert_eq!(with_flags(true, true, true), [(6.0, 0.0), (0.0, 6.0)]);
+    assert_eq!(with_flags(true, false, true), [(6.0, 0.0), (6.0, 6.0)]);
+    assert_eq!(with_flags(false, true, true), [(6.0, 6.0), (6.0, 6.0)]);
+    assert_eq!(with_flags(true, true, false), [(6.0, 0.0), (0.0, 6.0)]);
+    assert_eq!(with_flags(true, false, false), [(6.0, 0.0), (6.0, 6.0)]);
+    assert_eq!(with_flags(false, true, false), [(6.0, 6.0), (0.0, 6.0)]);
+}
+
+#[test]
+fn contextual_spacing_goes_through_a_docx() {
+    let d = built(r#"<text:p text:style-name="Info">a</text:p><text:p text:style-name="Info">b</text:p>"#, "", INFO);
+    let mut out = std::io::Cursor::new(Vec::new());
+    ooxml::write(&d, &mut out).expect("written");
+    let (back, _) = ooxml::read(std::io::Cursor::new(out.into_inner())).expect("read back");
+    let ps = paras_of(&back);
+    assert_eq!(ps.len(), 2);
+    assert_eq!(ps[0].contextual_spacing, Some(true));
+    assert!(ps[0].style_id.is_some() && ps[0].style_id == ps[1].style_id);
+    assert_eq!((ps[0].space_before_pt, ps[0].space_after_pt), (6.0, 6.0));
+    // The docx rule applies to what was read back
+    assert_eq!(spaces(&back), [(6.0, 0.0), (0.0, 6.0)]);
 }
 
 #[test]

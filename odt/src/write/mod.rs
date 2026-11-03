@@ -103,6 +103,9 @@ pub(crate) struct W<'a> {
     pub next_comment: u32,
     /// The master page (and the page number) that the next paragraph or table starts
     pub pending_master: Option<(String, Option<i32>)>,
+    /// The named styles that paragraphs with contextual spacing are written under: the name
+    /// and the style it stands on. They carry no format
+    pub named_para: BTreeMap<String, String>,
 }
 
 impl<'a> W<'a> {
@@ -124,7 +127,23 @@ impl<'a> W<'a> {
             bookmarks: bookmark_names(doc),
             next_comment: 0,
             pending_master: None,
+            named_para: BTreeMap::new(),
         }
+    }
+
+    /// The named paragraph style that a paragraph with contextual spacing is written under.
+    /// LibreOffice cuts the space between paragraphs whose named styles are the same, so the
+    /// style the model names (`style_id`) is kept as a style of its own on top of `base`
+    /// (Standard, a heading, ...). The name is made of `id`; a name that is `base` itself is
+    /// used as it is
+    pub fn contextual_style(&mut self, id: &str, base: &str) -> String {
+        if id == base {
+            return base.to_string();
+        }
+        let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+        let name = if safe.starts_with("Ctx_") { safe } else { format!("Ctx_{safe}") };
+        self.named_para.entry(name.clone()).or_insert_with(|| base.to_string());
+        name
     }
 
     /// Say that something of the model is not written (once)
@@ -455,6 +474,9 @@ impl W<'_> {
         s.push_str("<office:styles>");
         s.push_str(&default);
         s.push_str(&named_styles());
+        for (name, base) in &self.named_para {
+            let _ = write!(s, r#"<style:style style:name="{}" style:family="paragraph" style:parent-style-name="{}"/>"#, esc(name), esc(base));
+        }
         s.push_str(&notes_configuration(doc));
         s.push_str("</office:styles><office:automatic-styles>");
         for x in &self.styles.xml {

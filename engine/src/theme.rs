@@ -1632,6 +1632,7 @@ fn hyou_style_wo_ateru(
     doc_line: Option<f32>,
     doc_yose: Option<crate::doc::Align>,
     auto_pt: f32,
+    contextual_odf: bool,
     hyou_style: &std::collections::BTreeMap<String, crate::doc::TableStyleLook>,
 ) {
     // 罫線とセルの余白は、表が自分で言っていなければスタイルの物
@@ -1732,7 +1733,7 @@ fn hyou_style_wo_ateru(
             for para in cell.paragraphs.iter_mut() {
                 if let Some(naka) = para.nested.as_deref_mut() {
                     let ts2 = naka.style.as_deref().and_then(|id| hyou_style.get(id)).cloned();
-                    hyou_style_wo_ateru(naka, ts2.as_ref(), jibun, kitei, doc_after, doc_line, doc_yose, auto_pt, hyou_style);
+                    hyou_style_wo_ateru(naka, ts2.as_ref(), jibun, kitei, doc_after, doc_line, doc_yose, auto_pt, contextual_odf, hyou_style);
                 }
             }
             // The band's vertical alignment, for a cell that states none
@@ -1778,14 +1779,13 @@ fn hyou_style_wo_ateru(
             let n = cell.paragraphs.len();
             let ids: Vec<Option<String>> =
                 cell.paragraphs.iter().map(|p| p.style_id.clone()).collect();
+            // Whether each paragraph has contextual spacing; the space is cut
+            // after the loop, when every paragraph has its own
+            let mut tsuzuki_no: Vec<bool> = Vec::with_capacity(n);
             for pi in 0..n {
-                let onaji = |j: Option<usize>| {
-                    j.and_then(|j| ids.get(j)).is_some_and(|o| *o == ids[pi] && o.is_some())
-                };
-                let (mae, tsugi) = (onaji(pi.checked_sub(1)), onaji(Some(pi + 1)));
                 let para = &mut cell.paragraphs[pi];
                 // 1. 段落スタイル(名乗っていなければ、その種類の既定)
-                let mut tsuzuki = false;
+                let tsuzuki;
                 let mut yose_itta = pl.align.is_some();
                 if let Some((_, lk, spl)) = para
                     .style_id
@@ -1799,7 +1799,12 @@ fn hyou_style_wo_ateru(
                     jibun_wo_ateru(para, lk, spl, jibun);
                     tsuzuki = para.contextual_spacing.or(spl.contextual_spacing) == Some(true);
                     yose_itta |= spl.align.is_some();
+                } else {
+                    // A style the document does not define (an odt keeps the property
+                    // on the paragraph itself)
+                    tsuzuki = para.contextual_spacing == Some(true);
                 }
+                tsuzuki_no.push(tsuzuki);
                 kitei_no_yose(para, yose_itta, doc_yose);
                 // **The table style's own alignment and indent** (its `w:pPr`
                 // and the `w:pPr` of the `w:tblStylePr` band that applies,
@@ -1845,14 +1850,6 @@ fn hyou_style_wo_ateru(
                 }
                 // 「自動」の空きは、セルの最初の段落の前と最後の段落の後が 0
                 jidou_no_aki(para, pi == 0, pi + 1 == n, auto_pt);
-                if tsuzuki {
-                    if mae {
-                        para.space_before_pt = 0.0;
-                    }
-                    if tsugi {
-                        para.space_after_pt = 0.0;
-                    }
-                }
                 // 字は表スタイルの条件から
                 for r in &mut para.runs {
                     if bold == Some(true) {
@@ -1871,8 +1868,44 @@ fn hyou_style_wo_ateru(
                     }
                 }
             }
+            for (para, (mae, tsugi)) in
+                cell.paragraphs.iter_mut().zip(tsuzuki_no_kiri(&ids, &tsuzuki_no, contextual_odf))
+            {
+                if mae {
+                    para.space_before_pt = 0.0;
+                }
+                if tsugi {
+                    para.space_after_pt = 0.0;
+                }
+            }
         }
     }
+}
+
+/// **Cut the space between paragraphs of one style** (`w:contextualSpacing`, ECMA-376
+/// 17.3.1.9; `style:contextual-spacing` of an odt). `ids` are the styles the paragraphs name
+/// and `flags` whether each has the property (its own, or its style's). Two paragraphs are
+/// of one style when both name the same one.
+///
+/// The paragraph's space below goes when the next one is of its style. The space above goes
+/// when the one above is of its style, and for an odt (`odf`) also has the property:
+/// LibreOffice leaves the space above a paragraph when the one above does not have it
+/// (checked on a document of its own, 2026-11-04). The docx rule lets the paragraph's own
+/// property decide, whatever the neighbour has.
+///
+/// The screen and the paper both come here, through [`compose`]
+fn tsuzuki_no_kiri(ids: &[Option<String>], flags: &[bool], odf: bool) -> Vec<(bool, bool)> {
+    let onaji = |i: usize, j: usize| ids.get(j).is_some_and(|o| *o == ids[i] && o.is_some());
+    let flag = |i: usize| flags.get(i).copied().unwrap_or(false);
+    (0..ids.len())
+        .map(|i| {
+            if !flag(i) {
+                return (false, false);
+            }
+            let mae = i > 0 && onaji(i, i - 1) && (!odf || flag(i - 1));
+            (mae, onaji(i, i + 1))
+        })
+        .collect()
 }
 
 /// **文書の既定を、まだ言っていない段落へ入れる**(docx の `w:docDefaults`)。
@@ -2231,27 +2264,18 @@ pub fn compose(doc: &Document, theme: &Theme) -> Document {
             ind_default_under(&mut p, &doc.ind_default);
             (l, p)
         });
-    // **同じスタイルが続く間は空きを入れない**(docx の `w:contextualSpacing`)。
-    // 隣を見る必要があるので、先に「この段落の前後が同じスタイルか」を出します。
-    // 箇条書きの項目がこれで詰まります(2026-09-03)
-    let tonari: Vec<(bool, bool)> = {
-        let ids: Vec<Option<String>> = out
-            .blocks
-            .iter()
-            .map(|b| match b {
-                crate::doc::Block::Para(p) => p.style_id.clone(),
-                _ => None,
-            })
-            .collect();
-        (0..ids.len())
-            .map(|i| {
-                let onaji = |j: Option<usize>| {
-                    j.and_then(|j| ids.get(j)).is_some_and(|o| *o == ids[i] && o.is_some())
-                };
-                (onaji(i.checked_sub(1)), onaji(Some(i + 1)))
-            })
-            .collect()
-    };
+    // **Paragraphs of one style next to each other** (`w:contextualSpacing`; a list is closed
+    // up by it, 2026-09-03). The styles the paragraphs name and whether each has the property
+    // are kept here, and the space is cut after the loop that gives the paragraphs their own
+    let tsuzuki_ids: Vec<Option<String>> = out
+        .blocks
+        .iter()
+        .map(|b| match b {
+            crate::doc::Block::Para(p) => p.style_id.clone(),
+            _ => None,
+        })
+        .collect();
+    let mut tsuzuki_no: Vec<bool> = vec![false; tsuzuki_ids.len()];
     // **表のスタイルと、セルの中の段落。**
     //
     // 順は docx の層のとおりです。強い方から:
@@ -2316,12 +2340,12 @@ pub fn compose(doc: &Document, theme: &Theme) -> Document {
             doc_line,
             doc_yose,
             doc.auto_space_pt(),
+            doc.contextual_odf,
             &hyou_style,
         );
     }
     for (bi, block) in out.blocks.iter_mut().enumerate() {
         let crate::doc::Block::Para(para) = block else { continue };
-        let (mae_onaji, tsugi_onaji) = tonari.get(bi).copied().unwrap_or((false, false));
         if let Some((_, lk, pl)) = para
             .style_id
             .as_deref()
@@ -2329,17 +2353,9 @@ pub fn compose(doc: &Document, theme: &Theme) -> Document {
         {
             jibun_wo_ateru(para, lk, pl, &jibun);
             kitei_no_yose(para, pl.align.is_some(), doc_yose);
-            let tsuzuki = para.contextual_spacing.or(pl.contextual_spacing) == Some(true);
+            tsuzuki_no[bi] = para.contextual_spacing.or(pl.contextual_spacing) == Some(true);
             bunsho_no_kitei(para, doc_after, doc_line);
             jidou_no_aki(para, bi == 0, false, doc.auto_space_pt());
-            if tsuzuki {
-                if mae_onaji {
-                    para.space_before_pt = 0.0;
-                }
-                if tsugi_onaji {
-                    para.space_after_pt = 0.0;
-                }
-            }
             continue;
         }
         // A paragraph that names no style follows the default paragraph
@@ -2357,6 +2373,8 @@ pub fn compose(doc: &Document, theme: &Theme) -> Document {
         kitei_no_yose(para, yose_itta, doc_yose);
         bunsho_no_kitei(para, doc_after, doc_line);
         jidou_no_aki(para, bi == 0, false, doc.auto_space_pt());
+        // A style the document does not define (an odt keeps the property on the paragraph)
+        tsuzuki_no[bi] = para.contextual_spacing == Some(true);
         // 名指しのスタイル(style_id)が役割の固定名より勝つ —
         // 利用者が新設した物は名前で着る
         let def = para
@@ -2403,6 +2421,17 @@ pub fn compose(doc: &Document, theme: &Theme) -> Document {
             if r.fmt.color.is_none() && !r.fmt.itta.color {
                 r.fmt.color = def.color.clone();
             }
+        }
+    }
+    for (block, (mae, tsugi)) in
+        out.blocks.iter_mut().zip(tsuzuki_no_kiri(&tsuzuki_ids, &tsuzuki_no, doc.contextual_odf))
+    {
+        let crate::doc::Block::Para(para) = block else { continue };
+        if mae {
+            para.space_before_pt = 0.0;
+        }
+        if tsugi {
+            para.space_after_pt = 0.0;
         }
     }
     // **文字単位のスタイル**(2026-08-16)。段落のを流し込んだ後に掛ける —
