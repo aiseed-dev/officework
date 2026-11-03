@@ -741,6 +741,9 @@ OVERRIDES = {
             # **face へ移したときに落ちていた分**(2026-08-15 に戻した)。
 },
     "pt": {
+        # zoom100: the vendor checkout of 2026-09-18 has no word for it in
+        # pt-pt; keep the word the table has had
+        "Zoom to 100%": "Zoom a 100%",
         # 端末のパネル(2026-09-08。本家に無い)
         "Terminal": "Terminal",
         # 表の「罫線」。本家の日本語は「表の枠線」でしたが、セルに引く線
