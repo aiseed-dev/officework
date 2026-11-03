@@ -339,6 +339,20 @@ impl W<'_> {
         out
     }
 
+    /// A section that is not shown
+    fn hidden_section(&mut self, h: &kumihan::HiddenSection) -> String {
+        let style = self.auto_style("section", "Sect", None, "", r#"<style:section-properties style:editable="false"/>"#);
+        let inner = self.items(items_of_blocks(&h.blocks), "Standard");
+        let mut x = format!(r#"<text:section text:style-name="{style}" text:name="{}""#, esc(&h.name));
+        if !h.condition.is_empty() {
+            let _ = write!(x, r#" text:condition="{}""#, esc(&h.condition));
+        }
+        // `text:is-hidden` is the state the condition had: LibreOffice reads it before it
+        // works the condition out
+        let _ = write!(x, r#" text:is-hidden="true" text:display="{}">{inner}</text:section>"#, esc(&h.display));
+        x
+    }
+
     /// The body of the document
     pub(super) fn body(&mut self) -> String {
         let doc = self.doc;
@@ -352,12 +366,43 @@ impl W<'_> {
             if k > 0 || sec.number.is_some() {
                 self.pending_master = Some((sec.name.clone(), sec.number));
             }
-            let items = items_of_blocks(&doc.blocks[sec.start..sec.end]);
-            body.push_str(&self.items(items, "Standard"));
+            // The hidden sections stand where they were (not before the first block of a
+            // section that names a master page: the page starts there)
+            let mut at: Vec<(usize, &kumihan::HiddenSection)> = doc
+                .hidden_sections
+                .iter()
+                .filter(|h| (h.at >= sec.start && h.at < sec.end) || (k + 1 == secs.len() && h.at >= sec.end))
+                .map(|h| (h.at.max(sec.start + 1).min(sec.end), h))
+                .collect();
+            at.sort_by_key(|a| a.0);
+            let mut cur = sec.start;
+            for (pos, h) in at {
+                body.push_str(&self.items(items_of_blocks(&doc.blocks[cur..pos]), "Standard"));
+                cur = pos;
+                body.push_str(&self.hidden_section(h));
+            }
+            body.push_str(&self.items(items_of_blocks(&doc.blocks[cur..sec.end]), "Standard"));
             self.pending_master = None;
         }
         // The tracked changes come first in the text
         s.push_str(&self.tracked_changes_xml());
+        // The variables the conditions of the hidden sections look at
+        let mut vars: std::collections::BTreeMap<&str, (&str, &str)> = Default::default();
+        for h in &doc.hidden_sections {
+            vars.extend(h.vars.iter().map(|(k, t, v)| (k.as_str(), (t.as_str(), v.as_str()))));
+        }
+        if !vars.is_empty() {
+            s.push_str("<text:user-field-decls>");
+            for (k, (t, v)) in vars {
+                let attr = match t {
+                    "float" | "percentage" | "currency" => "office:value",
+                    "boolean" => "office:boolean-value",
+                    _ => "office:string-value",
+                };
+                let _ = write!(s, r#"<text:user-field-decl office:value-type="{}" {attr}="{}" text:name="{}"/>"#, esc(t), esc(v), esc(k));
+            }
+            s.push_str("</text:user-field-decls>");
+        }
         s.push_str(&body);
         s
     }

@@ -236,6 +236,12 @@ fn read_style(n: &Node) -> Style {
                     s.tabs = Some(t.clone());
                 }
             }
+            // The columns of a section
+            if g == "section" {
+                for (k, v) in columns_of(c) {
+                    e.insert(k, v);
+                }
+            }
         }
     }
     s
@@ -277,7 +283,10 @@ fn read_layout(n: &Node) -> PageLayout {
     let mut l = PageLayout::default();
     for c in n.nodes() {
         match c.name.as_str() {
-            "style:page-layout-properties" => l.props = c.attrs.iter().cloned().collect(),
+            "style:page-layout-properties" => {
+                l.props = c.attrs.iter().cloned().collect();
+                l.props.extend(columns_of(c));
+            }
             "style:header-style" | "style:footer-style" => {
                 if let Some(p) = c.child("style:header-footer-properties") {
                     let m: Props = p.attrs.iter().cloned().collect();
@@ -349,4 +358,19 @@ mod tests {
         assert_eq!(p.get("fo:color").map(String::as_str), Some("#111111"));
         assert_eq!(p.get("fo:font-weight").map(String::as_str), Some("bold"));
     }
+}
+
+/// The columns a properties element has (`style:columns`): their number as
+/// `officework:columns`, whether they are all as wide as the first as
+/// `officework:columns-equal`, and the gap as `officework:column-gap`
+fn columns_of(props: &Node) -> Vec<(String, String)> {
+    let Some(cols) = props.child("style:columns") else { return Vec::new() };
+    let n = cols.attr("fo:column-count").unwrap_or("1").to_string();
+    let widths: Vec<&str> = cols.nodes().filter(|c| c.name == "style:column").filter_map(|c| c.attr("style:rel-width")).collect();
+    let equal = widths.windows(2).all(|w| w[0] == w[1]);
+    let mut v = vec![("officework:columns".to_string(), n), ("officework:columns-equal".to_string(), equal.to_string())];
+    if let Some(g) = cols.attr("fo:column-gap") {
+        v.push(("officework:column-gap".to_string(), g.to_string()));
+    }
+    v
 }

@@ -2149,6 +2149,23 @@ pub struct SectionBreak {
     pub continuous: bool,
 }
 
+/// A section of an odt that is not shown (see [`Document::hidden_sections`])
+#[derive(Debug, Clone, Default)]
+pub struct HiddenSection {
+    /// The block of `Document::blocks` it stands before; `blocks.len()` is the end
+    pub at: usize,
+    /// `text:name`
+    pub name: String,
+    /// `text:display`: `none` or `condition`
+    pub display: String,
+    /// `text:condition`, kept as the file wrote it
+    pub condition: String,
+    /// The variables the file declared (`text:user-field-decl`: name, `office:value-type`
+    /// and value), which its condition looks at; saving writes them back
+    pub vars: Vec<(String, String, String)>,
+    pub blocks: Vec<Block>,
+}
+
 /// **1つの節のヘッダー・フッター**(docx の sectPr の `headerReference` /
 /// `footerReference`)。`title_pg` は `w:titlePg`(先頭頁だけ別)
 #[derive(Debug, Clone, Default)]
@@ -2441,6 +2458,11 @@ pub struct Document {
     /// `footer` で持つ。JST の計画書は 13 の節がそれぞれ別のヘッダーを持ち、
     /// 前は最後の節の物を全頁に出していた
     pub sect_hf: std::collections::BTreeMap<usize, SectionHf>,
+    /// **Hidden sections of an odt** (`text:section` with `text:display="none"`, or one
+    /// whose condition hides it). They are not shown or printed; they are held so
+    /// that saving an odt writes them back. Each stands before the block `at` of
+    /// `blocks` (a position that does not follow later edits of the blocks)
+    pub hidden_sections: Vec<HiddenSection>,
     /// **先頭頁だけ別のヘッダー・フッター**(docx の `w:titlePg`)。最後の節の分。
     /// 真で `first_header` が無ければ、先頭頁のヘッダーは空
     pub title_pg: bool,

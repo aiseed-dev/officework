@@ -14,6 +14,7 @@
 
 mod anchor;
 mod changes;
+mod cond;
 mod datefmt;
 mod pool;
 mod styles;
@@ -151,7 +152,7 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     st.add(&xml::parse(&pool::styles_xml()));
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new() };
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new() };
     let settings = xml::parse(settings);
     if let Some((begin, end)) = forbidden_chars(&settings) {
         c.doc.kinsoku_rules.no_start = Some(begin);
@@ -193,6 +194,8 @@ struct Conv {
     /// Where a paragraph or a table of the body starts a page with a master page of
     /// its own: the index of its block, the master page, the number it gives the page
     seg_marks: Vec<(usize, String, Option<i32>)>,
+    /// The values of the variables the document declares, for the conditions of sections
+    vars: BTreeMap<String, (String, String)>,
 }
 
 /// Where a paragraph stands in lists: the list style and the level of each
@@ -217,6 +220,29 @@ impl Conv {
         // document with no default face at all set a picture on its line a page too low
         self.doc.font_latin = self.face(&text, false);
         self.doc.font = self.face(&text, true).or_else(|| self.doc.font_latin.clone());
+        // The variables of the document: the conditions of sections look at them
+        if let Some(t) = root.child("office:body").and_then(|b| b.child("office:text")) {
+            for d in t.nodes().filter(|n| n.name == "text:user-field-decls" || n.name == "text:variable-decls").flat_map(|n| n.nodes()) {
+                let Some(name) = d.attr("text:name") else { continue };
+                let v = d.attr("office:string-value").or_else(|| d.attr("office:value")).or_else(|| d.attr("office:boolean-value")).unwrap_or_default();
+                let kind = d.attr("office:value-type").unwrap_or("string");
+                self.vars.insert(name.to_string(), (kind.to_string(), v.to_string()));
+            }
+            // What the body sets them to (the last value; where the setting stands is not looked at)
+            fn sets(n: &Node, vars: &mut BTreeMap<String, (String, String)>) {
+                for k in n.nodes() {
+                    if k.name == "text:variable-set" {
+                        if let Some(name) = k.attr("text:name") {
+                            let kind = k.attr("office:value-type").unwrap_or("string");
+                            let v = k.attr("office:string-value").or_else(|| k.attr("office:value")).or_else(|| k.attr("office:boolean-value")).map(str::to_string).unwrap_or_else(|| plain_text(k));
+                            vars.insert(name.to_string(), (kind.to_string(), v));
+                        }
+                    }
+                    sets(k, vars);
+                }
+            }
+            sets(t, &mut self.vars);
+        }
         // Body
         let mut blocks = Vec::new();
         let mut master = None;
@@ -270,8 +296,36 @@ impl Conv {
                 }
                 // A section, an index or a change-tracked region holds blocks
                 "text:section" => {
-                    if c.attr("text:display").is_some_and(|d| d != "true") || c.attr("text:condition").is_some() {
-                        self.rep.note("条件で隠れるセクション(隠さずに全部出す。保存で失われる)");
+                    // A section with `text:display` "none" is hidden; one with "condition" is
+                    // hidden when its condition is true (LibreOffice hides it too when it cannot
+                    // work the condition out). A hidden section is not shown; it is kept to be
+                    // written back
+                    let display = c.attr("text:display").unwrap_or("true");
+                    let condition = c.attr("text:condition").unwrap_or_default();
+                    let hidden = match display {
+                        "none" => true,
+                        "condition" => cond::eval(condition, &self.vars.iter().map(|(k, v)| (k.clone(), v.1.clone())).collect()).unwrap_or(true),
+                        _ => false,
+                    };
+                    if hidden {
+                        if ctx.top {
+                            let mut inner = Vec::new();
+                            self.blocks(c, &Ctx { top: false, ..ctx.clone() }, &mut inner);
+                            self.doc.hidden_sections.push(kumihan::HiddenSection {
+                                at: out.len(),
+                                name: c.attr("text:name").unwrap_or_default().to_string(),
+                                display: display.to_string(),
+                                condition: condition.to_string(),
+                                vars: self.vars.iter().map(|(k, v)| (k.clone(), v.0.clone(), v.1.clone())).collect(),
+                                blocks: inner,
+                            });
+                        } else {
+                            self.rep.note("a hidden section in a table or a frame is not shown, and is lost on saving");
+                        }
+                        continue;
+                    }
+                    if c.attr("text:style-name").is_some_and(|s| self.st.props("section", s, "section").get("officework:columns").and_then(|n| n.parse::<u32>().ok()).unwrap_or(1) > 1) {
+                        self.rep.note("a section in columns is shown in one column");
                     }
                     self.blocks(c, ctx, out)
                 }
@@ -1296,6 +1350,16 @@ impl Conv {
         }
         if let Some(v) = mm("fo:page-height") {
             pg.h_mm = v;
+        }
+        // Columns: as many as the layout says when they are all as wide (the model has no
+        // columns of different widths, nor a gap of its own: the gap is 7.5mm)
+        let cols = l.props.get("officework:columns").and_then(|n| n.parse::<u8>().ok()).unwrap_or(1);
+        if cols > 1 {
+            if l.props.get("officework:columns-equal").map(String::as_str) == Some("true") {
+                pg.columns = cols;
+            } else {
+                self.rep.note("a page in columns of different widths is shown in one column");
+            }
         }
         let (mt, mb, ml, mr) = (mm("fo:margin-top"), mm("fo:margin-bottom"), mm("fo:margin-left"), mm("fo:margin-right"));
         pg.left_mm = ml.unwrap_or(pg.left_mm);

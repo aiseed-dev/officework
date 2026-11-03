@@ -604,3 +604,41 @@ fn master_pages_are_sections_with_their_own_page_header_and_footer_and_come_back
     assert!(st.contains(r#"<style:master-page style:name="Standard""#) && st.contains(r#"<style:master-page style:name="Converted1""#));
     assert_same(&d, &back);
 }
+
+#[test]
+fn hidden_sections_are_not_shown_and_are_written_back_where_they_were() {
+    // LibreOffice 25.2 hides display="none" and a condition that is true or that it cannot
+    // work out; a condition that is false with the variables the file declares shows it
+    let d = built(
+        r#"<text:user-field-decls><text:user-field-decl office:value-type="string" office:string-value="No" text:name="Hide"/></text:user-field-decls><text:p>before</text:p><text:section text:name="S1" text:display="none"><text:p>hidden one</text:p></text:section><text:p>middle</text:p><text:section text:name="S2" text:display="condition" text:condition="ooow:Hide==&quot;Yes&quot;"><text:p>shown two</text:p></text:section><text:section text:name="S3" text:display="condition" text:condition="ooow:Hide==&quot;No&quot;"><text:p>hidden three</text:p></text:section><text:p>after</text:p>"#,
+        "",
+        "",
+    );
+    let shown: Vec<String> = d.blocks.iter().filter_map(|b| if let kumihan::Block::Para(p) = b { Some(p.runs.iter().map(|r| r.text.as_str()).collect::<String>()) } else { None }).collect();
+    assert_eq!(shown, ["before", "middle", "shown two", "after"]);
+    assert_eq!(d.hidden_sections.len(), 2);
+    assert_eq!((d.hidden_sections[0].at, d.hidden_sections[0].name.as_str()), (1, "S1"));
+    assert_eq!(d.hidden_sections[1].at, 3);
+    let (back, bytes) = again(&d);
+    assert_eq!(back.hidden_sections.len(), 2);
+    assert_eq!((back.hidden_sections[0].at, back.hidden_sections[1].at), (1, 3));
+    assert_eq!(back.hidden_sections[1].condition, "ooow:Hide==\"No\"");
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"text:display="none""#) && c.contains("hidden three"));
+    assert_same(&d, &back);
+}
+
+#[test]
+fn equal_columns_of_the_page_come_back_and_unequal_ones_are_reported() {
+    let content = r##"<office:document-content><office:body><office:text><text:p>x</text:p></office:text></office:body></office:document-content>"##;
+    let styles = |cols: &str| format!(r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="2cm" fo:margin-bottom="2cm" fo:margin-left="2cm" fo:margin-right="2cm">{cols}</style:page-layout-properties></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"/></office:master-styles></office:document-styles>"##);
+    let (d, rep) = super::parse(content, &styles(r#"<style:columns fo:column-count="2" fo:column-gap="1cm"><style:column style:rel-width="5000*"/><style:column style:rel-width="5000*"/></style:columns>"#), "");
+    assert_eq!(d.page.unwrap().columns, 2);
+    assert!(rep.notes.iter().all(|n| !n.contains("columns")));
+    let (back, bytes) = again(&d);
+    assert_eq!(back.page.unwrap().columns, 2);
+    assert!(part(&bytes, "styles.xml").contains(r#"fo:column-count="2""#));
+    let (d, rep) = super::parse(content, &styles(r#"<style:columns fo:column-count="2"><style:column style:rel-width="3345*"/><style:column style:rel-width="6293*"/></style:columns>"#), "");
+    assert_eq!(d.page.unwrap().columns, 1);
+    assert!(rep.notes.iter().any(|n| n.contains("columns of different widths")));
+}
