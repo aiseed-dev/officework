@@ -503,23 +503,24 @@ impl W<'_> {
         let b = &c.borders;
         let tb = &t.borders;
         // (stated by the cell, else by the table: the outer edges, else the lines between)
-        let sides: [(&str, Option<bool>, f32, Option<[u8; 3]>, bool, usize); 4] = [
-            ("top", b.top, b.top_pt, b.top_rgb, if ri == 0 { tb.top } else { tb.inside_h }, if ri == 0 { 0 } else { 4 }),
-            ("bottom", b.bottom, b.bottom_pt, b.bottom_rgb, if last_row { tb.bottom } else { tb.inside_h }, if last_row { 2 } else { 4 }),
-            ("left", b.left, b.left_pt, b.left_rgb, if col == 0 { tb.left } else { tb.inside_v }, if col == 0 { 1 } else { 5 }),
+        let sides: [(&str, Option<bool>, f32, u8, Option<[u8; 3]>, bool, usize); 4] = [
+            ("top", b.top, b.top_pt, b.top_lines, b.top_rgb, if ri == 0 { tb.top } else { tb.inside_h }, if ri == 0 { 0 } else { 4 }),
+            ("bottom", b.bottom, b.bottom_pt, b.bottom_lines, b.bottom_rgb, if last_row { tb.bottom } else { tb.inside_h }, if last_row { 2 } else { 4 }),
+            ("left", b.left, b.left_pt, b.left_lines, b.left_rgb, if col == 0 { tb.left } else { tb.inside_v }, if col == 0 { 1 } else { 5 }),
             (
                 "right",
                 b.right,
                 b.right_pt,
+                b.right_lines,
                 b.right_rgb,
                 if col + cols >= ncols { tb.right } else { tb.inside_v },
                 if col + cols >= ncols { 3 } else { 5 },
             ),
         ];
-        for (side, own, w, rgb, table_on, ti) in sides {
-            let (on, w, rgb) = match own {
-                Some(on) => (on, w, rgb),
-                None => (table_on, tb.pt[ti], tb.rgb[ti]),
+        for (side, own, w, lines, rgb, table_on, ti) in sides {
+            let (on, w, lines, rgb) = match own {
+                Some(on) => (on, w, lines, rgb),
+                None => (table_on, tb.pt[ti], 1, tb.rgb[ti]),
             };
             // Only a cell that states a side, or a table that draws it, says it
             if own.is_none() && !table_on {
@@ -527,7 +528,16 @@ impl W<'_> {
             }
             if on {
                 let [r, g, bl] = rgb.unwrap_or([0, 0, 0]);
-                let _ = write!(a, r##" fo:border-{side}="{}pt solid #{r:02x}{g:02x}{bl:02x}""##, trim(if w > 0.0 { w } else { 0.5 }, 2));
+                let w = if w > 0.0 { w } else { 0.5 };
+                if lines >= 2 {
+                    // A double line: `w` is the width of both lines and the gap, which are
+                    // equal here (the model has no separate widths). ODF 1.3, 20.186 gives
+                    // inner line, gap and outer line
+                    let third = trim(w / 3.0, 3);
+                    let _ = write!(a, r##" fo:border-{side}="{}pt double #{r:02x}{g:02x}{bl:02x}" style:border-line-width-{side}="{third}pt {third}pt {third}pt""##, trim(w, 2));
+                } else {
+                    let _ = write!(a, r##" fo:border-{side}="{}pt solid #{r:02x}{g:02x}{bl:02x}""##, trim(w, 2));
+                }
             } else {
                 let _ = write!(a, r#" fo:border-{side}="none""#);
             }

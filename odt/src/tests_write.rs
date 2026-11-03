@@ -497,3 +497,24 @@ fn tab_stops_count_from_the_margin_in_the_model_and_the_settings_say_so() {
     let kumihan::Block::Para(p) = &d.blocks[0] else { panic!() };
     assert_eq!(p.tab_stops[0].twips, 2835);
 }
+
+#[test]
+fn double_lines_and_the_width_of_each_side_of_a_cell_come_back() {
+    let d = built(
+        r#"<table:table><table:table-column/><table:table-row><table:table-cell table:style-name="X"><text:p>a</text:p></table:table-cell></table:table-row></table:table>"#,
+        r##"<style:style style:name="X" style:family="table-cell"><style:table-cell-properties fo:border="0.039cm double #000000" style:border-line-width="0.002cm 0.035cm 0.002cm" fo:border-left="2pt solid #ff0000" fo:border-right="0.5pt solid #0000ff"/></style:style>"##,
+        "",
+    );
+    let kumihan::Block::Table(t) = &d.blocks[0] else { panic!("no table") };
+    let b = t.rows[0][0].borders;
+    assert_eq!((b.top_lines, b.bottom_lines, b.left_lines, b.right_lines), (2, 2, 1, 1));
+    assert!((b.top_pt - 0.039 * 28.3465).abs() < 0.02, "{}", b.top_pt);
+    assert_eq!((b.left_pt, b.right_pt), (2.0, 0.5));
+    let (back, bytes) = again(&d);
+    let kumihan::Block::Table(t2) = &back.blocks[0] else { panic!("no table") };
+    let c = t2.rows[0][0].borders;
+    assert_eq!((c.top_lines, c.left_lines, c.right_lines), (2, 1, 1));
+    assert!((c.top_pt - b.top_pt).abs() < 0.02 && (c.left_pt - 2.0).abs() < 0.01 && (c.right_pt - 0.5).abs() < 0.01);
+    assert_eq!(c.left_rgb, Some([255, 0, 0]));
+    assert!(part(&bytes, "content.xml").contains("style:border-line-width-top="));
+}

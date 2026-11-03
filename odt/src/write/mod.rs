@@ -483,8 +483,11 @@ impl W<'_> {
                 let _ = write!(p, r#" fo:line-height="{}%""#, trim(l * 100.0, 1));
             }
         }
+        // Tables take the collapsing border model that LibreOffice writes into every
+        // document: without it a row beside a bordered row is 2.5pt shorter
+        // (borders_ooo33, LibreOffice 25.2)
         format!(
-            r#"<style:default-style style:family="paragraph"><style:paragraph-properties{p}/><style:text-properties{t}/></style:default-style>"#
+            r#"<style:default-style style:family="paragraph"><style:paragraph-properties{p}/><style:text-properties{t}/></style:default-style><style:default-style style:family="table"><style:table-properties table:border-model="collapsing"/></style:default-style><style:default-style style:family="table-row"><style:table-row-properties fo:keep-together="auto"/></style:default-style>"#
         )
     }
 }

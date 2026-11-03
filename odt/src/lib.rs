@@ -1089,29 +1089,24 @@ impl Conv {
             _ => book::VAlign::Top,
         };
         cb.valign_itta = cp.contains_key("style:vertical-align");
-        // Borders
-        let side = |k: &str| -> Option<(bool, f32, Option<[u8; 3]>)> {
+        // Borders: the width of a side with all its lines, the number of lines, the colour
+        let side = |k: &str| -> Option<Edge> {
             let v = cp.get(&format!("fo:border-{k}")).or_else(|| cp.get("fo:border"))?;
-            Some(border_of(v))
+            let w = cp.get(&format!("style:border-line-width-{k}")).or_else(|| cp.get("style:border-line-width"));
+            Some(border_edge(v, w.map(String::as_str)))
         };
         let mut b = kumihan::CellBorders::default();
-        if let Some((on, pt, rgb)) = side("top") {
-            b.top = Some(on);
-            b.top_pt = pt;
-            b.top_rgb = rgb;
+        if let Some(e) = side("top") {
+            (b.top, b.top_pt, b.top_lines, b.top_rgb) = (Some(e.on), e.pt, e.lines, e.rgb);
         }
-        if let Some((on, pt, rgb)) = side("bottom") {
-            b.bottom = Some(on);
-            b.bottom_pt = pt;
-            b.bottom_rgb = rgb;
+        if let Some(e) = side("bottom") {
+            (b.bottom, b.bottom_pt, b.bottom_lines, b.bottom_rgb) = (Some(e.on), e.pt, e.lines, e.rgb);
         }
-        if let Some((on, _, rgb)) = side("left") {
-            b.left = Some(on);
-            b.left_rgb = rgb;
+        if let Some(e) = side("left") {
+            (b.left, b.left_pt, b.left_lines, b.left_rgb) = (Some(e.on), e.pt, e.lines, e.rgb);
         }
-        if let Some((on, _, rgb)) = side("right") {
-            b.right = Some(on);
-            b.right_rgb = rgb;
+        if let Some(e) = side("right") {
+            (b.right, b.right_pt, b.right_lines, b.right_rgb) = (Some(e.on), e.pt, e.lines, e.rgb);
         }
         cb.borders = b;
         // Padding
@@ -1456,14 +1451,36 @@ fn color_of(v: &str) -> Option<String> {
     (h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit())).then(|| h.to_ascii_uppercase())
 }
 
+/// One side of a border as `fo:border-*` says it
+struct Edge {
+    on: bool,
+    /// The width with all its lines, in pt
+    pt: f32,
+    /// 2 for `double`, else 1
+    lines: u8,
+    rgb: Option<[u8; 3]>,
+}
+
 /// `0.5pt solid #000000` as (drawn, width in pt, colour)
 fn border_of(v: &str) -> (bool, f32, Option<[u8; 3]>) {
+    let e = border_edge(v, None);
+    (e.on, e.pt, e.rgb)
+}
+
+/// A side of a border: `fo:border-*` ("0.039cm double #000000") and the
+/// `style:border-line-width-*` that goes with it (inner line, gap, outer line;
+/// ODF 1.3, 20.186). The width of a double line is the sum of its three
+/// parts, which is also the width `fo:border-*` states
+fn border_edge(v: &str, line_width: Option<&str>) -> Edge {
     let mut w = 0.0f32;
     let mut on = true;
+    let mut lines = 1u8;
     let mut rgb = None;
     for part in v.split_whitespace() {
         if part == "none" || part == "hidden" {
             on = false;
+        } else if part == "double" {
+            lines = 2;
         } else if let Some(pt) = len_pt(part) {
             w = pt;
         } else if let Some(h) = color_of(part) {
@@ -1471,7 +1488,13 @@ fn border_of(v: &str) -> (bool, f32, Option<[u8; 3]>) {
             rgb = Some([(n >> 16) as u8, (n >> 8) as u8, n as u8]);
         }
     }
-    (on && w > 0.0, w, rgb)
+    if lines == 2 {
+        let parts: Vec<f32> = line_width.map(|l| l.split_whitespace().filter_map(len_pt).collect()).unwrap_or_default();
+        if parts.len() == 3 {
+            w = parts.iter().sum();
+        }
+    }
+    Edge { on: on && w > 0.0, pt: w, lines, rgb }
 }
 
 fn num_fmt(v: &str) -> ListNumFmt {
