@@ -913,3 +913,16 @@ fn the_face_of_a_list_mark_comes_back() {
     let kumihan::Block::Para(q) = &b.blocks[0] else { panic!("no paragraph") };
     assert_eq!((q.list_font.as_deref(), q.list_bold, q.list_color.as_deref()), (Some("Symbol"), true, Some("107082")));
 }
+
+#[test]
+fn the_shapes_of_a_group_stand_where_the_group_says() {
+    // The group is anchored; its shapes have no position style of their own, and the style they
+    // get from the default "Frame" style (centred, text wraps round) must not win
+    let content = r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:draw="d" xmlns:svg="v"><office:automatic-styles><style:style style:name="grp" style:family="graphic"><style:graphic-properties style:wrap="run-through" style:run-through="background" style:horizontal-pos="from-left" style:horizontal-rel="paragraph" style:vertical-pos="from-top" style:vertical-rel="paragraph"/></style:style><style:style style:name="sh" style:family="graphic" style:parent-style-name="Frame"><style:graphic-properties draw:fill="solid" draw:fill-color="#faf4ee"/></style:style></office:automatic-styles><office:body><office:text><text:p><draw:g text:anchor-type="char" draw:style-name="grp"><draw:custom-shape draw:style-name="sh" svg:x="1cm" svg:y="2cm" svg:width="3cm" svg:height="1cm"><draw:enhanced-geometry draw:type="ooxml-roundRect"/></draw:custom-shape></draw:g></text:p></office:text></office:body></office:document-content>"##;
+    let styles = r##"<office:document-styles><office:styles><style:style style:name="Frame" style:family="graphic"><style:graphic-properties style:wrap="parallel" style:horizontal-pos="center" style:horizontal-rel="paragraph" style:vertical-pos="top" style:vertical-rel="paragraph"/></style:style></office:styles></office:document-styles>"##;
+    let (d, _) = super::parse(content, styles, "");
+    let kumihan::Block::Para(p) = &d.blocks[0] else { panic!("no paragraph") };
+    let a = p.anchors.first().expect("anchor");
+    assert!(a.contains("<wp:wrapNone/>") && a.contains(r#"behindDoc="1""#), "{a}");
+    assert!(a.contains("<wp:posOffset>360000</wp:posOffset>") && a.contains("<wp:posOffset>720000</wp:posOffset>"), "{a}");
+}

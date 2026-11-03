@@ -192,7 +192,7 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     st.add(&xml::parse(&pool::styles_xml()));
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, list_next: 0, list_by_style: BTreeMap::new(), doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default() };
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, list_next: 0, list_by_style: BTreeMap::new(), group: None, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default() };
     let settings = xml::parse(settings);
     if let Some((begin, end)) = forbidden_chars(&settings) {
         c.doc.kinsoku_rules.no_start = Some(begin);
@@ -230,6 +230,8 @@ struct Conv {
     /// with `text:continue-numbering` carries on the numbers of the one before it
     list_next: u32,
     list_by_style: BTreeMap<String, u32>,
+    /// The anchor type and the graphic properties of the group whose shapes are being read
+    group: Option<(String, Props)>,
     doc: Document,
     /// A break after a paragraph or table: the next paragraph starts a page
     pending_break: bool,
@@ -1024,13 +1026,41 @@ impl Conv {
                 }
             }
             "draw:g" | "draw:a" => {
+                // The shapes in a group have no anchor or position style of their own: the
+                // group says where they stand (its anchor type, what the offsets count from, how
+                // the text goes round, in front or behind)
+                let saved = self.group.take();
+                if n.name == "draw:g" {
+                    let own = n.attr("draw:style-name").map(|s| self.st.props("graphic", s, "graphic")).unwrap_or_default();
+                    let inherited = saved.as_ref();
+                    let mut props = inherited.map(|g| g.1.clone()).unwrap_or_default();
+                    props.extend(own);
+                    let anchor = n.attr("text:anchor-type").map(str::to_string).or_else(|| inherited.map(|g| g.0.clone()));
+                    self.group = Some((anchor.unwrap_or_else(|| "paragraph".into()), props));
+                } else {
+                    self.group = saved.clone();
+                }
                 for c in n.nodes() {
                     self.draw(c, col);
                 }
+                self.group = saved;
             }
             "draw:custom-shape" | "draw:rect" | "draw:ellipse" | "draw:circle" | "draw:line" | "draw:caption" => {
-                let g = gstyle(self, n);
+                let mut g = gstyle(self, n);
+                let from_group = self.group.clone();
+                if let Some((_, gp)) = &from_group {
+                    for k in ["style:horizontal-pos", "style:horizontal-rel", "style:vertical-pos", "style:vertical-rel", "style:wrap", "style:run-through"] {
+                        // (The group is the object that is anchored: what it says wins over the
+                        // defaults a shape's own style gets from its parent style)
+                        if let Some(v) = gp.get(k) {
+                            g.insert(k.to_string(), v.clone());
+                        }
+                    }
+                }
                 let mut place = anchor::Place::of(n, &g);
+                if let (Some((at, _)), None) = (&from_group, n.attr("text:anchor-type")) {
+                    place.anchor_type = at.clone();
+                }
                 let mut look = anchor::Look::default();
                 look.prst = match n.name.as_str() {
                     "draw:ellipse" | "draw:circle" => "ellipse".into(),
