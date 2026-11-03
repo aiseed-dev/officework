@@ -2956,6 +2956,12 @@ pub fn paras_text(paras: &[Paragraph]) -> String {
 /// 平文を段落の列へ戻す。同じ位置の段落から書式を引き継ぐ
 /// (本文の `set_body_text` と同じ規則 — 段落をまるごと写す)。
 pub fn set_paras_text(paras: &mut Vec<Paragraph>, text: &str) {
+    // The same text: nothing to do. Rebuilding the paragraphs would flatten the
+    // runs to one look (and lose their tracked changes) for a cell that was
+    // only looked at
+    if paras_text(paras) == text {
+        return;
+    }
     let old = std::mem::take(paras);
     let old_text = paras_text(&old);
     *paras = text

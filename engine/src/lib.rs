@@ -71,12 +71,14 @@ mod field;
 mod field_update;
 mod layout;
 pub mod revision;
+mod revision_apply;
 
 pub use bookmark::*;
 pub use field::*;
 pub use field_update::*;
 pub use doc::*;
 pub use layout::*;
+pub use revision_apply::{ChangeInfo, ChangeKind, OldProps, Place, Resolved, RevAction, RevScope};
 pub use revision::{DelSpan, ParaRev, RevKind, Revision, TableRev, TableRevAt, REV_MOVE_COLOUR, REV_PALETTE};
 
 #[cfg(test)]

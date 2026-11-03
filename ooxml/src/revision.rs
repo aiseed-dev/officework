@@ -251,3 +251,37 @@ pub(super) fn renumber_raw(raw: &str, id: usize) -> String {
     let Some(len) = head[vstart..].find('"') else { return raw.to_string() };
     format!("{}{}{}", &raw[..vstart], id, &raw[vstart + len..])
 }
+
+// ---------------------------------------------------------------- old properties
+
+/// **The old properties of a change of properties, read from the XML the file
+/// had** (`kumihan::OldProps`). The properties are read by the reader of the
+/// document: a one-paragraph document is made around them and read, so that
+/// they mean what they mean in a file
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DocxProps;
+
+const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+fn one_paragraph(body: &str, xmlns: &str) -> Option<kumihan::Paragraph> {
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="{W_NS}"{xmlns}><w:body>{body}</w:body></w:document>"#
+    );
+    let (doc, _) = super::read::parse_document_xml(&xml);
+    let p = doc.paragraphs().next().cloned();
+    p
+}
+
+impl kumihan::OldProps for DocxProps {
+    fn run(&self, rpr: &str, xmlns: &str) -> Option<(Option<f32>, Option<String>, CharFormat)> {
+        let p = one_paragraph(&format!("<w:p><w:r>{rpr}<w:t>x</w:t></w:r></w:p>"), xmlns)?;
+        let r = p.runs.into_iter().find(|r| r.text == "x")?;
+        Some((r.size_pt, r.font, r.fmt))
+    }
+
+    fn para(&self, ppr: &str, xmlns: &str) -> Option<kumihan::Paragraph> {
+        let mut p = one_paragraph(&format!("<w:p>{ppr}<w:r><w:t>x</w:t></w:r></w:p>"), xmlns)?;
+        p.runs.clear();
+        Some(p)
+    }
+}
