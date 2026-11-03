@@ -2422,5 +2422,7 @@
  "review_skipped": "有 {} 項變更因無法還原原有屬性而保持原樣",
  "review_change_by": "變更者:{}",
  "review_view_locked": "此顯示模式下無法編輯。請選擇其他顯示模式後再編輯",
- "review_protected": "文件受到保護,無法接受或拒絕追蹤的變更"
+ "review_protected": "文件受到保護,無法接受或拒絕追蹤的變更",
+ "odt_document": "OpenDocument 文字文件",
+ "odt_not_written_listed": "(odt 無法容納的內容列在下方)"
 }

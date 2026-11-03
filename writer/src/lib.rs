@@ -427,6 +427,9 @@ pub struct Writer {
     /// 中身は意味だけで、見た目は [`Self::theme`] が持つ。false は互換
     /// (docx)— 直接書式が本文に入っている、今までの文書
     native: bool,
+    /// The document was read from an odt (or written as one): its paragraphs and runs hold
+    /// what the odt said, so an odt is written from them as they are
+    odt_source: bool,
     /// いま効いているテンプレート。ネイティブでは紙面を組む前に
     /// `theme::compose` で流し込む(画面は常に「本文×テンプレート」)。
     /// 互換の文書では使わない。**配色の `theme` とは別物** — あちらは
@@ -1341,6 +1344,9 @@ pub(crate) struct OpenFile {
     redo_stack: Vec<Snapshot>,
     scroll_mm: f32,
     native: bool,
+    /// The document was read from an odt (or written as one): its paragraphs and runs hold
+    /// what the odt said, so an odt is written from them as they are
+    odt_source: bool,
     tmpl: kumihan::theme::Theme,
     tmpl_path: Option<PathBuf>,
     notes: Vec<SharedString>,
@@ -1365,6 +1371,7 @@ impl Default for OpenFile {
             redo_stack: Vec::new(),
             scroll_mm: 0.0,
             native: false,
+            odt_source: false,
             tmpl: kumihan::theme::default_theme(),
             tmpl_path: None,
             notes: Vec::new(),

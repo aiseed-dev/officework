@@ -38,11 +38,18 @@ def odt_changes():
         with zipfile.ZipFile(out) as z:
             x = z.read("word/document.xml").decode("utf-8")
         check(x.count("<w:del ") == 3 and x.count("<w:ins ") == 2, "odt の変更が docx に残らない")
-        try:
-            d.save(os.path.join(t, "out.odt"))
-            check(False, "odt に書けてしまった(中身は docx)")
-        except OSError:
-            pass
+        # An odt is written as an odt, with the changes (the same list when it is opened again)
+        out_odt = os.path.join(t, "out.odt")
+        d.save(out_odt)
+        with zipfile.ZipFile(out_odt) as z:
+            check(z.namelist()[0] == "mimetype" and z.read("mimetype") == b"application/vnd.oasis.opendocument.text",
+                  "odt の mimetype が最初にない")
+            c = z.read("content.xml").decode("utf-8")
+        check(c.count("<text:changed-region") == 4, "odt の変更が odt に残らない")
+        e = doc.Doc.open(out_odt)
+        check([(x.kind, x.author, x.text) for x in e.changes] == [(x.kind, x.author, x.text) for x in d.changes],
+              f"odt に保存した変更の一覧: {[(x.kind, x.author) for x in e.changes]}")
+        check(e.text == d.text, "odt に保存した本文")
     check(d.accept_all_changes() == 4 and d.changes == [], "odt の変更をすべて承諾")
     d = doc.Doc.open(ODT)
     # 5: the deletion inside the other author's insertion comes back, and then the insertion goes

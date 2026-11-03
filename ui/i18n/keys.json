@@ -9666,5 +9666,13 @@
   {
     "key": "review_protected",
     "kind": "msg"
+  },
+  {
+    "key": "odt_document",
+    "kind": "msg"
+  },
+  {
+    "key": "odt_not_written_listed",
+    "kind": "msg"
   }
 ]

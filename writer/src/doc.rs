@@ -15,6 +15,11 @@ pub(crate) fn is_native_ext(e: &str) -> bool {
     e.eq_ignore_ascii_case("adoc") || e.eq_ignore_ascii_case("asciidoc")
 }
 
+/// Whether the path names an odt (a text document of ODF)
+pub(crate) fn is_odt(p: &std::path::Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("odt"))
+}
+
 pub(crate) fn is_plain_ext(e: &str) -> bool {
     ["py", "txt", "md", "toml", "json", "csv"]
         .iter()
@@ -156,6 +161,7 @@ impl Writer {
             fd_busy: false,
             fd_box: Default::default(),
             native: false,
+            odt_source: false,
             style_new: None,
             style_ed: Editor::new(""),
             tmpl: kumihan::theme::default_theme(),
@@ -1351,6 +1357,10 @@ impl Writer {
 
     /// 原本の中身(暗号化されていれば解いた平文)。部品の持ち越しに使う
     pub(crate) fn original_plain(&self) -> Option<Vec<u8>> {
+        // An odt has no parts of a docx to carry over
+        if self.path.as_ref().is_some_and(|p| is_odt(p)) {
+            return None;
+        }
         let bytes = std::fs::read(self.path.as_ref()?).ok()?;
         if ooxml::crypt::is_encrypted(&bytes) {
             let pw = self.encrypt_pw.as_ref()?;
@@ -1520,6 +1530,7 @@ impl Writer {
         self.release_lock();
         self.locked_by = None;
         self.path = None;
+        self.odt_source = false;
         self.encrypt_pw = None;
         self.notes = Vec::new();
         self.target = Target::Body;
@@ -1580,6 +1591,7 @@ impl Writer {
             rfd::FileDialog::new()
                 .add_filter(ui::t!("officework_document"), &["adoc"])
                 .add_filter(ui::t!("word_document"), &["docx"])
+                .add_filter(ui::t!("odt_document"), &["odt"])
                 .save_file()
         });
         cx.spawn(async move |this, cx| {
@@ -1590,7 +1602,13 @@ impl Writer {
                         // **No extension typed keeps the kind being written.**
                         // An .adoc saved as a docx would burn its look into
                         // the text, and the text of an .adoc into paragraphs
-                        p.set_extension(if this.native || this.code.is_some() { "adoc" } else { "docx" });
+                        p.set_extension(if this.native || this.code.is_some() {
+                            "adoc"
+                        } else if this.odt_source {
+                            "odt"
+                        } else {
+                            "docx"
+                        });
                     }
                     this.save_to(p);
                 }
@@ -1860,6 +1878,7 @@ impl Writer {
             }
         }
         self.fl_tree.reveal(&p);
+        self.odt_source = false;
         // HTML(JS なしの閲覧 — SEKKEI「writer の HTML」)
         if p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
             e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm")
@@ -1907,8 +1926,8 @@ impl Writer {
 
     /// Open an odt (a text document of ODF). It is read into the document
     /// model like a docx, so the screen and the PDF take the same road; what
-    /// the reader could not read is on the notes. Saving asks for a name and
-    /// writes a docx.
+    /// the reader could not read is on the notes. Saving writes an odt to the
+    /// same file (as Euro-Office saves in the format it opened).
     pub(crate) fn open_odt(&mut self, p: &std::path::Path, bytes: Vec<u8>) {
         self.target = Target::Body;
         self.native = false;
@@ -1935,8 +1954,14 @@ impl Writer {
                 }
                 self.adopt_font();
                 self.relayout_keep();
-                self.path = None;
-                self.dirty = true;
+                self.odt_source = true;
+                self.acquire_lock(p);
+                if let Some(who) = self.locked_by.clone() {
+                    self.status = ui::tf!("open_overwrite_save_blocked", self.status, who).into();
+                }
+                Self::note_recent(p);
+                self.path = Some(p.to_path_buf());
+                self.dirty = false;
             }
             Err(e) => self.status = ui::tf!("cant_open", e).into(),
         }
@@ -3059,6 +3084,7 @@ impl Writer {
             redo_stack: std::mem::take(&mut self.redo_stack),
             scroll_mm: self.scroll_mm,
             native: self.native,
+            odt_source: self.odt_source,
             tmpl: std::mem::replace(&mut self.tmpl, kumihan::theme::default_theme()),
             tmpl_path: self.tmpl_path.take(),
             notes: std::mem::take(&mut self.notes),
@@ -3080,6 +3106,7 @@ impl Writer {
         self.redo_stack = f.redo_stack;
         self.scroll_mm = f.scroll_mm;
         self.native = f.native;
+        self.odt_source = f.odt_source;
         self.tmpl = f.tmpl;
         self.tmpl_path = f.tmpl_path;
         self.notes = f.notes;
@@ -4198,6 +4225,7 @@ impl Writer {
             rfd::FileDialog::new()
                 .add_filter(ui::t!("officework_document"), &["adoc"])
                 .add_filter(ui::t!("word_document"), &["docx"])
+                .add_filter(ui::t!("odt_document"), &["odt"])
                 .save_file()
         });
         cx.spawn(async move |this, cx| {
@@ -4219,6 +4247,57 @@ impl Writer {
         .detach();
     }
 
+
+    /// Save as an odt. A document that was read from an odt is written as it
+    /// stands; any other (a docx, an .adoc, a new one) goes through the layout's
+    /// own resolving of styles first, so that a heading looks as it does here.
+    /// What the odt cannot hold is put on the notes and said in the status line,
+    /// as for a docx.
+    fn save_odt(&mut self, p: PathBuf) {
+        self.flush_target();
+        let (tmpl, tmpl_at) = if self.native { self.template_for("docx") } else { (self.tmpl.clone(), None) };
+        let mut doc_out = self.doc_for_save(if self.native { Some(&tmpl) } else { None });
+        if !self.odt_source {
+            doc_out = kumihan::theme::compose(&doc_out, &tmpl);
+        }
+        if p.exists() {
+            self.keep_version(&p);
+        }
+        let opts = odt::WriteOptions { record_changes: self.track };
+        let mut report = None;
+        let saved = kumihan::atomic::save(&p, |f| {
+            report = Some(odt::write_with(&doc_out, std::io::BufWriter::new(f), &opts)?);
+            Ok(())
+        });
+        match saved {
+            Ok(()) => {
+                for n in report.map(|r| r.notes).unwrap_or_default() {
+                    let n = SharedString::from(n);
+                    if !self.notes.contains(&n) {
+                        self.notes.push(n);
+                    }
+                }
+                let caveat = if self.notes.is_empty() { "" } else { ui::t!("odt_not_written_listed") };
+                let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                self.status = if self.native {
+                    let from = tmpl_at.unwrap_or_else(|| ui::t!("format_use").to_string());
+                    ui::tf!("exported_turned_into_style", name, from).into()
+                } else {
+                    ui::tf!("saved", name, "", caveat).into()
+                };
+                // An .adoc written as an odt stays the .adoc (a docx is the same)
+                if !self.native {
+                    self.acquire_lock(&p);
+                    self.path = Some(p.clone());
+                    self.odt_source = true;
+                    self.dirty = false;
+                    self.drop_recover();
+                }
+                Self::note_recent(&p);
+            }
+            Err(e) => self.status = ui::tf!("cant_save", e).into(),
+        }
+    }
 
     pub(crate) fn save_to(&mut self, p: PathBuf) {
         // A docx or workbook shown only is not written back (Ctrl+S and the
@@ -4328,6 +4407,10 @@ impl Writer {
                 }
                 Err(e) => self.status = ui::tf!("cant_save", e).into(),
             }
+            return;
+        }
+        if is_odt(&p) {
+            self.save_odt(p);
             return;
         }
         self.flush_target();

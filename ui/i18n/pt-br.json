@@ -2422,5 +2422,7 @@
  "review_skipped": "{} alterações foram mantidas como estavam porque as propriedades anteriores não podem ser restauradas",
  "review_change_by": "Alteração de {}",
  "review_view_locked": "A edição está desativada neste modo de exibição. Escolha outro modo de exibição para editar",
- "review_protected": "O documento está protegido: as alterações registradas não podem ser aceitas nem rejeitadas"
+ "review_protected": "O documento está protegido: as alterações registradas não podem ser aceitas nem rejeitadas",
+ "odt_document": "Texto do OpenDocument",
+ "odt_not_written_listed": " (o que o odt não pôde conter está listado abaixo)"
 }

@@ -2269,4 +2269,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("review_change_by", "Perubahan oleh {}"),
     ("review_view_locked", "Pengeditan dimatikan pada mode tampilan ini. Pilih mode tampilan lain untuk mengedit"),
     ("review_protected", "Dokumen dilindungi: perubahan yang dilacak tidak dapat diterima atau ditolak"),
+    ("odt_document", "Teks OpenDocument"),
+    ("odt_not_written_listed", " (yang tidak dapat dimuat odt tercantum di bawah)"),
 ];

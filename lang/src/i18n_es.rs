@@ -2269,4 +2269,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("review_change_by", "Cambio de {}"),
     ("review_view_locked", "La edición está desactivada en este modo de visualización. Elija otro modo de visualización para editar"),
     ("review_protected", "El documento está protegido: no se pueden aceptar ni rechazar los cambios con seguimiento"),
+    ("odt_document", "Texto de OpenDocument"),
+    ("odt_not_written_listed", " (lo que el odt no pudo contener aparece abajo)"),
 ];

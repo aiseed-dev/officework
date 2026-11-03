@@ -6259,7 +6259,11 @@ mod review_tests {
     fn an_odt_with_changes_is_reviewed_like_a_docx(cx: &mut gpui::TestAppContext) {
         let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
         w.update(cx, |this, cx| {
-            this.open_odt(std::path::Path::new("changes-basic.odt"), include_bytes!("../../odt/testdata/changes-basic.odt").to_vec());
+            let dir = std::env::temp_dir().join(format!("writer-odt-review-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&dir);
+            this.open_odt(&dir.join("changes-basic.odt"), include_bytes!("../../odt/testdata/changes-basic.odt").to_vec());
+            this.release_lock();
+            let _ = std::fs::remove_dir_all(&dir);
             assert!(this.track, "the file says recording is on");
             assert_eq!(this.doc.tracked_changes().len(), 4);
             let shown = this.doc.body_text();
@@ -6294,10 +6298,47 @@ mod review_tests {
         let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
         w.update(cx, |this, _| {
             assert!(!this.track);
-            this.open_odt(std::path::Path::new("changes-recording.odt"), include_bytes!("../../odt/testdata/changes-recording.odt").to_vec());
+            let dir = std::env::temp_dir().join(format!("writer-odt-rec-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&dir);
+            this.open_odt(&dir.join("changes-recording.odt"), include_bytes!("../../odt/testdata/changes-recording.odt").to_vec());
+            this.release_lock();
+            let _ = std::fs::remove_dir_all(&dir);
             assert!(this.track);
             assert!(this.track_base.is_some());
             assert!(this.doc.tracked_changes().is_empty());
         });
+    }
+    /// An odt is saved as an odt, to the same file (Ctrl+S): what is typed in comes back
+    /// when the file is read again, the recording of changes goes on, and what the odt cannot
+    /// hold is on the notes and in the status line
+    #[gpui::test]
+    fn an_odt_is_saved_as_an_odt(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("writer-odt-save-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("見本.odt");
+        std::fs::write(&path, include_bytes!("../../odt/testdata/changes-recording.odt")).unwrap();
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            this.open(path.clone());
+            assert_eq!(this.path.as_ref(), Some(&path), "the odt is the file being edited");
+            assert!(!this.dirty && this.odt_source);
+            assert!(this.track);
+            this.ed.move_to(0, false);
+            this.ed.insert("追加");
+            this.dirty = true;
+            this.save(false, cx);
+            assert!(!this.dirty, "{}", this.status);
+            // The file is an odt and the recorded edit is a change of it
+            let bytes = std::fs::read(&path).unwrap();
+            assert!(bytes.starts_with(b"PK"));
+            let (d, rep) = odt::read(std::io::Cursor::new(&bytes)).unwrap();
+            assert!(rep.record_changes, "recording is still on");
+            assert!(d.body_text().starts_with("追加"), "{}", d.body_text());
+            assert_eq!(d.tracked_changes().len(), 1);
+            // The path stays the odt
+            assert_eq!(this.path.as_ref(), Some(&path));
+            this.release_lock();
+        });
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

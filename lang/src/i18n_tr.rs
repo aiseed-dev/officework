@@ -2269,4 +2269,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("review_change_by", "Değişikliği yapan: {}"),
     ("review_view_locked", "Bu görüntü modunda düzenleme kapalıdır. Düzenlemek için başka bir görüntü modu seçin"),
     ("review_protected", "Belge korumalı: izlenen değişiklikler kabul edilemez veya reddedilemez"),
+    ("odt_document", "OpenDocument Metin"),
+    ("odt_not_written_listed", " (odt’nin tutamadıkları aşağıda listelendi)"),
 ];

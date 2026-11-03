@@ -2269,4 +2269,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("review_change_by", "変更した人:{}"),
     ("review_view_locked", "この表示モードでは編集できません。編集するときは、別の表示モードを選んでください"),
     ("review_protected", "文書が保護されているため、変更履歴は承諾も拒否もできません"),
+    ("odt_document", "OpenDocument テキスト"),
+    ("odt_not_written_listed", "(odt に書けなかった物は下に並べました)"),
 ];

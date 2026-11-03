@@ -2269,4 +2269,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("review_change_by", "Thay đổi của {}"),
     ("review_view_locked", "Chế độ hiển thị này không cho chỉnh sửa. Hãy chọn chế độ hiển thị khác để chỉnh sửa"),
     ("review_protected", "Tài liệu được bảo vệ: không thể chấp nhận hoặc từ chối các thay đổi được theo dõi"),
+    ("odt_document", "Văn bản OpenDocument"),
+    ("odt_not_written_listed", " (những gì odt không chứa được được liệt kê bên dưới)"),
 ];

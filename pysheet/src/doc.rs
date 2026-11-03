@@ -37,6 +37,9 @@ struct Inner {
     /// For a document made by `fill_form`: the form and the data it was
     /// filled from, so the draw list can name the fields
     made_from: Option<(Document, book::Book)>,
+    /// The document was read from an odt, or written as one: it holds what the
+    /// odt said, so it is written as an odt as it stands
+    odt_source: bool,
 }
 
 fn lock(inner: &Arc<Mutex<Inner>>) -> PyResult<MutexGuard<'_, Inner>> {
@@ -353,6 +356,7 @@ impl PyDoc {
                 original: None,
                 unsupported: Vec::new(),
                 made_from: None,
+                odt_source: false,
             })),
         }
     }
@@ -379,12 +383,12 @@ impl PyDoc {
                     original: None,
                     unsupported: notes.into_iter().map(|n| { let k = ledger_count(&n); (n, k) }).collect(),
                     made_from: None,
+                    odt_source: false,
                 })),
             });
         }
-        // **An odt is read into the same model** (the odt crate). It is not
-        // written back as an odt: `save` writes a docx, a PDF, a PNG or an
-        // adoc. Tracked changes come with it (`changes`, `accept_all_changes`…)
+        // **An odt is read into the same model** (the odt crate), with its tracked
+        // changes (`changes`, `accept_all_changes`…). `save("x.odt")` writes an odt
         if is_odt(path) {
             let (doc, rep) = odt::read(std::io::Cursor::new(&bytes))
                 .map_err(|e| PyIOError::new_err(format!("{path}: odt として読めない: {e}")))?;
@@ -394,6 +398,7 @@ impl PyDoc {
                     original: None,
                     unsupported: rep.notes.into_iter().map(|n| (n, 1)).collect(),
                     made_from: None,
+                    odt_source: true,
                 })),
             });
         }
@@ -405,6 +410,7 @@ impl PyDoc {
                 original: Some(bytes),
                 unsupported: rep.unsupported,
                 made_from: None,
+                odt_source: false,
             })),
         })
     }
@@ -461,6 +467,7 @@ impl PyDoc {
                     original: g.original.clone(),
                     unsupported: g.unsupported.clone(),
                     made_from: Some((g.doc.clone(), book)),
+                    odt_source: false,
                 })),
             },
             missing,
@@ -503,7 +510,7 @@ impl PyDoc {
     /// 細かさで、既定は 150 です(`.png` のときだけ効きます)。
     #[pyo3(signature = (path, dpi = None))]
     fn save(&self, path: &str, dpi: Option<f32>) -> PyResult<()> {
-        let g = lock(&self.inner)?;
+        let mut g = lock(&self.inner)?;
         // **`.adoc` は本文をそのまま字で**(2026-09-04)。docx から開いた物も
         // adoc で保存できる(蒸留の出口の1つ)
         if is_adoc(path) {
@@ -534,11 +541,29 @@ impl PyDoc {
             return ops::pdf::doc(&g.doc, None, std::path::Path::new(path))
                 .map_err(|e| PyIOError::new_err(format!("{path}: PDF にできない: {e}")));
         }
-        // An odt cannot be written yet; a docx must not be written under its name
+        // An odt is written from the model: the names under which the odt could
+        // not hold something are added to `unsupported` (`保存で失われる`). A document
+        // that was not read from an odt first gets its styles worked out, as the
+        // PDF does
         if is_odt(path) {
-            return Err(PyIOError::new_err(format!(
-                "{path}: odt には書けません(docx・pdf・png・adoc に書けます)"
-            )));
+            let doc = if g.odt_source {
+                g.doc.clone()
+            } else {
+                kumihan::theme::compose(&g.doc, &kumihan::theme::default_theme())
+            };
+            let mut buf = std::io::Cursor::new(Vec::new());
+            let rep = odt::write_with(&doc, &mut buf, &odt::WriteOptions::default())
+                .map_err(|e| PyIOError::new_err(format!("{path}: 書けない: {e}")))?;
+            std::fs::write(path, buf.into_inner())
+                .map_err(|e| PyIOError::new_err(format!("{path}: 書けない: {e}")))?;
+            for n in rep.notes {
+                match g.unsupported.iter_mut().find(|(k, _)| *k == n) {
+                    Some((_, c)) => *c += 1,
+                    None => g.unsupported.push((n, 1)),
+                }
+            }
+            g.odt_source = true;
+            return Ok(());
         }
         // **図形はそのページの段落へ結び付けてから書きます。** docx は
         // 「何ページ目か」を持てないので、組み上がりを見ないと置き場が
