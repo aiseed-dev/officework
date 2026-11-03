@@ -197,14 +197,48 @@ impl<'a> W<'a> {
         if !doc.sect_hf.is_empty() {
             self.note("節ごとのヘッダー・フッター(odt に書いていない。保存で失われる)");
         }
-        let mut sect = false;
+        let (mut sect, mut fields, mut east, mut fit, mut rtl, mut pchange, mut tchange, mut float) =
+            (false, false, false, false, false, false, false, false);
+        for_each_para(doc, &mut |p| {
+            sect |= p.sect.is_some();
+            fields |= !p.fields.is_empty();
+            pchange |= p.rev.ppr_change.is_some() || p.rev.mark_rpr_change.is_some() || !p.rev.num.is_empty();
+            for r in &p.runs {
+                east |= r.fmt.east_asian.is_some();
+                fit |= r.fmt.fit_text.is_some();
+                rtl |= r.fmt.rtl;
+            }
+            if let Some(t) = &p.nested {
+                tchange |= !t.revs.is_empty();
+                float |= t.float_pos.is_some();
+            }
+        });
         for b in &doc.blocks {
-            if let kumihan::Block::Para(p) = b {
-                sect |= p.sect.is_some();
+            if let kumihan::Block::Table(t) = b {
+                tchange |= !t.revs.is_empty();
+                float |= t.float_pos.is_some();
             }
         }
         if sect {
             self.note("途中の節の用紙の設定(odt に書いていない。保存で失われる)");
+        }
+        if fields {
+            self.note("フィールドの命令(odt に書いていない。今の字だけが残る。保存で失われる)");
+        }
+        if east {
+            self.note("縦中横・組み文字(odt に書いていない。保存で失われる)");
+        }
+        if fit {
+            self.note("文字幅の合わせ込み(odt に書いていない。保存で失われる)");
+        }
+        if rtl {
+            self.note("右から左へ並ぶ字(odt に書いていない。保存で失われる)");
+        }
+        if pchange || tchange {
+            self.note("段落・表の書式の変更の記録(odt に書いていない。保存で失われる)");
+        }
+        if float {
+            self.note("浮かぶ表の位置(odt に書いていない。保存で失われる)");
         }
     }
 
@@ -235,6 +269,39 @@ impl<'a> W<'a> {
 pub struct Options {
     /// Recording of changes is on (`text:track-changes` of the list of changes)
     pub record_changes: bool,
+}
+
+/// Every paragraph of the document: the body, the cells, the notes, the headers and footers
+fn for_each_para(doc: &Document, f: &mut dyn FnMut(&kumihan::Paragraph)) {
+    fn table(t: &kumihan::Table, f: &mut dyn FnMut(&kumihan::Paragraph)) {
+        for c in t.rows.iter().flatten() {
+            for p in &c.paragraphs {
+                para(p, f);
+            }
+        }
+    }
+    fn para(p: &kumihan::Paragraph, f: &mut dyn FnMut(&kumihan::Paragraph)) {
+        f(p);
+        if let Some(t) = &p.nested {
+            table(t, f);
+        }
+    }
+    fn blocks(b: &[kumihan::Block], f: &mut dyn FnMut(&kumihan::Paragraph)) {
+        for b in b {
+            match b {
+                kumihan::Block::Para(p) => para(p, f),
+                kumihan::Block::Table(t) => table(t, f),
+            }
+        }
+    }
+    blocks(&doc.blocks, f);
+    for h in [Some(&doc.header), Some(&doc.footer), doc.first_header.as_ref(), doc.first_footer.as_ref()].into_iter().flatten() {
+        h.paragraphs.iter().for_each(|p| para(p, f));
+        blocks(&h.blocks, f);
+    }
+    for n in &doc.footnotes {
+        n.paragraphs.iter().for_each(|p| para(p, f));
+    }
 }
 
 /// The names of the bookmarks that have a start and an end, by the id of the marks
@@ -504,10 +571,97 @@ fn meta_xml(doc: &Document) -> String {
     s
 }
 
-/// `settings.xml`: the lists of characters that may not begin or end a line,
-/// when they are not the lists of LibreOffice for Japanese
+/// The compatibility settings of LibreOffice's text documents (`ooo:configuration-settings`),
+/// with the values LibreOffice 25.2 writes for a new document. When the settings are there
+/// at all, LibreOffice takes an item that is missing as the old default, and the text came out
+/// 0.35pt a line short for want of `AddExternalLeading` (checked against its PDFs), so
+/// all of them are written
+const COMPAT: &[(&str, &str)] = &[
+    ("MsWordCompGridMetrics", "false"),
+    ("PaintHellOverHeaderFooter", "false"),
+    ("ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph", "false"),
+    ("NoNumberingShowFollowBy", "false"),
+    ("MinRowHeightInclBorder", "false"),
+    ("HyphenateURLs", "false"),
+    ("FootnoteInColumnToPageEnd", "true"),
+    ("GutterAtTop", "false"),
+    ("ContinuousEndnotes", "false"),
+    ("FrameAutowidthWithMorePara", "false"),
+    ("SubtractFlysAnchoredAtFlys", "false"),
+    ("SurroundTextWrapSmall", "false"),
+    ("TreatSingleColumnBreakAsPageBreak", "false"),
+    ("TabOverSpacing", "false"),
+    ("AutoFirstLineIndentDisregardLineSpace", "true"),
+    ("TabOverMargin", "false"),
+    ("ApplyTextAttrToEmptyLineAtEndOfParagraph", "false"),
+    ("NoClippingWithWrapPolygon", "false"),
+    ("DisableOffPagePositioning", "false"),
+    ("BackgroundParaOverDrawings", "false"),
+    ("TabOverflow", "true"),
+    ("SmallCapsPercentage66", "false"),
+    ("AddVerticalFrameOffsets", "false"),
+    ("ProtectBookmarks", "false"),
+    ("AddFrameOffsets", "false"),
+    ("TableRowKeep", "false"),
+    ("ApplyParagraphMarkFormatToNumbering", "false"),
+    ("JustifyLinesWithShrinking", "false"),
+    ("CollapseEmptyCellPara", "true"),
+    ("UnbreakableNumberings", "false"),
+    ("MsWordCompTrailingBlanks", "false"),
+    ("AddParaTableSpacing", "true"),
+    ("OutlineLevelYieldsNumbering", "false"),
+    ("UseOldNumbering", "false"),
+    ("AddParaSpacingToTableCells", "true"),
+    ("PropLineSpacingShrinksFirstLine", "true"),
+    ("TabAtLeftIndentForParagraphsInList", "false"),
+    ("DoNotCaptureDrawObjsOnPage", "false"),
+    ("HeaderSpacingBelowLastPara", "false"),
+    ("UseFormerLineSpacing", "false"),
+    ("AddParaLineSpacingToTableCells", "true"),
+    ("IsKernAsianPunctuation", "false"),
+    ("DoNotJustifyLinesWithManualBreak", "false"),
+    ("UseVariableWidthNBSP", "false"),
+    ("AddParaTableSpacingAtStart", "true"),
+    ("InvertBorderSpacing", "false"),
+    ("AddExternalLeading", "true"),
+    ("UseFormerObjectPositioning", "false"),
+    ("UnxForceZeroExtLeading", "false"),
+    ("UseFormerTextWrapping", "false"),
+    ("ConsiderTextWrapOnObjPos", "false"),
+    ("StylesNoDefault", "false"),
+    ("IgnoreFirstLineIndentInNumbering", "false"),
+    ("NoGapAfterNoteNumber", "false"),
+    ("DoNotResetParaAttrsForNumFont", "false"),
+    ("IgnoreTabsAndBlanksForLineCalculation", "false"),
+    ("ClippedPictures", "false"),
+    ("MathBaselineAlignment", "true"),
+    ("AlignTabStopPosition", "true"),
+    ("IgnoreHiddenCharsForLineCalculation", "true"),
+    ("ClipAsCharacterAnchoredWriterFlyFrames", "false"),
+    ("DropCapPunctuation", "true"),
+    ("UseOldPrinterMetrics", "false"),
+    ("MsWordCompMinLineHeightByFly", "false"),
+    ("EmptyDbFieldHidesPara", "true"),
+    ("FieldAutoUpdate", "true"),
+    ("ProtectFields", "false"),
+    ("ProtectForm", "false"),
+    ("UpdateFromTemplate", "true"),
+    ("ApplyUserData", "true"),
+];
+
+/// `settings.xml`: the compatibility settings of LibreOffice, the position of a tab stop (the model
+/// counts from the margin, as in a docx, which LibreOffice reads when `TabsRelativeToIndent` is
+/// false) and the lists of characters that may not begin or end a line, when they are not
+/// the lists of LibreOffice for Japanese
 fn settings_xml(doc: &Document) -> String {
     let mut s = format!(r#"<?xml version="1.0" encoding="UTF-8"?><office:document-settings {NS}><office:settings>"#);
+    s.push_str(r#"<config:config-item-set config:name="ooo:configuration-settings">"#);
+    for (name, v) in COMPAT {
+        let _ = write!(s, r#"<config:config-item config:name="{name}" config:type="boolean">{v}</config:config-item>"#);
+    }
+    s.push_str(r#"<config:config-item config:name="PrinterIndependentLayout" config:type="string">high-resolution</config:config-item>"#);
+    s.push_str(r#"<config:config-item config:name="CharacterCompressionType" config:type="short">0</config:config-item>"#);
+    s.push_str(r#"<config:config-item config:name="TabsRelativeToIndent" config:type="boolean">false</config:config-item>"#);
     let odf = kumihan::KinsokuRules::odf();
     let r = &doc.kinsoku_rules;
     if (r.no_start.is_some() || r.no_end.is_some()) && (r.no_start != odf.no_start || r.no_end != odf.no_end) {
@@ -516,7 +670,7 @@ fn settings_xml(doc: &Document) -> String {
         let item = |name: &str, v: &str| format!(r#"<config:config-item config:name="{name}" config:type="string">{}</config:config-item>"#, esc(v));
         let _ = write!(
             s,
-            r#"<config:config-item-set config:name="ooo:configuration-settings"><config:config-item-map-indexed config:name="ForbiddenCharacters"><config:config-item-map-entry>{}{}{}{}{}</config:config-item-map-entry></config:config-item-map-indexed></config:config-item-set>"#,
+            r#"<config:config-item-map-indexed config:name="ForbiddenCharacters"><config:config-item-map-entry>{}{}{}{}{}</config:config-item-map-entry></config:config-item-map-indexed>"#,
             item("Language", "ja"),
             item("Country", "JP"),
             item("Variant", ""),
@@ -524,7 +678,7 @@ fn settings_xml(doc: &Document) -> String {
             item("EndLine", &end),
         );
     }
-    s.push_str("</office:settings></office:document-settings>");
+    s.push_str("</config:config-item-set></office:settings></office:document-settings>");
     s
 }
 
@@ -561,7 +715,7 @@ pub(crate) fn pt(v: f32) -> String {
 }
 
 pub(crate) fn mm(v: f32) -> String {
-    format!("{}mm", trim(v, 3))
+    format!("{}mm", trim(v, 4))
 }
 
 pub(crate) fn twips(t: i32) -> String {

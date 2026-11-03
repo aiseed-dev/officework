@@ -518,6 +518,7 @@ impl Writer {
                 // ネイティブ(.adoc)を先頭に — 既定で見えるのがこちら
                 .add_filter(ui::t!("officework_document"), &["adoc", "asciidoc"])
                 .add_filter(ui::t!("word_documents_html"), &["docx", "html", "htm"])
+                .add_filter(ui::t!("odt_document"), &["odt"])
                 // マクロの .py もここから開く(素の文字のまま往復する)
                 .add_filter(ui::t!("macros_plain_text"), &["py", "txt", "md", "toml", "json", "csv"])
                 .pick_file()

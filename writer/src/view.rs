@@ -854,6 +854,8 @@ impl Render for Writer {
                         "xlsx"
                     } else if self.native || self.code.is_some() {
                         "adoc"
+                    } else if self.odt_source {
+                        "odt"
                     } else {
                         "docx"
                     }),

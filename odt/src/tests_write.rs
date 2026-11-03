@@ -474,3 +474,26 @@ fn text_autospace_none_comes_back() {
     assert!(part(&bytes, "content.xml").contains(r#"style:text-autospace="none""#));
     assert!(part(&bytes, "styles.xml").contains(r#"style:text-autospace="ideograph-alpha""#));
 }
+
+/// The position of a tab stop counts from the left indent of the paragraph in an odt (checked
+/// in LibreOffice: indent 2cm and a tab stop at 5cm put the text at 7cm). The model counts from the
+/// margin; the odt that is written says so in its settings
+#[test]
+fn tab_stops_count_from_the_margin_in_the_model_and_the_settings_say_so() {
+    let body = r#"<text:p text:style-name="P">A<text:tab/>B</text:p>"#;
+    let auto = r##"<style:style style:name="P" style:family="paragraph"><style:paragraph-properties fo:margin-left="2cm"><style:tab-stops><style:tab-stop style:position="5cm"/></style:tab-stops></style:paragraph-properties></style:style>"##;
+    let d = built(body, auto, "");
+    let kumihan::Block::Para(p) = &d.blocks[0] else { panic!() };
+    assert_eq!(p.tab_stops[0].twips, 2835 + 1134, "7cm from the margin");
+    let (b, bytes) = again(&d);
+    assert_same(&d, &b);
+    assert!(part(&bytes, "settings.xml").contains(r#"config:name="TabsRelativeToIndent" config:type="boolean">false"#));
+    // A file that says tabs count from the margin is read that way
+    let content = format!(
+        r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f"><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:text>{body}</office:text></office:body></office:document-content>"##
+    );
+    let settings = r##"<office:document-settings><office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="TabsRelativeToIndent" config:type="boolean">false</config:config-item></config:config-item-set></office:settings></office:document-settings>"##;
+    let (d, _) = super::parse_with_settings(&content, "<x/>", "", settings);
+    let kumihan::Block::Para(p) = &d.blocks[0] else { panic!() };
+    assert_eq!(p.tab_stops[0].twips, 2835);
+}

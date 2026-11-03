@@ -117,18 +117,34 @@ impl W<'_> {
         );
         let sp = between(a, "<wps:spPr", "</wps:spPr>").unwrap_or("");
         let shape = Shape::of(a, sp);
+        // A rectangle with text is a text box, a frame: LibreOffice gives a frame its fill as
+        // `fo:background-color` and its line as `fo:border`; any other shape has `draw:fill`
+        // and `draw:stroke`
+        let is_box = a.contains("<wps:txbx>") && shape.prst == "rect";
         if bytes.is_none() {
-            match &shape.fill {
-                Some(c) => {
-                    let _ = write!(gp, r##" draw:fill="solid" draw:fill-color="#{c}""##);
+            if is_box {
+                if let Some(c) = &shape.fill {
+                    let _ = write!(gp, r##" fo:background-color="#{c}""##);
                 }
-                None => gp.push_str(r#" draw:fill="none""#),
-            }
-            match &shape.line {
-                Some((c, w)) => {
-                    let _ = write!(gp, r##" draw:stroke="solid" svg:stroke-color="#{c}" svg:stroke-width="{}""##, pt(*w));
+                match &shape.line {
+                    Some((c, w)) => {
+                        let _ = write!(gp, r##" fo:border="{} solid #{c}""##, pt(*w));
+                    }
+                    None => gp.push_str(r#" fo:border="none""#),
                 }
-                None => gp.push_str(r#" draw:stroke="none""#),
+            } else {
+                match &shape.fill {
+                    Some(c) => {
+                        let _ = write!(gp, r##" draw:fill="solid" draw:fill-color="#{c}""##);
+                    }
+                    None => gp.push_str(r#" draw:fill="none""#),
+                }
+                match &shape.line {
+                    Some((c, w)) => {
+                        let _ = write!(gp, r##" draw:stroke="solid" svg:stroke-color="#{c}" svg:stroke-width="{}""##, pt(*w));
+                    }
+                    None => gp.push_str(r#" draw:stroke="none""#),
+                }
             }
             let [l, t, r, b] = shape.inset;
             let _ = write!(
@@ -171,8 +187,7 @@ impl W<'_> {
         });
         // A text box that is only a box with text is a frame with a text box; any other
         // shape is a custom shape (which holds its text itself)
-        let plain = shape.prst == "rect" && !shape.line_is_shape;
-        if plain && text.is_some() && shape.fill.is_none() && shape.line.is_none() || text.is_some() && a.contains("<wps:txbx>") && shape.prst == "rect" {
+        if is_box && text.is_some() {
             let body = text.unwrap_or_default();
             return Some(format!(
                 r#"<draw:frame draw:style-name="{style}" draw:name="{name}"{pos}><draw:text-box fo:min-height="{}">{body}</draw:text-box></draw:frame>"#,
@@ -308,7 +323,6 @@ struct Shape {
     inset: [f32; 4],
     anchor: String,
     flip_v: bool,
-    line_is_shape: bool,
 }
 
 impl Shape {
@@ -337,7 +351,6 @@ impl Shape {
             inset: [ins("lIns"), ins("tIns"), ins("rIns"), ins("bIns")],
             anchor: attr_of(a, "<wps:bodyPr", "anchor").unwrap_or_else(|| "t".into()),
             flip_v: attr_of(sp, "<a:xfrm", "flipV").as_deref() == Some("1"),
-            line_is_shape: false,
         }
     }
 }

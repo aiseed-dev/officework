@@ -122,16 +122,38 @@ fn forbidden_chars(settings: &Node) -> Option<(String, String)> {
     })
 }
 
+/// **`TabsRelativeToIndent`** of `settings.xml` (`ooo:configuration-settings`): whether the
+/// position of a tab stop counts from the left indent of the paragraph. LibreOffice does that
+/// for an odt unless the setting is false (a file that came from a docx says false); checked
+/// with a paragraph indented 2cm and a tab stop at 5cm, whose text began at 7cm from the margin
+fn tabs_relative_to_indent(settings: &Node) -> bool {
+    fn find(n: &Node) -> Option<bool> {
+        for c in n.nodes() {
+            if c.name == "config:config-item" && c.attr("config:name") == Some("TabsRelativeToIndent") {
+                let v: String = c.kids.iter().filter_map(|k| if let Kid::Text(t) = k { Some(t.as_str()) } else { None }).collect();
+                return Some(v.trim() != "false");
+            }
+            if let Some(v) = find(c) {
+                return Some(v);
+            }
+        }
+        None
+    }
+    find(settings).unwrap_or(true)
+}
+
 fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BTreeMap<String, Arc<Vec<u8>>>) -> (Document, Report) {
     let (content, styles, meta) = (xml::parse(content), xml::parse(styles), xml::parse(meta));
     let mut st = Styles::default();
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default() };
-    if let Some((begin, end)) = forbidden_chars(&xml::parse(settings)) {
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true };
+    let settings = xml::parse(settings);
+    if let Some((begin, end)) = forbidden_chars(&settings) {
         c.doc.kinsoku_rules.no_start = Some(begin);
         c.doc.kinsoku_rules.no_end = Some(end);
     }
+    c.tabs_relative = tabs_relative_to_indent(&settings);
     c.run(&content, &meta);
     (c.doc, c.rep)
 }
@@ -149,6 +171,9 @@ struct Conv {
     extra: Vec<Block>,
     /// The tracked changes (see [`changes`])
     ch: changes::Changes,
+    /// A tab stop is measured from the left indent of its paragraph (the setting
+    /// `TabsRelativeToIndent`, true unless the file says otherwise), not from the margin
+    tabs_relative: bool,
 }
 
 /// Where a paragraph stands in lists: the list style and the level of each
@@ -319,6 +344,13 @@ impl Conv {
         if p.runs.is_empty() {
             let (size, font) = (None::<f32>, None::<String>);
             p.runs.push(Run { text: String::new(), size_pt: size, font, fmt: CharFormat::default() });
+        }
+        // A tab stop counts from the left indent, which a list may have given (the model counts
+        // from the margin, as a docx does)
+        if self.tabs_relative {
+            for t in &mut p.tab_stops {
+                t.twips += p.left_twips;
+            }
         }
         let mut out: Vec<Block> = self.track(p, events).into_iter().map(Block::Para).collect();
         out.append(&mut self.extra);
