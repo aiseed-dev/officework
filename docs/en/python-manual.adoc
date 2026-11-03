@@ -319,6 +319,8 @@ Same wheel, same promise, for docx: the `doc` submodule. `Doc.open` keeps the or
 
 A docx that has tracked changes can be read and saved. The text you read (`paragraph.text`, `doc.text`) is the text with every change accepted: inserted text is in it, deleted text is not. `save` writes the changes back as they were, with their authors and dates. `doc.accept_all_changes()` and `doc.reject_all_changes()` accept or reject every change and return how many were dealt with. `doc.changes` lists the changes in document order; each has `kind`, `author`, `date` and `text`, and `accept()` and `reject()` for that change alone (take `doc.changes` again after any of them: the numbers change). `doc.original_text` is the text as it was before the changes. A change the model cannot reject (a change of the properties of a table, row, cell or section) stays in `doc.changes`.
 
+An odt opens with `Doc.open("document.odt")` and its tracked changes (made in LibreOffice) are read in the same way. An odt cannot be written, so `save` writes a docx, a PDF, a PNG or an adoc; a name that ends in `.odt` is an error. A formatting change of an odt cannot be rejected (the file does not keep the formatting from before it), only accepted.
+
 [source,python]
 ----
 from officework import doc
