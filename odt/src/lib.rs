@@ -14,6 +14,7 @@
 
 mod anchor;
 mod changes;
+mod datefmt;
 mod pool;
 mod styles;
 mod write;
@@ -341,6 +342,7 @@ impl Conv {
         p.anchors = col.anchors.clone();
         let events = col.events.clone();
         p.bookmarks = col.marks.iter().map(|(_, m)| m.clone()).collect();
+        p.fields = std::mem::take(&mut col.fields);
         p.comments = std::mem::take(&mut col.comments);
         p.runs = col.finish(self);
         // A heading or paragraph with no run keeps its line
@@ -597,17 +599,18 @@ impl Conv {
                     "text:line-break" => col.exact("\n", &self.look(base, stack)),
                     "text:page-number" => col.exact(&PAGE_MARK.to_string(), &self.look(base, stack)),
                     "text:page-count" => col.exact(&PAGES_MARK.to_string(), &self.look(base, stack)),
+                    "text:date" | "text:time" | "text:text-input" => self.field(c, base, col, stack),
                     // Fields and marks whose shown text is in them
-                    "text:date" | "text:time" | "text:title" | "text:subject" | "text:author-name"
+                    "text:title" | "text:subject" | "text:author-name"
                     | "text:file-name" | "text:sheet-name" | "text:initial-creator" | "text:creator"
-                    | "text:description" | "text:keywords" | "text:text-input" | "text:variable-set"
+                    | "text:description" | "text:keywords" | "text:variable-set"
                     | "text:variable-get" | "text:user-defined" | "text:expression" | "text:sequence"
                     | "text:chapter" | "text:bookmark-ref" | "text:reference-ref" | "text:sequence-ref"
                     | "text:word-count" | "text:character-count" | "text:paragraph-count"
                     | "text:modification-date" | "text:creation-date" | "text:print-date"
                     | "text:conditional-text" | "text:hidden-text"
                     | "text:database-display" | "text:meta-field" | "text:ruby-base" => {
-                        if c.name != "text:ruby-base" && c.name != "text:text-input" {
+                        if c.name != "text:ruby-base" {
                             self.rep.note("フィールド(日付・変数・参照など。今の字だけが残る。保存で失われる)");
                         }
                         self.inline(c, base, col, stack)
@@ -678,6 +681,53 @@ impl Conv {
                     }
                 },
             }
+        }
+    }
+
+    /// A date, a time or an input field. The shown text stays on the runs; the
+    /// marks of a field (as a docx field holds them) say what it is: `DATE` and
+    /// `TIME` with the picture of the format (`text:fixed` gives the mark `locked`:
+    /// the text is the date it was made on), `FILLIN` with the prompt. A date or
+    /// a time that is not fixed shows now, as LibreOffice shows it when it opens
+    /// the file. A format that has no picture is read as shown text only
+    fn field(&mut self, c: &Node, base: &Props, col: &mut Collector, stack: &mut Vec<Props>) {
+        let mut shown = plain_text(c);
+        let fixed = c.attr("text:fixed") == Some("true");
+        let instr = match c.name.as_str() {
+            "text:text-input" => {
+                let prompt = c.attr("text:description").unwrap_or_default().replace('\\', "\\\\").replace('"', "\\\"");
+                Some(format!(" FILLIN \"{prompt}\" "))
+            }
+            name => {
+                let picture = c
+                    .attr("style:data-style-name")
+                    .and_then(|n| self.st.data.get(n))
+                    .and_then(datefmt::picture_of);
+                match picture {
+                    Some(pic) => {
+                        if !fixed {
+                            shown = kumihan::date_picture(&pic, &kumihan::FieldTime::now());
+                        }
+                        Some(format!(" {} \\@ \"{}\" ", if name == "text:time" { "TIME" } else { "DATE" }, pic.replace('"', "")))
+                    }
+                    None => {
+                        self.rep.note("a date or a time in a format that has no picture is read as its shown text");
+                        None
+                    }
+                }
+            }
+        };
+        let look = self.look(base, stack);
+        let from = col.len();
+        col.text(&shown, &look);
+        let to = col.len();
+        if let Some(instr) = instr {
+            self.next_id += 1;
+            let id = format!("odt{}", self.next_id);
+            let mut marks = kumihan::FieldMark::field(&id, &instr, from, to - from);
+            marks[0].locked = fixed;
+            marks[0].simple = false;
+            col.fields.extend(marks);
         }
     }
 
@@ -1285,6 +1335,8 @@ struct Collector {
     marks: Vec<(usize, kumihan::BookmarkMark)>,
     /// The comments (`office:annotation`) of the paragraph
     comments: Vec<kumihan::Comment>,
+    /// The marks of the fields (a date, a time, an input field)
+    fields: Vec<kumihan::FieldMark>,
 }
 
 impl Collector {

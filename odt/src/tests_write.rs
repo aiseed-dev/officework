@@ -537,3 +537,39 @@ fn a_heading_with_no_style_takes_libreoffices_built_in_heading_and_keeps_it_when
     let kumihan::Block::Para(h) = &d.blocks[0] else { panic!("no paragraph") };
     assert_eq!((h.runs[0].size_pt, h.space_before_pt), (Some(30.0), 0.0));
 }
+
+#[test]
+fn dates_times_and_input_fields_are_kept_as_fields_and_written_back() {
+    let styles = r##"<number:date-style style:name="D1" xmlns:number="n"><number:month number:style="long" number:textual="true"/><number:text> </number:text><number:day/><number:text>, </number:text><number:year number:style="long"/></number:date-style><number:time-style style:name="T1" xmlns:number="n"><number:hours number:style="long"/><number:text>:</number:text><number:minutes number:style="long"/></number:time-style>"##;
+    let d = built(
+        r##"<text:p>On <text:date style:data-style-name="D1" text:date-value="2025-12-09T10:55:23" text:fixed="true">December 9, 2025</text:date> at <text:time style:data-style-name="T1" text:fixed="true">10:55</text:time>: <text:text-input text:description="Name">Dear X</text:text-input>.</text:p>"##,
+        "",
+        styles,
+    );
+    let kumihan::Block::Para(p) = &d.blocks[0] else { panic!("no paragraph") };
+    let spans = p.field_spans();
+    assert_eq!(spans.len(), 3, "{:?}", p.fields);
+    assert!(spans[0].instr.contains("DATE") && spans[0].instr.contains("MMMM d, yyyy") && spans[0].locked);
+    assert!(spans[1].instr.contains("TIME") && spans[1].instr.contains("HH:mm"));
+    assert!(spans[2].instr.contains("FILLIN") && spans[2].instr.contains("Name"));
+    assert_eq!(p.text_between(spans[0].from, spans[0].to), "December 9, 2025");
+    let (b, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"text:date-value="2025-12-09T00:00:00" text:fixed="true">December 9, 2025</text:date>"#), "{c}");
+    assert!(c.contains("<text:time ") && c.contains(r#"<text:text-input text:description="Name">Dear X</text:text-input>"#));
+    assert!(c.contains("<number:date-style") && c.contains("<number:time-style"));
+    let kumihan::Block::Para(q) = &b.blocks[0] else { panic!("no paragraph") };
+    assert_eq!(q.field_spans().len(), 3);
+    assert_same(&d, &b);
+}
+
+#[test]
+fn a_date_that_is_not_fixed_shows_now_as_libreoffice_does() {
+    let styles = r##"<number:date-style style:name="D1" xmlns:number="n"><number:year number:style="long"/><number:text>-</number:text><number:month number:style="long"/><number:text>-</number:text><number:day number:style="long"/></number:date-style>"##;
+    let d = built(r##"<text:p><text:date style:data-style-name="D1" text:date-value="2001-02-03T00:00:00" text:fixed="false">2001-02-03</text:date></text:p>"##, "", styles);
+    let kumihan::Block::Para(p) = &d.blocks[0] else { panic!("no paragraph") };
+    let now = kumihan::FieldTime::now();
+    let shown: String = p.runs.iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(shown, format!("{:04}-{:02}-{:02}", now.year, now.month, now.day));
+    assert!(!p.field_spans()[0].locked);
+}

@@ -201,7 +201,9 @@ impl<'a> W<'a> {
             (false, false, false, false, false, false, false, false);
         for_each_para(doc, &mut |p| {
             sect |= p.sect.is_some();
-            fields |= !p.fields.is_empty();
+            // The instructions of a docx field that ODF has no field for; a date, a time and an
+            // input field are written as fields, the page numbers as the marks of the page
+            fields |= p.field_spans().iter().any(|f| !matches!(kumihan::FieldInstr::parse(&f.instr).name.as_str(), "DATE" | "TIME" | "FILLIN" | "PAGE" | "NUMPAGES"));
             pchange |= p.rev.ppr_change.is_some() || p.rev.mark_rpr_change.is_some() || !p.rev.num.is_empty();
             for r in &p.runs {
                 east |= r.fmt.east_asian.is_some();

@@ -85,6 +85,8 @@ pub struct Styles {
     pub faces: BTreeMap<String, String>,
     pub layouts: BTreeMap<String, PageLayout>,
     pub masters: Vec<MasterPage>,
+    /// `number:date-style` and `number:time-style` by name
+    pub data: BTreeMap<String, Node>,
 }
 
 impl Styles {
@@ -114,6 +116,11 @@ impl Styles {
                     "text:list-style" => {
                         if let Some(name) = n.attr("style:name") {
                             self.lists.insert(name.to_string(), read_list(n));
+                        }
+                    }
+                    "number:date-style" | "number:time-style" => {
+                        if let Some(name) = n.attr("style:name") {
+                            self.data.insert(name.to_string(), n.clone());
                         }
                     }
                     "style:page-layout" => {

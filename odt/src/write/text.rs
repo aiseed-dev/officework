@@ -69,6 +69,14 @@ fn pen_border(pen: &BorderPen, w_default: f32) -> Option<String> {
     Some(format!("{}pt {kind} {c}", trim(w, 2)))
 }
 
+/// A field written as an element around the text of its result
+struct FieldSpan {
+    from: usize,
+    to: usize,
+    open: String,
+    close: String,
+}
+
 /// One atom of the text of a paragraph
 #[derive(Clone, Copy, PartialEq)]
 enum A {
@@ -371,6 +379,7 @@ impl W<'_> {
         }
         let mut events = self.events(p);
         events.sort_by_key(|e| e.0);
+        let fspans = self.field_spans(p, &atoms);
         // A mark of a change at the end keeps the space before it: the reader drops
         // the space at the end of a paragraph only when no change stands there
         let end_marked = self.tracked.suspend || events.iter().any(|e| e.0 >= off && e.1.starts_with("<text:change"));
@@ -425,8 +434,14 @@ impl W<'_> {
             }
             let run = atoms[i].run;
             let mut j = i + 1;
+            let fi = fspans.iter().position(|f| f.from <= atoms[i].off && atoms[i].off < f.to);
             if atoms[i].a != A::Note {
-                while j < n && atoms[j].run == run && atoms[j].a != A::Note && (ei >= events.len() || atoms[j].off < events[ei].0) {
+                while j < n
+                    && atoms[j].run == run
+                    && atoms[j].a != A::Note
+                    && (ei >= events.len() || atoms[j].off < events[ei].0)
+                    && fspans.iter().position(|f| f.from <= atoms[j].off && atoms[j].off < f.to) == fi
+                {
                     j += 1;
                 }
             }
@@ -446,7 +461,10 @@ impl W<'_> {
                 r.fmt.footnote.clone().map(|f| self.note_xml(&f)).unwrap_or_default()
             } else {
                 let piece = text_xml(&atoms[i..j], &literal[i..j]);
-                self.field_wrap(r, piece, &atoms[i..j])
+                match fi {
+                    Some(k) => format!("{}{piece}{}", fspans[k].open, fspans[k].close),
+                    None => self.field_wrap(r, piece, &atoms[i..j]),
+                }
             };
             let style = self.span_style(r);
             match &mut cur {
@@ -464,6 +482,68 @@ impl W<'_> {
         }
         for e in &events[ei..] {
             out.push_str(&e.1);
+        }
+        out
+    }
+
+    /// The fields of a paragraph that are written as ODF fields: a date, a time
+    /// (with a number style made from the picture) and an input field. One
+    /// whose result is in more than one run, or that nothing can say in ODF,
+    /// is left to its shown text
+    fn field_spans(&mut self, p: &Paragraph, atoms: &[Atom]) -> Vec<FieldSpan> {
+        let mut out = Vec::new();
+        for sp in p.field_spans() {
+            if sp.depth > 0 || !sp.has_result || sp.from >= sp.to {
+                continue;
+            }
+            let runs: std::collections::BTreeSet<usize> = atoms.iter().filter(|a| a.off >= sp.from && a.off < sp.to).map(|a| a.run).collect();
+            if runs.len() != 1 {
+                continue;
+            }
+            let f = kumihan::FieldInstr::parse(&sp.instr);
+            let shown = p.text_between(sp.from, sp.to);
+            match f.name.as_str() {
+                "DATE" | "TIME" => {
+                    let time = f.name == "TIME";
+                    let Some(pic) = f.arg_of("@") else { continue };
+                    if crate::datefmt::style_of("x", pic, time).is_none() {
+                        continue;
+                    }
+                    let (key, pic2) = (format!("number|{time}|{pic}"), pic.to_string());
+                    let style = self.raw_auto(key, "N", |name| crate::datefmt::style_of(name, &pic2, time).unwrap_or_default());
+                    // A fixed date states its date; one that is not fixed states now
+                    let now = kumihan::FieldTime::now();
+                    let stamp = format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", now.year, now.month, now.day, now.hour, now.minute, now.second);
+                    let value = if sp.locked {
+                        if time {
+                            let Some(t) = crate::datefmt::time_of(pic, &shown) else { continue };
+                            format!("{:04}-{:02}-{:02}T{t}", now.year, now.month, now.day)
+                        } else {
+                            let Some(d) = crate::datefmt::iso_of(pic, &shown) else { continue };
+                            format!("{d}T00:00:00")
+                        }
+                    } else {
+                        stamp
+                    };
+                    let (tag, attr) = if time { ("text:time", "text:time-value") } else { ("text:date", "text:date-value") };
+                    out.push(FieldSpan {
+                        from: sp.from,
+                        to: sp.to,
+                        open: format!(r#"<{tag} style:data-style-name="{style}" {attr}="{value}" text:fixed="{}">"#, sp.locked),
+                        close: format!("</{tag}>"),
+                    });
+                }
+                "FILLIN" => {
+                    let prompt = f.args.first().cloned().unwrap_or_default();
+                    out.push(FieldSpan {
+                        from: sp.from,
+                        to: sp.to,
+                        open: format!(r#"<text:text-input text:description="{}">"#, esc(&prompt)),
+                        close: "</text:text-input>".into(),
+                    });
+                }
+                _ => {}
+            }
         }
         out
     }

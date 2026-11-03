@@ -261,13 +261,14 @@ LibreOffice のソースは、書くべき要素と属性の名前だけを `xml
 * 箇条書きと番号:`text:list`、`text:list-item`、`text:list-header`、`text:list-style`(`text:list-level-style-bullet`、`text:list-level-style-number`。印・書式・前と後の字・表示する段数・インデント・色)、`text:continue-numbering`
 * 表:`table:table`、`table:table-column`、`table:table-header-rows`、`table:table-row`、`table:table-cell`(`table:number-columns-spanned`、`table:number-rows-spanned`)、`table:covered-table-cell`、入れ子の表、`style:table-properties`(幅・位置)、`style:table-column-properties`、`style:table-row-properties`(高さ・割らない)、`style:table-cell-properties`(罫線・塗り・縦の揃え・余白)
 * 図:`draw:frame`(`draw:image`、`draw:text-box`)、`draw:custom-shape`(`draw:enhanced-geometry` の `draw:type`)、`draw:line`、`style:graphic-properties`(位置・折り返し・重なり・塗り・線・余白)、`Pictures/`
+* フィールド:`text:date`、`text:time`(`number:date-style`、`number:time-style` の書式を、`DATE \@ "…"`、`TIME \@ "…"` のピクチャーにして持ちます)、`text:text-input`(`FILLIN`)
 * 変更履歴:`text:tracked-changes`(`text:track-changes`)、`text:changed-region`(`text:insertion`、`text:deletion`、`text:format-change`、`text:merge-last-paragraph`)、`text:change-start`、`text:change-end`、`text:change`
 
 === 書かないもの
 
 書かないものは、保存したときの画面の下とメモ(右クリックの「この版で読み飛ばしたもの」)に出ます。出す文は読み込みと書き出しで1つの一覧です。
 
-* 読み込みが落とすもの:フィールド(`text:date` など。今の字だけが残ります)、目次と索引、フォームの部品、条件で隠れる節、経路で描く図形、埋め込みの物、参照の印(`text:reference-mark`)
+* 読み込みが落とすもの:日付・時刻・入力欄以外のフィールド(`text:variable-set` など。今の字だけが残ります)、記入欄(`text:placeholder`。LibreOffice は PDF に字を出さず、幅だけ空けます)、目次と索引、フォームの部品、条件で隠れる節、経路で描く図形、埋め込みの物、参照の印(`text:reference-mark`)
 * 模型が持っていて odt に書けないもの:ページに貼り付く図形、手描きの線、透かし、節ごとのヘッダーとフッターと用紙、行グリッドと文字グリッド、
   差し込みフィールド、記入欄(コンテンツコントロール)、docx のフィールドの命令、縦中横と組み文字、文字幅の合わせ込み、右から左へ並ぶ字、
   段落と表の書式の変更の記録、浮かぶ表の位置、ヘッダーとフッターの中の図形
@@ -290,7 +291,7 @@ LibreOffice のソースは、書くべき要素と属性の名前だけを `xml
 
 違いが残るもの。どれも、読み込みが持たない物が原因で、書き出しが落としたわけではありません。
 
-* `Modern_business_letter_serif`、`Modern_business_letter_sans_serif`:日付のフィールドは今の字(`December 9, 2025`)になり、LibreOffice は今日の日付を出します。「Dear 」の後の入力欄の空白、側面の模様(経路で描く図形)が無いことも違います。
+* `Modern_business_letter_serif`、`Modern_business_letter_sans_serif`:日付は固定の日付のフィールドとして持ち、書き戻します。違いは、「Dear 」の後の記入欄(`text:placeholder`)の空白と、側面の模様(経路で描く図形)が無いことです。
 * `Resume1page`:2 段に分けた節の位置を、読み込みが持ちません。字は同じです。
 
 docx から作った odt(`docx_odt` の例、`sample/` の docx)は、LibreOffice が docx を直に開いた PDF と、`報告書` と `議事録` が行の字まで同じです。`送付状` は字が同じで、17 行のうち 2 行の切れ目が違います。`01_日本語の組版`、`03_申込書`、`04_月次報告`、`種の納品書` は字の数が違うか行の切れ目が違い、表の幅と書体が違うためです。
@@ -309,6 +310,8 @@ docx から作った odt(`docx_odt` の例、`sample/` の docx)は、LibreOffic
 * 表は、LibreOffice が書く `table:border-model="collapsing"` を `styles.xml` の表の既定のスタイルに書きます。書かないと、罫線のある行の隣の行が 2.5pt 低くなります(`borders_ooo33`)。
 * 二重線の罫線は、読み込みが線と間の幅を 3 等分にして持ちます。LibreOffice は内側の線・間・外側の線を別々の幅で書き(`0.002cm 0.035cm 0.002cm` など)、読み込んだ後は幅の合計だけが残ります。
   書き出しは 3 つを同じ幅で書くので、行の高さは同じで、線の太さと間の比が元と違います。段落の罫線の二重線と左右別の幅は、まだ読みません。
+* 日付と時刻のフィールドは、`text:fixed` が真なら保存した日付(`locked`)、偽なら開いた時の今日の日付を出します。LibreOffice も、開くときに偽の日付を今日に直します。
+  書き出しは、真の日付の `text:date-value` を表示している字から取り戻します(数字の年月日と英語の月名だけ)。取り戻せない書式、四半期・元号・言語で変わる書式は、フィールドにせず字だけを残します。
 * 別の人に削除された挿入は、`text:deletion`、`text:insertion` の順に書きます。逆の順にすると、LibreOffice は削除を読みません。
 
 === LibreOffice で決まらなかったこと
