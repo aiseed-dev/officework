@@ -696,6 +696,12 @@ pub struct Writer {
     /// 変更履歴を記録中か。記録開始時点の段落の写しを持つ
     track: bool,
     track_base: Option<Vec<String>>,
+    /// The display mode of the review tab, the real document while a mode that
+    /// only shows it is on, and the change last picked by Previous / Next with
+    /// the selection it left (see `review.rs`)
+    review_mode: review::ReviewMode,
+    review_stash: Option<Box<review::ReviewStash>>,
+    review_cur: Option<(usize, kumihan::Place)>,
     /// 自分が置いた排他ロック(.~lock.名前#)。閉じるときに外す
     my_lock: Option<PathBuf>,
     /// 先客の名乗り(user@host)。居る間は上書き保存をしない
@@ -952,7 +958,7 @@ impl Writer {
     /// 文書の保護の種類(docx の `w:documentProtection` の `w:edit`)。
     /// `None` は保護なし。値は readOnly / comments / trackedChanges / forms
     pub(crate) fn prot_mode(&self) -> Option<&str> {
-        if self.view_only || self.part_ro() {
+        if self.view_only || self.part_ro() || self.review_locked() {
             return Some("readOnly");
         }
         self.doc.protection.as_deref()
@@ -971,6 +977,9 @@ impl Writer {
 
     /// The message to show in the status bar when protection blocked the edit
     pub(crate) fn protection_message(&self) -> &'static str {
+        if self.review_locked() {
+            return ui::t!("review_view_locked");
+        }
         if self.view_only || self.part_ro() {
             return ui::t!("docx_view_only");
         }
@@ -1563,6 +1572,7 @@ impl Writer {
 }
 
 mod cmds;
+mod review;
 mod io;
 pub(crate) use io::*;
 mod py;

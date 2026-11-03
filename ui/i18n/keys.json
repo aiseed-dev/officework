@@ -9582,5 +9582,89 @@
   {
     "key": "no_field_here",
     "kind": "msg"
+  },
+  {
+    "key": "review_display_mode",
+    "kind": "ribbon"
+  },
+  {
+    "key": "review_previous",
+    "kind": "ribbon"
+  },
+  {
+    "key": "review_next",
+    "kind": "ribbon"
+  },
+  {
+    "key": "review_accept",
+    "kind": "ribbon"
+  },
+  {
+    "key": "review_reject",
+    "kind": "ribbon"
+  },
+  {
+    "key": "review_accept_current",
+    "kind": "msg"
+  },
+  {
+    "key": "review_accept_all",
+    "kind": "msg"
+  },
+  {
+    "key": "review_reject_current",
+    "kind": "msg"
+  },
+  {
+    "key": "review_reject_all",
+    "kind": "msg"
+  },
+  {
+    "key": "review_mode_markup",
+    "kind": "msg"
+  },
+  {
+    "key": "review_mode_simple",
+    "kind": "msg"
+  },
+  {
+    "key": "review_mode_final",
+    "kind": "msg"
+  },
+  {
+    "key": "review_mode_original",
+    "kind": "msg"
+  },
+  {
+    "key": "review_none",
+    "kind": "msg"
+  },
+  {
+    "key": "review_nothing_here",
+    "kind": "msg"
+  },
+  {
+    "key": "review_accepted",
+    "kind": "msg"
+  },
+  {
+    "key": "review_rejected",
+    "kind": "msg"
+  },
+  {
+    "key": "review_skipped",
+    "kind": "msg"
+  },
+  {
+    "key": "review_change_by",
+    "kind": "msg"
+  },
+  {
+    "key": "review_view_locked",
+    "kind": "msg"
+  },
+  {
+    "key": "review_protected",
+    "kind": "msg"
   }
 ]

@@ -13,6 +13,7 @@
 //! ボタンは gen_ribbon_locale.py の OVERRIDES 表で訳す。
 
 pub const WORDS: &[(&str, &str)] = &[
+    ("Accept", "Aceitar"),
     ("Add Comment", "Adicionar comentário"),
     ("Add Text", "Adicionar Texto"),
     ("Add digital signature", "Adicionar assinatura digital"),
@@ -76,6 +77,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Decrement font size", "Diminuir tamanho da fonte"),
     ("Delete cells", "Excluir células"),
     ("Delete comment", "Excluir comentário"),
+    ("Display Mode", "Modo de exibição"),
     ("Distributed", "Distribuído"),
     ("Draw", "Desenhar"),
     ("Dropdown", "Suspenso"),
@@ -162,6 +164,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Name manager", "Gerenciador de nomes"),
     ("Navigation", "Navegação"),
     ("New .py", "Novo .py"),
+    ("Next", "Para a próxima alteração"),
     ("Nonprinting characters", "Caracteres não imprimíveis"),
     ("Number format", "Formato Numérico"),
     ("Number of pages", "Número de páginas"),
@@ -183,6 +186,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Picture", "Imagem"),
     ("Pivot Table", "Tabela Dinâmica"),
     ("PivotChart", "Gráfico dinâmico"),
+    ("Previous", "Para a alteração anterior"),
     ("Print", "Imprimir"),
     ("Print Area", "Área de impressão"),
     ("Print gridlines", "Imprimir linhas de grade"),
@@ -198,6 +202,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Record actions", "Gravar ações"),
     ("Recover", "Recuperar"),
     ("References", "Referências"),
+    ("Reject", "Rejeitar"),
     ("Remove Duplicates", "Remover Duplicatas"),
     ("Remove arrows", "Remover setas"),
     ("Remove duplicates", "Remover duplicatas"),

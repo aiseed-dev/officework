@@ -329,7 +329,7 @@ impl Writer {
         "zoom-out", "zoom100", "fit-page", "fit-width", "multipage", "printview", "darkmode",
         "ui-bigger", "ui-smaller", "show-toolbar", "show-statusbar", "show-left", "show-right",
         "nav", "terminal", "ruler", "hidenchars", "line-numbers", "co-showcomment", "ai-where",
-        "py-folder",
+        "py-folder", "review-view", "review-prev", "review-next",
     ];
 
     fn run_cmd_inner(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -344,7 +344,7 @@ impl Writer {
         const READONLY_OK: &[&str] = &[
             "open", "save", "pdf", "zoom-in", "zoom-out", "ruler", "darkmode",
             "line-numbers", "hidenchars", "selectall", "spell", "wordcount",
-            "co-showcomment", "replace", "prot-doc", "coauth-mode",
+            "review-view", "review-prev", "review-next", "co-showcomment", "replace", "prot-doc", "coauth-mode",
             "co-history", "co-chat", "prot-sign", "copy",
         ];
         // 保護の種類ごとに通す物が違う。comments はコメントの付け外し、
@@ -942,6 +942,12 @@ impl Writer {
             // ダークモード。**紙は白いまま**(画面と紙の一致)。周りだけ暗くする。
             // 判断と控えは ui::toggle_dark の1本(表と共通) — 前は控えて
             // いなかったので、開き直すと明るさが戻っていた
+            // The review commands of Euro-Office's Collaboration tab (review.rs)
+            "review-view" => self.review_open_list("review-view"),
+            "review-accept" => self.review_open_list("review-accept"),
+            "review-reject" => self.review_open_list("review-reject"),
+            "review-prev" => self.review_goto(false),
+            "review-next" => self.review_goto(true),
             // 変更履歴。記録中の編集は、保存で Word の w:ins / w:del になる
             "track-changes" => {
                 // 変更履歴つきの編集だけ、の保護では止められない

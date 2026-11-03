@@ -118,7 +118,26 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
     {
         return ops::err(w.protection_message());
     }
+    // The same while a display mode that only shows the document is on
+    if w.review_locked()
+        && matches!(
+            cmd.as_str(),
+            "set_text" | "fill_field" | "fill_one" | "fill_fields" | "replace_blocks" | "insert_blocks"
+                | "delete_blocks" | "macro_start"
+        )
+    {
+        return ops::err(w.protection_message());
+    }
     match cmd.as_str() {
+        // Choose an item of a list the ribbon opened (the way a click on it
+        // would), for checking: {"cmd":"choose","list":"review-accept","key":"all"}
+        "choose" => {
+            let (Some(list), Some(key)) = (o.str("list"), o.str("key")) else {
+                return ops::err("list と key がありません");
+            };
+            w.choose_list_for_check(&list, &key);
+            ok("")
+        }
         "ping" => ok(&format!("\"app\":\"writer\",\"version\":{}", q(env!("CARGO_PKG_VERSION")))),
         // **リボンのボタンを id で押す**(2026-09-09。calc と同じ)。実行は受け口の
         // 処理の後で、画面の文脈を持つ所が行う

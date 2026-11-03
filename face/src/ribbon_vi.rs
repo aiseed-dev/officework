@@ -13,6 +13,7 @@
 //! ボタンは gen_ribbon_locale.py の OVERRIDES 表で訳す。
 
 pub const WORDS: &[(&str, &str)] = &[
+    ("Accept", "Chấp nhận"),
     ("Add Comment", "Thêm bình luận"),
     ("Add Text", "Thêm chữ"),
     ("Add digital signature", "Thêm chữ ký số"),
@@ -76,6 +77,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Decrement font size", "Giảm cỡ chữ"),
     ("Delete cells", "Xóa Ô"),
     ("Delete comment", "Xóa nhận xét"),
+    ("Display Mode", "Chế độ Hiển thị"),
     ("Distributed", "Phân bố đều"),
     ("Draw", "Vẽ"),
     ("Dropdown", "Danh sách thả xuống"),
@@ -163,6 +165,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Name manager", "Quản lý tên"),
     ("Navigation", "Dẫn hướng"),
     ("New .py", "Tệp .py mới"),
+    ("Next", "Kế tiếp"),
     ("Nonprinting characters", "Ký tự không in"),
     ("Normal", "Thường"),
     ("Number format", "Định dạng số"),
@@ -184,6 +187,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Phone Number", "Số điện thoại"),
     ("Picture", "Hình ảnh"),
     ("Pivot Table", "PivotTable"),
+    ("Previous", "Đến thay đổi trước đó"),
     ("Print", "In"),
     ("Print Area", "Vùng in"),
     ("Print gridlines", "In cả đường lưới"),
@@ -199,6 +203,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Record actions", "Ghi lại thao tác"),
     ("Recover", "Khôi phục"),
     ("References", "Tham khảo"),
+    ("Reject", "Từ chối"),
     ("Remove Duplicates", "Xóa dữ liệu trùng lặp"),
     ("Remove arrows", "Xóa mũi tên truy vết"),
     ("Remove duplicates", "Xóa trùng lặp"),

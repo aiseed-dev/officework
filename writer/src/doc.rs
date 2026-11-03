@@ -260,6 +260,9 @@ impl Writer {
             ink_cur: None,
             track: false,
             track_base: None,
+            review_mode: Default::default(),
+            review_stash: None,
+            review_cur: None,
             my_lock: None,
             locked_by: None,
             ink_undo: Vec::new(),
@@ -333,6 +336,7 @@ impl Writer {
     }
 
     pub(crate) fn set_doc(&mut self, doc: Document) {
+        self.review_reset();
         self.ed = Editor::new(&doc.body_text());
         self.doc = doc;
         self.relayout();
@@ -1110,7 +1114,9 @@ impl Writer {
     /// 入れません — そちらは `styles.xml` が持ちます
     /// (`ooxml::write_with_theme` と対になっています)。
     pub(crate) fn doc_for_save(&self, tmpl: Option<&kumihan::theme::Theme>) -> Document {
-        let mut doc = self.doc.clone();
+        // Also while a mode that only shows the document is on: the file is the
+        // real document
+        let mut doc = self.real_doc().clone();
         if let Some(th) = tmpl {
             kumihan::theme::compose_page(&mut doc, th);
             // **様式(セル)は docx にも出します。** 画面と同じ表になります
@@ -1147,60 +1153,7 @@ impl Writer {
         // not marked again.
         if self.track {
             if let Some(base) = &self.track_base {
-                use kumihan::{RevKind, Revision};
-                let cur: Vec<String> = doc.paragraphs().map(para_text).collect();
-                let (marks, deleted) = track_diff(base, &cur);
-                let author = std::env::var("USER").unwrap_or_else(|_| "writer".into());
-                let date = Some(ooxml::iso_now());
-                let no = doc.rev_author_no(&author);
-                let rev = |kind| Revision::new(kind, &author, date.clone(), no);
-                let mut pi = 0usize;
-                for b in &mut doc.blocks {
-                    let kumihan::Block::Para(p) = b else { continue };
-                    let mark = marks.get(pi).copied().unwrap_or(PMark::Same);
-                    match mark {
-                        PMark::Same => {}
-                        PMark::New => {
-                            let len = p.text_len();
-                            p.mark_inserted(0, len, &rev(RevKind::Ins));
-                            p.rev.mark.push(rev(RevKind::Ins));
-                        }
-                        PMark::Changed(bi) => {
-                            let t = para_text(p);
-                            let (pre, del, ins, _suf) = split_diff(&base[bi], &t);
-                            if !ins.is_empty() {
-                                p.mark_inserted(pre.len(), pre.len() + ins.len(), &rev(RevKind::Ins));
-                            }
-                            if !del.is_empty() {
-                                let look = p.runs.first().cloned().unwrap_or(kumihan::Run {
-                                    text: String::new(), size_pt: None, font: None, fmt: Default::default(),
-                                });
-                                p.push_deleted(pre.len(), rev(RevKind::Del), &del, &look);
-                            }
-                        }
-                    }
-                    pi += 1;
-                }
-                // A paragraph that is gone is put where it was, with all its text and
-                // its mark deleted
-                let pbi: Vec<usize> = doc.blocks.iter().enumerate()
-                    .filter(|(_, b)| matches!(b, kumihan::Block::Para(_)))
-                    .map(|(i, _)| i)
-                    .collect();
-                let mut dels = deleted.clone();
-                dels.sort_by_key(|(at, _)| *at);
-                for (at, bi) in dels.into_iter().rev() {
-                    let pos = pbi.get(at).copied().unwrap_or(doc.blocks.len());
-                    let mut p = kumihan::Paragraph {
-                        line_spacing: 1.0,
-                        runs: vec![kumihan::Run { text: String::new(), size_pt: None, font: None, fmt: Default::default() }],
-                        ..Default::default()
-                    };
-                    let look = p.runs[0].clone();
-                    p.push_deleted(0, rev(RevKind::Del), &base[bi], &look);
-                    p.rev.mark.push(rev(RevKind::Del));
-                    doc.blocks.insert(pos, kumihan::Block::Para(p));
-                }
+                apply_recorded(&mut doc, base);
             }
         }
         if doc.ink.is_empty() {
@@ -1416,7 +1369,7 @@ impl Writer {
 
     /// 読み取り専用の保護が掛かっているか(保護タブの「保護」で入切)
     pub(crate) fn protected(&self) -> bool {
-        self.view_only || self.part_ro() || self.doc.protection.is_some()
+        self.view_only || self.part_ro() || self.review_locked() || self.doc.protection.is_some()
     }
 
     /// Whether a docx opens to be shown only (the default), or for editing
@@ -3086,6 +3039,9 @@ impl Writer {
 
     /// いま見ているファイルの持ち物を取り出す(入れ替えのため)。
     pub(crate) fn take_open(&mut self) -> OpenFile {
+        // A copy shown by Final or Original is not the document to keep
+        self.review_leave_view();
+        self.review_reset();
         OpenFile {
             doc: std::mem::take(&mut self.doc),
             docs: std::mem::take(&mut self.docs),
@@ -3227,6 +3183,7 @@ impl Writer {
         if i == self.doc_at || i >= self.docs.len() {
             return;
         }
+        self.review_leave_view();
         self.flush_target();
         // いま見ている物を置き場へ戻し、行き先と入れ替える
         std::mem::swap(&mut self.doc, &mut self.docs[self.doc_at]);
@@ -4465,4 +4422,69 @@ fn other_pattern(dir: &std::path::Path) -> Option<String> {
         hit = Some(name);
     }
     hit
+}
+
+/// **Put the edits recorded since "Track changes" was turned on into the
+/// document as tracked changes of the model** (ECMA-376 17.13.5): the
+/// difference from the text when recording began (`base`, the paragraphs in
+/// order). The recording is per paragraph (a changed paragraph has the
+/// characters between the common head and tail replaced). Changes the document
+/// already had are kept: a run that has a change of its own is not marked
+/// again. Saving does it on a copy; the review commands do it on the document
+/// itself, and then the recording starts again from the text as it is
+pub(crate) fn apply_recorded(doc: &mut Document, base: &[String]) {
+    use kumihan::{RevKind, Revision};
+    let cur: Vec<String> = doc.paragraphs().map(para_text).collect();
+    let (marks, deleted) = track_diff(base, &cur);
+    let author = std::env::var("USER").unwrap_or_else(|_| "writer".into());
+    let date = Some(ooxml::iso_now());
+    let no = doc.rev_author_no(&author);
+    let rev = |kind| Revision::new(kind, &author, date.clone(), no);
+    let mut pi = 0usize;
+    for b in &mut doc.blocks {
+        let kumihan::Block::Para(p) = b else { continue };
+        let mark = marks.get(pi).copied().unwrap_or(PMark::Same);
+        match mark {
+            PMark::Same => {}
+            PMark::New => {
+                let len = p.text_len();
+                p.mark_inserted(0, len, &rev(RevKind::Ins));
+                p.rev.mark.push(rev(RevKind::Ins));
+            }
+            PMark::Changed(bi) => {
+                let t = para_text(p);
+                let (pre, del, ins, _suf) = split_diff(&base[bi], &t);
+                if !ins.is_empty() {
+                    p.mark_inserted(pre.len(), pre.len() + ins.len(), &rev(RevKind::Ins));
+                }
+                if !del.is_empty() {
+                    let look = p.runs.first().cloned().unwrap_or(kumihan::Run {
+                        text: String::new(), size_pt: None, font: None, fmt: Default::default(),
+                    });
+                    p.push_deleted(pre.len(), rev(RevKind::Del), &del, &look);
+                }
+            }
+        }
+        pi += 1;
+    }
+    // A paragraph that is gone is put where it was, with all its text and
+    // its mark deleted
+    let pbi: Vec<usize> = doc.blocks.iter().enumerate()
+        .filter(|(_, b)| matches!(b, kumihan::Block::Para(_)))
+        .map(|(i, _)| i)
+        .collect();
+    let mut dels = deleted.clone();
+    dels.sort_by_key(|(at, _)| *at);
+    for (at, bi) in dels.into_iter().rev() {
+        let pos = pbi.get(at).copied().unwrap_or(doc.blocks.len());
+        let mut p = kumihan::Paragraph {
+            line_spacing: 1.0,
+            runs: vec![kumihan::Run { text: String::new(), size_pt: None, font: None, fmt: Default::default() }],
+            ..Default::default()
+        };
+        let look = p.runs[0].clone();
+        p.push_deleted(0, rev(RevKind::Del), &base[bi], &look);
+        p.rev.mark.push(rev(RevKind::Del));
+        doc.blocks.insert(pos, kumihan::Block::Para(p));
+    }
 }

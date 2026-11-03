@@ -13,6 +13,7 @@
 //! ボタンは gen_ribbon_locale.py の OVERRIDES 表で訳す。
 
 pub const WORDS: &[(&str, &str)] = &[
+    ("Accept", "Terima"),
     ("Add Comment", "Tambahkan komentar"),
     ("Add Text", "Tambah Teks"),
     ("Add digital signature", "Tambahkan tanda tangan digital"),
@@ -74,6 +75,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Decrement font size", "Perkecil Ukuran Huruf"),
     ("Delete cells", "Hapus Sel"),
     ("Delete comment", "Hapus komentar"),
+    ("Display Mode", "Mode Tampilan"),
     ("Distributed", "Terdistribusi"),
     ("Draw", "Gambar"),
     ("Edit footer", "Sunting kaki"),
@@ -154,6 +156,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Name manager", "Pengaturan Nama"),
     ("Navigation", "Navigasi"),
     ("New .py", ".py baru"),
+    ("Next", "Selanjutnya"),
     ("Nonprinting characters", "Karakter Tidak Dicetak"),
     ("Number format", "Format nomor"),
     ("Number of pages", "Jumlah halaman"),
@@ -174,6 +177,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Phone Number", "Nomor Telepon"),
     ("Picture", "Gambar"),
     ("Pivot Table", "Tabel Pivot"),
+    ("Previous", "Sebelumnya"),
     ("Print", "Cetak"),
     ("Print gridlines", "Cetak garis kisi"),
     ("Print headings", "Cetak judul"),
@@ -188,6 +192,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Record actions", "Rekam tindakan"),
     ("Recover", "Pemulihan"),
     ("References", "Referensi"),
+    ("Reject", "Tolak"),
     ("Remove Duplicates", "Hapus duplikat"),
     ("Remove arrows", "Hapus panah"),
     ("Remove duplicates", "Hapus duplikat"),

@@ -686,6 +686,13 @@ pub const WRITER: &[Tab] = &[
         c("co-showcomment", "Show comments", "co-showcomment"),
         c("co-chat", "Chat", "co-chat"),
         c("track-changes", "Track changes", "track-changes"),
+        // The review commands of Euro-Office's review tab, in its order: display
+        // mode, previous, next, accept, reject (2026-11-04)
+        c("review-view", "Display Mode", "review-view"),
+        c("review-prev", "Previous", "review-prev"),
+        c("review-next", "Next", "review-next"),
+        c("review-accept", "Accept", "review-accept"),
+        c("review-reject", "Reject", "review-reject"),
         c("co-history", "Version history", "co-history"),
     ]},
     Tab { name: "Protection", cmds: &[

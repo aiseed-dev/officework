@@ -13,6 +13,7 @@
 //! ボタンは gen_ribbon_locale.py の OVERRIDES 表で訳す。
 
 pub const WORDS: &[(&str, &str)] = &[
+    ("Accept", "Kabul et"),
     ("Add Comment", "Yorum Ekle"),
     ("Add Text", "Metin Ekle"),
     ("Add digital signature", "Dijital imza ekle"),
@@ -77,6 +78,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Decrement font size", "Yazı boyutunu azalt"),
     ("Delete cells", "Hücre Sil"),
     ("Delete comment", "Açıklamayı sil"),
+    ("Display Mode", "Görüntü Modu"),
     ("Distributed", "Dağıtılmış"),
     ("Draw", "Çizim"),
     ("Dropdown", "Aşağı açılır"),
@@ -164,6 +166,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Name manager", "Manager"),
     ("Navigation", "Gezinti"),
     ("New .py", "Yeni .py"),
+    ("Next", "Sonraki"),
     ("Nonprinting characters", "Basılmaz Karakterler"),
     ("Number format", "Sayı Formatı"),
     ("Number of pages", "Sayfa sayısı"),
@@ -184,6 +187,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Phone Number", "Telefon numarası"),
     ("Picture", "Resim"),
     ("Pivot Table", "Pivot Tablo"),
+    ("Previous", "Önceki"),
     ("Print", "Yazdır"),
     ("Print Area", "Yazdırma Alanı"),
     ("Print gridlines", "Kılavuz çizgileri de yazdır"),
@@ -199,6 +203,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Record actions", "İşlemleri kaydet"),
     ("Recover", "Kurtarma"),
     ("References", "Kaynakça"),
+    ("Reject", "Reddet"),
     ("Remove Duplicates", "Yinelenenleri Kaldır"),
     ("Remove arrows", "Okları kaldır"),
     ("Remove duplicates", "Yinelenenleri kaldır"),

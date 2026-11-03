@@ -297,7 +297,7 @@ deletions struck through, a bar in the margin) and is saved with them: every
 insertion, deletion, move and change of formatting, in the body, tables,
 headers, footers and notes, comes back with its author and date. The text you
 search, copy and export is the text with every change accepted. Accepting or
-rejecting a change is done in Word for now. Changes inside the text of a
+rejecting a change is done in the Collaboration tab (not in headers, footers and notes). Changes inside the text of a
 comment are not kept. Footnote marks that sit outside a paragraph
 are lost. Fields (a table of contents, page numbers, dates, cross-references,
 EQ and the like) keep their instruction, switches and result, and are written

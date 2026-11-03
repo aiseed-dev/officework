@@ -1863,7 +1863,8 @@ impl Writer {
                     *k,
                     "user-font" | "img-align" | "prot-doc" | "pagebreak" | "pagemargins" | "pageorient"
                         | "pagesize" | "columns" | "hyphenation" | "insshape" | "insshape-2"
-                        | "inssmartart" | "inssmartart-2"
+                        | "inssmartart" | "inssmartart-2" | "review-accept" | "review-reject"
+                        | "review-view"
                 )
             })
             .map(|k| self.draw_list(k, cx));
@@ -1932,7 +1933,7 @@ impl Writer {
             "datetime" => crate::cmds::date_shape(),
             "img-align" | "prot-doc" | "pagebreak" | "pagemargins" | "pageorient" | "pagesize" | "columns"
             | "hyphenation" | "insshape" | "insshape-2" | "inssmartart"
-            | "inssmartart-2" => self.extra_list_items(kind),
+            | "inssmartart-2" | "review-accept" | "review-reject" | "review-view" => self.extra_list_items(kind),
             // **この機械の標準の書体**(2026-08-26)。中身は書体の一覧と同じ
             "user-font" => self.list_items("fontname"),
             "fontname" => {
@@ -2094,7 +2095,7 @@ impl Writer {
             // 「ユーザーとしての標準設定は、HOME/~.config/ ディレクトリにおく」)
             "user-font" => self.set_user_font(key),
             "img-align" | "prot-doc" | "pagebreak" | "pagemargins" | "pageorient" | "pagesize" | "columns"
-            | "hyphenation" => self.choose_extra_list(kind, key),
+            | "hyphenation" | "review-accept" | "review-reject" | "review-view" => self.choose_extra_list(kind, key),
             "insshape" | "insshape-2" | "inssmartart" | "inssmartart-2" => {
                 self.choose_shape_list(kind, key, cx)
             }

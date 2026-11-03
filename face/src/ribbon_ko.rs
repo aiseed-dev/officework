@@ -13,6 +13,7 @@
 //! ボタンは gen_ribbon_locale.py の OVERRIDES 表で訳す。
 
 pub const WORDS: &[(&str, &str)] = &[
+    ("Accept", "수락"),
     ("Add Comment", "코멘트 추가"),
     ("Add Text", "텍스트 추가"),
     ("Add digital signature", "디지털 서명 추가"),
@@ -77,6 +78,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Decrement font size", "글꼴 크기 감소"),
     ("Delete cells", "셀 삭제"),
     ("Delete comment", "메모 삭제"),
+    ("Display Mode", "디스플레이 모드"),
     ("Distributed", "균등 분할"),
     ("Draw", "그리기"),
     ("Dropdown", "드롭다운"),
@@ -166,6 +168,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Name manager", "이름 관리자"),
     ("Navigation", "내비게이션"),
     ("New .py", "새 .py"),
+    ("Next", "다음 변경 사항"),
     ("Nonprinting characters", "인쇄되지 않는 문자"),
     ("Normal", "일반"),
     ("Number format", "숫자 형식"),
@@ -188,6 +191,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Picture", "그림"),
     ("Pivot Table", "피벗 테이블"),
     ("PivotChart", "피벗 차트"),
+    ("Previous", "이전"),
     ("Print", "인쇄"),
     ("Print Area", "인쇄 영역"),
     ("Print gridlines", "눈금선 인쇄"),
@@ -203,6 +207,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Record actions", "동작 기록"),
     ("Recover", "복구"),
     ("References", "참조"),
+    ("Reject", "거부"),
     ("Remove Duplicates", "중복된 항목 제거"),
     ("Remove arrows", "연결선 제거"),
     ("Remove duplicates", "중복된 항목 제거"),

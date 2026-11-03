@@ -83,6 +83,9 @@ READY = {
         "columns": "columns",
         "pen": "pen", "highlighter": "highlighter", "eraser": "eraser",
         "track-changes": "track-changes", "dropcap": "dropcap",
+        "review-view": "review-view", "review-prev": "review-prev",
+        "review-next": "review-next", "review-accept": "review-accept",
+        "review-reject": "review-reject",
         "hyphenation": "hyphenation", "crossref": "crossref",
         "co-addcomment": "co-addcomment", "co-delcomment": "co-delcomment",
         "co-showcomment": "co-showcomment",
@@ -700,7 +703,13 @@ def tabs_of(app, prefix):
     ]:
         if key == "collaboration" and app == "documenteditor":
             # 変更履歴は本家どおりバージョン履歴の手前
-            cmds = cmds[:-1] + [("track-changes", "Track changes")] + cmds[-1:]
+            cmds = cmds[:-1] + [
+                ("track-changes", "Track changes"),
+                # The review commands of Euro-Office's review tab (2026-11-04)
+                ("review-view", "Display Mode"), ("review-prev", "Previous"),
+                ("review-next", "Next"), ("review-accept", "Accept"),
+                ("review-reject", "Reject"),
+            ] + cmds[-1:]
         # **writer では暗号化を掛けるボタンを出さない**(2026-08-18 発注者
         # 「暗号化は、開くだけ残す」)。writer が保存するのは adoc で、
         # zip ではないので包めない。パスワード付きの docx を**開く**道は

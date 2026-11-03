@@ -5966,3 +5966,289 @@ mod field_update_tests {
         });
     }
 }
+
+/// **Review: accepting and rejecting tracked changes, the display modes**
+/// (Euro-Office's review tab; see `review.rs`)
+#[cfg(test)]
+mod review_tests {
+    use crate::*;
+
+    const BODY: &str = r#"<w:p><w:r><w:t>Before </w:t></w:r><w:ins w:id="1" w:author="Aki" w:date="2026-10-30T09:00:00Z"><w:r><w:t>new</w:t></w:r></w:ins><w:del w:id="2" w:author="Bo" w:date="2026-10-31T01:02:03Z"><w:r><w:delText>old</w:delText></w:r></w:del><w:r><w:t> after.</w:t></w:r></w:p><w:p><w:ins w:id="3" w:author="Aki" w:date="2026-10-30T09:00:00Z"><w:r><w:t>Second</w:t></w:r></w:ins></w:p>"#;
+
+    fn doc() -> Document {
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{BODY}</w:body></w:document>"#
+        );
+        ooxml::parse_document_xml(&xml).0
+    }
+
+    fn writer(cx: &mut gpui::TestAppContext) -> gpui::Entity<Writer> {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _| {
+            this.native = false;
+            this.view_only = false;
+            this.set_doc(doc());
+        });
+        w
+    }
+
+    /// The saved XML without the numbers of the changes, which are taken again each time
+    fn strip_ids(xml: &str) -> String {
+        let mut out = String::new();
+        let mut rest = xml;
+        while let Some(i) = rest.find(" w:id=\"") {
+            out.push_str(&rest[..i]);
+            let tail = &rest[i + 7..];
+            rest = &tail[tail.find('"').map_or(0, |j| j + 1)..];
+        }
+        out.push_str(rest);
+        out
+    }
+
+    fn kinds(this: &Writer) -> Vec<kumihan::ChangeKind> {
+        this.doc.tracked_changes().iter().map(|c| c.kind).collect()
+    }
+
+    /// The buttons are on the review tab in Euro-Office's order and the ones
+    /// that open a list open the list the commands expect
+    #[gpui::test]
+    fn the_review_buttons_follow_the_order_of_euro_office(cx: &mut gpui::TestAppContext) {
+        let w = writer(cx);
+        w.update(cx, |this, cx| {
+            let tab = ui::ribbon::skeleton().iter().find(|t| t.name == "Collaboration").unwrap().cmds;
+            let ids: Vec<&str> = tab.iter().map(|c| c.id).collect();
+            let at = |id: &str| ids.iter().position(|x| *x == id).unwrap();
+            assert!(at("track-changes") < at("review-view"));
+            assert!(at("review-view") < at("review-prev") && at("review-prev") < at("review-next"));
+            assert!(at("review-next") < at("review-accept") && at("review-accept") < at("review-reject"));
+            assert!(at("review-reject") < at("co-history"));
+            for id in ["review-view", "review-accept", "review-reject"] {
+                this.run_cmd(id, cx);
+                assert_eq!(this.open_list, Some(match id { "review-view" => "review-view", "review-accept" => "review-accept", _ => "review-reject" }));
+                assert!(!this.list_items(id).is_empty());
+                this.open_list = None;
+            }
+            let modes: Vec<String> = this.list_items("review-view").into_iter().map(|(k, _)| k).collect();
+            assert_eq!(modes, ["markup", "simple", "final", "original"]);
+        });
+    }
+
+    /// Accept all: the text is as it was shown, no change is left, and one
+    /// undo brings every change back
+    #[gpui::test]
+    fn accept_all_is_one_undo_step(cx: &mut gpui::TestAppContext) {
+        let w = writer(cx);
+        w.update(cx, |this, cx| {
+            assert_eq!(kinds(this).len(), 3);
+            this.run_cmd("review-accept", cx);
+            this.choose_list("review-accept", "all", cx);
+            assert!(this.doc.tracked_changes().is_empty());
+            assert!(this.dirty);
+            assert_eq!(this.doc.body_text(), "Before new after.\nSecond");
+            this.undo_step();
+            assert_eq!(kinds(this).len(), 3, "one undo did not bring all of them back");
+            this.redo_step();
+            assert!(this.doc.tracked_changes().is_empty());
+        });
+    }
+
+    #[gpui::test]
+    fn reject_all_puts_the_old_text_back(cx: &mut gpui::TestAppContext) {
+        let w = writer(cx);
+        w.update(cx, |this, cx| {
+            this.run_cmd("review-reject", cx);
+            this.choose_list("review-reject", "all", cx);
+            assert!(this.doc.tracked_changes().is_empty());
+            // "new" goes, "old" comes back, and the paragraph that was only an insertion goes empty
+            assert_eq!(this.doc.body_text(), "Before old after.\n");
+            // The editor shows the new text
+            assert_eq!(this.ed.text(), "Before old after.\n");
+            this.undo_step();
+            assert_eq!(this.doc.body_text(), "Before new after.\nSecond");
+        });
+    }
+
+    /// Next and Previous select the changes in order and stay at the ends
+    #[gpui::test]
+    fn next_and_previous_walk_the_changes(cx: &mut gpui::TestAppContext) {
+        let w = writer(cx);
+        w.update(cx, |this, cx| {
+            let n = this.doc.tracked_changes().len();
+            this.ed.move_to(0, false);
+            this.run_cmd("review-next", cx);
+            assert_eq!(this.review_cur.as_ref().map(|c| c.0), Some(0));
+            this.run_cmd("review-next", cx);
+            assert_eq!(this.review_cur.as_ref().map(|c| c.0), Some(1));
+            for _ in 0..5 {
+                this.run_cmd("review-next", cx);
+            }
+            assert_eq!(this.review_cur.as_ref().map(|c| c.0), Some(n - 1), "went past the last change");
+            // The selection is the change
+            let c = this.doc.tracked_changes().pop().unwrap();
+            let sel = this.ed.selection();
+            assert_eq!((sel.start, sel.end), (c.place.start, c.place.end.min(this.ed.text().len())));
+            for _ in 0..5 {
+                this.run_cmd("review-prev", cx);
+            }
+            assert_eq!(this.review_cur.as_ref().map(|c| c.0), Some(0), "went before the first change");
+        });
+    }
+
+    /// "Accept" on the current change takes the one Next picked, and goes on to the next one
+    #[gpui::test]
+    fn accept_current_takes_the_picked_change_and_goes_on(cx: &mut gpui::TestAppContext) {
+        let w = writer(cx);
+        w.update(cx, |this, cx| {
+            this.ed.move_to(0, false);
+            this.run_cmd("review-next", cx);
+            let first = this.doc.tracked_changes()[0].clone();
+            this.run_cmd("review-accept", cx);
+            this.choose_list("review-accept", "current", cx);
+            let left = this.doc.tracked_changes();
+            assert_eq!(left.len(), 2, "{:?}", left.iter().map(|c| c.kind).collect::<Vec<_>>());
+            assert!(!left.iter().any(|c| c.kind == first.kind && c.text == first.text && c.place == first.place));
+            // It went on to the next change, and that is the current one now
+            assert!(this.review_cur.is_some());
+            this.undo_step();
+            assert_eq!(this.doc.tracked_changes().len(), 3);
+        });
+    }
+
+    /// A caret in a change is enough for "current"; a caret away from every change does nothing
+    #[gpui::test]
+    fn accept_current_at_the_caret(cx: &mut gpui::TestAppContext) {
+        let w = writer(cx);
+        w.update(cx, |this, cx| {
+            // In "Before |new|"
+            this.ed.move_to(9, false);
+            this.review_cur = None;
+            this.review_resolve(kumihan::RevAction::Reject, false);
+            assert_eq!(this.doc.body_text().lines().next().unwrap(), "Before  after.");
+            // Away from the changes
+            let (_, _) = (cx, 0);
+            let n = this.doc.tracked_changes().len();
+            this.ed.move_to(2, false);
+            this.review_cur = None;
+            let before = this.doc.body_text();
+            this.review_resolve(kumihan::RevAction::Accept, false);
+            assert_eq!(this.doc.body_text(), before);
+            assert_eq!(this.doc.tracked_changes().len(), n);
+        });
+    }
+
+    /// The edits recorded by "Track changes" are changes that can be accepted and rejected
+    #[gpui::test]
+    fn recorded_edits_can_be_rejected(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            this.native = false;
+            this.view_only = false;
+            this.set_doc(Document::plain("one\ntwo"));
+            this.track = true;
+            this.track_base = Some(vec!["one".into(), "two".into()]);
+            this.ed.move_to(3, false);
+            this.before_edit(true);
+            this.ed.insert("!");
+            this.on_edited();
+            assert!(this.doc.tracked_changes().is_empty(), "the recording is not in the model yet");
+            this.review_resolve(kumihan::RevAction::Reject, true);
+            assert_eq!(this.doc.body_text(), "one\ntwo");
+            assert!(this.doc.tracked_changes().is_empty());
+            // And the recording goes on from here
+            assert_eq!(this.track_base.as_deref(), Some(&["one".to_string(), "two".to_string()][..]));
+        });
+    }
+
+    /// Final and Original show the document as if the changes were accepted or
+    /// rejected, nothing can be typed, the saved file is the real document, and
+    /// leaving the mode brings the real document back
+    #[gpui::test]
+    fn the_display_modes_show_copies_and_the_file_stays_the_same(cx: &mut gpui::TestAppContext) {
+        let w = writer(cx);
+        w.update(cx, |this, cx| {
+            let saved_before = strip_ids(&ooxml::write_document_xml(&this.doc_for_save(None)));
+            this.run_cmd("review-view", cx);
+            this.choose_list("review-view", "original", cx);
+            assert!(this.review_locked());
+            assert_eq!(this.doc.body_text(), "Before old after.\n");
+            assert_eq!(this.ed.text(), "Before old after.\n");
+            assert!(this.protected());
+            assert!(this.doc.tracked_changes().is_empty(), "the copy shows no marks");
+            // Typing is refused
+            assert!(this.typing_blocked(false));
+            // A command that edits says why it does not
+            this.run_cmd("bold", cx);
+            assert_eq!(this.status.as_ref(), ui::t!("review_view_locked"));
+            // Accepting is refused too
+            this.review_resolve(kumihan::RevAction::Accept, true);
+            assert_eq!(this.status.as_ref(), ui::t!("review_view_locked"));
+            // The page pictures and the PDF are made from the copy
+            assert!(this.page_src.as_ref().is_some_and(|p| p.doc.body_text() == "Before old after.\n"));
+            // The file is the real document
+            let saved = strip_ids(&ooxml::write_document_xml(&this.doc_for_save(None)));
+            assert_eq!(saved, saved_before);
+            // Final
+            this.choose_list("review-view", "final", cx);
+            assert_eq!(this.doc.body_text(), "Before new after.\nSecond");
+            assert!(this.page_src.as_ref().is_some_and(|p| p.doc.body_text() == "Before new after.\nSecond"));
+            assert_eq!(strip_ids(&ooxml::write_document_xml(&this.doc_for_save(None))), saved_before);
+            // Back to editing
+            this.choose_list("review-view", "simple", cx);
+            assert!(!this.review_locked());
+            assert_eq!(this.doc.tracked_changes().len(), 3);
+            assert_eq!(this.ed.text(), "Before new after.\nSecond");
+            assert!(!this.protected());
+            this.choose_list("review-view", "markup", cx);
+            assert_eq!(strip_ids(&ooxml::write_document_xml(&this.doc_for_save(None))), saved_before);
+        });
+    }
+
+    /// A docx that is shown only can still be looked at in every mode, but its changes are not judged
+    #[gpui::test]
+    fn a_view_only_docx_has_the_modes_but_no_accept(cx: &mut gpui::TestAppContext) {
+        let w = writer(cx);
+        w.update(cx, |this, cx| {
+            this.view_only = true;
+            this.run_cmd("review-accept", cx);
+            assert_eq!(this.open_list, None, "the list opened on a docx that is shown only");
+            this.review_resolve(kumihan::RevAction::Accept, true);
+            assert_eq!(this.doc.tracked_changes().len(), 3);
+            this.run_cmd("review-view", cx);
+            assert_eq!(this.open_list, Some("review-view"));
+            this.choose_list("review-view", "final", cx);
+            assert!(this.review_locked());
+        });
+    }
+
+    /// With "only tracked changes" protection the changes are not judged by whoever types
+    #[gpui::test]
+    fn tracked_changes_protection_keeps_accept_and_reject_off(cx: &mut gpui::TestAppContext) {
+        let w = writer(cx);
+        w.update(cx, |this, _cx| {
+            this.doc.protection = Some("trackedChanges".into());
+            this.review_resolve(kumihan::RevAction::Accept, true);
+            assert_eq!(this.status.as_ref(), ui::t!("review_protected"));
+            assert_eq!(this.doc.tracked_changes().len(), 3);
+        });
+    }
+
+    /// A change in a table cell is found, selected in the cell, and judged there
+    #[gpui::test]
+    fn changes_in_table_cells_are_reached(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            let xml = r#"<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>text</w:t></w:r></w:p><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r><w:ins w:id="1" w:author="Aki" w:date="2026-10-30T09:00:00Z"><w:r><w:t>bc</w:t></w:r></w:ins></w:p></w:tc></w:tr></w:tbl><w:p/></w:body></w:document>"#;
+            this.native = false;
+            this.view_only = false;
+            this.set_doc(ooxml::parse_document_xml(xml).0);
+            this.ed.move_to(0, false);
+            this.run_cmd("review-next", cx);
+            assert_eq!(this.target, Target::Cell { table: 0, row: 0, col: 0 });
+            let sel = this.ed.selection();
+            assert_eq!(&this.ed.text()[sel], "bc");
+            this.review_resolve(kumihan::RevAction::Reject, false);
+            assert_eq!(this.doc.tables().next().unwrap().rows[0][0].paragraphs[0].runs.iter().map(|r| r.text.as_str()).collect::<String>(), "a");
+            assert!(this.doc.tracked_changes().is_empty());
+        });
+    }
+}

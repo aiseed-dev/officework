@@ -13,6 +13,7 @@
 //! ボタンは gen_ribbon_locale.py の OVERRIDES 表で訳す。
 
 pub const WORDS: &[(&str, &str)] = &[
+    ("Accept", "承諾"),
     ("Add Comment", "コメントを追加"),
     ("Add Text", "テキストの追加"),
     ("Add digital signature", "デジタル署名を追加"),
@@ -77,6 +78,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Decrement font size", "フォントサイズの縮小"),
     ("Delete cells", "セルを削除"),
     ("Delete comment", "コメントを削除"),
+    ("Display Mode", "表示モード"),
     ("Distributed", "均等割付"),
     ("Draw", "描画"),
     ("Dropdown", "ドロップダウン"),
@@ -166,6 +168,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Name manager", "名前の管理"),
     ("Navigation", "ナビゲーション"),
     ("New .py", "新しい .py"),
+    ("Next", "次へ"),
     ("Nonprinting characters", "非表示文字"),
     ("Normal", "標準"),
     ("Number format", "数値の書式"),
@@ -188,6 +191,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Picture", "画像"),
     ("Pivot Table", "ピボットテーブル"),
     ("PivotChart", "ピボットグラフ"),
+    ("Previous", "前へ"),
     ("Print", "印刷"),
     ("Print Area", "印刷範囲"),
     ("Print gridlines", "枠線も印刷"),
@@ -203,6 +207,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Record actions", "操作を記録"),
     ("Recover", "復旧"),
     ("References", "参考資料"),
+    ("Reject", "拒否する"),
     ("Remove Duplicates", "重複データを削除"),
     ("Remove arrows", "トレース矢印の削除"),
     ("Remove duplicates", "重複の削除"),

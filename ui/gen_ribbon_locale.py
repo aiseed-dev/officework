@@ -372,6 +372,14 @@ VENDOR_JA_TAB = {
 
 OVERRIDES = {
     "en": {
+        # The review commands of Euro-Office's review tab (2026-11-04). The words
+        # are Euro-Office's own (Common.Views.ReviewChanges); the Japanese
+        # "Previous" is 前へ because the vendor's 前回の is cut short
+        "Display Mode": "Display Mode",
+        "Previous": "Previous",
+        "Next": "Next",
+        "Accept": "Accept",
+        "Reject": "Reject",
         # The vendor checkout of 2026-09-18 writes "ZoomIn" / "ZoomOut" for
         # these in English; keep the plain words
         "Zoom in": "Zoom in", "Zoom out": "Zoom out",

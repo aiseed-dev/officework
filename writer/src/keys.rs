@@ -372,6 +372,7 @@ impl Writer {
         "insequation", "instext", "pagecolor", "comment", "watermark", "bookmarks",
         "caption", "tof", "tof-update", "columns",
         "pen", "highlighter", "eraser", "track-changes", "dropcap", "hyphenation",
+        "review-view", "review-prev", "review-next", "review-accept", "review-reject",
         "crossref", "co-addcomment", "co-delcomment", "co-showcomment",
         "prot-doc", "coauth-mode", "co-history", "co-chat",
         "py-list", "py-folder", "prot-sign",
@@ -1576,6 +1577,7 @@ impl Writer {
                 ("trackedChanges".into(), ui::t!("prot_tracked").to_string()),
                 ("forms".into(), ui::t!("prot_forms").to_string()),
             ],
+            "review-accept" | "review-reject" | "review-view" => self.review_list_items(kind),
             _ => Vec::new(),
         }
     }
@@ -1583,6 +1585,7 @@ impl Writer {
     /// 上の一覧で項を選んだ
     pub(crate) fn choose_extra_list(&mut self, kind: &str, key: &str) {
         match kind {
+            "review-accept" | "review-reject" | "review-view" => self.review_choose(kind, key),
             "img-align" => self.shape_align_doc(key),
             "prot-doc" => self.set_protection(key),
             "pagebreak" => self.insert_break(key),
