@@ -1206,6 +1206,30 @@ fn the_indents_of_a_list_level_win_over_the_indent_a_style_has_further_up() {
 }
 
 #[test]
+fn a_shape_in_the_line_makes_the_line_as_high_as_it_is() {
+    // The shapes of an `as-char` group are anchors the layout places, so the line would stay the
+    // height of the text (an icon of a tip box left the box 6.5pt too low in e22e6b47). A shape
+    // taller than the text line makes the line at least as high. A rule or a small mark does not
+    let styles = r#"<office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="10pt"/></style:default-style></office:styles>"#;
+    let shape = |h: &str| format!(r#"<text:p>a<draw:g text:anchor-type="as-char"><draw:custom-shape svg:width="1cm" svg:height="{h}" svg:x="0cm" svg:y="0cm"><draw:enhanced-geometry draw:type="ellipse"/></draw:custom-shape></draw:g></text:p>"#);
+    let line = |body: &str| match &from_parts(body, "", styles, "").blocks[0] {
+        kumihan::Block::Para(p) => p.line_pt,
+        _ => None,
+    };
+    let tall = line(&shape("2cm")).expect("a line height");
+    assert!((tall.0 - 56.69).abs() < 0.1 && !tall.1, "{tall:?}");
+    assert_eq!(line(&shape("0.2cm")), None);
+    // In a cell that spans rows the height is shared among the rows, as LibreOffice does
+    let cell = format!(r#"<table:table><table:table-column/><table:table-row><table:table-cell table:number-rows-spanned="2">{}</table:table-cell></table:table-row><table:table-row><table:covered-table-cell/></table:table-row></table:table>"#, shape("2cm"));
+    let d = from_parts(&cell, "", styles, "");
+    let kumihan::Block::Table(t) = &d.blocks[0] else { panic!("no table") };
+    assert_eq!(t.rows[0][0].paragraphs[0].line_pt, None);
+    // The line height is written back, so the shape keeps its line when the file is saved
+    let (b, _) = again(&from_parts(&shape("2cm"), "", styles, ""));
+    assert!(matches!(&b.blocks[0], kumihan::Block::Para(p) if p.line_pt.is_some_and(|l| l.0 > 50.0)));
+}
+
+#[test]
 fn an_empty_heading_of_a_style_of_the_file_is_not_written_under_heading_n() {
     let styles = r#"<style:style style:name="Subtitle" style:family="paragraph"><style:paragraph-properties fo:margin-top="0pt"/></style:style><style:style style:name="Heading_20_1" style:family="paragraph" style:default-outline-level="1"/>"#;
     let body = r#"<text:h text:style-name="Subtitle" text:outline-level="2"/><text:h text:style-name="Heading_20_1" text:outline-level="1"/><text:h text:style-name="Subtitle" text:outline-level="2">text</text:h>"#;

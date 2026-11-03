@@ -282,6 +282,9 @@ struct Ctx {
     /// The width a table here may take (mm): the text width of the page, or
     /// the width of the cell it stands in
     avail_mm: f32,
+    /// The blocks are in a cell that spans rows: LibreOffice shares the height of its content
+    /// among the rows, the layout adds it to the first row
+    spans_rows: bool,
 }
 
 impl Conv {
@@ -557,7 +560,23 @@ impl Conv {
         p.bookmarks = col.marks.iter().map(|(_, m)| m.clone()).collect();
         p.fields = std::mem::take(&mut col.fields);
         p.comments = std::mem::take(&mut col.comments);
+        let in_line_mm = col.shape_in_line_mm;
+        let on_top_mm = col.frame_on_top_mm;
         p.runs = col.finish(self);
+        // The shapes of the line make a line at least as high as they are (LibreOffice sets the
+        // line by the tallest thing in it; the shapes themselves are anchors the layout places)
+        let only_frame = p.runs.iter().all(|r| r.text.trim().is_empty());
+        if on_top_mm > 0.0 && only_frame && p.line_pt.is_none() && in_line_mm == 0.0 {
+            p.line_pt = Some((on_top_mm * 72.0 / 25.4, true));
+        }
+        // (Only a shape that is taller than the text line: the line height of the paragraph is
+        // replaced by this one, and the proportional spacing of its style would be lost for a
+        // rule or a small mark in the line)
+        let text_pt = p.runs.iter().filter_map(|r| r.size_pt).fold(self.doc.size_pt.unwrap_or(10.0), f32::max);
+        let shape_pt = in_line_mm * 72.0 / 25.4;
+        if shape_pt > text_pt * 1.6 && p.line_pt.is_none() && !ctx.spans_rows {
+            p.line_pt = Some((shape_pt, false));
+        }
         // `style:contextual-spacing`: no space between paragraphs of one style. The model keeps
         // the property and the named style it is compared by (LibreOffice compares the named
         // paragraph styles); the layout cuts the space (`theme::compose`), so an edit between
@@ -1116,6 +1135,14 @@ impl Conv {
                             let href = c.attr("xlink:href").unwrap_or_default();
                             if let Some(bytes) = self.media.get(href.trim_start_matches("./")).cloned() {
                                 if in_line {
+                                    // (A chart or another object of the document: its frame has a
+                                    // replacement picture, and LibreOffice puts the object itself
+                                    // at the top of the line; a picture does not behave so, checked
+                                    // on a521c539)
+                                    let is_object = n.nodes().any(|k| k.name == "draw:object");
+                                    if is_object && !matches!(g.get("style:vertical-rel").map(String::as_str), None | Some("baseline" | "char" | "line" | "text")) {
+                                        col.frame_on_top_mm = col.frame_on_top_mm.max(place.h_mm);
+                                    }
                                     let off = col.len();
                                     col.images.push((off, InlineImage {
                                         bytes, shape: None, w_mm: place.w_mm, h_mm: place.h_mm, tex: None, src: None, off,
@@ -1208,6 +1235,11 @@ impl Conv {
                 self.next_id += 1;
                 let xml = anchor::anchor(&place, &anchor::shape(&place, &look), "shape", self.next_id);
                 col.anchors.push(xml);
+                // A shape in the line makes the line as high as the shape reaches (the group it
+                // is in gives the line, the shape the place in it)
+                if place.anchor_type == "as-char" {
+                    col.shape_in_line_mm = col.shape_in_line_mm.max(place.y_mm.max(0.0) + place.h_mm);
+                }
             }
             "draw:text-box" => {
                 let place = anchor::Place::of(n, &Props::new());
@@ -1554,7 +1586,8 @@ impl Conv {
         let cp = n.attr("table:style-name").map(|s| self.st.props("table-cell", s, "cell")).unwrap_or_default();
         let mut cb = Cellbox::default();
         let mut inner: Vec<Block> = Vec::new();
-        self.blocks(n, ctx, &mut inner);
+        let spans = n.attr("table:number-rows-spanned").and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| v > 1);
+        self.blocks(n, &Ctx { spans_rows: spans, ..ctx.clone() }, &mut inner);
         for b in inner {
             match b {
                 Block::Para(p) => cb.paragraphs.push(p),
@@ -1894,6 +1927,13 @@ struct Collector {
     comments: Vec<kumihan::Comment>,
     /// The marks of the fields (a date, a time, an input field)
     fields: Vec<kumihan::FieldMark>,
+    /// The height (mm) of the tallest shape that stands in the line (`as-char`): the line is at
+    /// least as high
+    shape_in_line_mm: f32,
+    /// The height (mm) of a frame that stands in the line with its top at the top of the line
+    /// (its style is relative to the paragraph, not to the baseline): the line is as high as the
+    /// frame and has no room under the baseline for it
+    frame_on_top_mm: f32,
 }
 
 impl Collector {
