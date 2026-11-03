@@ -4344,6 +4344,39 @@ mod package_tests {
         assert!(n >= 10, "the sample workbooks were not found ({n})");
     }
 
+    /// A workbook with no `sheetFormatPr` has the default row of its standard
+    /// font: Excel gives 15pt for Calibri 11pt and 13.5pt for MS PGothic 11pt
+    /// (it was 18.75pt, Yu Gothic's, whatever the font)
+    #[test]
+    fn a_sheet_without_sheet_format_pr_has_the_default_row_of_its_font() {
+        fn book_of(font: &str) -> Book {
+            let ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            let mut buf = Vec::new();
+            {
+                let mut z = zip::ZipWriter::new(Cursor::new(&mut buf));
+                let o = zip::write::SimpleFileOptions::default();
+                let parts: [(&str, String); 5] = [
+                    ("[Content_Types].xml", r#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>"#.into()),
+                    ("_rels/.rels", r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#.into()),
+                    ("xl/workbook.xml", format!(r#"<?xml version="1.0"?><workbook xmlns="{ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#)),
+                    ("xl/_rels/workbook.xml.rels", r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#.into()),
+                    ("xl/styles.xml", format!(r#"<?xml version="1.0"?><styleSheet xmlns="{ns}"><fonts count="1"><font><sz val="11"/><name val="{font}"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs></styleSheet>"#)),
+                ];
+                for (n, t) in parts {
+                    z.start_file(n, o).unwrap();
+                    z.write_all(t.as_bytes()).unwrap();
+                }
+                z.start_file("xl/worksheets/sheet1.xml", o).unwrap();
+                z.write_all(format!(r#"<?xml version="1.0"?><worksheet xmlns="{ns}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>x</t></is></c></row></sheetData></worksheet>"#).as_bytes()).unwrap();
+                z.finish().unwrap();
+            }
+            crate::xlsx::read(Cursor::new(&buf)).unwrap().0
+        }
+        assert_eq!(book_of("Calibri").sheets[0].default_row_height, Some(15.0));
+        assert_eq!(book_of("ＭＳ Ｐゴシック").sheets[0].default_row_height, Some(13.5));
+        assert_eq!(book_of("游ゴシック").sheets[0].default_row_height, Some(18.75));
+    }
+
     #[test]
     fn the_default_font_and_row_height_are_written_explicitly() {
         let mut s = Sheet { name: "帳票".into(), ..Default::default() };

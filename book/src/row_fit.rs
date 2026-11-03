@@ -85,6 +85,45 @@ pub fn line_px(font: &str, pt: f32) -> Option<f32> {
     Some(at(pt.max(FIRST_PT)))
 }
 
+fn default_table() -> &'static HashMap<String, Vec<(f32, f32)>> {
+    static T: OnceLock<HashMap<String, Vec<(f32, f32)>>> = OnceLock::new();
+    T.get_or_init(|| {
+        let mut t = HashMap::new();
+        for line in include_str!("row_default.txt").lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let Some((names, vals)) = line.split_once(':') else { continue };
+            let vals: Vec<(f32, f32)> = vals
+                .split_whitespace()
+                .filter_map(|v| v.split_once('='))
+                .filter_map(|(s, p)| Some((s.parse().ok()?, p.parse().ok()?)))
+                .collect();
+            for n in names.split('|') {
+                t.insert(key(n), vals.clone());
+            }
+        }
+        t
+    })
+}
+
+/// **The height of the default row (pixels at 96 dpi) of a workbook whose
+/// standard font is `font` at `pt`**: the row of a sheet with no
+/// `sheetFormatPr`, which Excel makes as tall as a line of that font
+/// (ECMA-376 18.3.1.81 leaves the height out when the file does not give it).
+/// None for a font that was not measured.
+pub fn default_row_px(font: &str, pt: f32) -> Option<f32> {
+    if let Some(px) = default_table()
+        .get(&key(font))
+        .and_then(|v| v.iter().find(|(s, _)| (*s - pt).abs() < 0.01))
+        .map(|(_, px)| *px)
+    {
+        return Some(px);
+    }
+    line_px(font, pt).map(f32::floor)
+}
+
 /// A line's height in pixels for a font that may be unnamed or unknown: the
 /// book's standard font stands in for one not measured, and Yu Gothic (what
 /// Excel sets a font with no name in) for that
@@ -179,9 +218,14 @@ pub fn fit_rows(sh: &mut Sheet, standard: Option<&(String, f32)>, basis: &ColBas
     } else {
         std_name
     };
-    // The row nobody told the height of: the sheet's default, else a line of
-    // the standard font
+    // The row nobody told the height of: the sheet's default, else the
+    // default row of the standard font. A sheet with no `sheetFormatPr` gets
+    // that height as its default, so that the rows it draws, fits and prints
+    // are as tall as Excel makes them (they were 18.75pt whatever the font)
     let std_line = line_of(&std_named, std_pt, "游ゴシック");
+    if sh.default_row_height.is_none() {
+        sh.default_row_height = default_row_px(&std_named, std_pt).map(|px| px * 0.75);
+    }
     let floor = sh.default_row_height.unwrap_or(std_line * 0.75);
     // The lines were measured in a workbook of Yu Gothic, where a line of the
     // standard font is the default row. Where the file's default row is a
@@ -254,6 +298,28 @@ mod tests {
         assert_eq!(line_px("ＭＳ Ｐゴシック", 14.0), Some(24.0));
         assert_eq!(line_px("MS Mincho", 14.0), Some(24.0));
         assert_eq!(line_px("そんな書体", 14.0), None);
+    }
+
+    /// The default row of a sheet with no `sheetFormatPr` is a line of the
+    /// standard font: 18.75pt for Yu Gothic 11pt, 15pt for Calibri 11pt,
+    /// 13.5pt for MS PGothic 11pt (Excel 16.0.20527, 2026-11-04)
+    #[test]
+    fn the_default_row_follows_the_standard_font() {
+        assert_eq!(default_row_px("游ゴシック", 11.0), Some(25.0));
+        assert_eq!(default_row_px("Calibri", 11.0), Some(20.0));
+        assert_eq!(default_row_px("Meiryo UI", 11.0), Some(21.0));
+        assert_eq!(default_row_px("ＭＳ Ｐゴシック", 11.0), Some(18.0));
+        assert_eq!(default_row_px("MS PGothic", 11.0), Some(18.0));
+        assert_eq!(default_row_px("そんな書体", 11.0), None);
+
+        let mut sh = Sheet::default();
+        assert_eq!(sh.default_row_height, None);
+        fit_rows(&mut sh, Some(&("ＭＳ Ｐゴシック".to_string(), 11.0)), &ColBasis::default());
+        assert_eq!(sh.default_row_height, Some(13.5));
+        // What the file says is not touched
+        let mut sh = Sheet { default_row_height: Some(15.0), ..Default::default() };
+        fit_rows(&mut sh, Some(&("ＭＳ Ｐゴシック".to_string(), 11.0)), &ColBasis::default());
+        assert_eq!(sh.default_row_height, Some(15.0));
     }
 
     /// Twenty full-width characters in a column of 10 digits (80 pixels) take

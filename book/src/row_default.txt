@@ -1,0 +1,12 @@
+# How tall Excel makes the default row of a workbook whose standard font is
+# this font, in pixels at 96 dpi: the row of a sheet that has no
+# `sheetFormatPr` (`book::row_fit::default_row_px`). `size=pixels`.
+#
+# Excel 16.0.20527 on Windows 11 (2026-11-04) gave 13.5pt (18 pixels) for MS
+# PGothic 11pt. The other fonts of its group are taken to be the same line
+# (they share the numbers of `row_fit.txt`) and have not been measured on
+# their own. A size or a font that is not here is the line of the font in
+# `row_fit.txt` without its fraction, which is what Excel gave for Yu Gothic
+# 11pt (25), Calibri 11pt (20) and Meiryo UI 11pt (21).
+
+ＭＳ Ｐゴシック|ＭＳ ゴシック|ＭＳ Ｐ明朝|ＭＳ 明朝: 11=18
