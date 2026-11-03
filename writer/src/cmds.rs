@@ -378,8 +378,11 @@ impl Writer {
         match id {
             "open" => self.open_dialog(cx),
             "save" => self.save(false, cx),
-            "undo" => { if self.editor().undo() { self.on_edited() } }
-            "redo" => { if self.editor().redo() { self.on_edited() } }
+            // The same path as Ctrl+Z / Ctrl+Y: the document snapshots, not the
+            // editor's own text history (which knows nothing of fields,
+            // tables or pictures)
+            "undo" => self.undo_step(),
+            "redo" => self.redo_step(),
             "selectall" => self.ed.select_all(),
             "spell" => self.run_proof(),
             // 文字書式 — 押すたびに入切する(Word と同じ挙動)。

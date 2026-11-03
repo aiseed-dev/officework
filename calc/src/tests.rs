@@ -6115,6 +6115,28 @@ mod autocorrect_tests {
         });
     }
 
+    /// The ribbon / title bar "undo" and "redo" go the way Ctrl+Z and Ctrl+Y
+    /// go, also while the Python editor is open: they work on the code, not on
+    /// the sheet.
+    #[gpui::test]
+    fn the_ribbon_undo_and_redo_are_the_ones_of_the_keys(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            this.py_edit = Some(ui::pyedit::PyEdit {
+                name: "t".into(),
+                dir: pyrun::funcs_dir(),
+                ed: Editor::new(""),
+                top: 0,
+                saved: String::new(),
+            });
+            this.py_edit.as_mut().unwrap().ed.insert("x");
+            this.run_cmd("undo", cx);
+            assert_eq!(this.py_edit.as_ref().unwrap().ed.text(), "", "the ribbon undo skipped the code");
+            this.run_cmd("redo", cx);
+            assert_eq!(this.py_edit.as_ref().unwrap().ed.text(), "x", "the ribbon redo skipped the code");
+        });
+    }
+
     /// **`.py` の編集面では掛けない** — `\alpha` は Python では別の意味を
     /// 持つ綴りで、置き換えたら台本が黙って壊れる
     #[gpui::test]

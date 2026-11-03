@@ -1195,28 +1195,33 @@ impl Calc {
             }
         }
     }
-    pub(crate) fn a_undo(&mut self, _: &ui::Undo, _: &mut Window, cx: &mut Context<Self>) {
+    /// One undo step, for Ctrl+Z and for the ribbon / title bar button alike.
+    pub(crate) fn undo_now(&mut self) {
         if let Some(p) = &mut self.py_edit {
             p.ed.undo();
             p.follow();
-            cx.notify();
             return;
         }
         if !self.input.undo() {
             self.undo_sheet();
         }
-        cx.notify();
     }
-    pub(crate) fn a_redo(&mut self, _: &ui::Redo, _: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn redo_now(&mut self) {
         if let Some(p) = &mut self.py_edit {
             p.ed.redo();
             p.follow();
-            cx.notify();
             return;
         }
         if !self.input.redo() {
             self.redo_sheet();
         }
+    }
+    pub(crate) fn a_undo(&mut self, _: &ui::Undo, _: &mut Window, cx: &mut Context<Self>) {
+        self.undo_now();
+        cx.notify();
+    }
+    pub(crate) fn a_redo(&mut self, _: &ui::Redo, _: &mut Window, cx: &mut Context<Self>) {
+        self.redo_now();
         cx.notify();
     }
     /// F9 = ブック全体の再計算(計算方法が手動のときの手回し。自動でも害はない)

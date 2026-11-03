@@ -1528,6 +1528,27 @@ mod screen_note_tests {
 mod footnote_undo_tests {
     use crate::*;
 
+    /// The ribbon / title bar "undo" and "redo" take the same path as Ctrl+Z
+    /// and Ctrl+Y (the document snapshots). They used to call the editor's own
+    /// text history, which does not know a look put on the text.
+    #[gpui::test]
+    fn the_ribbon_undo_and_redo_are_the_ones_of_the_keys(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            this.doc = Document::plain("あいうえお");
+            this.ed = Editor::new(&this.doc.body_text());
+            this.relayout();
+            this.ed.move_to(0, false);
+            this.ed.move_to(6, true);
+            this.run_cmd("bold", cx);
+            assert!(this.doc.char_format_at(0..3).bold, "bold was not put on");
+            this.run_cmd("undo", cx);
+            assert!(!this.doc.char_format_at(0..3).bold, "the ribbon undo did not revert the look");
+            this.run_cmd("redo", cx);
+            assert!(this.doc.char_format_at(0..3).bold, "the ribbon redo did not bring it back");
+        });
+    }
+
     #[gpui::test]
     fn a_footnote_undoes_in_one_step(cx: &mut gpui::TestAppContext) {
         let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));

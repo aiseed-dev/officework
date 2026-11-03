@@ -1005,16 +1005,9 @@ impl Calc {
         match id {
             "open" => self.open_dialog(cx),
             "save" => self.save(false, cx),
-            "undo" => {
-                if !self.input.undo() {
-                    self.undo_sheet();
-                }
-            }
-            "redo" => {
-                if !self.input.redo() {
-                    self.redo_sheet();
-                }
-            }
+            // The same path as Ctrl+Z / Ctrl+Y (also while the Python editor is open)
+            "undo" => self.undo_now(),
+            "redo" => self.redo_now(),
             "selectall" => self.select_all_now(),
             "copy" => self.copy_now(cx),
             "cut" => self.cut_now(cx),
