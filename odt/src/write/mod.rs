@@ -97,6 +97,9 @@ pub(crate) struct W<'a> {
     pub note_count: [usize; 2],
     pub tracked: changes::Tracked,
     pub next_frame: u32,
+    /// The names of the bookmarks by the id of their marks, for those that have both marks
+    pub bookmarks: HashMap<String, String>,
+    pub next_comment: u32,
 }
 
 impl<'a> W<'a> {
@@ -115,6 +118,8 @@ impl<'a> W<'a> {
             note_count: [0, 0],
             tracked: changes::Tracked::default(),
             next_frame: 0,
+            bookmarks: bookmark_names(doc),
+            next_comment: 0,
         }
     }
 
@@ -225,9 +230,63 @@ impl<'a> W<'a> {
     }
 }
 
+/// What the caller says about how to write
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options {
+    /// Recording of changes is on (`text:track-changes` of the list of changes)
+    pub record_changes: bool,
+}
+
+/// The names of the bookmarks that have a start and an end, by the id of the marks
+fn bookmark_names(doc: &Document) -> HashMap<String, String> {
+    let mut starts: HashMap<String, String> = HashMap::new();
+    let mut ends: BTreeSet<String> = BTreeSet::new();
+    fn walk_para(p: &kumihan::Paragraph, starts: &mut HashMap<String, String>, ends: &mut BTreeSet<String>) {
+        for m in p.bookmarks.iter().filter(|m| m.is_bookmark()) {
+            if m.start {
+                starts.insert(m.id.clone(), m.name.clone());
+            } else {
+                ends.insert(m.id.clone());
+            }
+        }
+        if let Some(t) = &p.nested {
+            walk_table(t, starts, ends);
+        }
+    }
+    fn walk_table(t: &kumihan::Table, starts: &mut HashMap<String, String>, ends: &mut BTreeSet<String>) {
+        for c in t.rows.iter().flatten() {
+            c.paragraphs.iter().for_each(|p| walk_para(p, starts, ends));
+        }
+    }
+    fn walk_blocks(b: &[kumihan::Block], starts: &mut HashMap<String, String>, ends: &mut BTreeSet<String>) {
+        for b in b {
+            match b {
+                kumihan::Block::Para(p) => walk_para(p, starts, ends),
+                kumihan::Block::Table(t) => walk_table(t, starts, ends),
+            }
+        }
+    }
+    walk_blocks(&doc.blocks, &mut starts, &mut ends);
+    for h in [&doc.header, &doc.footer] {
+        h.paragraphs.iter().for_each(|p| walk_para(p, &mut starts, &mut ends));
+        walk_blocks(&h.blocks, &mut starts, &mut ends);
+    }
+    for f in &doc.footnotes {
+        f.paragraphs.iter().for_each(|p| walk_para(p, &mut starts, &mut ends));
+    }
+    starts.retain(|id, name| ends.contains(id) && !name.is_empty());
+    starts
+}
+
 /// Write an odt
 pub fn write<D: Write + Seek>(doc: &Document, dst: D) -> Result<WriteReport, String> {
+    write_with(doc, dst, &Options::default())
+}
+
+/// Write an odt with options
+pub fn write_with<D: Write + Seek>(doc: &Document, dst: D, opts: &Options) -> Result<WriteReport, String> {
     let mut w = W::new(doc);
+    w.tracked.record = opts.record_changes;
     // Order matters for the names only: the body first, then the page (it
     // writes the header and footer, which go to styles.xml)
     let body = w.body();
@@ -275,8 +334,13 @@ pub fn write<D: Write + Seek>(doc: &Document, dst: D) -> Result<WriteReport, Str
 
 /// Write an odt into memory
 pub fn write_bytes(doc: &Document) -> Result<(Vec<u8>, WriteReport), String> {
+    write_bytes_with(doc, &Options::default())
+}
+
+/// Write an odt into memory with options
+pub fn write_bytes_with(doc: &Document, opts: &Options) -> Result<(Vec<u8>, WriteReport), String> {
     let mut buf = std::io::Cursor::new(Vec::new());
-    let rep = write(doc, &mut buf)?;
+    let rep = write_with(doc, &mut buf, opts)?;
     Ok((buf.into_inner(), rep))
 }
 
@@ -337,8 +401,10 @@ impl W<'_> {
         // The text is Japanese for the line breaking rules of LibreOffice,
         // which look at the language of the East Asian text (the lists of
         // characters in settings.xml are those of ja-JP)
-        t.push_str(r#" fo:language="en" fo:country="US" style:language-asian="ja" style:country-asian="JP""#);
-        let mut p = String::new();
+        t.push_str(r#" fo:language="en" fo:country="US" style:language-asian="ja" style:country-asian="JP" style:letter-kerning="true""#);
+        // Space between East Asian text and Western letters and digits, which the
+        // text here has unless a paragraph turns it off
+        let mut p = String::from(r#" style:text-autospace="ideograph-alpha""#);
         if let Some(a) = doc.align {
             let _ = write!(p, r#" fo:text-align="{}""#, text_align(a));
         }

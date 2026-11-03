@@ -512,6 +512,10 @@ impl Paragraph {
         let (keep, go): (Vec<_>, Vec<_>) = std::mem::take(&mut self.images).into_iter().partition(|i| i.off < at);
         self.images = keep;
         tail.images = go.into_iter().map(|mut i| { i.off -= at; i }).collect();
+        // The marks of bookmarks go with the text they stand at
+        let (b_before, b_after): (Vec<_>, Vec<_>) = std::mem::take(&mut self.bookmarks).into_iter().partition(|m| m.off < at || (!m.start && m.off == at));
+        self.bookmarks = b_before;
+        tail.bookmarks = b_after.into_iter().map(|mut m| { m.off -= at; m }).collect();
         // The things that belong to the paragraph once stay with the first part
         tail.anchors.clear();
         tail.comments.clear();

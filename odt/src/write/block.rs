@@ -13,6 +13,8 @@ use super::{esc, hex, mm, pt, trim, twips, W};
 pub(crate) enum Item<'a> {
     Para(&'a Paragraph),
     Table(&'a Table),
+    /// Paragraphs that a deletion over paragraph ends cut apart, put together
+    Joined(std::sync::Arc<super::changes::Joined>),
 }
 
 pub(crate) fn items_of_blocks(blocks: &[Block]) -> Vec<Item<'_>> {
@@ -247,13 +249,24 @@ impl W<'_> {
     pub(crate) fn items(&mut self, items: Vec<Item<'_>>, parent: &str) -> String {
         let mut out = String::new();
         let mut st = ListState::default();
-        for it in items {
+        let items = super::changes::join_deleted(items);
+        let n = items.len();
+        for (at, it) in items.iter().enumerate() {
+            // (The ranges of a change go over a paragraph end only to a paragraph that follows)
+            self.tracked.next_is_para = matches!(items.get(at + 1), Some(Item::Para(_) | Item::Joined(_))) && at + 1 < n;
+            let (p, joined): (Option<&Paragraph>, Vec<super::changes::Del>) = match it {
+                Item::Para(p) => (Some(p), Vec::new()),
+                Item::Joined(j) => (Some(&j.p), j.dels.clone()),
+                Item::Table(_) => (None, Vec::new()),
+            };
             match it {
                 Item::Table(t) => {
                     st.close_to(&mut out, 0);
                     out.push_str(&self.table(t));
                 }
-                Item::Para(p) => {
+                Item::Para(_) | Item::Joined(_) => {
+                    let p = p.expect("paragraph");
+                    self.tracked.joined = joined;
                     let level = list_level(p);
                     let continues = p.list == ListKind::None
                         && p.list_id.is_some()

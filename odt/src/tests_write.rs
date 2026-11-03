@@ -17,9 +17,48 @@ fn norm_para(p: &mut kumihan::Paragraph) {
         out.clear();
     }
     p.runs = out;
+    for a in p.anchors.iter_mut() {
+        *a = fuzzy_anchor(a);
+    }
+    for i in p.images.iter_mut() {
+        if let Some(a) = i.shape.as_mut() {
+            *a = fuzzy_anchor(a);
+        }
+    }
     if let Some(t) = p.nested.as_mut() {
         norm_table(t);
     }
+}
+
+/// A drawing anchor without its name and with its big numbers (EMU) cut to
+/// three digits: a position goes through millimetres and may differ by a few EMU
+fn fuzzy_anchor(a: &str) -> String {
+    let mut out = String::new();
+    let mut rest = a;
+    while let Some(i) = rest.find(" name=\"") {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 7..];
+        rest = &after[after.find('"').map_or(0, |e| e)..];
+    }
+    out.push_str(rest);
+    let c: Vec<char> = out.chars().collect();
+    let mut o = String::new();
+    let mut k = 0;
+    while k < c.len() {
+        if c[k].is_ascii_digit() {
+            let mut e = k;
+            while e < c.len() && c[e].is_ascii_digit() {
+                e += 1;
+            }
+            let run: String = c[k..e].iter().collect();
+            o.push_str(if run.len() >= 5 { &run[..3] } else { &run });
+            k = e;
+        } else {
+            o.push(c[k]);
+            k += 1;
+        }
+    }
+    o
 }
 
 fn norm_table(t: &mut kumihan::Table) {
@@ -40,7 +79,8 @@ fn norm(d: &Document) -> Document {
             kumihan::Block::Table(t) => norm_table(t),
         }
     }
-    for h in [&mut d.header, &mut d.footer] {
+    let (mut fh, mut ff) = (d.first_header.take(), d.first_footer.take());
+    for h in [Some(&mut d.header), Some(&mut d.footer), fh.as_mut(), ff.as_mut()].into_iter().flatten() {
         h.paragraphs.iter_mut().for_each(norm_para);
         for b in h.blocks.iter_mut() {
             match b {
@@ -49,6 +89,8 @@ fn norm(d: &Document) -> Document {
             }
         }
     }
+    d.first_header = fh;
+    d.first_footer = ff;
     for f in d.footnotes.iter_mut() {
         f.paragraphs.iter_mut().for_each(norm_para);
     }
@@ -150,8 +192,8 @@ fn round_numbers(s: &str) -> String {
 
 /// Read a file, write it, read the result
 pub(crate) fn round(src: &[u8]) -> (Document, Document, Vec<String>) {
-    let (a, _) = super::read(std::io::Cursor::new(src)).expect("read");
-    let (bytes, rep) = super::write_bytes(&a).expect("write");
+    let (a, read) = super::read(std::io::Cursor::new(src)).expect("read");
+    let (bytes, rep) = super::write_bytes_with(&a, &super::WriteOptions { record_changes: read.record_changes }).expect("write");
     let (b, _) = super::read(std::io::Cursor::new(&bytes)).expect("read again");
     (a, b, rep.notes)
 }
@@ -201,8 +243,10 @@ fn explore() {
 }
 
 #[test]
-fn the_revision_samples_without_changes_come_back_the_same() {
-    same("changes-recording.odt");
+fn the_revision_samples_come_back_the_same() {
+    for n in ["changes-basic", "changes-format", "changes-join", "changes-recording", "changes-table", "changes-whole"] {
+        same(&format!("{n}.odt"));
+    }
 }
 
 #[test]
@@ -383,4 +427,50 @@ fn a_picture_in_the_line_comes_back_with_its_data_and_size() {
     assert_eq!(*p.images[0].bytes, *png);
     assert_eq!((p.images[0].w_mm, p.images[0].h_mm), (30.0, 20.0));
     assert!(part(&bytes, "META-INF/manifest.xml").contains("Pictures/image1.png"));
+}
+
+#[test]
+fn bookmarks_comments_and_ruby_come_back() {
+    let content = r##"<office:document-content><office:body><office:text><text:p>A<text:bookmark text:name="point"/>B<text:bookmark-start text:name="range"/>C</text:p><text:p>D<text:bookmark-end text:name="range"/>E<office:annotation><dc:creator>Aki</dc:creator><text:p>First line</text:p><text:p>Second line</text:p></office:annotation><text:ruby><text:ruby-base>漢字</text:ruby-base><text:ruby-text>かんじ</text:ruby-text></text:ruby></text:p></office:text></office:body></office:document-content>"##;
+    let meta = r##"<office:document-meta><office:meta><dc:title>Title</dc:title><dc:subject>Subj</dc:subject><dc:description>Desc</dc:description><meta:initial-creator>Maker</meta:initial-creator><meta:keyword>one</meta:keyword><meta:keyword>two</meta:keyword></office:meta></office:document-meta>"##;
+    let (d, rep) = super::parse(content, "<x/>", meta);
+    assert!(rep.notes.is_empty(), "{:?}", rep.notes);
+    let (b, bytes) = again(&d);
+    assert_same(&d, &b);
+    let kumihan::Block::Para(p) = &b.blocks[0] else { panic!() };
+    assert_eq!(p.bookmarks.iter().filter(|m| m.start).count(), 2);
+    let kumihan::Block::Para(q) = &b.blocks[1] else { panic!() };
+    assert_eq!(q.comments.len(), 1);
+    assert_eq!(q.comments[0].text, "First line\nSecond line");
+    assert!(q.runs.iter().any(|r| r.fmt.ruby.as_deref() == Some("かんじ") && r.text == "漢字"));
+    assert_eq!((b.props.title.as_str(), b.props.creator.as_str(), b.props.keywords.as_str()), ("Title", "Maker", "one, two"));
+    assert_eq!((b.props.subject.as_str(), b.props.description.as_str()), ("Subj", "Desc"));
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"<text:bookmark text:name="point"/>"#) && c.contains(r#"<text:bookmark-start text:name="range"/>"#) && c.contains(r#"<text:bookmark-end text:name="range"/>"#));
+}
+
+#[test]
+fn a_bookmark_with_one_mark_is_not_written() {
+    let mut d = built("<text:p>x</text:p>", "", "");
+    if let kumihan::Block::Para(p) = &mut d.blocks[0] {
+        let [s, _] = kumihan::BookmarkMark::pair("alone", 1);
+        p.bookmarks.push(s);
+    }
+    let (_, bytes) = again(&d);
+    assert!(!part(&bytes, "content.xml").contains("alone"));
+}
+
+#[test]
+fn text_autospace_none_comes_back() {
+    let d = built(
+        r#"<text:p text:style-name="P">日本語abc</text:p>"#,
+        r##"<style:style style:name="P" style:family="paragraph"><style:paragraph-properties style:text-autospace="none"/></style:style>"##,
+        "",
+    );
+    let kumihan::Block::Para(p) = &d.blocks[0] else { panic!() };
+    assert_eq!((p.auto_space_de, p.auto_space_dn), (Some(false), Some(false)));
+    let (b, bytes) = again(&d);
+    assert_same(&d, &b);
+    assert!(part(&bytes, "content.xml").contains(r#"style:text-autospace="none""#));
+    assert!(part(&bytes, "styles.xml").contains(r#"style:text-autospace="ideograph-alpha""#));
 }

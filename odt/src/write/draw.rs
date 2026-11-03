@@ -191,7 +191,7 @@ impl W<'_> {
                 g.z
             ));
         }
-        let body = text.unwrap_or_else(|| "<text:p/>".into());
+        let body = text.unwrap_or_default();
         Some(format!(
             r#"<draw:custom-shape draw:style-name="{style}" draw:name="{name}"{pos}>{body}<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="{}"/></draw:custom-shape>"#,
             draw_type(&shape.prst)
@@ -283,7 +283,7 @@ impl Anchor {
         } else {
             "run-through"
         };
-        let z = attr_of(a, "<wp:anchor", "relativeHeight").and_then(|v| v.parse::<i64>().ok()).map_or(0, |v| (v - 251_658_240).clamp(0, 100_000) as i32);
+        let z = attr_of(a, "<wp:anchor", "relativeHeight").and_then(|v| v.parse::<i64>().ok()).map_or(0, |v| (v - 251_658_240).clamp(0, i64::from(i32::MAX)) as i32);
         Some(Anchor {
             x_mm: if hpos == "from-left" { hx } else { 0.0 },
             y_mm: if vpos == "from-top" { vy } else { 0.0 },

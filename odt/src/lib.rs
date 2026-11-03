@@ -18,7 +18,7 @@ mod styles;
 mod write;
 mod xml;
 
-pub use write::{write, write_bytes, WriteReport};
+pub use write::{write, write_bytes, write_bytes_with, write_with, Options as WriteOptions, WriteReport};
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
@@ -188,10 +188,14 @@ impl Conv {
             self.rep.note("a format change of an odt has no old formatting: it can be accepted, not rejected");
         }
         self.page_setup(master);
-        if let Some(t) = meta.nodes().next().and_then(|m| m.child("office:meta")) {
-            if let Some(Kid::Text(s)) = t.child("dc:title").and_then(|n| n.kids.first()) {
-                self.doc.props.title = s.clone();
-            }
+        if let Some(m) = meta.nodes().next().and_then(|m| m.child("office:meta")) {
+            let text = |name: &str| m.child(name).map(plain_text).unwrap_or_default();
+            self.doc.props.title = text("dc:title");
+            self.doc.props.subject = text("dc:subject");
+            self.doc.props.description = text("dc:description");
+            let author = text("meta:initial-creator");
+            self.doc.props.creator = if author.is_empty() { text("dc:creator") } else { author };
+            self.doc.props.keywords = m.nodes().filter(|k| k.name == "meta:keyword").map(plain_text).collect::<Vec<_>>().join(", ");
         }
     }
 
@@ -208,13 +212,27 @@ impl Conv {
                     }
                 }
                 // A section, an index or a change-tracked region holds blocks
-                "text:section" | "text:index-body" | "text:table-of-content" | "text:alphabetical-index"
-                | "text:illustration-index" | "text:table-index" | "text:object-index" | "text:user-index"
-                | "text:bibliography" | "loext:content-control" => self.blocks(c, ctx, out),
+                "text:section" => {
+                    if c.attr("text:display").is_some_and(|d| d != "true") || c.attr("text:condition").is_some() {
+                        self.rep.note("条件で隠れるセクション(隠さずに全部出す。保存で失われる)");
+                    }
+                    self.blocks(c, ctx, out)
+                }
+                "text:table-of-content" | "text:alphabetical-index" | "text:illustration-index" | "text:table-index"
+                | "text:object-index" | "text:user-index" | "text:bibliography" => {
+                    self.rep.note("目次・索引(今の字だけが残る。保存で失われる)");
+                    self.blocks(c, ctx, out)
+                }
+                "text:index-body" | "loext:content-control" => self.blocks(c, ctx, out),
                 "text:index-title" => self.blocks(c, ctx, out),
                 "text:change-start" | "text:change-end" | "text:change" => self.block_marker(c),
+                "text:forms" | "office:forms" => {
+                    if c.child("form:form").is_some() {
+                        self.rep.note("フォームの部品(読み込めない。保存で失われる)");
+                    }
+                }
                 "text:soft-page-break" | "text:sequence-decls" | "text:variable-decls" | "text:user-field-decls"
-                | "text:tracked-changes" | "text:forms" | "office:forms" | "text:dde-connection-decls"
+                | "text:tracked-changes" | "text:dde-connection-decls"
                 | "text:alphabetical-index-auto-mark-file" | "text:table-of-content-source"
                 | "text:index-source-styles" | "table:content-validations" => {}
                 other if other.starts_with("draw:") => {
@@ -294,6 +312,8 @@ impl Conv {
         p.images = col.images.iter().map(|(_, i)| i.clone()).collect();
         p.anchors = col.anchors.clone();
         let events = col.events.clone();
+        p.bookmarks = col.marks.iter().map(|(_, m)| m.clone()).collect();
+        p.comments = std::mem::take(&mut col.comments);
         p.runs = col.finish(self);
         // A heading or paragraph with no run keeps its line
         if p.runs.is_empty() {
@@ -395,6 +415,13 @@ impl Conv {
             Some("hanging") => p.flags.overflow_punct = Some(true),
             Some("simple") => p.flags.overflow_punct = Some(false),
             _ => {}
+        }
+        // `style:text-autospace`: "none" turns off the space between East Asian
+        // text and Western letters and digits. "ideograph-alpha", which LibreOffice
+        // writes into its default style, is what the layout does anyway
+        if pp.get("style:text-autospace").map(String::as_str) == Some("none") {
+            p.auto_space_de = Some(false);
+            p.auto_space_dn = Some(false);
         }
         if pp.get("fo:break-before").map(String::as_str) == Some("page") {
             p.page_break_before = true;
@@ -544,7 +571,10 @@ impl Conv {
                     | "text:word-count" | "text:character-count" | "text:paragraph-count"
                     | "text:modification-date" | "text:creation-date" | "text:print-date"
                     | "text:conditional-text" | "text:hidden-text"
-                    | "text:database-display" | "text:meta-field" | "text:ruby" | "text:ruby-base" => {
+                    | "text:database-display" | "text:meta-field" | "text:ruby-base" => {
+                        if c.name != "text:ruby-base" && c.name != "text:text-input" {
+                            self.rep.note("フィールド(日付・変数・参照など。今の字だけが残る。保存で失われる)");
+                        }
                         self.inline(c, base, col, stack)
                     }
                     "loext:content-control" | "text:meta" | "text:variable-input" | "text:bibliography-mark"
@@ -566,9 +596,34 @@ impl Conv {
                         col.note(&self.look(base, stack), FootnoteRef { id, endnote });
                     }
                     "text:annotation" | "text:annotation-end" => {}
-                    "text:bookmark" | "text:bookmark-start" | "text:bookmark-end" | "text:soft-page-break"
-                    | "text:reference-mark" | "text:reference-mark-start" | "text:reference-mark-end"
-                    | "text:ruby-text" | "office:annotation" | "office:annotation-end" => {}
+                    "text:bookmark" | "text:bookmark-start" | "text:bookmark-end" => {
+                        if let Some(name) = c.attr("text:name") {
+                            col.bookmark(c.name.as_str(), name);
+                        }
+                    }
+                    // A ruby: the text over the base is on the runs of the base
+                    "text:ruby" => {
+                        let over = c.child("text:ruby-text").map(plain_text).unwrap_or_default();
+                        let mut p = Props::new();
+                        if !over.is_empty() {
+                            p.insert(RUBY_KEY.into(), over);
+                        }
+                        stack.push(p);
+                        for b in c.nodes().filter(|b| b.name == "text:ruby-base") {
+                            self.inline(b, base, col, stack);
+                        }
+                        stack.pop();
+                    }
+                    // A comment: its author and its text, for the paragraph it stands in
+                    "office:annotation" => {
+                        let author = c.child("dc:creator").map(plain_text).unwrap_or_default();
+                        let text = c.nodes().filter(|n| matches!(n.name.as_str(), "text:p" | "text:h")).map(plain_text).collect::<Vec<_>>().join("\n");
+                        col.comments.push(kumihan::Comment { author, text });
+                    }
+                    "text:soft-page-break" | "text:ruby-text" | "office:annotation-end" => {}
+                    "text:reference-mark" | "text:reference-mark-start" | "text:reference-mark-end" => {
+                        self.rep.note("reference marks are not read (a bookmark is)");
+                    }
                     "text:change-start" | "text:change-end" | "text:change" => {
                         if let Some(id) = c.attr("text:change-id") {
                             let id = id.to_string();
@@ -692,7 +747,7 @@ impl Conv {
                 let place = anchor::Place::of(n, &Props::new());
                 self.text_box(n, &place, &Props::new(), true, col)
             }
-            _ => {}
+            other => self.rep.note(&format!("{other} は読み込めない。保存で失われる")),
         }
     }
 
@@ -840,6 +895,7 @@ impl Conv {
         if let Some(v) = tp.get("fo:letter-spacing").and_then(|v| len_pt(v)) {
             f.spacing_pt = v;
         }
+        f.ruby = tp.get(RUBY_KEY).cloned();
         f
     }
 
@@ -1134,6 +1190,26 @@ impl Conv {
     }
 }
 
+/// The key a ruby's text goes by on the properties of its base text
+const RUBY_KEY: &str = "officework:ruby";
+
+/// The text of an element, with tabs, spaces and line breaks
+fn plain_text(n: &Node) -> String {
+    let mut s = String::new();
+    for k in &n.kids {
+        match k {
+            Kid::Text(t) => s.push_str(t),
+            Kid::Node(c) => match c.name.as_str() {
+                "text:s" => s.push_str(&" ".repeat(c.attr("text:c").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1))),
+                "text:tab" => s.push('\t'),
+                "text:line-break" => s.push('\n'),
+                _ => s.push_str(&plain_text(c)),
+            },
+        }
+    }
+    s.trim().to_string()
+}
+
 fn paras_of(blocks: &[Block]) -> Vec<Paragraph> {
     blocks.iter().filter_map(|b| if let Block::Para(p) = b { Some(p.clone()) } else { None }).collect()
 }
@@ -1175,12 +1251,38 @@ struct Collector {
     /// The text is a piece of a paragraph (the text of a deletion): the
     /// spaces at its start and end are kept
     fragment: bool,
+    /// The bookmarks with the byte of the text they stand at
+    marks: Vec<(usize, kumihan::BookmarkMark)>,
+    /// The comments (`office:annotation`) of the paragraph
+    comments: Vec<kumihan::Comment>,
 }
 
 impl Collector {
     /// The bytes of text so far
     fn len(&self) -> usize {
         self.parts.iter().map(|(_, t, _, _)| t.len()).sum()
+    }
+
+    /// A bookmark: `text:bookmark` is a start and an end in one place
+    fn bookmark(&mut self, tag: &str, name: &str) {
+        let at = self.len();
+        let mark = |start: bool| kumihan::BookmarkMark {
+            start,
+            id: name.to_string(),
+            name: if start { name.to_string() } else { String::new() },
+            off: at,
+            place: kumihan::MarkPlace::In,
+            col_first: None,
+            col_last: None,
+            displaced: None,
+            kind: kumihan::RangeKind::Bookmark,
+        };
+        if tag != "text:bookmark-end" {
+            self.marks.push((at, mark(true)));
+        }
+        if tag != "text:bookmark-start" {
+            self.marks.push((at, mark(false)));
+        }
     }
 
     fn push(&mut self, look: &Props, s: &str) {

@@ -142,6 +142,9 @@ impl W<'_> {
             Some(false) => a.push_str(r#" style:punctuation-wrap="simple""#),
             None => {}
         }
+        if p.auto_space_de == Some(false) && p.auto_space_dn == Some(false) {
+            a.push_str(r#" style:text-autospace="none""#);
+        }
         if p.flags.word_wrap == Some(false) {
             a.push_str(r#" fo:word-wrap="break-word""#);
         }
@@ -366,6 +369,11 @@ impl W<'_> {
                 off += c.len_utf8();
             }
         }
+        let mut events = self.events(p);
+        events.sort_by_key(|e| e.0);
+        // A mark of a change at the end keeps the space before it: the reader drops
+        // the space at the end of a paragraph only when no change stands there
+        let end_marked = events.iter().any(|e| e.0 >= off && e.1.starts_with("<text:change"));
         // Which spaces are written as they are
         let n = atoms.len();
         let mut literal = vec![false; n];
@@ -378,7 +386,7 @@ impl W<'_> {
                     while i < n && atoms[i].a == A::Ch(' ') {
                         i += 1;
                     }
-                    if prev_other && i < n {
+                    if prev_other && (i < n || end_marked) {
                         literal[start] = true;
                     }
                     prev_other = false;
@@ -393,8 +401,6 @@ impl W<'_> {
                 }
             }
         }
-        let mut events = self.events(p);
-        events.sort_by_key(|e| e.0);
         let mut ei = 0usize;
         let mut out = String::new();
         let mut link: Option<String> = None;
@@ -582,7 +588,48 @@ impl W<'_> {
             ev.extend(anchored);
         }
         ev.extend(self.change_events(p));
+        ev.extend(self.bookmark_events(p));
+        // The comments of the paragraph stand at its start
+        for c in &p.comments {
+            self.next_comment += 1;
+            let mut x = format!(r#"<office:annotation office:name="__Annotation__{}">"#, self.next_comment);
+            if !c.author.is_empty() {
+                let _ = write!(x, "<dc:creator>{}</dc:creator>", esc(&c.author));
+            }
+            for line in c.text.split('\n') {
+                let _ = write!(x, "<text:p>{}</text:p>", esc(line));
+            }
+            x.push_str("</office:annotation>");
+            ev.push((0, x));
+        }
         ev
+    }
+
+    /// The marks of the bookmarks. A bookmark that starts and ends in one place
+    /// is a `text:bookmark`; one that has only one of its marks is not written
+    fn bookmark_events(&mut self, p: &Paragraph) -> Vec<(usize, String)> {
+        let len = p.text_len();
+        let marks: Vec<&kumihan::BookmarkMark> = p.bookmarks.iter().filter(|m| m.is_bookmark() && self.bookmarks.contains_key(&m.id)).collect();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < marks.len() {
+            let m = marks[i];
+            let name = esc(&self.bookmarks[&m.id]);
+            let at = m.off.min(len);
+            if m.start {
+                if let Some(e) = marks.get(i + 1).filter(|e| !e.start && e.id == m.id && e.off == m.off) {
+                    let _ = e;
+                    out.push((at, format!(r#"<text:bookmark text:name="{name}"/>"#)));
+                    i += 2;
+                    continue;
+                }
+                out.push((at, format!(r#"<text:bookmark-start text:name="{name}"/>"#)));
+            } else {
+                out.push((at, format!(r#"<text:bookmark-end text:name="{name}"/>"#)));
+            }
+            i += 1;
+        }
+        out
     }
 }
 
