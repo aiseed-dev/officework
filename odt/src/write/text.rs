@@ -10,6 +10,7 @@
 //! before it and something comes after it; the other spaces are `text:s`.
 
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 use kumihan::{
     BorderPen, FootnoteRef, ListKind, ParaStyle, Paragraph, PenColor, Run, TabKind, TextDir, PAGES_MARK, PAGE_MARK,
@@ -92,13 +93,148 @@ struct Atom {
     off: usize,
 }
 
+/// Attributes of a properties element, in the order they are written
+pub(crate) type Attrs = Vec<(String, String)>;
+
+/// What a named paragraph style says in the terms of the paragraph writer: its attributes, and
+/// its tab stops as written
+pub(crate) struct ParaBase {
+    pub attrs: Attrs,
+    pub tabs: String,
+}
+
+/// What the styles say for the text of a run, for Western text and for East Asian text
+pub(crate) struct RunBase {
+    pub latin: Attrs,
+    pub asian: Attrs,
+}
+
+/// What a paragraph property gets when the style over it says another thing and the paragraph
+/// means the default: the key and the value that put it back. Properties that the model does not
+/// hold, and the ones with no default that can be written, are left to the style
+fn para_reset(key: &str) -> Option<(&'static str, &'static str)> {
+    Some(match key {
+        "fo:text-align" => ("fo:text-align", "start"),
+        "fo:margin-left" => ("fo:margin-left", "0pt"),
+        "fo:margin-right" => ("fo:margin-right", "0pt"),
+        "fo:text-indent" => ("fo:text-indent", "0pt"),
+        "fo:margin-top" => ("fo:margin-top", "0pt"),
+        "fo:margin-bottom" => ("fo:margin-bottom", "0pt"),
+        "style:contextual-spacing" => ("style:contextual-spacing", "false"),
+        "fo:line-height" | "style:line-height-at-least" => ("fo:line-height", "100%"),
+        "style:line-break" => ("style:line-break", "strict"),
+        "style:punctuation-wrap" => ("style:punctuation-wrap", "hanging"),
+        "style:text-autospace" => ("style:text-autospace", "ideograph-alpha"),
+        "fo:word-wrap" => ("fo:word-wrap", "normal"),
+        "style:writing-mode" => ("style:writing-mode", "page"),
+        "fo:break-before" => ("fo:break-before", "auto"),
+        "fo:keep-with-next" => ("fo:keep-with-next", "auto"),
+        "fo:keep-together" => ("fo:keep-together", "auto"),
+        "fo:background-color" => ("fo:background-color", "transparent"),
+        "fo:border-top" => ("fo:border-top", "none"),
+        "fo:border-bottom" => ("fo:border-bottom", "none"),
+        "fo:border-left" => ("fo:border-left", "none"),
+        "fo:border-right" => ("fo:border-right", "none"),
+        "fo:padding" => ("fo:padding", "0pt"),
+        _ => return None,
+    })
+}
+
+/// The same for the properties of text
+fn run_reset(key: &str) -> Option<(&'static str, &'static str)> {
+    Some(match key {
+        "fo:font-weight" => ("fo:font-weight", "normal"),
+        "style:font-weight-asian" => ("style:font-weight-asian", "normal"),
+        "fo:font-style" => ("fo:font-style", "normal"),
+        "style:font-style-asian" => ("style:font-style-asian", "normal"),
+        "style:text-underline-style" => ("style:text-underline-style", "none"),
+        "style:text-line-through-style" => ("style:text-line-through-style", "none"),
+        "fo:text-transform" => ("fo:text-transform", "none"),
+        "style:text-position" => ("style:text-position", "0% 100%"),
+        "fo:color" => ("style:use-window-font-color", "true"),
+        "fo:background-color" => ("fo:background-color", "transparent"),
+        "fo:letter-spacing" => ("fo:letter-spacing", "normal"),
+        "style:text-scale" => ("style:text-scale", "100%"),
+        "fo:language" => ("fo:language", "en"),
+        "fo:country" => ("fo:country", "US"),
+        "style:language-asian" => ("style:language-asian", ASIAN_DEFAULT),
+        "style:country-asian" => ("style:country-asian", ASIAN_DEFAULT),
+        _ => return None,
+    })
+}
+
+/// The properties that LibreOffice keeps in one item of its paragraph attributes: a paragraph
+/// style that says one of them says the rest too, with 0 and "none" for what it leaves out (so
+/// `style:contextual-spacing` alone in a paragraph style would take the space above and below away)
+const PARA_GROUPS: &[&[&str]] = &[
+    &["fo:margin-top", "fo:margin-bottom", "style:contextual-spacing"],
+    &["fo:margin-left", "fo:margin-right", "fo:text-indent"],
+    &["fo:border-top", "fo:border-bottom", "fo:border-left", "fo:border-right", "fo:padding"],
+    &["fo:break-before", "fo:break-after"],
+];
+const RUN_GROUPS: &[&[&str]] = &[&["fo:language", "fo:country"], &["style:language-asian", "style:country-asian"]];
+
+/// What `run_reset` gives East Asian language keys: filled in with the document's own default
+const ASIAN_DEFAULT: &str = "\u{0}asian-default";
+
+/// What `attrs` says over `base`: the attributes whose value is not the base's, and a reset for
+/// each one of the base's that `attrs` does not have. Where one attribute of a group is said, the
+/// others of the group are said with it (`attrs`' own, or else the reset of the base's)
+fn over(attrs: Attrs, base: &[(String, String)], reset: fn(&str) -> Option<(&'static str, &'static str)>, groups: &[&[&str]]) -> Attrs {
+    // The attributes of the paragraph that are kept, by key; the resets that go after them
+    let mut keep: Vec<bool> = attrs.iter().map(|(k, v)| base.iter().find(|(bk, _)| bk == k).map_or(true, |(_, bv)| bv != v)).collect();
+    let mut resets: Attrs = Vec::new();
+    for (bk, _) in base {
+        if attrs.iter().any(|(k, _)| k == bk) {
+            continue;
+        }
+        if let Some((rk, rv)) = reset(bk) {
+            if !resets.iter().any(|(k, _)| k == rk) && !attrs.iter().any(|(k, _)| k == rk) {
+                resets.push((rk.to_string(), rv.to_string()));
+            }
+        }
+    }
+    for g in groups {
+        let said = |keep: &[bool], resets: &Attrs, k: &str| attrs.iter().zip(keep).any(|((a, _), kp)| *kp && a == k) || resets.iter().any(|(r, _)| r == k);
+        if !g.iter().any(|k| said(&keep, &resets, k)) {
+            continue;
+        }
+        for k in *g {
+            if said(&keep, &resets, k) {
+                continue;
+            }
+            if let Some(i) = attrs.iter().position(|(o, _)| o == k) {
+                keep[i] = true;
+            } else if base.iter().any(|(o, _)| o == k) {
+                if let Some((rk, rv)) = reset(k) {
+                    resets.push((rk.to_string(), rv.to_string()));
+                }
+            }
+        }
+    }
+    let mut out: Attrs = attrs.into_iter().zip(keep).filter(|(_, kp)| *kp).map(|(a, _)| a).collect();
+    out.extend(resets);
+    out
+}
+
+fn attrs_xml(a: &Attrs) -> String {
+    let mut s = String::new();
+    for (k, v) in a {
+        let _ = write!(s, r#" {k}="{}""#, esc(v));
+    }
+    s
+}
+
 impl W<'_> {
-    /// The properties of a paragraph as the content of its automatic style
-    pub(crate) fn para_props(&mut self, p: &Paragraph, skip: Skip, in_list: bool) -> String {
-        let mut a = String::new();
+    /// The attributes of the paragraph properties of a paragraph, and the tab stops and the
+    /// drop cap that stand in the element. `named` says that the paragraph is written under a
+    /// named style (a flag of contextual spacing is compared by it)
+    fn para_attrs(&self, p: &Paragraph, skip: Skip, in_list: bool, named: bool) -> (Attrs, String, String) {
+        let mut a: Attrs = Vec::new();
+        let mut put = |k: &str, v: String| a.push((k.to_string(), v));
         // Alignment
         if p.align_itta || p.align != kumihan::Align::Left {
-            let _ = write!(a, r#" fo:text-align="{}""#, text_align(p.align));
+            put("fo:text-align", text_align(p.align).to_string());
         }
         // Indents
         let left = if p.left_twips != 0 {
@@ -109,60 +245,55 @@ impl W<'_> {
             0
         };
         if !skip.left && (p.ind_itta || left != 0) {
-            let _ = write!(a, r#" fo:margin-left="{}""#, twips(left));
+            put("fo:margin-left", twips(left));
         }
         if p.right_twips != 0 {
-            let _ = write!(a, r#" fo:margin-right="{}""#, twips(p.right_twips));
+            put("fo:margin-right", twips(p.right_twips));
         }
         if !skip.first && (p.ind_itta || p.first_line_twips != 0) {
-            let _ = write!(a, r#" fo:text-indent="{}""#, twips(p.first_line_twips));
+            put("fo:text-indent", twips(p.first_line_twips));
         }
         if p.before_itta || p.space_before_pt != 0.0 {
-            let _ = write!(a, r#" fo:margin-top="{}""#, pt(p.space_before_pt));
+            put("fo:margin-top", pt(p.space_before_pt));
         }
         if p.after_itta || p.space_after_pt != 0.0 {
-            let _ = write!(a, r#" fo:margin-bottom="{}""#, pt(p.space_after_pt));
+            put("fo:margin-bottom", pt(p.space_after_pt));
         }
-        // Contextual spacing is compared by the named style, which the paragraph is written
-        // under (`para`): without a named style the property is not written
-        if p.contextual_spacing == Some(true) && p.style_id.is_some() {
-            a.push_str(r#" style:contextual-spacing="true""#);
+        // Contextual spacing is compared by the named style the paragraph is written under
+        if p.contextual_spacing == Some(true) && named {
+            put("style:contextual-spacing", "true".into());
         }
         // Line height
         match p.line_pt {
-            Some((v, true)) => {
-                let _ = write!(a, r#" fo:line-height="{}""#, pt(v));
-            }
-            Some((v, false)) => {
-                let _ = write!(a, r#" style:line-height-at-least="{}""#, pt(v));
-            }
+            Some((v, true)) => put("fo:line-height", pt(v)),
+            Some((v, false)) => put("style:line-height-at-least", pt(v)),
             None => {
                 if p.line_spacing > 0.0 && (p.line_spacing - 1.0).abs() > 0.001 {
-                    let _ = write!(a, r#" fo:line-height="{}%""#, trim(p.line_spacing * 100.0, 1));
+                    put("fo:line-height", format!("{}%", trim(p.line_spacing * 100.0, 1)));
                 } else if p.line_itta {
-                    a.push_str(r#" fo:line-height="100%""#);
+                    put("fo:line-height", "100%".into());
                 }
             }
         }
         // East Asian line breaking
         match p.flags.kinsoku {
-            Some(true) => a.push_str(r#" style:line-break="strict""#),
-            Some(false) => a.push_str(r#" style:line-break="normal""#),
+            Some(true) => put("style:line-break", "strict".into()),
+            Some(false) => put("style:line-break", "normal".into()),
             None => {}
         }
         match p.flags.overflow_punct {
-            Some(true) => a.push_str(r#" style:punctuation-wrap="hanging""#),
-            Some(false) => a.push_str(r#" style:punctuation-wrap="simple""#),
+            Some(true) => put("style:punctuation-wrap", "hanging".into()),
+            Some(false) => put("style:punctuation-wrap", "simple".into()),
             None => {}
         }
         if p.auto_space_de == Some(false) && p.auto_space_dn == Some(false) {
-            a.push_str(r#" style:text-autospace="none""#);
+            put("style:text-autospace", "none".into());
         }
         if p.flags.word_wrap == Some(false) {
-            a.push_str(r#" fo:word-wrap="break-word""#);
+            put("fo:word-wrap", "break-word".into());
         }
         if p.flags.bidi == Some(true) {
-            a.push_str(r#" style:writing-mode="rl-tb""#);
+            put("style:writing-mode", "rl-tb".into());
         } else if let Some(d) = p.flags.text_dir {
             let wm = match d {
                 TextDir::LrTb | TextDir::LrTbV => "lr-tb",
@@ -171,72 +302,123 @@ impl W<'_> {
                 TextDir::BtLr => "",
             };
             if !wm.is_empty() {
-                let _ = write!(a, r#" style:writing-mode="{wm}""#);
+                put("style:writing-mode", wm.into());
             }
         }
         if p.page_break_before {
-            a.push_str(r#" fo:break-before="page""#);
+            put("fo:break-before", "page".into());
         }
         match p.keep_next {
-            Some(true) => a.push_str(r#" fo:keep-with-next="always""#),
-            Some(false) => a.push_str(r#" fo:keep-with-next="auto""#),
+            Some(true) => put("fo:keep-with-next", "always".into()),
+            Some(false) => put("fo:keep-with-next", "auto".into()),
             None => {}
         }
         match p.keep_lines {
-            Some(true) => a.push_str(r#" fo:keep-together="always""#),
-            Some(false) => a.push_str(r#" fo:keep-together="auto""#),
+            Some(true) => put("fo:keep-together", "always".into()),
+            Some(false) => put("fo:keep-together", "auto".into()),
             None => {}
         }
         match p.widow_control {
-            Some(true) => a.push_str(r#" fo:orphans="2" fo:widows="2""#),
-            Some(false) => a.push_str(r#" fo:orphans="0" fo:widows="0""#),
+            Some(true) => {
+                put("fo:orphans", "2".into());
+                put("fo:widows", "2".into());
+            }
+            Some(false) => {
+                put("fo:orphans", "0".into());
+                put("fo:widows", "0".into());
+            }
             None => {}
         }
         if let Some(c) = &p.shade {
-            let _ = write!(a, r#" fo:background-color="{}""#, hex(c));
+            put("fo:background-color", hex(c));
         }
         // Borders
         let b = &p.border;
         if let Some(pens) = b.pens_to_write() {
             for (k, side) in ["top", "left", "bottom", "right"].iter().enumerate() {
                 if let Some(v) = pens[k].as_ref().and_then(|pen| pen_border(pen, b.w_pt)) {
-                    let _ = write!(a, r#" fo:border-{side}="{v}""#);
+                    put(&format!("fo:border-{side}"), v);
                 }
             }
         } else if b.aru() {
             let line = format!("{}pt solid #000000", trim(b.w_pt.max(0.25), 2));
             for (on, side) in [(b.top, "top"), (b.left, "left"), (b.bottom, "bottom"), (b.right, "right")] {
-                let _ = write!(a, r#" fo:border-{side}="{}""#, if on { line.as_str() } else { "none" });
+                put(&format!("fo:border-{side}"), if on { line.clone() } else { "none".into() });
             }
         }
         if b.aru() && b.space_pt > 0.0 {
-            let _ = write!(a, r#" fo:padding="{}""#, pt(b.space_pt));
+            put("fo:padding", pt(b.space_pt));
         }
-        let mut inner = String::new();
+        let mut tabs = String::new();
         if !p.tab_stops.is_empty() {
-            inner.push_str("<style:tab-stops>");
+            tabs.push_str("<style:tab-stops>");
             for t in &p.tab_stops {
-                let _ = write!(inner, r#"<style:tab-stop style:position="{}""#, twips(t.twips));
+                let _ = write!(tabs, r#"<style:tab-stop style:position="{}""#, twips(t.twips));
                 match t.kind {
                     TabKind::Left => {}
-                    TabKind::Center => inner.push_str(r#" style:type="center""#),
-                    TabKind::Right => inner.push_str(r#" style:type="right""#),
-                    TabKind::Decimal => inner.push_str(r#" style:type="char" style:char=".""#),
+                    TabKind::Center => tabs.push_str(r#" style:type="center""#),
+                    TabKind::Right => tabs.push_str(r#" style:type="right""#),
+                    TabKind::Decimal => tabs.push_str(r#" style:type="char" style:char=".""#),
                 }
                 if let Some(c) = t.leader {
                     let style = if c == '.' || c == '\u{00B7}' { "dotted" } else { "solid" };
-                    let _ = write!(inner, r#" style:leader-style="{style}" style:leader-text="{}""#, esc(&c.to_string()));
+                    let _ = write!(tabs, r#" style:leader-style="{style}" style:leader-text="{}""#, esc(&c.to_string()));
                 }
-                inner.push_str("/>");
+                tabs.push_str("/>");
             }
-            inner.push_str("</style:tab-stops>");
+            tabs.push_str("</style:tab-stops>");
         }
-        if p.dropcap {
-            inner.push_str(r#"<style:drop-cap style:lines="3" style:length="1" style:distance="2mm"/>"#);
+        let drop = if p.dropcap { r#"<style:drop-cap style:lines="3" style:length="1" style:distance="2mm"/>"#.to_string() } else { String::new() };
+        (a, tabs, drop)
+    }
+
+    /// What the named style `name` says in the terms of the paragraph writer; none when the
+    /// styles of the output do not define it (the paragraph then says all of its properties)
+    pub(crate) fn para_base(&mut self, name: &str) -> Option<Rc<ParaBase>> {
+        if let Some(b) = self.para_bases.get(name) {
+            return Some(b.clone());
         }
+        let conv = self.conv.as_mut()?;
+        let builtin = conv.st.style("paragraph", name)?.builtin;
+        let virt = conv.style_para(name);
+        if builtin {
+            self.used_pool.insert(name.to_string());
+        }
+        let (attrs, tabs, _) = self.para_attrs(&virt, Skip::default(), false, true);
+        let b = Rc::new(ParaBase { attrs, tabs });
+        self.para_bases.insert(name.to_string(), b.clone());
+        Some(b)
+    }
+
+    /// The properties of a paragraph as the content of its automatic style: what the paragraph
+    /// says over the named style it stands on (`base`), or all of it
+    pub(crate) fn para_props(&mut self, p: &Paragraph, skip: Skip, in_list: bool, base: Option<&ParaBase>) -> String {
+        let named = base.is_some() || p.style_id.is_some();
+        let (mut a, mut tabs, drop) = self.para_attrs(p, skip, in_list, named);
+        if let Some(b) = base {
+            // (An indent the list level gives is neither the paragraph's to say nor the style's
+            // to take back)
+            let under: Attrs = b.attrs.iter().filter(|(k, _)| !((skip.left && k == "fo:margin-left") || (skip.first && k == "fo:text-indent"))).cloned().collect();
+            a = over(a, &under, para_reset, PARA_GROUPS);
+            // The paragraphs of a list in the old mode (the mark at `text:space-before`) add
+            // their own indents to the list's: the style's must not reach them
+            for (skipped, key) in [(skip.left, "fo:margin-left"), (skip.first, "fo:text-indent")] {
+                let zero = |v: &str| v.trim_end_matches("pt").parse::<f32>().map_or(false, |x| x == 0.0);
+                if in_list && skipped && p.list_gap_pt > 0.0 && b.attrs.iter().any(|(k, v)| k == key && !zero(v)) && !a.iter().any(|(k, _)| k == key) {
+                    a.push((key.to_string(), "0pt".to_string()));
+                }
+            }
+            if tabs == b.tabs {
+                tabs.clear();
+            } else if tabs.is_empty() {
+                tabs = "<style:tab-stops/>".to_string();
+            }
+        }
+        let inner = format!("{tabs}{drop}");
         if a.is_empty() && inner.is_empty() {
             return String::new();
         }
+        let a = attrs_xml(&a);
         if inner.is_empty() {
             format!("<style:paragraph-properties{a}/>")
         } else {
@@ -244,10 +426,125 @@ impl W<'_> {
         }
     }
 
+    /// The text properties a run says, as attributes. `defaults_out` leaves out what the
+    /// document's default style says (a run that stands on no named style); the faces are
+    /// families here, and become declarations when the attributes are written
+    fn run_attrs(&self, r: &Run, latin: bool, asian: bool, defaults_out: bool) -> Attrs {
+        let mut a: Attrs = Vec::new();
+        let mut put = |k: &str, v: String| a.push((k.to_string(), v));
+        let d = self.doc;
+        if let Some(sz) = r.size_pt.filter(|sz| !defaults_out || d.size_pt != Some(*sz)) {
+            if latin {
+                put("fo:font-size", pt(sz));
+            }
+            if asian {
+                put("style:font-size-asian", pt(sz));
+            }
+        }
+        if let Some(f) = &r.font {
+            if latin && (!defaults_out || d.font_latin.as_deref() != Some(f.as_str())) {
+                put("style:font-name", f.clone());
+            }
+            if asian && !(defaults_out && d.font.as_deref() == Some(f.as_str()) && d.font != d.font_latin) {
+                put("style:font-name-asian", f.clone());
+            }
+        }
+        let f = &r.fmt;
+        // The language of the text in the slot the run uses (the model has one for a run): both
+        // slots in a run leave it to the styles. An odt's East Asian run is the only one that
+        // carries the language of East Asian text
+        if let Some(l) = f.lang.as_deref().filter(|_| latin != asian && (latin || d.odf_source)) {
+            let (lk, ck) = if latin { ("fo:language", "fo:country") } else { ("style:language-asian", "style:country-asian") };
+            match l.split_once('-') {
+                Some((l, c)) => {
+                    put(lk, l.to_string());
+                    put(ck, c.to_string());
+                }
+                None => put(lk, l.to_string()),
+            }
+        }
+        if f.bold {
+            if latin {
+                put("fo:font-weight", "bold".into());
+            }
+            if asian {
+                put("style:font-weight-asian", "bold".into());
+            }
+        }
+        if f.italic {
+            if latin {
+                put("fo:font-style", "italic".into());
+            }
+            if asian {
+                put("style:font-style-asian", "italic".into());
+            }
+        }
+        if f.underline {
+            put("style:text-underline-style", "solid".into());
+            put("style:text-underline-width", "auto".into());
+            put("style:text-underline-color", "font-color".into());
+        }
+        if f.strike {
+            put("style:text-line-through-style", "solid".into());
+            put("style:text-line-through-type", "single".into());
+        }
+        if f.caps {
+            put("fo:text-transform", "uppercase".into());
+        }
+        if f.superscript {
+            put("style:text-position", "super 58%".into());
+        } else if f.subscript {
+            put("style:text-position", "sub 58%".into());
+        }
+        if let Some(c) = &f.color {
+            put("fo:color", hex(c));
+        }
+        if let Some(c) = f.highlight.as_deref().and_then(highlight) {
+            put("fo:background-color", c);
+        }
+        if f.spacing_pt != 0.0 {
+            put("fo:letter-spacing", pt(f.spacing_pt));
+        }
+        if f.w_pct > 0.0 && (f.w_pct - 100.0).abs() > 0.5 {
+            put("style:text-scale", format!("{}%", trim(f.w_pct, 1)));
+        }
+        a
+    }
+
+    /// What a paragraph style and a character style say for the text of a run (none when the
+    /// paragraph style is not one of the output's)
+    fn run_base(&mut self, para: &str, chars: Option<&str>) -> Option<Rc<RunBase>> {
+        let key = (para.to_string(), chars.map(str::to_string));
+        if let Some(b) = self.run_bases.get(&key) {
+            return Some(b.clone());
+        }
+        let conv = self.conv.as_ref()?;
+        conv.st.style("paragraph", para)?;
+        let (lat, asi) = (conv.style_run(para, chars, false), conv.style_run(para, chars, true));
+        let b = Rc::new(RunBase { latin: self.run_attrs(&lat, true, false, false), asian: self.run_attrs(&asi, false, true, false) });
+        self.run_bases.insert(key, b.clone());
+        Some(b)
+    }
+
+    /// The attributes of text properties in their final form: a face becomes the name of its
+    /// declaration
+    fn run_attrs_xml(&mut self, a: &Attrs) -> String {
+        let mut s = String::new();
+        for (k, v) in a {
+            let v = match k.as_str() {
+                "style:font-name" => self.font(v, false),
+                "style:font-name-asian" => self.font(v, true),
+                _ => v.clone(),
+            };
+            let _ = write!(s, r#" {k}="{}""#, esc(&v));
+        }
+        s
+    }
+
     /// The attributes of the text properties of a run. A piece of text with
     /// East Asian letters takes the East Asian properties, one with the other
     /// letters the Western ones, and one with both takes both
-    fn run_props(&mut self, r: &Run) -> String {
+    fn run_props(&mut self, r: &Run, chars: Option<&str>) -> String {
         let (mut latin, mut asian) = (false, false);
         for c in r.text.chars() {
             if matches!(c, ' ' | '\t' | '\n') {
@@ -262,85 +559,18 @@ impl W<'_> {
         if !latin && !asian {
             latin = true;
         }
-        self.run_props_for(r, latin, asian)
+        self.run_props_for(r, latin, asian, chars, true)
     }
 
-    /// The text properties of a run for the Western letters, the East Asian ones, or both
-    fn run_props_for(&mut self, r: &Run, latin: bool, asian: bool) -> String {
-        let mut a = String::new();
-        // What the document's default style says is not said again
-        let d = self.doc;
-        if let Some(sz) = r.size_pt.filter(|sz| d.size_pt != Some(*sz)) {
-            if latin {
-                let _ = write!(a, r#" fo:font-size="{}""#, pt(sz));
-            }
-            if asian {
-                let _ = write!(a, r#" style:font-size-asian="{}""#, pt(sz));
-            }
-        }
-        if let Some(f) = &r.font {
-            if latin && d.font_latin.as_deref() != Some(f.as_str()) {
-                let n = self.font(f, false);
-                let _ = write!(a, r#" style:font-name="{}""#, esc(&n));
-            }
-            if asian && !(d.font.as_deref() == Some(f.as_str()) && d.font != d.font_latin) {
-                let n = self.font(f, true);
-                let _ = write!(a, r#" style:font-name-asian="{}""#, esc(&n));
-            }
-        }
-        let f = &r.fmt;
-        if let Some(l) = f.lang.as_deref().filter(|_| latin) {
-            match l.split_once('-') {
-                Some((l, c)) => {
-                    let _ = write!(a, r#" fo:language="{}" fo:country="{}""#, esc(l), esc(c));
-                }
-                None => {
-                    let _ = write!(a, r#" fo:language="{}""#, esc(l));
-                }
-            }
-        }
-        if f.bold {
-            if latin {
-                a.push_str(r#" fo:font-weight="bold""#);
-            }
-            if asian {
-                a.push_str(r#" style:font-weight-asian="bold""#);
-            }
-        }
-        if f.italic {
-            if latin {
-                a.push_str(r#" fo:font-style="italic""#);
-            }
-            if asian {
-                a.push_str(r#" style:font-style-asian="italic""#);
-            }
-        }
-        if f.underline {
-            a.push_str(r#" style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color""#);
-        }
-        if f.strike {
-            a.push_str(r#" style:text-line-through-style="solid" style:text-line-through-type="single""#);
-        }
-        if f.caps {
-            a.push_str(r#" fo:text-transform="uppercase""#);
-        }
-        if f.superscript {
-            a.push_str(r#" style:text-position="super 58%""#);
-        } else if f.subscript {
-            a.push_str(r#" style:text-position="sub 58%""#);
-        }
-        if let Some(c) = &f.color {
-            let _ = write!(a, r#" fo:color="{}""#, hex(c));
-        }
-        if let Some(c) = f.highlight.as_deref().and_then(highlight) {
-            let _ = write!(a, r#" fo:background-color="{c}""#);
-        }
-        if f.spacing_pt != 0.0 {
-            let _ = write!(a, r#" fo:letter-spacing="{}""#, pt(f.spacing_pt));
-        }
-        if f.w_pct > 0.0 && (f.w_pct - 100.0).abs() > 0.5 {
-            let _ = write!(a, r#" style:text-scale="{}%""#, trim(f.w_pct, 1));
-        }
+    /// The text properties of a run for the Western letters, the East Asian ones, or both: what
+    /// the run says over the styles it stands on (the paragraph's, and its character style `chars`)
+    fn run_props_for(&mut self, r: &Run, latin: bool, asian: bool, chars: Option<&str>, over_styles: bool) -> String {
+        let a = self.run_attrs_over(r, latin, asian, chars, over_styles);
+        self.text_props_xml(&a)
+    }
+
+    fn text_props_xml(&mut self, a: &Attrs) -> String {
+        let a = self.run_attrs_xml(a);
         if a.is_empty() {
             String::new()
         } else {
@@ -348,19 +578,55 @@ impl W<'_> {
         }
     }
 
-    /// The name of the automatic text style of a run, or none when the run
-    /// says nothing
-    fn span_style(&mut self, r: &Run) -> Option<String> {
-        let inner = self.run_props(r);
-        if inner.is_empty() {
-            return None;
+    /// The attributes of [`run_props_for`]
+    fn run_attrs_over(&mut self, r: &Run, latin: bool, asian: bool, chars: Option<&str>, over_styles: bool) -> Attrs {
+        let base = if over_styles { self.cur_para.clone().and_then(|p| self.run_base(&p, chars)) } else { None };
+        // (Over a named style what the document's default style says is not left out: the style
+        // may say another thing. A mark written in full is over a style too)
+        let mut a = self.run_attrs(r, latin, asian, self.cur_para.is_none());
+        if let Some(b) = &base {
+            let mut under: Attrs = Vec::new();
+            if latin {
+                under.extend(b.latin.iter().cloned());
+            }
+            if asian {
+                under.extend(b.asian.iter().cloned());
+            }
+            a = over(a, &under, run_reset, RUN_GROUPS);
+            // (the default East Asian language is the document's: `ja-JP` unless it says another)
+            let asian_default = self.doc.lang_asian.clone().unwrap_or_else(|| "ja-JP".to_string());
+            let (al, ac) = asian_default.split_once('-').map_or((asian_default.as_str(), None), |(l, c)| (l, Some(c)));
+            for (k, v) in a.iter_mut().filter(|(_, v)| v == ASIAN_DEFAULT) {
+                *v = if k == "style:language-asian" { al.to_string() } else { ac.unwrap_or("none").to_string() };
+            }
         }
-        Some(self.auto_style("text", "T", None, "", &inner))
+        a
+    }
+
+    /// The name of the style of a span for a run: its character style, with an automatic style
+    /// on it for what the run says over that, or none when the run says nothing
+    fn span_style(&mut self, r: &Run) -> Option<String> {
+        let chars = self.char_style_of(r);
+        let inner = self.run_props(r, chars.as_deref());
+        match (inner.is_empty(), chars) {
+            (true, c) => c,
+            (false, c) => Some(self.auto_style("text", "T", c.as_deref(), "", &inner)),
+        }
+    }
+
+    /// The character style a run names, when the output defines it
+    fn char_style_of(&self, r: &Run) -> Option<String> {
+        let id = r.fmt.style_id.as_deref()?;
+        self.conv.as_ref()?.st.style("text", id).map(|_| id.to_string())
     }
 
     /// The text properties of the paragraph mark, for a paragraph with no text. The model keeps
     /// the size and the font of the mark in the one empty run of such a paragraph (as a docx
-    /// does), and LibreOffice takes the height of the empty line from them
+    /// does), and LibreOffice takes the height of the empty line from them. They are written in
+    /// full, not cut down to what differs from the paragraph's style: LibreOffice measures the line
+    /// by the text properties of the paragraph itself (and of its marker style), and the style's
+    /// do not give the same height (checked on 80a325a1: the empty paragraph before a table, and
+    /// the headings in it)
     fn mark_props(&mut self, p: &Paragraph) -> Option<String> {
         let r = if p.runs.iter().any(|r| !r.text.is_empty() || r.fmt.footnote.is_some()) {
             // A paragraph with text: the mark it was read with, if the file has one
@@ -368,8 +634,21 @@ impl W<'_> {
         } else {
             p.runs.first()?
         };
-        let inner = self.run_props_for(r, true, true);
-        (!inner.is_empty()).then_some(inner)
+        let mut all = self.run_attrs_over(r, true, true, None, false);
+        // A mark that is measured in the East Asian face names the East Asian language that makes
+        // it so (the reader gives the mark the language, `fmt.lang`), over the style's own
+        if let Some(l) = r.fmt.lang.as_deref().filter(|l| ["ja", "zh", "ko"].contains(&l.split('-').next().unwrap_or(""))) {
+            let (lk, ck) = ("style:language-asian", "style:country-asian");
+            let (l, c) = l.split_once('-').map_or((l, None), |(l, c)| (l, Some(c)));
+            if !all.iter().any(|(k, _)| k == lk) {
+                all.push((lk.to_string(), l.to_string()));
+                if let Some(c) = c {
+                    all.push((ck.to_string(), c.to_string()));
+                }
+            }
+        }
+        let all = self.text_props_xml(&all);
+        (!all.is_empty()).then_some(all)
     }
 
     /// A paragraph or a heading. `parent` is the named style of a body
@@ -383,16 +662,15 @@ impl W<'_> {
             ParaStyle::Tof => ("text:p", "Illustration_20_Index_20_1".to_string()),
             ParaStyle::Body => ("text:p", parent.to_string()),
         };
-        // An empty heading of a style that is not Heading N in the file: LibreOffice gives the
-        // empty line of a paragraph under Heading N a height of the Western font (11.75pt for
-        // 10pt), and that of any other style the East Asian font's (14.5pt), so it is written
-        // under the plain Heading style (checked on `b49dc991`)
-        let empty = p.runs.iter().all(|r| r.text.is_empty() && r.fmt.footnote.is_none());
-        let base = match (&p.style, &p.style_id) {
-            (ParaStyle::Heading(_), Some(id)) if self.doc.odf_source && empty && !id.starts_with("Heading_20_") => "Heading".to_string(),
-            _ => base,
-        };
-        let mut inner = self.para_props(p, skip, in_list);
+        // The named style the file gave the paragraph
+        let own = if self.doc.odf_source { p.style_id.clone() } else { None };
+        let base = own.unwrap_or(base);
+        let pbase = if self.doc.odf_source { self.para_base(&base) } else { None };
+        if self.doc.odf_source && pbase.is_none() {
+            self.used_fixed.insert(base.clone());
+        }
+        let saved = std::mem::replace(&mut self.cur_para, pbase.as_ref().map(|_| base.clone()));
+        let mut inner = self.para_props(p, skip, in_list, pbase.as_deref());
         // A paragraph that starts a section starts a page of the section's master page
         let mut attrs = String::new();
         if let Some((master, number)) = self.pending_master.take() {
@@ -415,10 +693,6 @@ impl W<'_> {
         if let (Some(m), false) = (&mark, has_text) {
             inner.push_str(m);
         }
-        let base = match &p.style_id {
-            Some(id) if p.contextual_spacing == Some(true) || self.contextual_doc => self.contextual_style(id, &base),
-            _ => base,
-        };
         let style = if inner.is_empty() { base } else { self.auto_style("paragraph", "P", Some(&base), &attrs, &inner) };
         let mut x = format!(r#"<{tag} text:style-name="{}""#, esc(&style));
         if let Some(m) = mark.map(|m| self.auto_style("text", "T", None, "", &m)) {
@@ -433,6 +707,7 @@ impl W<'_> {
         x.push_str(&self.inline(p));
         x.push_str(&close);
         let _ = write!(x, "</{tag}>");
+        self.cur_para = saved;
         x
     }
 

@@ -1,13 +1,16 @@
 //! A text document of the model written as an odt (ODF 1.3).
 //!
 //! The reader (`crate::read`) works the styles of an odt out and leaves the
-//! result on every paragraph and run, so the model holds no styles of an odt.
-//! This writer does the opposite: what a paragraph or a run says is written as
-//! an *automatic style* (`office:automatic-styles`), one style for each
-//! distinct set of properties. The named styles of `styles.xml` are a small
-//! fixed set (Standard, Heading 1 to 9, Title and so on) with no properties of
-//! their own, so that the document looks the same in LibreOffice as it does
-//! here. The page, its header and footer are written the way LibreOffice
+//! result on every paragraph and run, and carries the named styles as the file
+//! defines them (`Document::styles`, `StyleInfo::odf`). This writer puts the
+//! named styles back into `styles.xml` with their properties, and writes what a
+//! paragraph or a run says *over* the style it names as an *automatic style*
+//! (`office:automatic-styles`), one style for each distinct set of
+//! properties; what the style already says is not said again. A document that
+//! was not read from an odt has no definitions to put back: its named styles
+//! are a small fixed set (Standard, Heading 1 to 9, Title and so on) with no
+//! properties of their own, and its paragraphs say everything. The page, its
+//! header and footer are written the way LibreOffice
 //! writes them (`style:page-layout` and `style:master-page`), and the lists
 //! of characters that may not begin or end a line go to `settings.xml`.
 //!
@@ -28,6 +31,7 @@ mod text;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::io::{Seek, Write};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use kumihan::{Document, Footnote};
@@ -103,13 +107,23 @@ pub(crate) struct W<'a> {
     pub next_comment: u32,
     /// The master page (and the page number) that the next paragraph or table starts
     pub pending_master: Option<(String, Option<i32>)>,
-    /// The named styles that paragraphs with contextual spacing are written under: the name
-    /// and the style it stands on. They carry no format
-    pub named_para: BTreeMap<String, String>,
-    /// A paragraph of the document has contextual spacing and the document is an odt that was
-    /// read: the paragraphs that name a style are then all written under it, because LibreOffice
-    /// compares the named style of neighbours whether or not the neighbour has the property
-    pub contextual_doc: bool,
+    /// The default style as it is written (`default_style`)
+    pub default_xml: String,
+    /// The styles of the output seen as the reader sees styles, to work out what a named style
+    /// says in the terms of the model (a document read from an odt)
+    pub conv: Option<crate::Conv>,
+    /// What each named paragraph style says, and what the styles say for a run (paragraph
+    /// style, character style)
+    pub para_bases: HashMap<String, Rc<text::ParaBase>>,
+    pub run_bases: HashMap<(String, Option<String>), Rc<text::RunBase>>,
+    /// The named paragraph style the paragraph being written stands on, when the output defines it
+    pub cur_para: Option<String>,
+    /// The built-in styles (`pool.rs`) that paragraphs stand on and the document does not define:
+    /// the output defines them, because LibreOffice does not look up a style it is not given
+    pub used_pool: BTreeSet<String>,
+    /// The paragraph styles the paragraphs stand on whose definitions are the writer's fixed
+    /// ones (Header, Contents 1, ...): a document read from an odt gets those it uses only
+    pub used_fixed: BTreeSet<String>,
     /// The table to be written next starts a page
     pub break_next_table: bool,
 }
@@ -133,27 +147,39 @@ impl<'a> W<'a> {
             bookmarks: bookmark_names(doc),
             next_comment: 0,
             pending_master: None,
-            named_para: BTreeMap::new(),
             break_next_table: false,
-            contextual_doc: doc.odf_source
-                && (doc.paragraphs().any(|p| p.contextual_spacing == Some(true))
-                    || doc.tables().any(|t| t.all_paragraphs().iter().any(|p| p.contextual_spacing == Some(true)))),
+            default_xml: String::new(),
+            conv: None,
+            para_bases: HashMap::new(),
+            run_bases: HashMap::new(),
+            cur_para: None,
+            used_pool: BTreeSet::new(),
+            used_fixed: BTreeSet::new(),
         }
     }
 
-    /// The named paragraph style that a paragraph with contextual spacing is written under.
-    /// LibreOffice cuts the space between paragraphs whose named styles are the same, so the
-    /// style the model names (`style_id`) is kept as a style of its own on top of `base`
-    /// (Standard, a heading, ...). The name is made of `id`; a name that is `base` itself is
-    /// used as it is
-    pub fn contextual_style(&mut self, id: &str, base: &str) -> String {
-        if id == base {
-            return base.to_string();
+    /// Write the default style, and make the styles of the output known to the reader's way of
+    /// seeing styles (LibreOffice's built-in ones, the default style, and the definitions the
+    /// document carries)
+    fn init_styles(&mut self) {
+        self.default_xml = self.default_style();
+        if !self.doc.odf_source {
+            return;
         }
-        let safe: String = id.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
-        let name = if safe.starts_with("Ctx_") { safe } else { format!("Ctx_{safe}") };
-        self.named_para.entry(name.clone()).or_insert_with(|| base.to_string());
-        name
+        let mut st = crate::styles::Styles::default();
+        st.add_builtin(&crate::xml::parse(&crate::pool::styles_xml()));
+        let mut x = format!("<office:document-styles>{}<office:styles>{}", self.font_decls(), self.default_xml);
+        for s in &self.doc.styles {
+            if let Some(d) = &s.odf {
+                x.push_str(&d.xml);
+            }
+        }
+        x.push_str("</office:styles></office:document-styles>");
+        st.add(&crate::xml::parse(&x));
+        // The definitions carry tab stops counted from the margin: the output says so
+        let mut conv = crate::Conv::for_styles(st, false);
+        conv.doc.lang_asian = Some(self.doc.lang_asian.clone().unwrap_or_else(|| "ja-JP".to_string()));
+        self.conv = Some(conv);
     }
 
     /// Say that something of the model is not written (once)
@@ -474,6 +500,7 @@ pub fn write<D: Write + Seek>(doc: &Document, dst: D) -> Result<WriteReport, Str
 /// Write an odt with options
 pub fn write_with<D: Write + Seek>(doc: &Document, dst: D, opts: &Options) -> Result<WriteReport, String> {
     let mut w = W::new(doc);
+    w.init_styles();
     w.tracked.record = opts.record_changes;
     // Order matters for the names only: the body first, then the page (it
     // writes the header and footer, which go to styles.xml)
@@ -549,15 +576,13 @@ impl W<'_> {
     fn styles_xml(&mut self, masters: &str) -> String {
         let doc = self.doc;
         let mut s = format!(r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles {NS}>"#);
-        // (The default style declares its faces, so it comes before the list of faces)
-        let default = self.default_style();
+        // (The definitions declare their faces, so they come before the list of faces)
+        let default = self.default_xml.clone();
+        let defs = self.style_defs();
         s.push_str(&self.font_decls());
         s.push_str("<office:styles>");
         s.push_str(&default);
-        s.push_str(&named_styles());
-        for (name, base) in &self.named_para {
-            let _ = write!(s, r#"<style:style style:name="{}" style:family="paragraph" style:parent-style-name="{}"/>"#, esc(name), esc(base));
-        }
+        s.push_str(&defs);
         s.push_str(&notes_configuration(doc));
         s.push_str("</office:styles><office:automatic-styles>");
         for x in &self.styles.xml {
@@ -567,6 +592,81 @@ impl W<'_> {
         s.push_str(masters);
         s.push_str("</office:master-styles></office:document-styles>");
         s
+    }
+
+    /// The named styles: the definitions of an odt that was read, as its file has them, and the
+    /// fixed set the writer needs besides
+    fn style_defs(&mut self) -> String {
+        let doc = self.doc;
+        let mut s = String::new();
+        let mut have: BTreeSet<(&'static str, String)> = BTreeSet::new();
+        if doc.odf_source {
+            for si in &doc.styles {
+                let Some(d) = &si.odf else { continue };
+                let family = match si.kind.as_str() {
+                    "paragraph" => "paragraph",
+                    "character" => "text",
+                    _ => "list",
+                };
+                have.insert((family, si.id.clone()));
+                let x = self.with_declared_faces(&d.xml);
+                s.push_str(&x);
+            }
+        }
+        // The built-in styles the paragraphs stand on, the parents first
+        if let Some(conv) = self.conv.as_ref() {
+            let mut order: Vec<String> = Vec::new();
+            for name in &self.used_pool {
+                let mut chain: Vec<String> = Vec::new();
+                let mut at = Some(name.clone());
+                while let Some(n) = at {
+                    let Some(st) = conv.st.style("paragraph", &n).filter(|st| st.builtin) else { break };
+                    if chain.contains(&n) {
+                        break;
+                    }
+                    at = st.parent.clone();
+                    chain.push(n);
+                }
+                for n in chain.into_iter().rev() {
+                    if !order.contains(&n) && !have.contains(&("paragraph", n.clone())) {
+                        order.push(n);
+                    }
+                }
+            }
+            let nodes: Vec<crate::xml::Node> = order.iter().filter_map(|n| conv.st.pool_nodes.get(&("paragraph".to_string(), n.clone())).cloned()).collect();
+            for n in nodes {
+                let x = self.with_declared_faces(&n.to_xml());
+                s.push_str(&x);
+            }
+            have.extend(order.into_iter().map(|n| ("paragraph", n)));
+        }
+        s.push_str(&named_styles(&have, doc.odf_source, &self.used_fixed, (doc.footnotes.iter().any(|f| !f.endnote), doc.footnotes.iter().any(|f| f.endnote))));
+        s
+    }
+
+    /// The XML of a definition with the faces it names turned into the names of declarations
+    fn with_declared_faces(&mut self, xml: &str) -> String {
+        fn walk(n: &mut crate::xml::Node, w: &mut W) {
+            for (k, v) in &mut n.attrs {
+                match k.as_str() {
+                    "style:font-name" | "style:font-name-complex" => *v = w.font(v, false),
+                    "style:font-name-asian" => *v = w.font(v, true),
+                    _ => {}
+                }
+            }
+            for k in &mut n.kids {
+                if let crate::xml::Kid::Node(c) = k {
+                    walk(c, w);
+                }
+            }
+        }
+        let root = crate::xml::parse(xml);
+        let mut out = String::new();
+        for mut n in root.kids.into_iter().filter_map(|k| if let crate::xml::Kid::Node(n) = k { Some(n) } else { None }) {
+            walk(&mut n, self);
+            out.push_str(&n.to_xml());
+        }
+        out
     }
 
     /// The default paragraph style: the face, the size and the language of
@@ -630,36 +730,60 @@ impl W<'_> {
     }
 }
 
-/// The named styles. They carry a name and a place in the outline only: what
-/// a paragraph looks like is on the paragraph
-fn named_styles() -> String {
+/// The paragraph styles that `pool.rs` has the definitions of
+const POOL_PARAGRAPH: &[&str] = &[
+    "Heading", "Heading_20_1", "Heading_20_2", "Heading_20_3", "Heading_20_4", "Heading_20_5", "Heading_20_6", "Heading_20_7", "Heading_20_8",
+    "Heading_20_9", "Heading_20_10", "Title", "Subtitle", "Text_20_body", "Quotations", "Footnote", "Caption", "Sender", "Marginalia",
+];
+
+/// The named styles the writer needs besides the ones a document carries. They carry a name and
+/// a place in the outline only: what a paragraph looks like is on the paragraph. Those the
+/// document defines (`have`) are left out. A document read from an odt gets none of the
+/// styles of `pool.rs`: the ones its paragraphs stand on are defined from there (`used_pool`)
+fn named_styles(have: &BTreeSet<(&'static str, String)>, from_odt: bool, used: &BTreeSet<String>, notes: (bool, bool)) -> String {
     let mut s = String::new();
-    s.push_str(r#"<style:style style:name="Standard" style:family="paragraph" style:class="text"/>"#);
-    s.push_str(r#"<style:style style:name="Heading" style:family="paragraph" style:parent-style-name="Standard" style:next-style-name="Standard" style:class="text"/>"#);
+    let mut put = |family: &'static str, name: &str, xml: String| {
+        if have.contains(&(family, name.to_string())) {
+            return;
+        }
+        if from_odt && family == "paragraph" && (POOL_PARAGRAPH.contains(&name) || (name != "Standard" && !used.contains(name))) {
+            return;
+        }
+        if from_odt && family == "text" && !(if name.starts_with("Footnote") { notes.0 } else { notes.1 }) {
+            return;
+        }
+        s.push_str(&xml);
+    };
+    put("paragraph", "Standard", r#"<style:style style:name="Standard" style:family="paragraph" style:class="text"/>"#.into());
+    put("paragraph", "Heading", r#"<style:style style:name="Heading" style:family="paragraph" style:parent-style-name="Standard" style:next-style-name="Standard" style:class="text"/>"#.into());
     for n in 1..=9 {
-        let _ = write!(
-            s,
-            r#"<style:style style:name="Heading_20_{n}" style:display-name="Heading {n}" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Standard" style:default-outline-level="{n}" style:list-style-name="" style:class="text"/>"#
+        put(
+            "paragraph",
+            &format!("Heading_20_{n}"),
+            format!(
+                r#"<style:style style:name="Heading_20_{n}" style:display-name="Heading {n}" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Standard" style:default-outline-level="{n}" style:list-style-name="" style:class="text"/>"#
+            ),
         );
     }
-    s.push_str(r#"<style:style style:name="Title" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Standard" style:class="chapter"/>"#);
-    s.push_str(r#"<style:style style:name="Quotations" style:family="paragraph" style:parent-style-name="Standard" style:class="html"/>"#);
+    put("paragraph", "Title", r#"<style:style style:name="Title" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Standard" style:class="chapter"/>"#.into());
+    put("paragraph", "Quotations", r#"<style:style style:name="Quotations" style:family="paragraph" style:parent-style-name="Standard" style:class="html"/>"#.into());
     for n in 1..=3 {
-        let _ = write!(
-            s,
-            r#"<style:style style:name="Contents_20_{n}" style:display-name="Contents {n}" style:family="paragraph" style:parent-style-name="Standard" style:class="index"/>"#
+        put(
+            "paragraph",
+            &format!("Contents_20_{n}"),
+            format!(r#"<style:style style:name="Contents_20_{n}" style:display-name="Contents {n}" style:family="paragraph" style:parent-style-name="Standard" style:class="index"/>"#),
         );
     }
-    s.push_str(r#"<style:style style:name="Illustration_20_Index_20_1" style:display-name="Illustration Index 1" style:family="paragraph" style:parent-style-name="Standard" style:class="index"/>"#);
-    s.push_str(r#"<style:style style:name="Header" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>"#);
-    s.push_str(r#"<style:style style:name="Footer" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>"#);
-    s.push_str(r#"<style:style style:name="Footnote" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>"#);
-    s.push_str(r#"<style:style style:name="Endnote" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>"#);
-    s.push_str(r#"<style:style style:name="Graphics" style:family="graphic"><style:graphic-properties text:anchor-type="paragraph" svg:x="0mm" svg:y="0mm" style:wrap="dynamic" style:number-wrap="none" style:vertical-pos="top" style:vertical-rel="paragraph" style:horizontal-pos="center" style:horizontal-rel="paragraph"/></style:style>"#);
-    s.push_str(r#"<style:style style:name="Footnote_20_Symbol" style:display-name="Footnote Symbol" style:family="text"/>"#);
-    s.push_str(r#"<style:style style:name="Footnote_20_anchor" style:display-name="Footnote anchor" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style>"#);
-    s.push_str(r#"<style:style style:name="Endnote_20_Symbol" style:display-name="Endnote Symbol" style:family="text"/>"#);
-    s.push_str(r#"<style:style style:name="Endnote_20_anchor" style:display-name="Endnote anchor" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style>"#);
+    put("paragraph", "Illustration_20_Index_20_1", r#"<style:style style:name="Illustration_20_Index_20_1" style:display-name="Illustration Index 1" style:family="paragraph" style:parent-style-name="Standard" style:class="index"/>"#.into());
+    put("paragraph", "Header", r#"<style:style style:name="Header" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>"#.into());
+    put("paragraph", "Footer", r#"<style:style style:name="Footer" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>"#.into());
+    put("paragraph", "Footnote", r#"<style:style style:name="Footnote" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>"#.into());
+    put("paragraph", "Endnote", r#"<style:style style:name="Endnote" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>"#.into());
+    put("graphic", "Graphics", r#"<style:style style:name="Graphics" style:family="graphic"><style:graphic-properties text:anchor-type="paragraph" svg:x="0mm" svg:y="0mm" style:wrap="dynamic" style:number-wrap="none" style:vertical-pos="top" style:vertical-rel="paragraph" style:horizontal-pos="center" style:horizontal-rel="paragraph"/></style:style>"#.into());
+    put("text", "Footnote_20_Symbol", r#"<style:style style:name="Footnote_20_Symbol" style:display-name="Footnote Symbol" style:family="text"/>"#.into());
+    put("text", "Footnote_20_anchor", r#"<style:style style:name="Footnote_20_anchor" style:display-name="Footnote anchor" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style>"#.into());
+    put("text", "Endnote_20_Symbol", r#"<style:style style:name="Endnote_20_Symbol" style:display-name="Endnote Symbol" style:family="text"/>"#.into());
+    put("text", "Endnote_20_anchor", r#"<style:style style:name="Endnote_20_anchor" style:display-name="Endnote anchor" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style>"#.into());
     s
 }
 
@@ -890,7 +1014,7 @@ fn settings_xml(doc: &Document) -> String {
             }
         }
         // A model that came from a docx gets the options LibreOffice gives a docx it opens
-        None if doc.sect_raw.is_some() || !doc.styles.is_empty() => {
+        None if !doc.odf_source && (doc.sect_raw.is_some() || !doc.styles.is_empty()) => {
             for (name, ty, v) in DOCX_COMPAT {
                 let _ = write!(s, r#"<config:config-item config:name="{name}" config:type="{ty}">{v}</config:config-item>"#);
             }

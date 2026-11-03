@@ -2246,6 +2246,9 @@ pub fn compose(doc: &Document, theme: &Theme) -> Document {
         .flatten()
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
+        // The paragraphs of an odt already hold what their styles gave them (the reader works
+        // the chain out), and the styles it carries (`StyleInfo::odf`) have no look of their own
+        .filter(|_| !doc.odf_source)
         .filter_map(|id| out.style_matome(&id).map(|(l, p)| (id, l, p)))
         .map(|(id, l, mut p)| {
             ind_default_under(&mut p, &doc.ind_default);

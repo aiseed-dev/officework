@@ -3033,6 +3033,9 @@ fn attr_of(hay: &str, key: &str) -> String {
                 priority: val("w:uiPriority").and_then(|v| v.parse().ok()),
                 para: style_para(body, shirushi, sagari),
                 table: table_style(body),
+                next: val("w:next").filter(|v| !v.is_empty()),
+                outline: val("w:outlineLvl").and_then(|v| v.parse::<u8>().ok()).map(|v| v + 1).filter(|v| *v <= 9),
+                odf: None,
             });
         }
         from = end.max(i + 1);

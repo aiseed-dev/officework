@@ -2626,6 +2626,28 @@ pub struct StyleInfo {
     pub priority: Option<i32>,
     /// 段落の見た目(docx の `w:pPr`)。字の見た目([`StyleLook`])と対です
     pub para: StyleParaLook,
+    /// The style that a new paragraph takes after one of this style (docx `w:next`, ECMA-376
+    /// 17.7.4.10; odt `style:next-style-name`), as a style id
+    pub next: Option<String>,
+    /// The outline level the style gives its paragraphs, 1 to 9 (odt `style:default-outline-level`,
+    /// ODF 1.3 20.215)
+    pub outline: Option<u8>,
+    /// **The definition of a style that was read from an odt**, kept as the file has it. An odt's
+    /// paragraphs hold the properties the styles gave them (the reader works the chain out), so
+    /// the definition is carried over for the writer, the way a docx's `styles.xml` is carried
+    /// over: the model does not touch it. For such a style `id` is `style:name` ("Heading_20_1"),
+    /// `name` is `style:display-name` ("Heading 1"), `based_on` is `style:parent-style-name` and
+    /// `next` is `style:next-style-name`. `look` and `para` stay empty
+    pub odf: Option<OdfStyleDef>,
+}
+
+/// A style of an odt as the file defines it (ODF 1.3, 16: `style:style` of the family paragraph
+/// or text, `text:list-style`). The xml is the whole element, with the face names of the file
+/// replaced by the families, the tab stops counted from the margin and the page-break
+/// properties that belong to the master pages taken out, so that it can be written into any odt
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OdfStyleDef {
+    pub xml: String,
 }
 
 /// **Word が「使ったときに作る」組み込みスタイル。**

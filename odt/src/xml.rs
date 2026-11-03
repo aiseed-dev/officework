@@ -35,6 +35,51 @@ impl Node {
     pub fn child(&self, name: &str) -> Option<&Node> {
         self.nodes().find(|n| n.name == name)
     }
+
+    /// The element written out as XML text (names as they were read)
+    pub fn to_xml(&self) -> String {
+        let mut s = String::new();
+        self.write_xml(&mut s);
+        s
+    }
+
+    fn write_xml(&self, s: &mut String) {
+        s.push('<');
+        s.push_str(&self.name);
+        for (k, v) in &self.attrs {
+            s.push(' ');
+            s.push_str(k);
+            s.push_str("=\"");
+            escape(v, s, true);
+            s.push('"');
+        }
+        if self.kids.is_empty() {
+            s.push_str("/>");
+            return;
+        }
+        s.push('>');
+        for k in &self.kids {
+            match k {
+                Kid::Node(n) => n.write_xml(s),
+                Kid::Text(t) => escape(t, s, false),
+            }
+        }
+        s.push_str("</");
+        s.push_str(&self.name);
+        s.push('>');
+    }
+}
+
+fn escape(t: &str, s: &mut String, attr: bool) {
+    for c in t.chars() {
+        match c {
+            '&' => s.push_str("&amp;"),
+            '<' => s.push_str("&lt;"),
+            '>' => s.push_str("&gt;"),
+            '"' if attr => s.push_str("&quot;"),
+            _ => s.push(c),
+        }
+    }
 }
 
 /// Parse a part; a part that does not parse gives what was read up to the
@@ -106,6 +151,13 @@ mod tests {
         let b = a.child("b").expect("b");
         assert!(matches!(&b.kids[0], Kid::Text(s) if s == "hi & bye"));
         assert!(a.child("c").is_some());
+    }
+
+    #[test]
+    fn a_node_is_written_out_again() {
+        let t = parse(r#"<a x="1&quot;&amp;"><b>hi &amp; bye &lt;</b><c/></a>"#);
+        let a = t.child("a").expect("a");
+        assert_eq!(a.to_xml(), r#"<a x="1&quot;&amp;"><b>hi &amp; bye &lt;</b><c/></a>"#);
     }
 
     #[test]

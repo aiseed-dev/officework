@@ -857,11 +857,27 @@ fn the_indents_of_a_list_in_the_old_mode_win_over_the_margin_of_the_paragraph() 
 #[test]
 fn a_heading_style_says_it_has_no_list_style() {
     // Without `style:list-style-name=""`, LibreOffice numbers the heading with the outline and
-    // indents it (every heading of a Word template came out 2cm to the right)
-    let d = built("<text:h text:outline-level=\"1\">T</text:h>", "", "");
+    // indents it (every heading of a Word template came out 2cm to the right). A document that
+    // did not come from an odt gets the fixed set of named styles
+    let mut d = built("<text:h text:outline-level=\"1\">T</text:h>", "", "");
+    d.odf_source = false;
     let (_, bytes) = again(&d);
     let s = part(&bytes, "styles.xml");
     assert!(s.contains(r#"style:default-outline-level="1" style:list-style-name="""#), "{s}");
+}
+
+#[test]
+fn the_built_in_styles_an_odt_does_not_define_are_defined_from_the_built_in_ones_when_used() {
+    // LibreOffice does not look up a style that the file names and does not define (a heading
+    // under it came out in the size of the body), so the copy defines the built-in styles its
+    // paragraphs stand on (with the values of `pool.rs`), and no others
+    let d = built("<text:h text:outline-level=\"1\">T</text:h><text:p>x</text:p>", "", "");
+    let (_, bytes) = again(&d);
+    let s = part(&bytes, "styles.xml");
+    assert!(s.contains(r#"style:name="Heading_20_1" style:display-name="Heading 1""#) && s.contains(r#"style:name="Heading" style:family="paragraph""#), "{s}");
+    assert!(!s.contains(r#"style:name="Title""#) && !s.contains(r#"style:name="Text_20_body""#), "{s}");
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"<text:h text:style-name="Heading_20_1""#), "{c}");
 }
 
 fn paras_of(d: &Document) -> Vec<&kumihan::Paragraph> {
@@ -901,15 +917,17 @@ fn contextual_spacing_goes_through_an_odt_and_follows_an_edit() {
     assert_eq!(ps[0].contextual_spacing, Some(true));
     assert!(ps[0].style_id.is_some() && ps[0].style_id == ps[1].style_id);
     assert_eq!(spaces(&b), [(6.0, 0.0), (0.0, 6.0)]);
-    // The paragraphs are written under a named style of their own, which LibreOffice compares
+    // The paragraphs stand on the style of the file, which has the property and which
+    // LibreOffice compares; they do not say it again
     let c = part(&bytes, "content.xml");
-    assert!(c.contains(r#"style:contextual-spacing="true""#), "{c}");
-    assert!(c.contains(r#"style:parent-style-name="Ctx_Info""#), "{c}");
-    assert!(part(&bytes, "styles.xml").contains(r#"style:name="Ctx_Info" style:family="paragraph" style:parent-style-name="Standard""#));
-    // Written again, the name stays (it does not grow a second prefix)
-    let (c2, bytes2) = again(&b);
+    assert!(c.contains(r#"<text:p text:style-name="Info">"#), "{c}");
+    assert!(!c.contains("contextual-spacing"), "{c}");
+    let st = part(&bytes, "styles.xml");
+    assert!(st.contains(r#"<style:style style:name="Info" style:family="paragraph">"#) && st.contains(r#"style:contextual-spacing="true""#), "{st}");
+    assert!(!st.contains("Ctx_"), "{st}");
+    // Written again, the name stays
+    let (c2, _) = again(&b);
     assert_eq!(paras_of(&c2)[0].style_id, ps[0].style_id);
-    assert!(!part(&bytes2, "styles.xml").contains("Ctx_Ctx_"));
 
     // An edit between the two: a paragraph of the other kind breaks the run of one style, and
     // the space comes back; a paragraph of the same style (Enter in a, which copies it) closes up
@@ -943,10 +961,12 @@ fn a_neighbour_of_the_same_style_without_the_property_counts_as_the_same_style()
     let ps = paras_of(&b);
     assert!(ps[0].style_id.is_some() && ps[0].style_id == ps[1].style_id && ps[1].style_id == ps[2].style_id);
     assert_eq!(spaces(&b), [(6.0, 0.0), (6.0, 6.0), (6.0, 6.0)]);
-    assert!(part(&bytes, "content.xml").matches(r#"parent-style-name="Ctx_Info""#).count() >= 2);
-    // A file with no paragraph style of the property keeps no names
+    // `b` says the property is off over its style
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"style:parent-style-name="Info""#) && c.contains(r#"style:contextual-spacing="false""#), "{c}");
+    // A paragraph names its style also when the file has no definition of it
     let plain = built(r#"<text:p text:style-name="Info">a</text:p><text:p>b</text:p>"#, "", "");
-    assert!(paras_of(&plain).iter().all(|p| p.style_id.is_none()));
+    assert_eq!(paras_of(&plain).iter().map(|p| p.style_id.as_deref()).collect::<Vec<_>>(), [Some("Info"), Some("Standard")]);
 }
 
 #[test]
@@ -1029,6 +1049,7 @@ fn the_space_under_the_header_is_inside_its_height_and_comes_back() {
 #[test]
 fn a_model_from_a_docx_gets_the_options_libreoffice_gives_a_docx() {
     let mut d = built("<text:p>x</text:p>", "", "");
+    d.odf_source = false;
     d.sect_raw = Some("<w:sectPr/>".into());
     let (_, bytes) = again(&d);
     let s = part(&bytes, "settings.xml");
@@ -1273,9 +1294,113 @@ fn an_empty_heading_of_a_style_of_the_file_is_not_written_under_heading_n() {
     assert_eq!(ids, [Some("Subtitle"), None, Some("Subtitle")]);
     let (_, bytes) = again(&d);
     let c = part(&bytes, "content.xml");
-    // The two empty headings differ in the style they stand on; the one with text keeps Heading N
-    let parents: Vec<&str> = c.split("<style:style ").filter_map(|s| s.split("style:parent-style-name=\"").nth(1)).filter_map(|s| s.split('"').next()).collect();
-    assert!(parents.contains(&"Heading"), "{c}");
-    assert!(parents.contains(&"Heading_20_2"), "{c}");
-    assert!(parents.contains(&"Heading_20_1"), "{c}");
+    // The headings stand on the styles the file gave them, not on Heading N of their level (the
+    // height of an empty line depends on it)
+    assert_eq!(c.matches(r#"style:parent-style-name="Subtitle""#).count(), 1, "{c}");
+    assert_eq!(c.matches(r#"<text:h text:style-name="Subtitle""#).count(), 1, "{c}");
+    assert_eq!(c.matches(r#"style:parent-style-name="Heading_20_1""#).count(), 1, "{c}");
+    assert!(!c.contains("Heading_20_2") && !c.contains(r#"style:parent-style-name="Heading""#), "{c}");
+}
+
+// ---- named styles ------------------------------------------------------------------------
+
+const STYLES: &str = concat!(
+    r#"<style:style style:name="Standard" style:family="paragraph" style:class="text"/>"#,
+    r##"<style:style style:name="Text_20_body" style:display-name="Text body" style:family="paragraph" style:parent-style-name="Standard" style:next-style-name="Text_20_body" style:class="text"><style:paragraph-properties fo:margin-top="0cm" fo:margin-bottom="0.5cm" fo:line-height="120%"/><style:text-properties fo:font-size="11pt" fo:color="#223344"/></style:style>"##,
+    r#"<style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:parent-style-name="Standard" style:next-style-name="Text_20_body" style:default-outline-level="1" style:list-style-name="" style:class="text"><style:paragraph-properties fo:margin-top="1cm" fo:margin-bottom="0.3cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="20pt" fo:font-weight="bold"/></style:style>"#,
+    r##"<style:style style:name="Strong_20_Emphasis" style:display-name="Strong Emphasis" style:family="text"><style:text-properties fo:font-weight="bold" fo:color="#aa0000"/></style:style>"##,
+    r#"<text:list-style style:name="Numbering_20_123" style:display-name="Numbering 123"><text:list-level-style-number text:level="1" style:num-format="1"/></text:list-style>"#
+);
+
+const NAMED_BODY: &str = concat!(
+    r#"<text:h text:style-name="Heading_20_1" text:outline-level="1">Title</text:h>"#,
+    r#"<text:p text:style-name="Text_20_body">plain <text:span text:style-name="Strong_20_Emphasis">strong</text:span> text</text:p>"#,
+    r#"<text:p text:style-name="P1">own margin and not bold</text:p>"#,
+    r#"<text:p text:style-name="Text_20_body"><text:span text:style-name="T1">own colour</text:span></text:p>"#
+);
+
+const NAMED_AUTO: &str = concat!(
+    r#"<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Text_20_body"><style:paragraph-properties fo:margin-top="1cm" fo:margin-bottom="0.5cm"/><style:text-properties fo:font-weight="bold"/></style:style>"#,
+    r##"<style:style style:name="T1" style:family="text"><style:text-properties fo:color="#00aa00"/></style:style>"##
+);
+
+fn named_doc() -> Document {
+    built(NAMED_BODY, NAMED_AUTO, STYLES)
+}
+
+#[test]
+fn the_named_styles_of_an_odt_are_held_by_the_model_with_their_names() {
+    let d = named_doc();
+    let by = |id: &str| d.styles.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("no style {id}"));
+    let body = by("Text_20_body");
+    assert_eq!((body.kind.as_str(), body.name.as_str()), ("paragraph", "Text body"));
+    assert_eq!((body.based_on.as_deref(), body.next.as_deref()), (Some("Standard"), Some("Text_20_body")));
+    assert!(body.odf.as_ref().is_some_and(|o| o.xml.contains(r#"fo:margin-bottom="0.5cm""#) && o.xml.contains("fo:line-height")));
+    let h = by("Heading_20_1");
+    assert_eq!((h.name.as_str(), h.outline, h.next.as_deref()), ("Heading 1", Some(1), Some("Text_20_body")));
+    assert_eq!((by("Strong_20_Emphasis").kind.as_str(), by("Strong_20_Emphasis").name.as_str()), ("character", "Strong Emphasis"));
+    assert_eq!(by("Numbering_20_123").kind, "numbering");
+    // A style that has no display name has the name decoded
+    assert_eq!(by("Standard").name, "Standard");
+    // The paragraphs and runs name theirs; a heading of Heading N is named by its level
+    let ps = paras_of(&d);
+    assert_eq!(ps[0].style_id, None);
+    assert_eq!(ps[1].style_id.as_deref(), Some("Text_20_body"));
+    assert_eq!(ps[2].style_id.as_deref(), Some("Text_20_body"));
+    assert_eq!(ps[1].runs[1].fmt.style_id.as_deref(), Some("Strong_20_Emphasis"));
+    assert_eq!(ps[3].runs[0].fmt.style_id, None);
+}
+
+#[test]
+fn the_named_styles_come_back_with_their_definitions_and_the_paragraphs_say_only_what_is_theirs() {
+    let d = named_doc();
+    let (b, bytes) = again(&d);
+    // The same styles, with the same definitions
+    let key = |d: &Document| d.styles.iter().map(|s| (s.id.clone(), s.name.clone(), s.kind.clone(), s.based_on.clone(), s.next.clone(), s.outline, s.odf.as_ref().map(|o| o.xml.clone()))).collect::<Vec<_>>();
+    assert_eq!(key(&d), key(&b));
+    // The same paragraphs and runs
+    assert_same(&d, &b);
+    let st = part(&bytes, "styles.xml");
+    assert!(st.contains(r#"<style:style style:name="Text_20_body" style:display-name="Text body" style:family="paragraph" style:parent-style-name="Standard" style:next-style-name="Text_20_body" style:class="text">"#), "{st}");
+    assert!(st.contains(r#"fo:margin-bottom="0.5cm" fo:line-height="120%""#) && st.contains(r#"<style:style style:name="Strong_20_Emphasis" style:display-name="Strong Emphasis" style:family="text">"#), "{st}");
+    assert!(st.contains(r#"style:default-outline-level="1""#) && st.contains(r#"<text:list-style style:name="Numbering_20_123""#), "{st}");
+    // The paragraphs name the file's styles; the ones that agree with their style have no
+    // automatic style, the others have the differences only
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"<text:h text:style-name="Heading_20_1""#), "{c}");
+    assert!(c.contains(r#"<text:p text:style-name="Text_20_body">plain <text:span text:style-name="Strong_20_Emphasis">strong</text:span> text</text:p>"#), "{c}");
+    let auto = &c[c.find("<office:automatic-styles>").unwrap()..c.find("</office:automatic-styles>").unwrap()];
+    // P1 and the colour: margin-top 1cm is 28.346pt, and the weight and colour are said once
+    assert!(auto.contains(r#"style:parent-style-name="Text_20_body""#), "{auto}");
+    assert!(!auto.contains("line-height") && !auto.contains("font-size"), "{auto}");
+    assert!(auto.contains(r##"fo:color="#00aa00""##) && auto.contains(r#"fo:font-weight="bold""#), "{auto}");
+    assert!(!auto.contains("223344"), "{auto}");
+}
+
+#[test]
+fn a_paragraph_that_turns_off_what_its_style_says_says_so() {
+    // The style is bold with a coloured text; this paragraph is not
+    let styles = r##"<style:style style:name="Loud" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:keep-with-next="always"/><style:text-properties fo:font-weight="bold" fo:font-style="italic" fo:color="#ff0000"/></style:style>"##;
+    let auto = r#"<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Loud"><style:paragraph-properties fo:text-align="start" fo:keep-with-next="auto"/><style:text-properties fo:font-weight="normal" fo:font-style="normal" style:use-window-font-color="true"/></style:style>"#;
+    let d = built(r#"<text:p text:style-name="P1">quiet</text:p><text:p text:style-name="Loud">loud</text:p>"#, auto, styles);
+    let ps = paras_of(&d);
+    assert!(!ps[0].runs[0].fmt.bold && !ps[0].runs[0].fmt.italic && ps[0].align == kumihan::Align::Left);
+    assert!(ps[1].runs[0].fmt.bold && ps[1].runs[0].fmt.italic && ps[1].align == kumihan::Align::Center);
+    let (b, bytes) = again(&d);
+    assert_same(&d, &b);
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"fo:font-weight="normal""#) && c.contains(r#"fo:font-style="normal""#) && c.contains(r#"fo:keep-with-next="auto""#) && c.contains(r#"fo:text-align="start""#), "{c}");
+    assert!(c.contains(r#"<text:p text:style-name="Loud">loud</text:p>"#), "{c}");
+}
+
+#[test]
+fn a_style_is_defined_once_and_the_paragraphs_only_name_it() {
+    // A change of the style in the written file (in LibreOffice) reaches every paragraph of it:
+    // the definition is in one place (`styles.xml`), the paragraphs only name it
+    let d = named_doc();
+    let (_, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert_eq!(c.matches(r#"text:style-name="Text_20_body""#).count(), 2, "{c}");
+    let st = part(&bytes, "styles.xml");
+    assert_eq!(st.matches("fo:line-height=\"120%\"").count(), 1, "{st}");
 }

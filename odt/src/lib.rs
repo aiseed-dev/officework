@@ -4,7 +4,10 @@
 //! spacing, runs with their own face, size and look, tables, one page setup,
 //! a header and a footer. An odt keeps most of that in styles, so the styles
 //! are worked out here (ODF 1.3, 16.2) and what a paragraph or a run ends up
-//! with is written on it. The document model then needs no styles of an odt.
+//! with is written on it. The named styles are carried as well, as the file
+//! defines them (`Document::styles`, `StyleInfo::odf`), and paragraphs and
+//! runs name theirs, so that the writer can put the definitions back and
+//! write only what a paragraph says over its style.
 //!
 //! What cannot be read yet is reported in [`Report`], not dropped without a
 //! word (as for the docx reader).
@@ -189,11 +192,13 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     let (content, styles, meta) = (xml::parse(content), xml::parse(styles), xml::parse(meta));
     let mut st = Styles::default();
     // LibreOffice's built-in paragraph styles stand behind the file's own
-    st.add(&xml::parse(&pool::styles_xml()));
+    st.add_builtin(&xml::parse(&pool::styles_xml()));
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, list_next: 0, list_by_style: BTreeMap::new(), group: None, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), odf_source: true, ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default(), contextual_styles: false, var_first: BTreeMap::new(), var_now: BTreeMap::new(), table_breaks: false };
-    c.contextual_styles = c.st.any_prop("paragraph", "para", "style:contextual-spacing", "true");
+    let mut c = Conv::new(st);
+    c.doc.odf_source = true;
+    c.doc.kinsoku_rules = kumihan::KinsokuRules::odf();
+    c.media = media;
     let settings = xml::parse(settings);
     if let Some((begin, end)) = forbidden_chars(&settings) {
         c.doc.kinsoku_rules.no_start = Some(begin);
@@ -202,6 +207,7 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     c.tabs_relative = tabs_relative_to_indent(&settings);
     c.doc.odf_compat = layout_settings(&settings);
     c.run(&content, &meta);
+    c.doc.styles = c.carried_styles();
     c.doc.odf_fonts = c
         .fonts
         .take()
@@ -253,10 +259,6 @@ struct Conv {
     /// The family type and pitch of the faces the text uses, by family and slot
     /// (East Asian or not), as the file declares them
     fonts: std::cell::RefCell<BTreeMap<(String, bool), (String, String)>>,
-    /// Some paragraph style of the file has `style:contextual-spacing`: every paragraph then keeps
-    /// its named style (`Paragraph::style_id`), because LibreOffice cuts the space between
-    /// neighbours of one named style whether or not the neighbour has the property itself
-    contextual_styles: bool,
     /// The variables of the document as they are first set (a header and a footer show these:
     /// they stand outside the text, and LibreOffice works them out for the page), and as they
     /// stand at the place being read
@@ -290,6 +292,30 @@ struct Ctx {
 }
 
 impl Conv {
+    fn new(st: Styles) -> Conv {
+        Conv {
+            st,
+            rep: Report::default(),
+            list_seq: 0,
+            list_next: 0,
+            list_by_style: BTreeMap::new(),
+            group: None,
+            doc: Document::default(),
+            pending_break: false,
+            media: BTreeMap::new(),
+            next_id: 0,
+            extra: Vec::new(),
+            ch: Default::default(),
+            tabs_relative: true,
+            seg_marks: Vec::new(),
+            vars: BTreeMap::new(),
+            fonts: Default::default(),
+            var_first: BTreeMap::new(),
+            var_now: BTreeMap::new(),
+            table_breaks: false,
+        }
+    }
+
     fn run(&mut self, content: &Node, meta: &Node) {
         let Some(root) = content.nodes().next() else { return };
         // Defaults of the document: the default paragraph style's face and size
@@ -590,19 +616,10 @@ impl Conv {
         if flagged {
             p.contextual_spacing = Some(true);
         }
-        // A heading whose paragraph style is not one of Heading 1 to 10 (Subtitle, a style of the
-        // file's own) keeps its style name: when it has no text, the writer must not put it under
-        // Heading N, whose height LibreOffice measures otherwise (see `write::text`)
-        let named = self.st.named("paragraph", &sname);
-        let is_heading_n = named.strip_prefix("Heading_20_").is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()));
-        let named = if named.is_empty() { "Standard".to_string() } else { named };
-        // A file with contextual spacing keeps the named style of every paragraph, so that a
-        // neighbour of the same style that does not have the property counts as the same style.
-        // A heading of Heading N stays without one (its role is its style) unless it has the
-        // property; the layout names it by its level then
-        if flagged || (n.name == "text:h" && !is_heading_n) || (self.contextual_styles && !(n.name == "text:h" && is_heading_n)) {
-            p.style_id = Some(named);
-        }
+        // The paragraph keeps the name of its named style, over which its own properties stand.
+        // A heading of Heading N (N its level) stays without one: its role is its style, and the
+        // writer and the layout name it by the level
+        p.style_id = self.named_style(n, &sname, &p);
         // A heading or paragraph with no run keeps its line. The paragraph mark
         // (`loext:marker-style-name`, on top of the paragraph style) gives the height of
         // that line, as the properties of the mark do in a docx. In a file with the
@@ -624,7 +641,16 @@ impl Conv {
             && look
                 .get("style:language-asian")
                 .is_some_and(|l| matches!(l.as_str(), "ja" | "zh" | "ko"));
-        let mark = Run { text: String::new(), size_pt: self.size_of(&look, asian), font: self.face(&look, asian), fmt: self.char_fmt(&look, asian) };
+        let mut mark_fmt = self.char_fmt(&look, asian);
+        // A mark that LibreOffice measures in the East Asian face says the East Asian language
+        // that makes it so, also when it is the default's (the writer puts it on the marker style)
+        if asian {
+            mark_fmt.lang = look.get("style:language-asian").map(|l| match look.get("style:country-asian").filter(|c| !c.is_empty() && c.as_str() != "none") {
+                Some(c) => format!("{}-{}", l.to_ascii_lowercase(), c.to_ascii_uppercase()),
+                None => l.to_ascii_lowercase(),
+            });
+        }
+        let mark = Run { text: String::new(), size_pt: self.size_of(&look, asian), font: self.face(&look, asian), fmt: mark_fmt };
         if p.runs.is_empty() {
             p.runs.push(mark);
         } else if word_mark && !(list.is_some() && marker.is_none() && level_formats) {
@@ -647,6 +673,39 @@ impl Conv {
         let mut out: Vec<Block> = self.track(p, events).into_iter().map(Block::Para).collect();
         out.append(&mut self.extra);
         out
+    }
+
+    /// The named style a paragraph keeps (`Paragraph::style_id`), or none when its heading level
+    /// says it
+    fn named_style(&self, n: &Node, sname: &str, p: &Paragraph) -> Option<String> {
+        let named = self.st.named("paragraph", sname);
+        // (A name that nothing defines stays: LibreOffice then uses its own definition of that
+        // name if it has one, and the default style if not)
+        let named = if named.is_empty() || self.st.style("paragraph", &named).is_some_and(|s| s.auto) { "Standard".to_string() } else { named };
+        if n.name == "text:h" {
+            if let ParaStyle::Heading(lv) = p.style {
+                if named == format!("Heading_20_{lv}") {
+                    return None;
+                }
+            }
+        }
+        Some(named)
+    }
+
+    /// The named character style a `text:style-name` stands on, if the file (or LibreOffice) has it
+    fn named_char_style(&self, s: &str) -> Option<String> {
+        let named = self.st.named("text", s);
+        self.st.style("text", &named).filter(|x| !x.auto).map(|_| named)
+    }
+
+    /// The text properties of the style of a span or a link, with the name of its named character
+    /// style among them
+    fn span_props(&self, s: &str) -> Props {
+        let mut p = self.st.props("text", s, "text");
+        if let Some(n) = self.named_char_style(s) {
+            p.insert(CHAR_STYLE_KEY.into(), n);
+        }
+        p
     }
 
     /// The paragraph style of a `text:p` or `text:h`. A heading that names no
@@ -892,17 +951,14 @@ impl Conv {
                 Kid::Text(t) => col.text(t, &self.look(base, stack)),
                 Kid::Node(c) => match c.name.as_str() {
                     "text:span" => {
-                        let p = c.attr("text:style-name").map(|s| self.st.props("text", s, "text")).unwrap_or_default();
+                        let p = c.attr("text:style-name").map(|s| self.span_props(s)).unwrap_or_default();
                         stack.push(p);
                         self.inline(c, base, col, stack);
                         stack.pop();
                     }
                     "text:a" => {
                         let href = c.attr("xlink:href").map(str::to_string);
-                        let p = c
-                            .attr("text:style-name")
-                            .map(|s| self.st.props("text", s, "text"))
-                            .unwrap_or_default();
+                        let p = c.attr("text:style-name").map(|s| self.span_props(s)).unwrap_or_default();
                         stack.push(p);
                         let was = std::mem::replace(&mut col.link, href);
                         self.inline(c, base, col, stack);
@@ -1440,7 +1496,9 @@ impl Conv {
             f.spacing_pt = v;
         }
         f.ruby = tp.get(RUBY_KEY).cloned();
-        // The language of Western text (the writer's default is American English)
+        f.style_id = tp.get(CHAR_STYLE_KEY).cloned();
+        // The language of the text in the slot the run uses: the Western language (the writer's
+        // default is American English), or the East Asian one when it is not the default style's
         if !asian {
             let lang = tp.get("fo:language").map(|l| l.to_ascii_lowercase()).filter(|l| !l.is_empty() && l != "zxx");
             let country = tp.get("fo:country").map(|c| c.to_ascii_uppercase()).filter(|c| !c.is_empty() && c != "NONE");
@@ -1449,6 +1507,15 @@ impl Conv {
                 (Some(l), Some(c)) => Some(format!("{l}-{c}")),
                 (Some(l), None) => Some(l.to_string()),
             };
+        } else {
+            let lang = tp.get("style:language-asian").map(|l| l.to_ascii_lowercase()).filter(|l| !l.is_empty() && l != "zxx");
+            let country = tp.get("style:country-asian").map(|c| c.to_ascii_uppercase()).filter(|c| !c.is_empty() && c != "NONE");
+            let given = match (lang, country) {
+                (Some(l), Some(c)) => Some(format!("{l}-{c}")),
+                (Some(l), None) => Some(l),
+                _ => None,
+            };
+            f.lang = given.filter(|g| self.doc.lang_asian.as_deref() != Some(g.as_str()));
         }
         f
     }
@@ -1865,6 +1932,135 @@ impl Conv {
 
 /// The key a ruby's text goes by on the properties of its base text
 const RUBY_KEY: &str = "officework:ruby";
+
+/// The text properties of a run carry the name of its named character style under this key
+const CHAR_STYLE_KEY: &str = "officework:char-style";
+
+impl Conv {
+    /// A reader that knows styles and nothing else, for the writer to work out what a named style
+    /// says in the terms of the model (`tabs_relative` as the document says it)
+    pub(crate) fn for_styles(st: Styles, tabs_relative: bool) -> Conv {
+        let mut c = Conv::new(st);
+        c.tabs_relative = tabs_relative;
+        c
+    }
+
+    /// The paragraph a named paragraph style makes: what the style says, in the model's terms
+    pub(crate) fn style_para(&mut self, name: &str) -> Paragraph {
+        let pp = self.st.props("paragraph", name, "para");
+        let mut p = Paragraph::default();
+        self.para_props(&mut p, &pp, name);
+        if pp.get("style:contextual-spacing").map(String::as_str) == Some("true") {
+            p.contextual_spacing = Some(true);
+        }
+        if self.tabs_relative {
+            for t in &mut p.tab_stops {
+                t.twips += p.left_twips;
+            }
+        }
+        p
+    }
+
+    /// The run a paragraph style and a character style make for Western or East Asian text
+    pub(crate) fn style_run(&self, para: &str, chars: Option<&str>, asian: bool) -> Run {
+        let tp = self.st.props("paragraph", para, "text");
+        let look = match chars {
+            Some(c) => self.look(&tp, &[self.st.props("text", c, "text")]),
+            None => tp,
+        };
+        Run { text: String::new(), size_pt: self.size_of(&look, asian), font: self.face(&look, asian), fmt: self.char_fmt(&look, asian) }
+    }
+
+    /// The named paragraph, character and list styles of the file, as the model carries them
+    /// (`StyleInfo::odf`)
+    fn carried_styles(&self) -> Vec<kumihan::StyleInfo> {
+        let mut out = Vec::new();
+        for key in &self.st.named_order {
+            let (family, name) = key;
+            let Some(node) = self.st.nodes.get(key) else { continue };
+            let kind = match family.as_str() {
+                "paragraph" => "paragraph",
+                "text" => "character",
+                "list" => "numbering",
+                _ => continue,
+            };
+            let display = node.attr("style:display-name").map(str::to_string).unwrap_or_else(|| decode_name(name));
+            out.push(kumihan::StyleInfo {
+                id: name.clone(),
+                name: display,
+                kind: kind.into(),
+                based_on: node.attr("style:parent-style-name").filter(|v| !v.is_empty()).map(str::to_string),
+                next: node.attr("style:next-style-name").filter(|v| !v.is_empty()).map(str::to_string),
+                outline: node.attr("style:default-outline-level").and_then(|v| v.parse::<u8>().ok()).filter(|v| (1..=9).contains(v)),
+                odf: Some(kumihan::OdfStyleDef { xml: self.portable_xml(node, family, name) }),
+                ..Default::default()
+            });
+        }
+        out
+    }
+
+    /// The element of a named style in a form that any odt can take it in (see
+    /// `kumihan::OdfStyleDef`)
+    fn portable_xml(&self, node: &Node, family: &str, name: &str) -> String {
+        fn walk(n: &mut Node, st: &Styles, left: i32) {
+            for (k, v) in &mut n.attrs {
+                if matches!(k.as_str(), "style:font-name" | "style:font-name-asian" | "style:font-name-complex") {
+                    *v = st.font_family(v);
+                }
+            }
+            if n.name == "style:paragraph-properties" {
+                n.attrs.retain(|(k, _)| k != "style:page-number");
+            }
+            if n.name == "style:tab-stop" && left != 0 {
+                if let Some((_, v)) = n.attrs.iter_mut().find(|(k, _)| k == "style:position") {
+                    if let Some(t) = len_twips(v) {
+                        *v = write::twips(t + left);
+                    }
+                }
+            }
+            for k in &mut n.kids {
+                if let Kid::Node(c) = k {
+                    walk(c, st, left);
+                }
+            }
+        }
+        let mut n = node.clone();
+        n.attrs.retain(|(k, _)| k != "style:master-page-name");
+        // The model counts a tab stop from the margin, and the writer says so in `settings.xml`
+        let left = if family == "paragraph" && self.tabs_relative {
+            self.st.props("paragraph", name, "para").get("fo:margin-left").and_then(|v| len_twips(v)).unwrap_or(0)
+        } else {
+            0
+        };
+        walk(&mut n, &self.st, left);
+        n.to_xml()
+    }
+}
+
+/// The name of a style as ODF writes it (`Heading_20_1`) in plain text: `_20_` is a space, and
+/// the other `_xx_` are the character with that hex code
+fn decode_name(name: &str) -> String {
+    let mut out = String::new();
+    let b: Vec<char> = name.chars().collect();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == '_' {
+            if let Some(end) = (i + 1..b.len().min(i + 8)).find(|j| b[*j] == '_') {
+                let hex: String = b[i + 1..end].iter().collect();
+                if !hex.is_empty() && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                    if let Some(c) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                        out.push(c);
+                        i = end + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    out
+}
 
 /// The text of an element, with tabs, spaces and line breaks
 /// The text a variable of a type and value shows. A date or a time takes the picture of its

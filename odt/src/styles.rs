@@ -48,6 +48,8 @@ pub struct Style {
     /// An automatic style (from `office:automatic-styles`): the named style of a paragraph is
     /// the nearest one up the chain that is not
     pub auto: bool,
+    /// LibreOffice's own built-in definition (`pool.rs`), not one the file gives
+    pub builtin: bool,
 }
 
 /// One level of a list style
@@ -92,12 +94,29 @@ pub struct Styles {
     pub masters: Vec<MasterPage>,
     /// `number:date-style` and `number:time-style` by name
     pub data: BTreeMap<String, Node>,
+    /// The elements of the built-in styles (`pool.rs`), by family and name
+    pub pool_nodes: BTreeMap<(String, String), Node>,
+    /// The named styles of the file (`office:styles`) in its order: family and name. The
+    /// built-in definitions of `pool.rs` are not among them
+    pub named_order: Vec<(String, String)>,
+    /// The elements of the named styles of the file, by family and name, and the named list
+    /// styles (family `list`)
+    pub nodes: BTreeMap<(String, String), Node>,
 }
 
 impl Styles {
     /// Add the styles found under `root` (a parsed `styles.xml` or
     /// `content.xml`)
     pub fn add(&mut self, root: &Node) {
+        self.add_from(root, false);
+    }
+
+    /// LibreOffice's built-in styles (`pool.rs`)
+    pub fn add_builtin(&mut self, root: &Node) {
+        self.add_from(root, true);
+    }
+
+    fn add_from(&mut self, root: &Node, builtin: bool) {
         let Some(top) = root.nodes().next() else { return };
         if let Some(d) = top.child("office:font-face-decls") {
             for f in d.nodes().filter(|n| n.name == "style:font-face") {
@@ -117,7 +136,27 @@ impl Styles {
                     "style:style" => {
                         let mut s = read_style(n);
                         s.auto = part == "office:automatic-styles";
+                        s.builtin = builtin;
+                        if !s.auto && !builtin {
+                            let key = (s.family.clone(), s.name.clone());
+                            if !self.nodes.contains_key(&key) {
+                                self.named_order.push(key.clone());
+                            }
+                            self.nodes.insert(key, n.clone());
+                        }
+                        if builtin {
+                            self.pool_nodes.insert((s.family.clone(), s.name.clone()), n.clone());
+                        }
                         self.styles.insert((s.family.clone(), s.name.clone()), s);
+                    }
+                    "text:outline-style" if part == "office:styles" && !builtin => {
+                        if let Some(name) = n.attr("style:name") {
+                            let key = ("list".to_string(), name.to_string());
+                            if !self.nodes.contains_key(&key) {
+                                self.named_order.push(key.clone());
+                            }
+                            self.nodes.insert(key, n.clone());
+                        }
                     }
                     "style:default-style" => {
                         let s = read_style(n);
@@ -126,6 +165,13 @@ impl Styles {
                     "text:list-style" => {
                         if let Some(name) = n.attr("style:name") {
                             self.lists.insert(name.to_string(), read_list(n));
+                            if part == "office:styles" && !builtin {
+                                let key = ("list".to_string(), name.to_string());
+                                if !self.nodes.contains_key(&key) {
+                                    self.named_order.push(key.clone());
+                                }
+                                self.nodes.insert(key, n.clone());
+                            }
                         }
                     }
                     "number:date-style" | "number:time-style" => {
@@ -193,13 +239,6 @@ impl Styles {
             }
         }
         at
-    }
-
-    /// Whether any style of the family (the default style, a named or an automatic one) gives
-    /// `key` the `value` in `group`
-    pub fn any_prop(&self, family: &str, group: &str, key: &str, value: &str) -> bool {
-        let has = |s: &Style| s.groups.get(group).and_then(|g| g.get(key)).is_some_and(|v| v == value);
-        self.defaults.get(family).is_some_and(has) || self.styles.values().any(|s| s.family == family && has(s))
     }
 
     /// Whether the style itself, or the named style an automatic style stands on, gives `key` in
