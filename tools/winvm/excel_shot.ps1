@@ -35,9 +35,17 @@ if ($books.Count -gt 0) {
   $xl = New-Object -ComObject Excel.Application
   $xl.Visible = $true
   $xl.DisplayAlerts = $false
+  Log ('Excel ' + $xl.Version + ' build ' + $xl.Build)
   foreach ($f in $books) {
     try {
-      $wb = $xl.Workbooks.Open([string]$f.FullName, 0, $true)
+      # Excel rejects calls while it is still starting up: ask again. A book it
+      # finds damaged (a relationship to a part that is not there) never opens
+      # with the warnings off: 0x800A03EC every time
+      $wb = $null
+      for ($try = 0; $try -lt 8 -and -not $wb; $try++) {
+        try { $wb = $xl.Workbooks.Open([string]$f.FullName, 0, $true) } catch { if ($try -eq 0) { Log ('  first try: 0x{0:X8} {1}' -f $_.Exception.HResult, $_.Exception.Message) }; Start-Sleep -Seconds 1 }
+      }
+      if (-not $wb) { throw 'Workbooks.Open did not open' }
       $xl.WindowState = -4137   # xlMaximized
       $w = $xl.ActiveWindow
       $w.Zoom = 100
