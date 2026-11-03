@@ -2248,4 +2248,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "Eine ods kann nicht mit Kennwort gespeichert werden. Bitte als xlsx speichern"),
     ("ods_not_written_listed", " (was die ods nicht aufnehmen konnte, steht unten)"),
     ("excel_tables", "Tabellen"),
+    ("save_keeps_only_text", "Wenn Sie in diesem Format speichern, werden alle Objekte außer Text verloren gehen."),
 ];

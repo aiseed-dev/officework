@@ -2248,4 +2248,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "ods는 암호를 붙여 저장할 수 없습니다. xlsx로 저장하세요"),
     ("ods_not_written_listed", "(ods에 담지 못한 것은 아래에 표시했습니다)"),
     ("excel_tables", "표"),
+    ("save_keeps_only_text", "이 형식으로 저장하면 텍스트를 제외한 모든 기능이 손실됩니다."),
 ];

@@ -188,18 +188,24 @@ It is not enlarged beyond 100 %.
 It carries no data.
 Changes made with `set_adoc` are not sent.
 
-`on_warning` is sent when something will not be kept.
-`e.data` is a list of warning strings (`list[str]`).
-It is sent in two cases:
+`on_warning` is sent when a save writes a text format.
+`e.data` is a list of strings (`list[str]`).
+The list holds one sentence, for example "If you save in this format, all features except the text will be lost."
+The sentence is in the language of the screen.
 
-* The file that was opened has elements that could not be taken in. For example, a footnote mark outside a paragraph is lost when the file is saved.
-* A save with `save` or Ctrl+S did not keep everything. It is not sent when the save simply succeeded.
+It is sent in this case:
+
+* A save with `save` or Ctrl+S wrote a txt, md, py, toml, json or csv file, and the file that was opened was not already in that format. For example, it is sent when a docx is opened and `save(path="x.txt")` is called. It is not sent when a txt is opened and saved as txt again.
+
+It is not sent when the save writes a docx, an odt or an adoc.
+It is not sent when a file is opened either.
+Notes about single elements, such as a font that was replaced, are not sent.
+`get_warnings()` returns them.
 
 A warning is information only.
-The file is still shown and saved.
+The save is already done, and no question is asked.
 No exception is raised and no dialog is shown.
 A failure such as a missing file or a write error still raises an exception as before.
-The warning strings stay in the language the engine writes them in. They are not translated.
 
 === Methods
 
@@ -209,8 +215,8 @@ The warning strings stay in the language the engine writes them in. They are not
 
 |`await get_adoc()` |Returns the text of the document as AsciiDoc.
 |`await set_adoc(text)` |Replaces the whole document with `text`, which is written in AsciiDoc. One undo step.
-|`await get_warnings()` |Returns the warnings from opening the file as a list of strings. The list is empty when there are none. It has the same content as what `on_warning` sends.
-|`await save(path=None)` |Saves to `path`, or to the file that was opened. Returns the path. When something was not kept, `on_warning` is sent.
+|`await get_warnings()` |Returns the notes the reader made when the file was opened as a list of strings. The list is empty when there are none. They include a font that was replaced. The strings stay in the language the engine writes them in. `on_warning` does not send them.
+|`await save(path=None)` |Saves to `path`, or to the file that was opened. Returns the path. When a text format is saved, `on_warning` is sent.
 |===
 
 === Saving a docx

@@ -2396,5 +2396,6 @@
  "ods_opened_save_as": "{} を開きました({} シート / {} セル)。この ods には保存できない部分があるので、上書きはしません。残すときは「名前を付けて保存」を使ってください",
  "ods_cannot_save_yet": "ods はパスワードを付けて保存できません。xlsx で保存してください",
  "ods_not_written_listed": "(ods に書けなかった物は下に並べました)",
- "excel_tables": "テーブル"
+ "excel_tables": "テーブル",
+ "save_keeps_only_text": "この形式で保存すると、テキスト以外のすべての機能が失われます。"
 }

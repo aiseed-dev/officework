@@ -2248,4 +2248,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "An ods cannot be saved with a password. Save it as xlsx instead"),
     ("ods_not_written_listed", " (what the ods could not hold is listed below)"),
     ("excel_tables", "Tables"),
+    ("save_keeps_only_text", "If you save in this format, all features except the text will be lost."),
 ];

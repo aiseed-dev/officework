@@ -2248,4 +2248,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "ods 不能加密码保存。请另存为 xlsx"),
     ("ods_not_written_listed", "(ods 无法容纳的内容列在下方)"),
     ("excel_tables", "表格"),
+    ("save_keeps_only_text", "如果您以此格式保存，除文本之外的所有功能将丢失。"),
 ];

@@ -151,9 +151,10 @@ impl Writer {
         self.notes.iter().map(|n| n.to_string()).collect()
     }
 
-    /// What a save (the program's `save`, or Ctrl+S in the part) reported as
-    /// not kept, the same things the status line of the application says
-    /// after a save. Taken once: the next call is empty until the next save.
+    /// What a save (the program's `save`, or Ctrl+S in the part) warns about.
+    /// Like Euro-Office, only a save to a plain-text format that the file was
+    /// not in before does: everything but the text is lost. Taken once: the
+    /// next call is empty until the next save.
     pub fn part_take_save_warnings(&mut self) -> Vec<String> {
         self.part.as_mut().map(|p| std::mem::take(&mut p.save_warnings)).unwrap_or_default()
     }
@@ -163,7 +164,7 @@ impl Writer {
         self.part.as_ref().is_none_or(|p| p.history)
     }
 
-    /// Records what a save did not keep. Called from `save_to`.
+    /// Records what a save warns about. Called from `save_to`.
     pub(crate) fn part_note_not_kept(&mut self, items: Vec<String>) {
         if let Some(p) = self.part.as_mut() {
             p.save_warnings = items;
@@ -526,9 +527,9 @@ mod tests {
         zout.finish().unwrap();
     }
 
-    /// What the reader notes is given to the program, and a save that reports
-    /// something not kept gives it too. Neither stops anything: opening and
-    /// saving go on as without notes.
+    /// What the reader notes stays available to the program (`part_warnings`),
+    /// and a save warns only when the format itself loses everything but the
+    /// text (like Euro-Office). Nothing stops: opening and saving go on.
     #[gpui::test]
     fn a_part_gives_the_warnings_and_goes_on(cx: &mut gpui::TestAppContext) {
         let dir = std::env::temp_dir().join(format!("ow-part-warn-{}", std::process::id()));
@@ -545,23 +546,34 @@ mod tests {
             assert!(warnings.iter().any(|n| n.contains("保存で失われる")), "{warnings:?}");
             // Nothing was saved yet: nothing to report from a save
             assert!(this.part_take_save_warnings().is_empty());
-            // Saving succeeds and reports what was not kept
+            // A save to the same docx is only a save: the notes stay in
+            // `part_warnings`, a save does not repeat them
             assert_eq!(this.part_save(None), Ok(src.clone()));
             assert!(!this.dirty);
-            let lost = this.part_take_save_warnings();
-            assert!(lost.iter().any(|n| n.contains("保存で失われる")), "{lost:?}");
-            assert!(this.part_take_save_warnings().is_empty(), "reported twice");
-            // Another file replaces the warnings (this one may still have notes
-            // of its own, such as a font that is replaced), and a save reports
-            // the same notes it was opened with
+            assert!(this.part_take_save_warnings().is_empty());
+            // A font that is replaced is a note of opening and does not warn
             let plain = dir.join("p.docx");
             std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sample/報告書.docx"), &plain).unwrap();
             this.part_open(Some(&plain)).unwrap();
-            let others = this.part_warnings();
-            assert!(!others.iter().any(|n| n.contains("保存で失われる")), "{others:?}");
             assert_eq!(this.part_save(None), Ok(plain.clone()));
-            assert_eq!(this.part_take_save_warnings(), others);
-            // A save that keeps everything is only a save: no warning
+            assert!(this.part_take_save_warnings().is_empty());
+            // A save to a text format loses everything but the text: one warning
+            let txt = dir.join("p.txt");
+            assert_eq!(this.part_save(Some(&txt)), Ok(txt.clone()));
+            let lost = this.part_take_save_warnings();
+            assert_eq!(lost, vec![ui::t!("save_keeps_only_text").to_string()], "{lost:?}");
+            assert!(this.part_take_save_warnings().is_empty(), "reported twice");
+            // The file is a .txt now: saving it again to .txt is not a change of format
+            assert_eq!(this.part_save(None), Ok(txt.clone()));
+            assert!(this.part_take_save_warnings().is_empty());
+            // A text file saved as text does not warn; saved as another text format it does
+            this.part_open(Some(&txt)).unwrap();
+            assert_eq!(this.part_save(None), Ok(txt.clone()));
+            assert!(this.part_take_save_warnings().is_empty());
+            let md = dir.join("p.md");
+            assert_eq!(this.part_save(Some(&md)), Ok(md.clone()));
+            assert_eq!(this.part_take_save_warnings().len(), 1);
+            // A save that keeps the structure is only a save: no warning
             this.part_open(None).unwrap();
             assert!(this.part_warnings().is_empty());
             this.part_set_adoc("= 題\n\n本文\n").unwrap();

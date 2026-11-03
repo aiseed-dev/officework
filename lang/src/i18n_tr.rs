@@ -2248,4 +2248,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "ods parolayla kaydedilemez. xlsx olarak kaydedin"),
     ("ods_not_written_listed", " (ods’nin tutamadıkları aşağıda listelendi)"),
     ("excel_tables", "Tablolar"),
+    ("save_keeps_only_text", "Bu formatta kaydederseniz, metin dışındaki tüm özellikler kaybolacak."),
 ];

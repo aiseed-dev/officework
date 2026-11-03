@@ -259,24 +259,18 @@ impl FletView {
             cx.notify();
             r
         });
-        let opened_ok = result.is_ok();
         if let Some(Part::Doc(p)) = self.parts.get_mut(&id) {
             if reopen {
                 p.error = result.err();
             }
             p.props = Some(now);
         }
-        // What the reader noted about the file is information for the program;
-        // the file is shown either way
-        if reopen && opened_ok {
-            let warnings = writer.read(cx).part_warnings();
-            self.warning_event(id, warnings);
-        }
     }
 
-    /// Tells the program what was not kept (`on_warning`): the list of
-    /// strings, in the language the engine wrote them in. Nothing is sent
-    /// when the list is empty.
+    /// Tells the program that a save lost the formatting (`on_warning`): the
+    /// list of strings, in the interface language. Nothing is sent when the
+    /// list is empty. Nothing is sent on opening: like Euro-Office, only a
+    /// save to a format that loses things warns.
     fn warning_event(&mut self, id: ControlId, warnings: Vec<String>) {
         if warnings.is_empty() {
             return;

@@ -2248,4 +2248,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ods_cannot_save_yet", "ods tidak dapat disimpan dengan kata sandi. Simpan sebagai xlsx"),
     ("ods_not_written_listed", " (yang tidak dapat dimuat ods tercantum di bawah)"),
     ("excel_tables", "Tabel"),
+    ("save_keeps_only_text", "Jika Anda menyimpan dengan format ini, semua fitur kecuali teks akan hilang."),
 ];

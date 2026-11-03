@@ -4316,12 +4316,6 @@ impl Writer {
                     if self.ink_svg_count > 0 {
                         self.relayout();
                     }
-                    // A part has no status line: the program is told what was not kept
-                    let mut not_kept: Vec<String> = dropping.iter().map(|d| d.to_string()).collect();
-                    if self.ink_svg_count > 0 {
-                        not_kept.push(ui::tf!("saved_strokes_became_svg", name, self.ink_svg_count).to_string());
-                    }
-                    self.part_note_not_kept(not_kept);
                     // **必ず言います。** 紙の上の位置は残らず、本文の流れの
                     // 中の絵になるので、黙ると「消えた」に見えます
                     self.status = if self.ink_svg_count > 0 {
@@ -4344,8 +4338,17 @@ impl Writer {
         }
         // 素の文字(.py / .txt / .md)は素のまま返す — docx に化けさせない
         if p.extension().and_then(|e| e.to_str()).is_some_and(is_plain_ext) {
+            // Like Euro-Office, a part warns only when the format itself loses
+            // everything but the text, and not when the file was already in
+            // that format. A part has no status line: the program is told.
+            let same_format = self.path.as_ref().and_then(|q| q.extension()).is_some_and(|q| {
+                p.extension().is_some_and(|e| e.eq_ignore_ascii_case(q))
+            });
             match self.save_text_to(&p) {
                 Ok(()) => {
+                    if !same_format {
+                        self.part_note_not_kept(vec![ui::t!("save_keeps_only_text").to_string()]);
+                    }
                     self.path = Some(p.clone());
                     self.dirty = false;
                     self.drop_recover();
@@ -4410,10 +4413,6 @@ impl Writer {
                 let enc_note =
                     if self.encrypt_pw.is_some() { ui::t!("encrypted") } else { "" };
                 let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-                // A part has no status line: the program is told what was not kept
-                if docx_tmpl.is_none() {
-                    self.part_note_not_kept(self.notes.iter().map(|n| n.to_string()).collect());
-                }
                 // **ネイティブ文書から作った docx は、渡すための形です。**
                 // 見た目はスタイル定義の側に入っているので、この writer で
                 // 開き直しても直接書式は付いていません。そこを黙らない

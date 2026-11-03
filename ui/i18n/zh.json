@@ -2396,5 +2396,6 @@
  "ods_opened_save_as": "{}:{} 个工作表 / {} 个单元格。此 ods 含有暂时无法保存的部分,因此不会覆盖。请用“另存为”保存更改",
  "ods_cannot_save_yet": "ods 不能加密码保存。请另存为 xlsx",
  "ods_not_written_listed": "(ods 无法容纳的内容列在下方)",
- "excel_tables": "表格"
+ "excel_tables": "表格",
+ "save_keeps_only_text": "如果您以此格式保存，除文本之外的所有功能将丢失。"
 }

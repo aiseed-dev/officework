@@ -266,11 +266,13 @@ class Doc(ft.LayoutControl):
     """About a second after typing stopped. No data."""
 
     on_warning: Optional[ft.ControlEventHandler["Doc"]] = None
-    """Something will not be kept. `e.data` is a list of str, in the language the
-    engine writes them in (Japanese for a docx). Sent when a file that was opened
-    produced notes (the elements the reader could not take in, some of which a
-    save loses), and when a `save()` or Ctrl+S did not keep everything. Information
-    only: the file is shown and saved either way, and nothing is raised."""
+    """A save lost everything but the text. `e.data` is a list of str with one
+    sentence, in the interface language. Sent after `save()` or Ctrl+S wrote a
+    plain-text format (txt, md, py, toml, json, csv) and the file that was opened
+    was not in that format. Like Euro-Office, it is not sent when a file is
+    opened, and it carries no note per element. Information only: the save is
+    done, and nothing is raised or asked. `get_warnings()` has the notes the
+    reader made when the file was opened."""
 
     def before_update(self):
         super().before_update()
@@ -286,13 +288,14 @@ class Doc(ft.LayoutControl):
 
     async def get_warnings(self) -> list:
         """What the reader noted when the file was opened, as a list of str
-        (empty when there is nothing). The strings are in the language the engine
-        writes them in. Information only; see `on_warning`."""
+        (empty when there is nothing), such as elements it could not take in. The
+        strings are in the language the engine writes them in. Information only;
+        `on_warning` does not send them."""
         return await self._invoke_method("get_warnings", {})
 
     async def save(self, path: Optional[str] = None) -> str:
         """Saves to `path`, or to the file that was opened. Returns the path.
-        What was not kept goes to `on_warning`; the save is done either way."""
+        A save to a plain-text format sends `on_warning`; the save is done either way."""
         return await self._invoke_method(
             "save", {"path": _absolute(path) if path else None}
         )

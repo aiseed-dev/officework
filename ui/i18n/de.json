@@ -2396,5 +2396,6 @@
  "ods_opened_save_as": "{}: {} Blätter / {} Zellen. Diese ods enthält Teile, die noch nicht gespeichert werden können, daher wird sie nicht überschrieben. Mit „Speichern unter“ sichern",
  "ods_cannot_save_yet": "Eine ods kann nicht mit Kennwort gespeichert werden. Bitte als xlsx speichern",
  "ods_not_written_listed": " (was die ods nicht aufnehmen konnte, steht unten)",
- "excel_tables": "Tabellen"
+ "excel_tables": "Tabellen",
+ "save_keeps_only_text": "Wenn Sie in diesem Format speichern, werden alle Objekte außer Text verloren gehen."
 }

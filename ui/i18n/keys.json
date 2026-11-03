@@ -9562,5 +9562,9 @@
   {
     "key": "excel_tables",
     "kind": "msg"
+  },
+  {
+    "key": "save_keeps_only_text",
+    "kind": "msg"
   }
 ]

@@ -169,6 +169,11 @@ async def main():
     await doc.set_adoc("= T\n")
     await doc.get_adoc()
     check(seen[4] == ("set_adoc", {"text": "= T\n"}) and seen[5] == ("get_adoc", {}), f"doc calls: {seen[4:]}")
+    # get_warnings and save pass through; on_warning is sent by the window after a save, not by these calls
+    await doc.get_warnings()
+    await doc.save("out.txt")
+    check(seen[6] == ("get_warnings", {}), f"get_warnings: {seen[6]}")
+    check(seen[7][0] == "save" and os.path.isabs(seen[7][1]["path"]), f"doc save: {seen[7]}")
 
 
 asyncio.run(main())
