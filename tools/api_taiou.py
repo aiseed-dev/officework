@@ -325,6 +325,12 @@ MICHI = {
     "co-chat": ('', '', ''),
     "coauth-mode": ('', '', ''),
     "track-changes": ('', '', ''),
+    # The review commands of Euro-Office's review tab (2026-11-04)
+    "review-view": ('d.text / d.original_text', '', ''),
+    "review-prev": ('d.changes', '', ''),
+    "review-next": ('d.changes', '', ''),
+    "review-accept": ('d.accept_all_changes() / c.accept()', '', ''),
+    "review-reject": ('d.reject_all_changes() / c.reject()', '', ''),
     "add-text": ('', '', ''),
     "tof": ('', '', ''),
     "tof-update": ('', '', ''),

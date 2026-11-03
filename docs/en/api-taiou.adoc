@@ -366,6 +366,11 @@ package" in link:python-manual.adoc[the Python manual].
 |image:../../face/icons/co-showcomment.svg[,16,16] Show comments |コメントの表示 |✅ |d.comments / c.comment |d.comments |c.comment
 |image:../../face/icons/co-chat.svg[,16,16] Chat |チャット |❌ |画面の会話です。文書は変わりません |— |—
 |image:../../face/icons/track-changes.svg[,16,16] Track changes |変更履歴 | |— |— |—
+|image:../../face/icons/review-view.svg[,16,16] Display Mode |表示モード |✅ |d.text / d.original_text |— |—
+|image:../../face/icons/review-prev.svg[,16,16] Previous |前へ |✅ |d.changes |— |—
+|image:../../face/icons/review-next.svg[,16,16] Next |次へ |✅ |d.changes |— |—
+|image:../../face/icons/review-accept.svg[,16,16] Accept |承諾 |✅ |d.accept_all_changes() / c.accept() |— |—
+|image:../../face/icons/review-reject.svg[,16,16] Reject |拒否する |✅ |d.reject_all_changes() / c.reject() |— |—
 |image:../../face/icons/co-history.svg[,16,16] Version history |バージョン履歴 | |— |— |—
 |===
 

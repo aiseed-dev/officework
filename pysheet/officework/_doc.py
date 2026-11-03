@@ -1801,11 +1801,55 @@ class Table:
         return repr(self._t)
 
 
+class Change:
+    """変更履歴の1件です(``Doc.changes`` の要素)。
+
+    ``kind`` は ``"insertion"``(挿入)・``"deletion"``(削除)・``"move_to"``・
+    ``"move_from"``(移動)・``"text_format"``(文字の書式)・``"paragraph_format"``
+    (段落の書式)・``"paragraph_mark_inserted"``・``"paragraph_mark_deleted"``
+    (段落の区切り)・``"numbering"``・``"section_format"``・``"table_format"``・
+    ``"row_format"``・``"row_inserted"``・``"row_deleted"``・``"cell_inserted"``・
+    ``"cell_deleted"``・``"cell_merged"``・``"cell_format"`` のどれかです。
+    ``author`` は書いた人、``date`` は日時(ファイルにある文字のまま。無ければ ``None``)、
+    ``text`` は挿入または削除された字です。
+    """
+
+    def __init__(self, owner, gen, index, kind, author, date, text):
+        self._owner = owner
+        self._gen = gen
+        self.index = index
+        self.kind = kind
+        self.author = author
+        self.date = date
+        self.text = text
+
+    def __repr__(self):
+        return f"Change({self.index}, {self.kind!r}, {self.author!r}, {self.text!r})"
+
+    def _check(self):
+        if self._owner._changes_gen() != self._gen:
+            raise RuntimeError("変更履歴の一覧が古くなっています。doc.changes をもう一度取ってください")
+
+    def accept(self):
+        """この変更を承諾します。返り値は承諾した数です(移動は両端で 2)。"""
+        self._check()
+        done, _left = self._owner._d.resolve_change(self.index, True)
+        self._owner._changes_resolved()
+        return done
+
+    def reject(self):
+        """この変更を拒否します。返り値は拒否した数です。"""
+        self._check()
+        done, _left = self._owner._d.resolve_change(self.index, False)
+        self._owner._changes_resolved()
+        return done
+
+
 class Doc(NoStrayAttributes):
     """docx の文書。エンジンの Doc を包み、python-docx の口を足す。"""
 
     # 自分で持つ属性。ここに無い名前への代入は断ります(打ち間違い避け)
-    _own = ("_d", "_path", "_missing", "_bessi")
+    _own = ("_d", "_path", "_missing", "_bessi", "_chg_gen")
     _engine_attr = "_d"
 
     def __init__(self, path=None, lang=None):
@@ -2018,6 +2062,52 @@ class Doc(NoStrayAttributes):
         しおりが無い相互参照は、そのままにします。
         """
         return self._d.update_fields()
+
+    @property
+    def changes(self):
+        """変更履歴の一覧です。文書の順に ``Change`` が並びます。
+
+        本文と表の中の変更履歴を数えます(ヘッダー・フッター・脚注の中は数えません)。
+        ``text`` は、承諾した後の本文です。変更履歴を取り除く前の本文は
+        ``original_text``、承諾・拒否は ``accept_all_changes()`` と
+        ``reject_all_changes()``、1つずつなら ``Change.accept()`` と
+        ``Change.reject()`` です。承諾・拒否の後は番号が変わるので、
+        ``changes`` をもう一度取ります。
+        """
+        gen = self._changes_gen()
+        return [Change(self, gen, *c) for c in self._d.changes()]
+
+    def _changes_gen(self):
+        return getattr(self, "_chg_gen", 0)
+
+    def _changes_resolved(self):
+        self._chg_gen = self._changes_gen() + 1
+
+    def accept_all_changes(self):
+        """すべての変更履歴を承諾します。返り値は承諾した数です。
+
+        Euro-Office の「すべての変更を承諾する」と同じです。そのままにした変更
+        (元に戻せない書式の変更など)は ``changes`` に残ります。
+        """
+        done, _left = self._d.resolve_all_changes(True)
+        self._changes_resolved()
+        return done
+
+    def reject_all_changes(self):
+        """すべての変更履歴を拒否します。返り値は拒否した数です。
+
+        挿入は取り除かれ、削除はもとの字に戻り、書式はもとの書式に戻ります。
+        表・節の書式の変更など、元の書式を戻せないものはそのままにして、
+        ``changes`` に残します。
+        """
+        done, _left = self._d.resolve_all_changes(False)
+        self._changes_resolved()
+        return done
+
+    @property
+    def original_text(self):
+        """変更履歴をすべて拒否したときの本文です(文書は変えません)。"""
+        return self._d.original_text()
 
     def page_count(self):
         """ページ数を数えます。PDF と同じ組み方で紙面を組みます(PDF は書きません)。"""
@@ -2237,4 +2327,4 @@ class Doc(NoStrayAttributes):
         return repr(self._d)
 
 
-__all__ = ["Doc", "Paragraph", "Run", "Table", "Row", "Cell"]
+__all__ = ["Doc", "Paragraph", "Run", "Table", "Row", "Cell", "Change"]

@@ -671,7 +671,7 @@ t.frame(sql, limit=200)                   # 同じ答えを polars の DataFrame
 
 === python-docx の書き方(officework.doc)
 
-変更履歴のある docx は、読めて、保存もできます。読む本文(`paragraph.text`、`doc.text`)は、変更をすべて承諾した姿です。挿入された字は入り、削除された字は入りません。`save` は変更を、書いた人と日時もそのままで書き戻します。変更を承諾する・元に戻す操作は、API にはまだありません。
+変更履歴のある docx は、読めて、保存もできます。読む本文(`paragraph.text`、`doc.text`)は、変更をすべて承諾した姿です。挿入された字は入り、削除された字は入りません。`save` は変更を、書いた人と日時もそのままで書き戻します。承諾と拒否は `doc.accept_all_changes()` と `doc.reject_all_changes()`、1つずつなら `doc.changes` の要素の `accept()` と `reject()` です。変更の一覧は `doc.changes` で、各要素は `kind`・`author`・`date`・`text` を持ちます。変更履歴を取り除く前の本文は `doc.original_text` です。表・行・セル・節の書式の変更のように、拒否できない変更は `doc.changes` に残ります。
 
 [source,python]
 ----

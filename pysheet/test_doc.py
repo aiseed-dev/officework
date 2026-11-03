@@ -395,3 +395,56 @@ with tempfile.TemporaryDirectory() as t:
     check(d[1].text.endswith("1") and not d[1].text.endswith("99"), f"ページ番号にならない: {d[1].text!r}")
     check(d.update_fields() == 0, "2回目も変わった")
 print("update_fields: ok")
+
+# --- 変更履歴を承諾・拒否する(2026-11-04。Euro-Office の動きに合わせる)--------------
+with tempfile.TemporaryDirectory() as t:
+    src = os.path.join(t, "tracked.docx")
+    base = os.path.join(t, "base.docx")
+    d0 = doc.Doc()
+    d0.add_paragraph("Before after")
+    d0.save(base)
+    with zipfile.ZipFile(base) as zin, zipfile.ZipFile(src, "w") as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename == "word/document.xml":
+                x = data.decode("utf-8")
+                at = x.index("</w:p>")
+                x = (x[:at] + '<w:ins w:id="9001" w:author="Aki" w:date="2026-10-30T09:00:00Z"><w:r><w:t> new</w:t></w:r></w:ins>'
+                     '<w:del w:id="9002" w:author="Bo" w:date="2026-10-31T01:02:03Z"><w:r><w:delText> old</w:delText></w:r></w:del>' + x[at:])
+                data = x.encode("utf-8")
+            zout.writestr(item, data)
+
+    def xml_of(path):
+        with zipfile.ZipFile(path) as z:
+            return z.read("word/document.xml").decode("utf-8")
+
+    d = doc.Doc.open(src)
+    ch = d.changes
+    check([(c.kind, c.author, c.text) for c in ch] == [("insertion", "Aki", " new"), ("deletion", "Bo", " old")]
+          or [(c.kind, c.author, c.text) for c in ch] == [("deletion", "Bo", " old"), ("insertion", "Aki", " new")],
+          f"変更の一覧: {ch}")
+    check(ch[0].date is not None and ch[0].date.startswith("2026-10-"), f"日時: {ch[0].date}")
+    check(d.text == "Before after new" and d.original_text == "Before after old", f"{d.text!r} / {d.original_text!r}")
+    check(d.text == "Before after new", "original_text が文書を変えた")
+    # Reject one change, then the list is out of date
+    ins = [c for c in d.changes if c.kind == "insertion"][0]
+    stale = d.changes
+    check(ins.reject() == 1 and d.text == "Before after", f"挿入を拒否: {d.text!r}")
+    try:
+        stale[0].accept()
+        check(False, "古い一覧の変更を承諾できてしまった")
+    except RuntimeError:
+        pass
+    check([c.kind for c in d.changes] == ["deletion"], "残りの変更")
+    check(d.accept_all_changes() == 1 and d.changes == [], "すべて承諾")
+    out = os.path.join(t, "out.docx")
+    d.save(out)
+    x = xml_of(out)
+    check("<w:ins " not in x and "<w:del " not in x and "delText" not in x, "承諾した後の保存に変更履歴が残る")
+    # Reject everything
+    d = doc.Doc.open(src)
+    check(d.reject_all_changes() == 2 and d.text == "Before after old", f"すべて拒否: {d.text!r}")
+    d.save(out)
+    x = xml_of(out)
+    check("<w:ins " not in x and "<w:del " not in x and "old" in x, "拒否した後の保存")
+print("accept/reject changes: ok")

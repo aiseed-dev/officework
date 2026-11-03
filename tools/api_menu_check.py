@@ -79,6 +79,8 @@ MAP = {
     "co-addcomment": "Paragraph.add_comment", "co-delcomment": "",
     "co-showcomment": "Doc.comments", "co-chat": "×(画面の機能)",
     "track-changes": "", "co-history": "×(履歴は git)",
+    "review-view": "Doc.original_text", "review-prev": "Doc.changes", "review-next": "Doc.changes",
+    "review-accept": "Doc.accept_all_changes", "review-reject": "Doc.reject_all_changes",
     # 保護
     "prot-sign": "", "prot-doc": "",
     # 表示(全部が画面の操作。文書は変わらない)

@@ -640,6 +640,52 @@ impl PyDoc {
         Ok(n)
     }
 
+    /// **The tracked changes of the body and its tables, in document order**,
+    /// as `(index, kind, author, date, text)`. `kind` is one of `insertion`,
+    /// `deletion`, `move_to`, `move_from`, `text_format`, `paragraph_format`,
+    /// `paragraph_mark_inserted`, `paragraph_mark_deleted`, `numbering`,
+    /// `section_format`, `table_format`, `row_format`, `row_inserted`,
+    /// `row_deleted`, `cell_inserted`, `cell_deleted`, `cell_merged`,
+    /// `cell_format`. `text` is the text inserted or deleted.
+    fn changes(&self) -> PyResult<Vec<(usize, String, String, Option<String>, String)>> {
+        let g = lock(&self.inner)?;
+        Ok(g.doc
+            .tracked_changes()
+            .into_iter()
+            .map(|c| (c.index, c.kind.name().to_string(), c.author, c.date, c.text))
+            .collect())
+    }
+
+    /// Accept (`accept` true) or reject every tracked change. Returns
+    /// `(done, left)`: the changes dealt with, and the changes that were left
+    /// as they are because the model cannot do them (see
+    /// `kumihan::revision_apply`).
+    fn resolve_all_changes(&self, accept: bool) -> PyResult<(usize, usize)> {
+        let mut g = lock(&self.inner)?;
+        let action = if accept { kumihan::RevAction::Accept } else { kumihan::RevAction::Reject };
+        let r = g.doc.resolve_changes(action, &kumihan::RevScope::All, Some(&ooxml::DocxProps));
+        Ok((r.done, r.skipped))
+    }
+
+    /// Accept or reject the change `index` of [`changes`](Self::changes) (and
+    /// the other end of a move). Returns `(done, left)`
+    fn resolve_change(&self, index: usize, accept: bool) -> PyResult<(usize, usize)> {
+        let mut g = lock(&self.inner)?;
+        if index >= g.doc.tracked_changes().len() {
+            return Err(PyValueError::new_err(format!("変更 {index} はありません")));
+        }
+        let action = if accept { kumihan::RevAction::Accept } else { kumihan::RevAction::Reject };
+        let r = g.doc.resolve_changes(action, &kumihan::RevScope::Change(index), Some(&ooxml::DocxProps));
+        Ok((r.done, r.skipped))
+    }
+
+    /// The body text as it was before the tracked changes (every change
+    /// rejected). `text` is the text with every change accepted.
+    fn original_text(&self) -> PyResult<String> {
+        let g = lock(&self.inner)?;
+        Ok(g.doc.original_view(Some(&ooxml::DocxProps)).body_text())
+    }
+
     /// 読めなかった物の帳簿 [(名前, 回数)]。空なら取りこぼしなし。
     /// **黙って落とさない** — ここに出た物も、原本から持ち越されて保存はされる。
     #[getter]

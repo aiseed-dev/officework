@@ -317,7 +317,7 @@ The marks are those of sheet forms (`{届出日.和暦年}`, `{送達場所=住�
 
 Same wheel, same promise, for docx: the `doc` submodule. `Doc.open` keeps the original bytes and `save` writes back only what changed, so styles, headers, footers and shapes come through untouched — the thing `python-docx` cannot promise.
 
-A docx that has tracked changes can be read and saved. The text you read (`paragraph.text`, `doc.text`) is the text with every change accepted: inserted text is in it, deleted text is not. `save` writes the changes back as they were, with their authors and dates. Accepting or rejecting a change is not in the API yet.
+A docx that has tracked changes can be read and saved. The text you read (`paragraph.text`, `doc.text`) is the text with every change accepted: inserted text is in it, deleted text is not. `save` writes the changes back as they were, with their authors and dates. `doc.accept_all_changes()` and `doc.reject_all_changes()` accept or reject every change and return how many were dealt with. `doc.changes` lists the changes in document order; each has `kind`, `author`, `date` and `text`, and `accept()` and `reject()` for that change alone (take `doc.changes` again after any of them: the numbers change). `doc.original_text` is the text as it was before the changes. A change the model cannot reject (a change of the properties of a table, row, cell or section) stays in `doc.changes`.
 
 [source,python]
 ----
