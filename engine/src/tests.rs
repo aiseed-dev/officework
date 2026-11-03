@@ -5734,6 +5734,28 @@ mod field_update_tests {
         assert_eq!(d.update_fields(&spec_time()), 0);
     }
 
+    /// The names of the weekday, the month and the half of the day follow
+    /// the language of the run that holds the result (Word 16.0.20527,
+    /// 2026-11-04; `tests/word_date_pictures.rs` holds all of its answers)
+    #[test]
+    fn date_names_follow_the_language_of_the_result() {
+        let pic = r#" DATE \@ "MMM MMMM ddd dddd h am/pm" "#;
+        let mut ja = field_para("", pic, "x");
+        ja.runs[0].fmt.lang = Some("ja-JP".into());
+        let mut en = field_para("", pic, "x");
+        en.runs[0].fmt.lang = Some("en-GB".into());
+        let plain = field_para("", pic, "x");
+        let mut d = Document::plain("");
+        d.blocks = vec![Block::Para(ja), Block::Para(en), Block::Para(plain)];
+        d.update_fields(&spec_time());
+        let t: Vec<String> = d.paragraphs().map(|p| p.runs.iter().map(|r| r.text.as_str()).collect()).collect();
+        assert_eq!(t, vec![
+            "1 1月 火 火曜日 5 午後",
+            "Jan January Tue Tuesday 5 PM",
+            "Jan January Tue Tuesday 5 PM",
+        ]);
+    }
+
     #[test]
     fn a_locked_field_is_left_as_it_is() {
         let mut p = field_para("", " DATE ", "古い");

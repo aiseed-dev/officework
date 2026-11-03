@@ -203,6 +203,15 @@ impl Paragraph {
         true
     }
 
+    /// The language of the run that holds the result of a field
+    /// ([`CharFormat::lang`]): that of its first run, or of the run before it
+    /// when the result is empty. `None` is American English
+    pub fn field_result_lang(&self, sp: &FieldSpan) -> Option<String> {
+        let (head, rest) = crate::doc::split_runs(&self.runs, sp.from);
+        let (mid, tail) = crate::doc::split_runs(&rest, sp.to - sp.from);
+        mid.first().or(head.last()).or(tail.first()).and_then(|r| r.fmt.lang.clone())
+    }
+
     /// The text of the runs from `from` to `to` (bytes)
     pub fn text_between(&self, from: usize, to: usize) -> String {
         let all: String = self.runs.iter().map(|r| r.text.as_str()).collect();

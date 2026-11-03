@@ -107,8 +107,8 @@ fn kanji_number(n: u32) -> String {
 /// to a moment. Items in capitals or small letters of one kind repeat to make
 /// the item longer (`yyyy`, `MMM`); `'text'` is text; any other character is
 /// itself. The names of the weekday and the month are Japanese for `aaa`,
-/// `aaaa`, `w` and `W`, as the standard says for ja-JP, and English for
-/// `ddd`, `dddd`, `MMM` and `MMMM`.
+/// `aaaa`, `w` and `W`, as the standard says for ja-JP, and those of the language
+/// of the run for `ddd`, `dddd`, `MMM` and `MMMM` ([`date_picture_in`]).
 ///
 /// The standard gives no table for the time items (`h`, `H`, `m`, `s`,
 /// `am/pm`); they are read from its examples (`h:mm am/pm` gives `5:28 PM`,
@@ -128,11 +128,41 @@ fn kanji_number(n: u32) -> String {
 /// * `a/p` is the same as `am/pm`; `A/P` is the day in kanji and `/P`.
 /// * `bb` and `bbbb` are the Buddhist Era year, `BB` and `BBBB` the Gregorian one.
 ///
-/// What is left out is what depends on the language of the run, which the model
-/// does not hold: in a `ja-JP` run Word writes `MMM` as `5`, `MMMM` as `5月`,
-/// `ddd` as `水`, `dddd` as `水曜日` and `am/pm` as `午前`/`午後`. This function gives
-/// the names of an `en-US` run for those (`May`, `Wed`, `AM`).
+/// What depends on the language of the run (`w:lang` `w:val`, which the model keeps
+/// in [`CharFormat::lang`](crate::doc::CharFormat::lang) when it is not American
+/// English): in a `ja-JP` run Word writes `MMM` as `5`, `MMMM` as `5月`, `ddd`
+/// as `水`, `dddd` as `水曜日` and `am/pm` as `午前`/`午後`; in an `en-US` run it
+/// writes `May`, `Wed`, `Wednesday` and `AM`. This function gives the names of an
+/// `en-US` run; [`date_picture_in`] takes the language. A lone `AM` is the
+/// letter `A` and the month (`A5`) in both.
 pub fn date_picture(picture: &str, t: &FieldTime) -> String {
+    date_picture_in(picture, t, None)
+}
+
+/// Whether a language tag (`ja-JP`, `ja`) is Japanese: only the Latin names of
+/// the date and the mark of the half of the day follow it
+pub fn is_japanese_lang(lang: Option<&str>) -> bool {
+    lang.is_some_and(|l| l.len() >= 2 && l[..2].eq_ignore_ascii_case("ja") && l[2..].chars().next().is_none_or(|c| c == '-' || c == '_'))
+}
+
+/// [`date_picture`] for the language of the run the field is in (`lang` is
+/// `CharFormat::lang`; `None` is `en-US`, which is what the model keeps for it).
+/// Word 16.0.20527 (2026-11-04) with the run in `ja-JP`: `MMM` is the number of
+/// the month, `MMMM` the number and `月`, `ddd` and `DDD` the weekday in one
+/// character, `dddd` and `DDDD` the weekday and `曜日`, `am/pm`, `AM/PM` and
+/// `a/p` `午前` or `午後`. Nothing else changes with the language, and every
+/// language but Japanese is given the names of `en-US` (the others are not
+/// measured)
+pub fn date_picture_in(picture: &str, t: &FieldTime, lang: Option<&str>) -> String {
+    let ja = is_japanese_lang(lang);
+    let half_of_day = |out: &mut String| {
+        out.push_str(match (ja, t.hour < 12) {
+            (true, true) => "午前",
+            (true, false) => "午後",
+            (false, true) => "AM",
+            (false, false) => "PM",
+        })
+    };
     let cs: Vec<char> = picture.chars().collect();
     let mut out = String::new();
     let mut i = 0;
@@ -166,31 +196,42 @@ pub fn date_picture(picture: &str, t: &FieldTime) -> String {
             'M' => match run {
                 1 => out.push_str(&t.month.to_string()),
                 2 => out.push_str(&format!("{:02}", t.month)),
+                3 if ja => out.push_str(&t.month.to_string()),
                 3 => out.push_str(&EN_MONTH[t.month as usize - 1][..3]),
+                _ if ja => out.push_str(&format!("{}月", t.month)),
                 _ => out.push_str(EN_MONTH[t.month as usize - 1]),
             },
             'd' | 'D' => match run {
                 1 => out.push_str(&t.day.to_string()),
                 2 => out.push_str(&format!("{:02}", t.day)),
+                3 if ja => out.push_str(JP_WEEK[t.weekday as usize]),
                 3 => out.push_str(&EN_WEEK[t.weekday as usize][..3]),
+                _ if ja => out.push_str(&format!("{}曜日", JP_WEEK[t.weekday as usize])),
                 _ => out.push_str(EN_WEEK[t.weekday as usize]),
             },
             // The day of the week in Japanese
             'a' if cs.get(i + 1) == Some(&'m') && cs.get(i + 2) == Some(&'/') => {
                 // `am/pm`
-                if t.hour < 12 { out.push_str("AM") } else { out.push_str("PM") }
+                half_of_day(&mut out);
                 i += 5;
                 continue;
             }
             // Word reads `a/p` as it reads `am/pm`
             'a' if cs.get(i + 1) == Some(&'/') && cs.get(i + 2) == Some(&'p') => {
-                out.push_str(if t.hour < 12 { "AM" } else { "PM" });
+                half_of_day(&mut out);
                 i += 3;
                 continue;
             }
             'A' if cs[i..].starts_with(&['A', 'M', '/', 'P', 'M']) => {
-                out.push_str(if t.hour < 12 { "AM" } else { "PM" });
+                half_of_day(&mut out);
                 i += 5;
+                continue;
+            }
+            // A lone `AM` is the letter `A` and the month (`A5`): the day in
+            // kanji needs the `A` to stand alone or with more of its kind
+            'A' if run == 1 && cs.get(i + 1) == Some(&'M') => {
+                out.push('A');
+                i += 1;
                 continue;
             }
             // `aaa` is the day of the week; the `a` left over are the letter itself
@@ -368,7 +409,9 @@ impl Document {
                 let new = match f.name.as_str() {
                     "DATE" | "TIME" => {
                         let pic = f.arg_of("@").unwrap_or(default_picture(&f.name)).to_string();
-                        Some(date_picture(&pic, now))
+                        // The names follow the language of the run that holds the result
+                        let lang = p.field_result_lang(&sp);
+                        Some(date_picture_in(&pic, now, lang.as_deref()))
                     }
                     "SEQ" => {
                         let Some(id) = f.args.first() else { continue };

@@ -231,16 +231,7 @@ impl NoteCount {
     }
 }
 
-/// **全角の字か**(文字グリッドで 1 升を占める字)。CJK・仮名・全角の記号。
-/// 半角(ASCII・半角カナ)は升に乗らない
-pub(super) fn zenkaku(ch: char) -> bool {
-    let c = ch as u32;
-    c == 0x3000 || (0x2E80..=0x9FFF).contains(&c) || (0xAC00..=0xD7AF).contains(&c)
-        || (0xF900..=0xFAFF).contains(&c) || (0xFF01..=0xFF60).contains(&c) || (0xFFE0..=0xFFE6).contains(&c)
-        || (0x20000..=0x2FFFF).contains(&c)
-}
-
-/// `moji` は文字グリッドが字ごとに足す空き(mm。0 で無し。負もある)。全角の字に足す
+/// `moji` is the space the character grid adds to each character (mm; 0 for none, may be negative)
 /// Also returns the kerning laid into the width of each character, by its
 /// byte offset ([`Cell::kern_mm`])
 /// **The size of a superscript or subscript letter** (pt), from the run's.
