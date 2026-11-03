@@ -553,6 +553,15 @@ impl Conv {
             p.auto_space_de = Some(false);
             p.auto_space_dn = Some(false);
         }
+        // The direction of the lines (ODF 1.3, 20.395): right to left, or the lines run down
+        // the page. The layout does not set a paragraph from right to left or downwards by
+        // itself; the model holds it so that saving writes it back
+        match pp.get("style:writing-mode").map(String::as_str) {
+            Some("rl-tb") | Some("rl") => p.flags.bidi = Some(true),
+            Some("tb-rl") | Some("tb") => p.flags.text_dir = Some(kumihan::TextDir::TbRl),
+            Some("tb-lr") => p.flags.text_dir = Some(kumihan::TextDir::TbLrV),
+            _ => {}
+        }
         if pp.get("fo:break-before").map(String::as_str) == Some("page") {
             p.page_break_before = true;
         }

@@ -642,3 +642,21 @@ fn equal_columns_of_the_page_come_back_and_unequal_ones_are_reported() {
     assert_eq!(d.page.unwrap().columns, 1);
     assert!(rep.notes.iter().any(|n| n.contains("columns of different widths")));
 }
+
+#[test]
+fn the_writing_mode_of_a_paragraph_comes_back() {
+    let d = built(
+        r#"<text:p text:style-name="R">right to left</text:p><text:p text:style-name="V">down</text:p><text:p>plain</text:p>"#,
+        r##"<style:style style:name="R" style:family="paragraph"><style:paragraph-properties style:writing-mode="rl-tb"/></style:style><style:style style:name="V" style:family="paragraph"><style:paragraph-properties style:writing-mode="tb-rl"/></style:style>"##,
+        "",
+    );
+    let flags = |d: &Document, i: usize| match &d.blocks[i] {
+        kumihan::Block::Para(p) => (p.flags.bidi, p.flags.text_dir),
+        _ => panic!("no paragraph"),
+    };
+    assert_eq!(flags(&d, 0), (Some(true), None));
+    assert_eq!(flags(&d, 1), (None, Some(kumihan::TextDir::TbRl)));
+    assert_eq!(flags(&d, 2), (None, None));
+    let (b, _) = again(&d);
+    assert_eq!((flags(&b, 0), flags(&b, 1), flags(&b, 2)), (flags(&d, 0), flags(&d, 1), flags(&d, 2)));
+}
