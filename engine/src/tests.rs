@@ -5618,13 +5618,22 @@ mod field_update_tests {
         assert_eq!(date_picture("gge年", &t), "令8年");
         assert_eq!(date_picture("ge.ee.dd", &t), "R8.08.21");
         assert_eq!(date_picture("yyyy年M月d日(aaa)", &t), "2026年10月21日(水)");
-        assert_eq!(date_picture("aaaa", &t), "水曜日");
+        // Word reads `aaaa` as `aaa` and a letter `a` (Word 16.0.20527, 2026-11-04)
+        assert_eq!(date_picture("aaaa", &t), "水a");
+        assert_eq!(date_picture("dddd", &t), "Wednesday");
         assert_eq!(date_picture("O月A日", &t), "十月二十一日");
         // 1989-01-07 is the last day of Showa; the next day is Heisei 1
         let s = FieldTime { year: 1989, month: 1, day: 7, ..t };
         let h = FieldTime { year: 1989, month: 1, day: 8, ..t };
         assert_eq!(date_picture("ggge", &s), "昭和64");
         assert_eq!(date_picture("ggge", &h), "平成1");
+        // The first year of an era in front of 年 is 元, in every item of the year
+        // (Word 16.0.20527, 2026-11-04; the rest is in tests/word_date_pictures.rs)
+        assert_eq!(date_picture("ggge年M月d日", &h), "平成元年1月8日");
+        assert_eq!(date_picture("gge年", &h), "平元年");
+        assert_eq!(date_picture("E年", &h), "元年");
+        assert_eq!(date_picture("E年", &s), "六十四年");
+        assert_eq!(date_picture("EE", &s), "一九八九");
         assert_eq!(date_picture("H:mm", &t), "9:05");
     }
 

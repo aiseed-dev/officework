@@ -86,6 +86,9 @@ const EN_MONTH: [&str; 12] = [
     "November", "December",
 ];
 
+/// The digits of a year in kanji (Word writes the zero as `○`, U+25CB)
+const KANJI_DIGIT: [char; 10] = ['○', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
 /// A number below 100 in Japanese numerals (`A` and `O` of 17.16.4.1)
 fn kanji_number(n: u32) -> String {
     const D: [&str; 10] = ["〇", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
@@ -110,6 +113,25 @@ fn kanji_number(n: u32) -> String {
 /// The standard gives no table for the time items (`h`, `H`, `m`, `s`,
 /// `am/pm`); they are read from its examples (`h:mm am/pm` gives `5:28 PM`,
 /// `HH:mm` gives `17:28`).
+///
+/// Checked against Word 16.0.20527 (2026-11-04, `CREATEDATE` fields with these
+/// pictures; `engine/tests/word_date_pictures.rs` holds what Word gave):
+/// * `aaa` is the day of the week; one or two more `a` are the letter `a` (so
+///   `aaaa` gives `水a`, not `水曜日`).
+/// * `e`, `ee`, `n`, `nn` are the year of the era, `E` the same in kanji numerals
+///   (`六十四`), `EE` the Gregorian year in kanji digits (`二○二六`). The first
+///   year of an era followed by `年` is `元` in all of them (`ggge年` gives
+///   `令和元年`).
+/// * `g` is the letter of the era (`R`), `gg` and `G` its short name (`令`), `ggg`
+///   and `GG` its full name (`令和`).
+/// * `A`, `O`, `w` and `W` write once for each letter (`ww` gives `水水`).
+/// * `a/p` is the same as `am/pm`; `A/P` is the day in kanji and `/P`.
+/// * `bb` and `bbbb` are the Buddhist Era year, `BB` and `BBBB` the Gregorian one.
+///
+/// What is left out is what depends on the language of the run, which the model
+/// does not hold: in a `ja-JP` run Word writes `MMM` as `5`, `MMMM` as `5月`,
+/// `ddd` as `水`, `dddd` as `水曜日` and `am/pm` as `午前`/`午後`. This function gives
+/// the names of an `en-US` run for those (`May`, `Wed`, `AM`).
 pub fn date_picture(picture: &str, t: &FieldTime) -> String {
     let cs: Vec<char> = picture.chars().collect();
     let mut out = String::new();
@@ -160,8 +182,9 @@ pub fn date_picture(picture: &str, t: &FieldTime) -> String {
                 i += 5;
                 continue;
             }
-            'a' if cs.get(i + 1) == Some(&'/') => {
-                out.push(if t.hour < 12 { 'A' } else { 'P' });
+            // Word reads `a/p` as it reads `am/pm`
+            'a' if cs.get(i + 1) == Some(&'/') && cs.get(i + 2) == Some(&'p') => {
+                out.push_str(if t.hour < 12 { "AM" } else { "PM" });
                 i += 3;
                 continue;
             }
@@ -170,42 +193,50 @@ pub fn date_picture(picture: &str, t: &FieldTime) -> String {
                 i += 5;
                 continue;
             }
-            'A' if cs[i..].starts_with(&['A', '/', 'P']) => {
-                out.push(if t.hour < 12 { 'A' } else { 'P' });
-                i += 3;
-                continue;
-            }
-            'a' => match run {
-                1..=3 => out.push_str(JP_WEEK[t.weekday as usize]),
-                _ => {
+            // `aaa` is the day of the week; the `a` left over are the letter itself
+            'a' => {
+                for _ in 0..run / 3 {
                     out.push_str(JP_WEEK[t.weekday as usize]);
-                    out.push_str("曜日");
                 }
-            },
-            'w' | 'W' => out.push_str(JP_WEEK[t.weekday as usize]),
-            'A' => out.push_str(&kanji_number(t.day)),
-            'O' => out.push_str(&kanji_number(t.month)),
+                if run % 3 != 0 {
+                    out.push('a');
+                }
+            }
+            'w' | 'W' => (0..run).for_each(|_| out.push_str(JP_WEEK[t.weekday as usize])),
+            'A' => (0..run).for_each(|_| out.push_str(&kanji_number(t.day))),
+            'O' => (0..run).for_each(|_| out.push_str(&kanji_number(t.month))),
             'g' | 'G' => match era_of(t) {
                 Some((_, full, short, letter)) => out.push_str(match (c, run) {
-                    ('g', 1) | ('G', 1) => letter,
-                    ('g', 2) => short,
+                    ('g', 1) => letter,
+                    ('g', 2) | ('G', 1) => short,
                     _ => full,
                 }),
                 None => out.push_str(&format!("{:04}", t.year)),
             },
-            'e' | 'n' => {
+            'e' | 'n' | 'E' if !(c == 'E' && run >= 2) => {
                 let y = era_of(t).map(|e| e.0).unwrap_or(t.year);
-                if run == 1 {
+                // The first year of an era in front of `年` is `元`
+                if y == 1 && cs.get(i + run) == Some(&'年') {
+                    out.push('元');
+                } else if c == 'E' && y < 100 {
+                    out.push_str(&kanji_number(y as u32));
+                } else if c == 'E' {
+                    out.extend(y.to_string().chars().map(|d| KANJI_DIGIT[d as usize - '0' as usize]));
+                } else if run == 1 {
                     out.push_str(&y.to_string());
                 } else {
                     out.push_str(&format!("{y:02}"));
                 }
             }
-            'E' => {
-                if run >= 2 {
-                    out.push_str(&format!("{:04}", t.year));
+            // The Gregorian year in kanji digits
+            'E' => out.extend(format!("{:04}", t.year).chars().map(|d| KANJI_DIGIT[d as usize - '0' as usize])),
+            // The Buddhist Era year (`bb`, `bbbb`) and the Gregorian one (`BB`, `BBBB`)
+            'b' | 'B' if run >= 2 => {
+                let y = if c == 'b' { t.year + 543 } else { t.year };
+                if run >= 4 {
+                    out.push_str(&format!("{y:04}"));
                 } else {
-                    out.push_str(&era_of(t).map(|e| e.0).unwrap_or(t.year).to_string());
+                    out.push_str(&format!("{:02}", y.rem_euclid(100)));
                 }
             }
             'H' => out.push_str(&if run == 1 { t.hour.to_string() } else { format!("{:02}", t.hour) }),
