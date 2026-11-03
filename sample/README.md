@@ -365,9 +365,18 @@ e-shop の受け側の帳面。**空で出荷**され(台帳は記録 — 見本
 サンプルは生成物。直すのは生成側で、ファイルを直接直さない。
 
 ```bash
-cargo run -p sheet --example gen_samples   # xlsx 6件+手続きの .py 3件
+cargo run -p sheet --example gen_samples   # xlsx 7件+手続きの .py 3件
 .venv/bin/python sample/gen_docs.py        # docx 3件(要 python-docx)
 .venv/bin/python sample/gen_catalog.py     # カタログ.docx
+```
+
+ほかの xlsx は、各スクリプトが作ります。作り直すときは、元のファイルを消してから
+`在庫から配り物.py`、`注文を受ける.py`、`月の便り.py`、`研修の受付.py`、`栽培の記録.py`、
+`写真の台帳.py` の順に走らせます(足すだけのスクリプトなので、残っていると行が増えます)。
+作り直したあとは、ファイルの部品がそろっているかを確かめます。
+
+```bash
+python3 tools/xlsx_package_check.py        # sample/*.xlsx の全部
 ```
 
 どれも検査つき: xlsx は pysheet で開いて式の値を、docx は
