@@ -2122,9 +2122,34 @@ pub fn read_with<R: Read + Seek>(src: R, opts: &ReadOptions) -> Result<(Book, Re
         })
         .unwrap_or(book::DEFAULT_CELL_PT * book::unnamed_digit_em());
     book.set_col_basis(opts.platform, digit_pt);
+    // **Excel on Windows counts a digit in the pixels it measured**
+    // (`book::mdw_of`), which MS PGothic 11pt makes 8 where the digit's width
+    // rounds to 7 (2026-11-04). The same widths then come out as the screen
+    // draws them; the print goes by the digit's true width
+    if opts.platform == book::Platform::Windows {
+        let std = book.default_font.as_ref().filter(|(n, _)| !n.is_empty());
+        let mdw = std.and_then(|(n, pt)| book::mdw_of(n, if *pt > 0.0 { *pt } else { book::DEFAULT_CELL_PT }));
+        if let Some(m) = mdw.filter(|m| *m != book.col_basis.mdw) {
+            book.col_basis.mdw = m;
+            let b = book.col_basis;
+            for s in &mut book.sheets {
+                s.col_mm_from_xlsx(&b);
+            }
+        }
+    }
     // Windows Excel prints other sizes than its screen shows (`ColBasis::excel_print`)
     let font = book.default_font.as_ref().map(|(n, _)| n.clone()).unwrap_or_default();
     book.col_basis = book.col_basis.excel_print(&font, digit_pt);
+    // A bigger standard font pads a column that has no width more
+    let std_pt = book.default_font.as_ref().map(|(_, pt)| *pt).filter(|pt| *pt > 0.0).unwrap_or(book::DEFAULT_CELL_PT);
+    book.col_basis = book.col_basis.with_font_pt(std_pt);
+    // **A row with no height is fitted to what it holds**, as Excel does when
+    // it opens the file (`book::row_fit`, 2026-11-04)
+    let standard = book.default_font.clone();
+    let basis = book.col_basis;
+    for sh in &mut book.sheets {
+        book::row_fit::fit_rows(sh, standard.as_ref(), &basis);
+    }
     Ok((book, rep))
 }
 

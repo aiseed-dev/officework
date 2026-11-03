@@ -1,0 +1,273 @@
+//! **How tall Excel makes a row that has no height of its own.**
+//!
+//! ECMA-376 gives a row's height in `ht` (18.3.1.73) and says nothing of how
+//! to work one out when the file leaves it out. Excel then fits the row to
+//! its cells when it opens the file: a bigger font makes the row taller, and
+//! so do the lines of a cell that wraps. A file that Excel saved always has
+//! the `ht`, but a workbook made by another program (including what
+//! officework wrote before) often does not, and its rows came out as tall as
+//! the default row whatever they held.
+//!
+//! The height of a line is what Excel measured: `row_fit.txt` has it for the
+//! fonts of a Japanese Office and every size from 6 to 72pt
+//! (`tools/gen_row_fit.py`, Excel 16.0.20527 on Windows 11, 2026-11-04). The
+//! rest is the rule Excel showed in those measures:
+//!
+//! * a row is as tall as its tallest cell, and no shorter than the default row;
+//! * a cell is as tall as its lines: one, or the lines of a wrapped text (a
+//!   newline starts a line only in a cell that wraps), each as tall as a line
+//!   of its font and size;
+//! * a text is wrapped at the column's width less 5 pixels, as Excel keeps
+//!   the grid line and the padding out of it;
+//! * a merged cell does not fit its rows, nor does a hidden row.
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use crate::{ColBasis, Pos, Sheet, Value};
+
+/// The pixels of a column that hold no text (padding and the grid line)
+const COLUMN_PAD_PX: f32 = 5.0;
+/// Excel stops a row at 409.5pt
+const MAX_ROW_PT: f32 = 409.5;
+const FIRST_PT: f32 = 6.0;
+const LAST_PT: f32 = 72.0;
+
+/// A font name as the table keys it: no spaces, lower case, the full-width
+/// letters of "ＭＳ" as ASCII, and the English names Excel also takes
+fn key(name: &str) -> String {
+    let k: String = name
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .flat_map(|c| c.to_lowercase())
+        .map(|c| match c { 'ｍ' => 'm', 'ｓ' => 's', 'ｐ' => 'p', _ => c })
+        .collect();
+    match k.as_str() {
+        "yugothic" => "游ゴシック".into(),
+        "yumincho" => "游明朝".into(),
+        "mspgothic" => "mspゴシック".into(),
+        "msgothic" => "msゴシック".into(),
+        "mspmincho" => "msp明朝".into(),
+        "msmincho" => "ms明朝".into(),
+        "meiryo" => "メイリオ".into(),
+        _ => k,
+    }
+}
+
+fn table() -> &'static HashMap<String, Vec<f32>> {
+    static T: OnceLock<HashMap<String, Vec<f32>>> = OnceLock::new();
+    T.get_or_init(|| {
+        let mut t = HashMap::new();
+        for line in include_str!("row_fit.txt").lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let Some((names, vals)) = line.split_once(':') else { continue };
+            let vals: Vec<f32> = vals.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+            for n in names.split('|') {
+                t.insert(key(n), vals.clone());
+            }
+        }
+        t
+    })
+}
+
+/// **The height of a line (pixels at 96 dpi) in the font and size Excel
+/// measured**, or None for a font that was not measured
+pub fn line_px(font: &str, pt: f32) -> Option<f32> {
+    let vals = table().get(&key(font))?;
+    // Half points; above the last size the height grows with the size
+    let at = |p: f32| vals[(((p - FIRST_PT) * 2.0).round().max(0.0) as usize).min(vals.len() - 1)];
+    if pt > LAST_PT {
+        return Some(at(LAST_PT) * pt / LAST_PT);
+    }
+    Some(at(pt.max(FIRST_PT)))
+}
+
+/// A line's height in pixels for a font that may be unnamed or unknown: the
+/// book's standard font stands in for one not measured, and Yu Gothic (what
+/// Excel sets a font with no name in) for that
+fn line_of(font: &str, pt: f32, standard: &str) -> f32 {
+    line_px(font, pt)
+        .or_else(|| line_px(standard, pt))
+        .or_else(|| line_px("游ゴシック", pt))
+        .unwrap_or(pt * 4.0 / 3.0 * 1.667)
+}
+
+/// How wide a character is, in em: full-width characters one, half-width
+/// katakana and the narrow ones of a proportional font about half
+fn em_of(c: char) -> f32 {
+    let u = c as u32;
+    match u {
+        0xFF61..=0xFF9F => 0.5,
+        0x1100..=0x11FF | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE6F
+        | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x20000..=0x3FFFF => 1.0,
+        0x20 => 0.3,
+        0x30..=0x39 => 0.556,
+        0x2C | 0x2E | 0x3A | 0x3B | 0x27 | 0x21 | 0x7C | 0x69 | 0x6A | 0x6C | 0x49 => 0.3,
+        0x41..=0x5A => 0.65,
+        _ => 0.52,
+    }
+}
+
+/// **How many lines a text takes** in `avail` pixels, set at `em_px` pixels to
+/// the em. Each paragraph (a newline ends one) breaks at the width: between
+/// any two full-width characters, and at the spaces of a run of letters.
+fn lines_of(text: &str, avail: f32, em_px: f32) -> usize {
+    let mut total = 0;
+    for para in text.split('\n') {
+        let mut lines = 1;
+        let mut x = 0.0f32;
+        // The width of the word that is being set, and of the space before it
+        let mut word = 0.0f32;
+        let flush = |x: &mut f32, word: &mut f32, lines: &mut usize| {
+            if *word > 0.0 {
+                if *x > 0.0 && *x + *word > avail {
+                    *lines += 1;
+                    *x = 0.0;
+                }
+                *x += *word;
+                *word = 0.0;
+            }
+        };
+        for c in para.chars() {
+            let w = em_of(c) * em_px;
+            if c == ' ' {
+                flush(&mut x, &mut word, &mut lines);
+                x += w;
+            } else if em_of(c) >= 1.0 {
+                // A full-width character stands alone: a break may come before it
+                flush(&mut x, &mut word, &mut lines);
+                if x > 0.0 && x + w > avail {
+                    lines += 1;
+                    x = 0.0;
+                }
+                x += w;
+            } else {
+                word += w;
+                if word > avail {
+                    // A word longer than the line breaks where it must
+                    if x > 0.0 {
+                        lines += 1;
+                        x = 0.0;
+                    }
+                    lines += (word / avail) as usize;
+                    x = word % avail;
+                    word = 0.0;
+                }
+            }
+        }
+        flush(&mut x, &mut word, &mut lines);
+        total += lines;
+    }
+    total.max(1)
+}
+
+/// **Fit the rows of a sheet that have no height** to what they hold, as
+/// Excel does when it opens the file. The heights go in `row_height`, and in
+/// `row_height_auto` so that saving writes them without `customHeight`.
+///
+/// `standard` is the book's standard font (name, points).
+pub fn fit_rows(sh: &mut Sheet, standard: Option<&(String, f32)>, basis: &ColBasis) {
+    let (std_name, std_pt) = standard
+        .map(|(n, p)| (n.clone(), if *p > 0.0 { *p } else { crate::DEFAULT_CELL_PT }))
+        .unwrap_or((String::new(), crate::DEFAULT_CELL_PT));
+    // A font with no name is set by Excel in Yu Gothic (Japanese) or Calibri
+    let std_named = if std_name.is_empty() {
+        if crate::unnamed_digit_em() > 0.55 { "游ゴシック".to_string() } else { "Calibri".to_string() }
+    } else {
+        std_name
+    };
+    // The row nobody told the height of: the sheet's default, else a line of
+    // the standard font
+    let std_line = line_of(&std_named, std_pt, "游ゴシック");
+    let floor = sh.default_row_height.unwrap_or(std_line * 0.75);
+    // The lines were measured in a workbook of Yu Gothic, where a line of the
+    // standard font is the default row. Where the file's default row is a
+    // pixel or two lower than a line of its standard font (MS PGothic 11pt:
+    // 18 pixels for a line of 19), the same pixels come off a row that grows
+    let delta = std_line - floor / 0.75;
+    let delta = if (0.0..=2.0).contains(&delta) { delta } else { 0.0 };
+    let mut want: HashMap<u32, f32> = HashMap::new();
+    for (p, cell) in &sh.cells {
+        if sh.row_height.contains_key(&p.row) || sh.row_hidden.contains(&p.row) {
+            continue;
+        }
+        let pt = cell.fmt.size_c.map_or(std_pt, |c| c as f32 / 100.0);
+        let font = cell.fmt.font.as_deref();
+        let line = line_of(font.unwrap_or(&std_named), pt, &std_named);
+        let lines = match &cell.value {
+            Value::Empty => continue,
+            Value::Text(text) => {
+                if text.is_empty() || cell.fmt.rotation.is_some_and(|r| r != 0) {
+                    continue;
+                }
+                if cell.fmt.wrap && !cell.fmt.shrink {
+                    let col_px = sh.col_haba_mm(p.col, basis) * 96.0 / 25.4;
+                    lines_of(text, (col_px - COLUMN_PAD_PX).max(1.0), (pt * 4.0 / 3.0).round())
+                } else {
+                    1
+                }
+            }
+            // A number or a date is one line, in its size
+            _ => 1,
+        };
+        let px = if lines == 1 { line } else { (lines as f32 * line).round() } - delta;
+        note(&mut want, *p, px, sh);
+    }
+    for (row, px) in want {
+        let pt = (px * 0.75).min(MAX_ROW_PT);
+        if pt > floor + 0.01 {
+            sh.row_height.insert(row, pt);
+            sh.row_height_auto.insert(row, pt);
+        }
+    }
+}
+
+/// Keep the tallest height of a row; a cell inside a merge counts for nothing
+fn note(want: &mut HashMap<u32, f32>, p: Pos, px: f32, sh: &Sheet) {
+    if sh.merges.iter().any(|(a, b)| (a.row..=b.row).contains(&p.row) && (a.col..=b.col).contains(&p.col)) {
+        return;
+    }
+    let e = want.entry(p.row).or_insert(0.0);
+    if px > *e {
+        *e = px;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What Excel 16.0.20527 gave a row of one line in each size (2026-11-04)
+    #[test]
+    fn a_line_is_as_tall_as_excel_made_it() {
+        // 12, 14, 16, 18, 20, 24 and 36pt Yu Gothic: 19.5, 24, 25.5, 30, 33,
+        // 39.75 and 58.5pt rows
+        for (pt, row_pt) in [(12.0, 19.5), (14.0, 24.0), (16.0, 25.5), (18.0, 30.0), (20.0, 33.0), (24.0, 39.75), (36.0, 58.5)] {
+            assert_eq!(line_px("游ゴシック", pt).unwrap() * 0.75, row_pt, "{pt}pt");
+            assert_eq!(line_px("Yu Gothic", pt), line_px("游ゴシック", pt));
+        }
+        // MS PGothic and MS Mincho are of one height (in a workbook whose
+        // standard font is Yu Gothic)
+        assert_eq!(line_px("ＭＳ Ｐゴシック", 14.0), Some(24.0));
+        assert_eq!(line_px("MS Mincho", 14.0), Some(24.0));
+        assert_eq!(line_px("そんな書体", 14.0), None);
+    }
+
+    /// Twenty full-width characters in a column of 10 digits (80 pixels) take
+    /// four lines of 11pt, and seven lines of 14pt (Excel: 75pt and 168pt)
+    #[test]
+    fn full_width_text_breaks_where_excel_breaks_it() {
+        let t = "あいうえおかきくけこさしすせそたちつてと";
+        // The em is a whole number of pixels: 15 for 11pt, 19 for 14pt
+        assert_eq!(lines_of(t, 75.0, 15.0), 4);
+        assert_eq!(lines_of(t, 75.0, 19.0), 7);
+        assert_eq!(lines_of("a\nb\nc", 75.0, 14.67), 3);
+        // Latin letters are set by their average width, so a text of words
+        // breaks about where Excel does (it took 5 lines)
+        let words = lines_of("abc def ghi jkl mno pqr stu vwx yz abc def", 75.0, 15.0);
+        assert!((4..=6).contains(&words), "{words} lines");
+    }
+}

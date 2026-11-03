@@ -301,13 +301,15 @@ mod colwidth_round {
     /// Windows's (96 dpi, the standard's example)
     #[test]
     fn the_mac_option_reads_the_widths_the_mac_way() {
-        // A face of half-width digits (5.5pt at 11pt): 7 pixels on Windows,
-        // 6 points on a Mac, so the two ways give other widths
+        // Calibri 11pt: 7 pixels on Windows, 6 points on a Mac, so the two
+        // ways give other widths. (MS PGothic 11pt is 8 pixels on Windows,
+        // Excel 16.0.20527 on 2026-11-04, and so the same as the Mac's 6
+        // points at 21.375 digits)
         let bs = book::ColBasis::new(book::Platform::Windows, 5.5);
         let mut s = Sheet { name: "帳票".into(), ..Default::default() };
         s.set_col_xlsx(0, 21.375, &bs);
         let mut buf = Vec::new();
-        let b = Book { sheets: vec![s], default_font: Some(("ＭＳ Ｐゴシック".into(), 11.0)), col_basis: bs, ..Default::default() };
+        let b = Book { sheets: vec![s], default_font: Some(("Calibri".into(), 11.0)), col_basis: bs, ..Default::default() };
         crate::xlsx::write(&b, std::io::Cursor::new(&mut buf)).unwrap();
         let (win, _) = crate::xlsx::read(std::io::Cursor::new(&buf)).unwrap();
         let opts = crate::xlsx::ReadOptions { platform: book::Platform::Mac, ..Default::default() };

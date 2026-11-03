@@ -800,6 +800,10 @@ pub struct ColBasis {
     /// **How Windows Excel prints a column** (1 for anything else): the
     /// column's screen width times this ([`Self::print_col_mm`])
     pub col_print: f32,
+    /// The pixels of a column that hold no text: 5 for the 11pt fonts the
+    /// standard names, more for a bigger standard font
+    /// ([`Self::with_font_px`]); only a column with no width counts it
+    pub pad: f32,
 }
 
 impl ColBasis {
@@ -820,13 +824,21 @@ impl ColBasis {
             Platform::Mac => 72.0,
         };
         let digit_pt = if digit_pt > 0.0 { digit_pt } else { DEFAULT_CELL_PT * 0.5 };
-        ColBasis { dpi, mdw: (digit_pt * dpi / 72.0).round().max(1.0), row_print: 1.0, col_print: 1.0 }
+        ColBasis { dpi, mdw: (digit_pt * dpi / 72.0).round().max(1.0), row_print: 1.0, col_print: 1.0, pad: 5.0 }
     }
 
     /// An xlsx width (digits) as millimetres
     pub fn chars_to_mm(&self, width: f32) -> f32 {
         let px = (((256.0 * width + (128.0 / self.mdw).trunc()) / 256.0) * self.mdw).trunc();
         px * 25.4 / self.dpi
+    }
+
+    /// **The padding of a bigger standard font**: it grows with the font,
+    /// 9 pixels for 20pt where 11pt has 5 (Excel 16.0.20527 gave a column with
+    /// no width 128 pixels for Calibri 20pt and 136 for Yu Gothic 20pt, 88 and
+    /// 96 for the 14pt ones: `8 × digit + padding` up to the next 8)
+    pub fn with_font_pt(self, pt: f32) -> ColBasis {
+        ColBasis { pad: (5.0 * pt / 11.0).max(5.0), ..self }
     }
 
     /// Millimetres as the xlsx width Excel would store: whole pixels, then
@@ -844,8 +856,21 @@ impl ColBasis {
         ((base * self.mdw + 5.0) / self.mdw * 256.0).trunc() / 256.0
     }
 
-    /// [`Self::default_chars`] in millimetres
+    /// [`Self::default_chars`] in millimetres.
+    ///
+    /// **On Windows the width is rounded up to a whole 8 pixels.** ECMA-376
+    /// (18.3.1.81 `sheetFormatPr`) gives `8 × mdw + 5` pixels (69 for the
+    /// 8-pixel digits of Yu Gothic 11pt), but Excel 16.0.20527 on Windows 11
+    /// takes 72 pixels there (its `StandardWidth` is 8.38), 64 for Calibri
+    /// 11pt (8.43), 88 for Calibri 14pt, 96 for Yu Gothic 14pt, 80 for Meiryo
+    /// 11pt: a multiple of 8 in every case measured (2026-11-04). The print
+    /// of such a column is that width times [`Self::col_print`], which gave
+    /// Excel's 55.1pt for the 72 pixels of Yu Gothic.
     pub fn default_mm(&self, base: f32) -> f32 {
+        if self.dpi == 96.0 {
+            let px = ((base * self.mdw + self.pad) / 8.0).ceil() * 8.0;
+            return px * 25.4 / 96.0;
+        }
         self.chars_to_mm(self.default_chars(base))
     }
 }
@@ -3486,6 +3511,19 @@ mod col_basis_tests {
         let pt = |b: &ColBasis| haba.iter().map(|w| b.chars_to_mm(*w)).sum::<f32>() * 72.0 / 25.4;
         assert!((pt(&win) - 499.5).abs() < 0.1, "Windows で {}pt", pt(&win));
         assert!((pt(&mac) - 572.0).abs() < 0.1, "Mac で {}pt", pt(&mac));
+    }
+
+    /// Excel on Windows gives a column with no width a whole number of 8
+    /// pixels (2026-11-04, Excel 16.0.20527): 72 for the 8-pixel digits of
+    /// Yu Gothic, 64 for the 7-pixel digits of Calibri
+    #[test]
+    fn a_default_column_is_whole_eights_of_pixels_on_windows() {
+        let px = |b: ColBasis| (b.default_mm(8.0) * 96.0 / 25.4).round();
+        assert_eq!(px(ColBasis::new(Platform::Windows, 0.5562 * 11.0)), 72.0);
+        assert_eq!(px(ColBasis::new(Platform::Windows, 5.5)), 64.0);
+        // A Mac counts in points: unchanged
+        let mac = ColBasis::new(Platform::Mac, 5.5);
+        assert_eq!(mac.default_mm(8.0), mac.chars_to_mm(mac.default_chars(8.0)));
     }
 
     /// Millimetres turned back give a width that turns into the same pixels,

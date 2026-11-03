@@ -34,6 +34,11 @@ pub mod lang;
 /// テーマ色の組と、番号+明るさの加減から色を解く
 pub mod theme;
 pub mod table_style;
+/// How tall Excel makes a row that has no height
+pub mod row_fit;
+/// How many pixels wide Excel counts a digit of a font
+mod mdw;
+pub use mdw::mdw_of;
 
 mod fmt;
 mod ops;
