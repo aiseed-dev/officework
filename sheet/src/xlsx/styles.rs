@@ -124,14 +124,22 @@ pub fn default_font(xml: &str) -> Option<(String, f32)> {
     let mut r = Reader::from_str(xml);
     let mut buf = Vec::new();
     let (mut in_fonts, mut owari) = (false, false);
+    let mut seen = 0;
     let (mut na, mut pt) = (None, None);
     loop {
         match r.read_event_into(&mut buf) {
             Ok(Event::Eof) | Err(_) => break,
             Ok(Event::Start(e)) | Ok(Event::Empty(e)) => match local(e.name().as_ref()) {
                 b"fonts" => in_fonts = true,
-                // 2本目に入ったら終わり(1本目だけが標準の書体)
-                b"font" if in_fonts && (na.is_some() || pt.is_some()) => owari = true,
+                // Only the first `<font>` is the standard font. A first font
+                // that says nothing (`<font></font>`, which officework wrote
+                // before) must not let the second one's size count
+                b"font" if in_fonts => {
+                    seen += 1;
+                    if seen > 1 {
+                        owari = true;
+                    }
+                }
                 b"name" | b"rFont" if in_fonts && !owari => na = attr(&e, "val"),
                 b"sz" if in_fonts && !owari => {
                     pt = attr(&e, "val").and_then(|v| v.parse::<f32>().ok())
@@ -605,6 +613,22 @@ mod tests {
         let x = parse(xml, &theme);
         let want = u32::from_str_radix(&book::theme::resolve(&theme, 5, 0.0), 16).unwrap();
         assert_eq!(x[0].borders.bottom.color, Some(want), "{:?}", x[0].borders.bottom);
+    }
+
+    /// Only the first font is the workbook's standard font. A first font
+    /// that says nothing (`<font></font>`, as officework wrote it before) has
+    /// no size, and must not take the size of the second: the quotation and
+    /// the invoice in `sample/` have an 18pt title as their second font, and
+    /// their columns came out 1.6 times as wide as Excel's (2026-11-04,
+    /// Excel 16.0.20527: width 34 is 272 pixels there, 442 here)
+    #[test]
+    fn an_empty_first_font_is_the_standard_font_with_no_size() {
+        let empty = r#"<styleSheet><fonts count="2"><font></font><font><sz val="18"/><b/></font></fonts></styleSheet>"#;
+        assert_eq!(default_font(empty), None);
+        let empty_tag = r#"<styleSheet><fonts count="2"><font/><font><sz val="18"/></font></fonts></styleSheet>"#;
+        assert_eq!(default_font(empty_tag), None);
+        let named = r#"<styleSheet><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><sz val="18"/></font></fonts></styleSheet>"#;
+        assert_eq!(default_font(named), Some(("Calibri".to_string(), 11.0)));
     }
 
     #[test]
