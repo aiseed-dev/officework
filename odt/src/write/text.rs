@@ -101,6 +101,10 @@ pub(crate) type Attrs = Vec<(String, String)>;
 pub(crate) struct ParaBase {
     pub attrs: Attrs,
     pub tabs: String,
+    /// What the paragraph does not say it takes back from the style (an odt's paragraph holds
+    /// the result of its styles, so a property it lacks is switched off). A composed docx
+    /// paragraph that lacks a property inherits it: it is left to the style then
+    pub reset: bool,
 }
 
 /// What the styles say for the text of a run, for Western text and for East Asian text
@@ -229,7 +233,7 @@ impl W<'_> {
     /// The attributes of the paragraph properties of a paragraph, and the tab stops and the
     /// drop cap that stand in the element. `named` says that the paragraph is written under a
     /// named style (a flag of contextual spacing is compared by it)
-    fn para_attrs(&self, p: &Paragraph, skip: Skip, in_list: bool, named: bool) -> (Attrs, String, String) {
+    pub(crate) fn para_attrs(&self, p: &Paragraph, skip: Skip, in_list: bool, named: bool) -> (Attrs, String, String) {
         let mut a: Attrs = Vec::new();
         let mut put = |k: &str, v: String| a.push((k.to_string(), v));
         // Alignment
@@ -385,7 +389,7 @@ impl W<'_> {
             self.used_pool.insert(name.to_string());
         }
         let (attrs, tabs, _) = self.para_attrs(&virt, Skip::default(), false, true);
-        let b = Rc::new(ParaBase { attrs, tabs });
+        let b = Rc::new(ParaBase { attrs, tabs, reset: true });
         self.para_bases.insert(name.to_string(), b.clone());
         Some(b)
     }
@@ -399,7 +403,7 @@ impl W<'_> {
             // (An indent the list level gives is neither the paragraph's to say nor the style's
             // to take back)
             let under: Attrs = b.attrs.iter().filter(|(k, _)| !((skip.left && k == "fo:margin-left") || (skip.first && k == "fo:text-indent"))).cloned().collect();
-            a = over(a, &under, para_reset, PARA_GROUPS);
+            a = over(a, &under, if b.reset { para_reset } else { |_| None }, PARA_GROUPS);
             // The paragraphs of a list in the old mode (the mark at `text:space-before`) add
             // their own indents to the list's: the style's must not reach them
             for (skipped, key) in [(skip.left, "fo:margin-left"), (skip.first, "fo:text-indent")] {
@@ -429,7 +433,7 @@ impl W<'_> {
     /// The text properties a run says, as attributes. `defaults_out` leaves out what the
     /// document's default style says (a run that stands on no named style); the faces are
     /// families here, and become declarations when the attributes are written
-    fn run_attrs(&self, r: &Run, latin: bool, asian: bool, defaults_out: bool) -> Attrs {
+    pub(crate) fn run_attrs(&self, r: &Run, latin: bool, asian: bool, defaults_out: bool) -> Attrs {
         let mut a: Attrs = Vec::new();
         let mut put = |k: &str, v: String| a.push((k.to_string(), v));
         let d = self.doc;
@@ -518,17 +522,27 @@ impl W<'_> {
         if let Some(b) = self.run_bases.get(&key) {
             return Some(b.clone());
         }
-        let conv = self.conv.as_ref()?;
-        conv.st.style("paragraph", para)?;
-        let (lat, asi) = (conv.style_run(para, chars, false), conv.style_run(para, chars, true));
-        let b = Rc::new(RunBase { latin: self.run_attrs(&lat, true, false, false), asian: self.run_attrs(&asi, false, true, false) });
+        let b = if self.doc.odf_source {
+            let conv = self.conv.as_ref()?;
+            conv.st.style("paragraph", para)?;
+            let (lat, asi) = (conv.style_run(para, chars, false), conv.style_run(para, chars, true));
+            Rc::new(RunBase { latin: self.run_attrs(&lat, true, false, false), asian: self.run_attrs(&asi, false, true, false) })
+        } else {
+            // (`para` is the name in the odt; the docx styles are found by it)
+            let id = self.docx_id_of(para)?;
+            let cid = match chars {
+                Some(c) => Some(self.docx_id_of(c)?),
+                None => None,
+            };
+            self.docx_run_base(&id, cid.as_deref())
+        };
         self.run_bases.insert(key, b.clone());
         Some(b)
     }
 
     /// The attributes of text properties in their final form: a face becomes the name of its
     /// declaration
-    fn run_attrs_xml(&mut self, a: &Attrs) -> String {
+    pub(crate) fn run_attrs_xml(&mut self, a: &Attrs) -> String {
         let mut s = String::new();
         for (k, v) in a {
             let v = match k.as_str() {
@@ -617,7 +631,11 @@ impl W<'_> {
     /// The character style a run names, when the output defines it
     fn char_style_of(&self, r: &Run) -> Option<String> {
         let id = r.fmt.style_id.as_deref()?;
-        self.conv.as_ref()?.st.style("text", id).map(|_| id.to_string())
+        if self.doc.odf_source {
+            self.conv.as_ref()?.st.style("text", id).map(|_| id.to_string())
+        } else {
+            self.docx_name(id, "character")
+        }
     }
 
     /// The text properties of the paragraph mark, for a paragraph with no text. The model keeps
@@ -662,13 +680,35 @@ impl W<'_> {
             ParaStyle::Tof => ("text:p", "Illustration_20_Index_20_1".to_string()),
             ParaStyle::Body => ("text:p", parent.to_string()),
         };
-        // The named style the file gave the paragraph
-        let own = if self.doc.odf_source { p.style_id.clone() } else { None };
-        let base = own.unwrap_or(base);
-        let pbase = if self.doc.odf_source { self.para_base(&base) } else { None };
-        if self.doc.odf_source && pbase.is_none() {
-            self.used_fixed.insert(base.clone());
-        }
+        // The named style the file gave the paragraph (a docx: the style of the model, under the
+        // name LibreOffice gives it)
+        // (The indent the list level gives does not reach a paragraph whose named style states
+        // an indent itself: LibreOffice takes the style's. A docx style that states one is
+        // written with it, so the paragraph says the indent of its own then)
+        let mut skip = skip;
+        let (base, pbase) = if self.doc.odf_source {
+            let base = p.style_id.clone().unwrap_or(base);
+            let pbase = self.para_base(&base);
+            if pbase.is_none() {
+                self.used_fixed.insert(base.clone());
+            }
+            (base, pbase)
+        } else if let Some(s) = self.docx_para_style(p).cloned() {
+            skip.left &= s.para.left_twips.is_none();
+            skip.first &= s.para.first_line_twips.is_none();
+            let name = super::styles::odt_names(&s).0;
+            let b = match self.para_bases.get(&name) {
+                Some(b) => b.clone(),
+                None => {
+                    let b = self.docx_para_base(&s.id);
+                    self.para_bases.insert(name.clone(), b.clone());
+                    b
+                }
+            };
+            (name, Some(b))
+        } else {
+            (base, None)
+        };
         let saved = std::mem::replace(&mut self.cur_para, pbase.as_ref().map(|_| base.clone()));
         let mut inner = self.para_props(p, skip, in_list, pbase.as_deref());
         // A paragraph that starts a section starts a page of the section's master page

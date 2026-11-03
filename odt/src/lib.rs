@@ -2002,7 +2002,17 @@ impl Conv {
     /// The element of a named style in a form that any odt can take it in (see
     /// `kumihan::OdfStyleDef`)
     fn portable_xml(&self, node: &Node, family: &str, name: &str) -> String {
+        // (The writer declares the namespaces it uses; attributes and elements of others, such as
+        // LibreOffice's revision marks `officeooo:rsid`, are not carried)
+        fn known(name: &str) -> bool {
+            name.split_once(':').map_or(true, |(p, _)| matches!(p, "xml" | "xmlns") || write::NS.contains(&format!("xmlns:{p}=")))
+        }
         fn walk(n: &mut Node, st: &Styles, left: i32) {
+            n.attrs.retain(|(k, _)| known(k));
+            n.kids.retain(|k| match k {
+                Kid::Node(c) => known(&c.name),
+                Kid::Text(_) => true,
+            });
             for (k, v) in &mut n.attrs {
                 if matches!(k.as_str(), "style:font-name" | "style:font-name-asian" | "style:font-name-complex") {
                     *v = st.font_family(v);

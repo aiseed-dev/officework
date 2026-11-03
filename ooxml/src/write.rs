@@ -2953,6 +2953,43 @@ fn sort_children(children: &mut Vec<(String, String)>, order: &[&str]) {
     children.extend(keyed.into_iter().map(|(_, c)| c));
 }
 
+/// A document that was read from an odt names its paragraph and character styles by the names
+/// of the odt (`Text_20_body`), which a docx written from it does not define: the names are
+/// left out, except where a paragraph with `w:contextualSpacing` needs one for Word to compare
+/// the styles of its neighbours. What the paragraphs and runs say is written on them either way
+fn without_odt_style_names(doc: &Document) -> Document {
+    let mut d = doc.clone();
+    let odt: std::collections::HashSet<String> = doc.styles.iter().filter(|s| s.odf.is_some()).map(|s| s.id.clone()).collect();
+    let mut strip = |p: &mut Paragraph| {
+        if p.style_id.as_ref().is_some_and(|i| odt.contains(i)) && p.contextual_spacing != Some(true) {
+            p.style_id = None;
+        }
+        for r in &mut p.runs {
+            if r.fmt.style_id.as_ref().is_some_and(|i| odt.contains(i)) {
+                r.fmt.style_id = None;
+            }
+        }
+    };
+    for b in &mut d.blocks {
+        match b {
+            kumihan::Block::Para(p) => {
+                strip(p);
+                if let Some(t) = p.nested.as_deref_mut() {
+                    t.for_each_paragraph_mut(&mut strip);
+                }
+            }
+            kumihan::Block::Table(t) => t.for_each_paragraph_mut(&mut strip),
+        }
+    }
+    for h in [Some(&mut d.header), Some(&mut d.footer), d.first_header.as_mut(), d.first_footer.as_mut()].into_iter().flatten() {
+        h.paragraphs.iter_mut().for_each(&mut strip);
+    }
+    for n in &mut d.footnotes {
+        n.paragraphs.iter_mut().for_each(&mut strip);
+    }
+    d
+}
+
 /// **Writes the properties of the original styles back.**
 ///
 /// Styles stay as they are. Only a style whose properties differ from what the
@@ -3092,6 +3129,13 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
     theme: Option<&kumihan::theme::Theme>,
     dst: W,
 ) -> Result<(), String> {
+    let without_odt_names;
+    let doc = if doc.odf_source && doc.styles.iter().any(|s| s.odf.is_some()) {
+        without_odt_names = without_odt_style_names(doc);
+        &without_odt_names
+    } else {
+        doc
+    };
     // The tracked changes of the document are written back as they were read
     // (ECMA-376 17.13.5): the elements are numbered from 1 in this package
     super::revision::reset_ids();

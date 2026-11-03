@@ -36,6 +36,8 @@ pub struct Style {
     pub family: String,
     pub name: String,
     pub parent: Option<String>,
+    /// `style:next-style-name`
+    pub next: Option<String>,
     /// `style:master-page-name`: a paragraph or table of this style starts
     /// a page of that master page
     pub master_page: Option<String>,
@@ -319,6 +321,7 @@ fn read_style(n: &Node) -> Style {
         master_page: n.attr("style:master-page-name").filter(|m| !m.is_empty()).map(str::to_string),
         list_style: n.attr("style:list-style-name").map(str::to_string),
         outline: n.attr("style:default-outline-level").and_then(|v| v.parse().ok()),
+        next: n.attr("style:next-style-name").map(str::to_string),
         ..Default::default()
     };
     for c in n.nodes() {

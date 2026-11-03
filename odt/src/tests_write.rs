@@ -875,7 +875,8 @@ fn the_built_in_styles_an_odt_does_not_define_are_defined_from_the_built_in_ones
     let (_, bytes) = again(&d);
     let s = part(&bytes, "styles.xml");
     assert!(s.contains(r#"style:name="Heading_20_1" style:display-name="Heading 1""#) && s.contains(r#"style:name="Heading" style:family="paragraph""#), "{s}");
-    assert!(!s.contains(r#"style:name="Title""#) && !s.contains(r#"style:name="Text_20_body""#), "{s}");
+    // (Text body follows the headings; LibreOffice drops a "next" style that is not defined)
+    assert!(!s.contains(r#"style:name="Title""#) && s.contains(r#"style:name="Text_20_body""#), "{s}");
     let c = part(&bytes, "content.xml");
     assert!(c.contains(r#"<text:h text:style-name="Heading_20_1""#), "{c}");
 }
@@ -1403,4 +1404,90 @@ fn a_style_is_defined_once_and_the_paragraphs_only_name_it() {
     assert_eq!(c.matches(r#"text:style-name="Text_20_body""#).count(), 2, "{c}");
     let st = part(&bytes, "styles.xml");
     assert_eq!(st.matches("fo:line-height=\"120%\"").count(), 1, "{st}");
+}
+
+// ---- the styles of a docx --------------------------------------------------------------
+
+fn docx_model() -> Document {
+    use kumihan::{Align, Block, CharFormat, Paragraph, Run, StyleInfo, StyleLook, StyleParaLook};
+    let mut d = Document::default();
+    d.size_pt = Some(11.0);
+    d.font_latin = Some("Calibri".into());
+    d.styles = vec![
+        StyleInfo { id: "Normal".into(), name: "Normal".into(), kind: "paragraph".into(), default: true, ..Default::default() },
+        StyleInfo {
+            id: "Heading1".into(),
+            name: "heading 1".into(),
+            kind: "paragraph".into(),
+            based_on: Some("Normal".into()),
+            next: Some("Normal".into()),
+            look: StyleLook { bold: Some(true), size_pt: Some(16.0), color: Some("365F91".into()), ..Default::default() },
+            para: StyleParaLook { space_before_pt: Some(24.0), keep_next: Some(true), ..Default::default() },
+            ..Default::default()
+        },
+        StyleInfo {
+            id: "BodyText".into(),
+            name: "Body Text".into(),
+            kind: "paragraph".into(),
+            based_on: Some("Normal".into()),
+            para: StyleParaLook { align: Some(Align::Justify), space_after_pt: Some(6.0), ..Default::default() },
+            ..Default::default()
+        },
+        StyleInfo { id: "MyNote".into(), name: "My Note".into(), kind: "paragraph".into(), based_on: Some("BodyText".into()), look: StyleLook { italic: Some(true), ..Default::default() }, ..Default::default() },
+        StyleInfo { id: "Strong".into(), name: "Strong".into(), kind: "character".into(), look: StyleLook { bold: Some(true), ..Default::default() }, ..Default::default() },
+    ];
+    let para = |id: &str, text: &str, f: CharFormat| Paragraph {
+        style_id: Some(id.into()),
+        runs: vec![Run { text: text.into(), size_pt: Some(11.0), font: Some("Calibri".into()), fmt: f }],
+        ..Default::default()
+    };
+    let mut h = para("Heading1", "Title", CharFormat { bold: true, ..Default::default() });
+    h.style = kumihan::ParaStyle::Heading(1);
+    h.runs[0].size_pt = Some(16.0);
+    h.runs[0].fmt.color = Some("365F91".into());
+    h.space_before_pt = 24.0;
+    h.before_itta = true;
+    h.keep_next = Some(true);
+    let mut b = para("BodyText", "justified", CharFormat::default());
+    b.align = Align::Justify;
+    b.space_after_pt = 6.0;
+    b.after_itta = true;
+    let mut s = para("BodyText", "strong", CharFormat { bold: true, style_id: Some("Strong".into()), ..Default::default() });
+    s.align = Align::Justify;
+    s.space_after_pt = 6.0;
+    s.after_itta = true;
+    // A body paragraph that is centred over its style
+    let mut c = para("BodyText", "centred", CharFormat::default());
+    c.align = Align::Center;
+    c.space_after_pt = 6.0;
+    c.after_itta = true;
+    d.blocks = vec![Block::Para(h), Block::Para(b), Block::Para(s), Block::Para(c)];
+    d
+}
+
+#[test]
+fn the_styles_of_a_docx_are_written_as_named_styles_with_the_names_libreoffice_gives_them() {
+    let d = docx_model();
+    let (bytes, _) = super::write_bytes(&d).expect("write");
+    let st = part(&bytes, "styles.xml");
+    assert!(st.contains(r#"<style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:parent-style-name="Standard" style:next-style-name="Standard" style:default-outline-level="1" style:list-style-name="">"#), "{st}");
+    assert!(st.contains(r#"fo:margin-top="24pt""#) && st.contains(r#"fo:keep-with-next="always""#) && st.contains(r#"fo:font-size="16pt""#) && st.contains(r##"fo:color="#365f91""##), "{st}");
+    assert!(st.contains(r#"<style:style style:name="Text_20_body" style:display-name="Text body" style:family="paragraph" style:parent-style-name="Standard">"#), "{st}");
+    assert!(st.contains(r#"fo:text-align="justify""#) && st.contains(r#"fo:margin-bottom="6pt""#), "{st}");
+    assert!(st.contains(r#"<style:style style:name="My_20_Note" style:display-name="My Note" style:family="paragraph" style:parent-style-name="Text_20_body">"#), "{st}");
+    assert!(st.contains(r#"<style:style style:name="Strong_20_Emphasis" style:display-name="Strong Emphasis" style:family="text">"#), "{st}");
+    // Heading 1 is defined once, by the docx's definition (the fixed set has none of it)
+    assert_eq!(st.matches(r#"style:name="Heading_20_1""#).count(), 1, "{st}");
+    // The paragraphs stand on them and say what is theirs
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"<text:h text:style-name="Heading_20_1" text:outline-level="1">"#), "{c}");
+    assert!(c.contains(r#"<text:p text:style-name="Text_20_body">justified</text:p>"#), "{c}");
+    assert!(c.contains(r#"<text:span text:style-name="Strong_20_Emphasis">strong</text:span>"#), "{c}");
+    assert!(c.contains(r#"style:parent-style-name="Text_20_body"><style:paragraph-properties fo:text-align="center"/>"#), "{c}");
+    // and the odt reads back with the same styles
+    let (b, _) = super::read(std::io::Cursor::new(&bytes)).expect("read");
+    for (id, name) in [("Heading_20_1", "Heading 1"), ("Text_20_body", "Text body"), ("My_20_Note", "My Note")] {
+        assert!(b.styles.iter().any(|s| s.id == id && s.name == name), "{id}");
+    }
+    assert_eq!(b.styles.iter().find(|s| s.id == "My_20_Note").and_then(|s| s.based_on.as_deref()), Some("Text_20_body"));
 }

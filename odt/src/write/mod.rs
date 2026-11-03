@@ -26,6 +26,7 @@ mod block;
 mod changes;
 mod draw;
 mod page;
+mod styles;
 mod text;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -583,7 +584,7 @@ impl W<'_> {
         s.push_str("<office:styles>");
         s.push_str(&default);
         s.push_str(&defs);
-        s.push_str(&notes_configuration(doc));
+        s.push_str(&notes_configuration(doc, (doc.footnotes.iter().any(|f| !f.endnote), doc.footnotes.iter().any(|f| f.endnote)), &self.doc.styles));
         s.push_str("</office:styles><office:automatic-styles>");
         for x in &self.styles.xml {
             s.push_str(x);
@@ -613,10 +614,21 @@ impl W<'_> {
                 s.push_str(&x);
             }
         }
+        if !doc.odf_source {
+            let x = self.docx_defs(&mut have);
+            s.push_str(&x);
+        }
         // The built-in styles the paragraphs stand on, the parents first
         if let Some(conv) = self.conv.as_ref() {
             let mut order: Vec<String> = Vec::new();
-            for name in &self.used_pool {
+            // The built-in styles the paragraphs stand on, with the styles they are built on and
+            // the ones that follow them (LibreOffice drops a "next" style that is not defined)
+            let mut todo: Vec<String> = self.used_pool.iter().cloned().collect();
+            let mut seen: BTreeSet<String> = BTreeSet::new();
+            while let Some(name) = todo.pop() {
+                if !seen.insert(name.clone()) {
+                    continue;
+                }
                 let mut chain: Vec<String> = Vec::new();
                 let mut at = Some(name.clone());
                 while let Some(n) = at {
@@ -625,6 +637,9 @@ impl W<'_> {
                         break;
                     }
                     at = st.parent.clone();
+                    if let Some(x) = st.next.clone() {
+                        todo.push(x);
+                    }
                     chain.push(n);
                 }
                 for n in chain.into_iter().rev() {
@@ -797,17 +812,29 @@ pub(super) fn note_format(f: kumihan::NoteNumFmt) -> &'static str {
     }
 }
 
-fn notes_configuration(doc: &Document) -> String {
+fn notes_configuration(doc: &Document, has: (bool, bool), styles: &[kumihan::StyleInfo]) -> String {
+    // The styles of the marks and of the anchors of the notes: a document read from an odt names
+    // those that its file defines or that it needs (LibreOffice makes any other it is told of)
+    let named = |class: &str, which: &str, needed: bool| {
+        let name = format!("{class}_20_{which}");
+        if !doc.odf_source || needed || styles.iter().any(|s| s.id == name) {
+            format!(r#" text:citation-{}style-name="{name}""#, if which == "Symbol" { "" } else { "body-" })
+        } else {
+            String::new()
+        }
+    };
     format!(
         concat!(
             r#"<text:notes-configuration text:note-class="footnote" style:num-format="{f}" text:start-value="0" "#,
-            r#"text:footnotes-position="page" text:start-numbering-at="document" "#,
-            r#"text:citation-style-name="Footnote_20_Symbol" text:citation-body-style-name="Footnote_20_anchor"/>"#,
-            r#"<text:notes-configuration text:note-class="endnote" style:num-format="{e}" text:start-value="0" "#,
-            r#"text:citation-style-name="Endnote_20_Symbol" text:citation-body-style-name="Endnote_20_anchor"/>"#
+            r#"text:footnotes-position="page" text:start-numbering-at="document"{fs}{fa}/>"#,
+            r#"<text:notes-configuration text:note-class="endnote" style:num-format="{e}" text:start-value="0"{es}{ea}/>"#
         ),
         f = note_format(doc.footnote_fmt),
         e = note_format(doc.endnote_fmt),
+        fs = named("Footnote", "Symbol", has.0),
+        fa = named("Footnote", "anchor", has.0),
+        es = named("Endnote", "Symbol", has.1),
+        ea = named("Endnote", "anchor", has.1),
     )
 }
 
