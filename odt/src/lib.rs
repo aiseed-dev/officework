@@ -14,6 +14,7 @@
 
 mod anchor;
 mod changes;
+mod pool;
 mod styles;
 mod write;
 mod xml;
@@ -145,6 +146,8 @@ fn tabs_relative_to_indent(settings: &Node) -> bool {
 fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BTreeMap<String, Arc<Vec<u8>>>) -> (Document, Report) {
     let (content, styles, meta) = (xml::parse(content), xml::parse(styles), xml::parse(meta));
     let mut st = Styles::default();
+    // LibreOffice's built-in paragraph styles stand behind the file's own
+    st.add(&xml::parse(&pool::styles_xml()));
     st.add(&styles);
     st.add(&content);
     let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true };

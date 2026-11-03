@@ -518,3 +518,22 @@ fn double_lines_and_the_width_of_each_side_of_a_cell_come_back() {
     assert_eq!(c.left_rgb, Some([255, 0, 0]));
     assert!(part(&bytes, "content.xml").contains("style:border-line-width-top="));
 }
+
+#[test]
+fn a_heading_with_no_style_takes_libreoffices_built_in_heading_and_keeps_it_when_written() {
+    // The file defines no "Heading 2": LibreOffice 25.2 uses 16pt bold, 0.353cm above and
+    // 0.212cm below (measured; see pool.rs)
+    let d = built(r#"<text:h text:outline-level="2">Two</text:h><text:p text:style-name="Title">T</text:p>"#, "", "");
+    let kumihan::Block::Para(h) = &d.blocks[0] else { panic!("no paragraph") };
+    assert!((h.space_before_pt - 10.0).abs() < 0.05 && (h.space_after_pt - 6.0).abs() < 0.05, "{} {}", h.space_before_pt, h.space_after_pt);
+    assert_eq!(h.runs[0].size_pt, Some(16.0));
+    assert!(h.runs[0].fmt.bold);
+    let kumihan::Block::Para(t) = &d.blocks[1] else { panic!("no paragraph") };
+    assert_eq!((t.runs[0].size_pt, t.align), (Some(28.0), kumihan::Align::Center));
+    let (b, _) = again(&d);
+    assert_same(&d, &b);
+    // A heading the file does define wins as a whole
+    let d = built(r#"<text:h text:outline-level="1">One</text:h>"#, "", r#"<style:style style:name="Heading_20_1" style:family="paragraph"><style:text-properties fo:font-size="30pt"/></style:style>"#);
+    let kumihan::Block::Para(h) = &d.blocks[0] else { panic!("no paragraph") };
+    assert_eq!((h.runs[0].size_pt, h.space_before_pt), (Some(30.0), 0.0));
+}
