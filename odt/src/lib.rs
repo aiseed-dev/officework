@@ -192,7 +192,7 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     st.add(&xml::parse(&pool::styles_xml()));
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, list_next: 0, list_by_style: BTreeMap::new(), group: None, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), odf_source: true, ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default(), contextual_styles: false, var_first: BTreeMap::new(), var_now: BTreeMap::new() };
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, list_next: 0, list_by_style: BTreeMap::new(), group: None, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), odf_source: true, ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default(), contextual_styles: false, var_first: BTreeMap::new(), var_now: BTreeMap::new(), table_breaks: false };
     c.contextual_styles = c.st.any_prop("paragraph", "para", "style:contextual-spacing", "true");
     let settings = xml::parse(settings);
     if let Some((begin, end)) = forbidden_chars(&settings) {
@@ -262,6 +262,8 @@ struct Conv {
     /// stand at the place being read
     var_first: BTreeMap<String, Var>,
     var_now: BTreeMap<String, Var>,
+    /// The table just read starts a page (`fo:break-before="page"` of its style)
+    table_breaks: bool,
 }
 
 /// A variable (`text:variable-set`) or a user field (`text:user-field-decl`) with the value it
@@ -407,6 +409,9 @@ impl Conv {
                         }
                     }
                     if let Some(t) = self.table(c, ctx) {
+                        if std::mem::take(&mut self.table_breaks) && !out.is_empty() {
+                            out.push(Block::Para(break_stub()));
+                        }
                         out.push(Block::Table(t));
                     }
                 }
@@ -1588,9 +1593,7 @@ impl Conv {
             return None;
         }
         // The page break of a table
-        if tprops.get("fo:break-before").map(String::as_str) == Some("page") {
-            self.rep.note("a page break before a table is not read yet");
-        }
+        self.table_breaks = tprops.get("fo:break-before").map(String::as_str) == Some("page");
         Some(t)
     }
 
@@ -1684,7 +1687,19 @@ impl Conv {
             if !matches!(self.doc.blocks[end], Block::Para(_)) {
                 // (Between two tables of one master page there is no place for it, and no
                 // other page is needed: the page break before the second table is not kept)
-                if names[k] == names[k + 1] {
+                // (A master page that is not named is the first one of the file)
+                let first_name = self.st.masters.first().map(|m| m.name.clone());
+                if names[k] == names[k + 1] || (names[k].is_none() && names[k + 1] == first_name) || (names[k + 1].is_none() && names[k] == first_name) {
+                    // The same master page starts a page again (LibreOffice breaks the page):
+                    // a paragraph takes the break, a table gets the empty paragraph for it
+                    match self.doc.blocks.get_mut(end + 1) {
+                        Some(Block::Para(p)) => p.page_break_before = true,
+                        Some(Block::Table(_)) => {
+                            self.doc.blocks.insert(end + 1, Block::Para(break_stub()));
+                            shift += 1;
+                        }
+                        None => {}
+                    }
                     continue;
                 }
                 // The paragraph is not in the file, so it takes next to no room: 1pt high
@@ -1866,6 +1881,14 @@ fn show_value(kind: &str, value: &str, pic: Option<&str>, cache: &str) -> String
         ("float", _) => value.parse::<f64>().map(|v| v.to_string()).unwrap_or_else(|_| value.to_string()),
         _ => value.to_string(),
     }
+}
+
+/// The paragraph that stands for a page break before a table, which the model has no place
+/// for: empty, 1pt high, with the break. The writer does not write it as a paragraph but as the
+/// break of the table that follows (`write::block::is_break_stub`)
+fn break_stub() -> Paragraph {
+    let run = Run { text: String::new(), size_pt: Some(1.0), font: None, fmt: CharFormat::default() };
+    Paragraph { runs: vec![run], line_pt: Some((1.0, true)), page_break_before: true, ..Default::default() }
 }
 
 /// The value of a variable, user field or setting, as the file writes it for its type

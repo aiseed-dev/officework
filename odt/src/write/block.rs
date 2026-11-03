@@ -286,6 +286,21 @@ impl W<'_> {
                 Item::Joined(j) => (Some(&j.p), j.dels.clone()),
                 Item::Table(_) => (None, Vec::new()),
             };
+            // The empty paragraph that stands for a page break before a table is not written:
+            // the table gets the break
+            if let Item::Para(p) = it {
+                if matches!(items.get(at + 1), Some(Item::Table(_)))
+                    && p.page_break_before
+                    && p.sect.is_none()
+                    && p.line_pt == Some((1.0, true))
+                    && p.runs.len() == 1
+                    && p.runs[0].text.is_empty()
+                    && p.runs[0].size_pt == Some(1.0)
+                {
+                    self.break_next_table = true;
+                    continue;
+                }
+            }
             match it {
                 Item::Table(t) => {
                     st.close_to(&mut out, 0);
@@ -493,6 +508,9 @@ impl W<'_> {
         }
         if t.bidi_visual {
             ta.push_str(r#" style:writing-mode="rl-tb""#);
+        }
+        if std::mem::take(&mut self.break_next_table) {
+            ta.push_str(r#" fo:break-before="page""#);
         }
         let mut tattrs = String::new();
         if let Some((master, number)) = self.pending_master.take() {

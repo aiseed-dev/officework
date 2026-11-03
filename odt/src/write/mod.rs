@@ -110,6 +110,8 @@ pub(crate) struct W<'a> {
     /// read: the paragraphs that name a style are then all written under it, because LibreOffice
     /// compares the named style of neighbours whether or not the neighbour has the property
     pub contextual_doc: bool,
+    /// The table to be written next starts a page
+    pub break_next_table: bool,
 }
 
 impl<'a> W<'a> {
@@ -132,6 +134,7 @@ impl<'a> W<'a> {
             next_comment: 0,
             pending_master: None,
             named_para: BTreeMap::new(),
+            break_next_table: false,
             contextual_doc: doc.odf_source
                 && (doc.paragraphs().any(|p| p.contextual_spacing == Some(true))
                     || doc.tables().any(|t| t.all_paragraphs().iter().any(|p| p.contextual_spacing == Some(true)))),

@@ -652,6 +652,28 @@ fn variables_show_their_value_in_a_header_and_are_written_back_as_fields() {
 }
 
 #[test]
+fn a_page_break_before_a_table_goes_through_an_odt() {
+    // A table whose style breaks the page (`fo:break-before`), or that names a master page again
+    // (LibreOffice starts a page), has an empty paragraph with the break in front of it in the
+    // model; the file has the break on the table and no such paragraph
+    let auto = r#"<style:style style:name="TB" style:family="table"><style:table-properties fo:break-before="page"/></style:style><style:style style:name="TM" style:family="table" style:master-page-name="Standard"/>"#;
+    let table = |style: &str| format!(r#"<table:table table:style-name="{style}"><table:table-column/><table:table-row><table:table-cell><text:p>cell</text:p></table:table-cell></table:table-row></table:table>"#);
+    let body = format!("{}{}{}", table(""), table("TB"), table("TM"));
+    let styles = r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="2cm" fo:margin-bottom="2cm" fo:margin-left="2cm" fo:margin-right="2cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"/></office:master-styles></office:document-styles>"##;
+    let content = format!(r##"<office:document-content><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:text>{body}</office:text></office:body></office:document-content>"##);
+    let (d, _) = super::parse(&content, styles, "");
+    let kinds: Vec<&str> = d.blocks.iter().map(|b| match b { kumihan::Block::Table(_) => "table", kumihan::Block::Para(p) if p.page_break_before => "break", _ => "para" }).collect();
+    assert_eq!(kinds, ["table", "break", "table", "break", "table"]);
+    let (back, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert_eq!(c.matches("<text:p ").count(), 3, "only the cells' paragraphs: {c}");
+    // (the two tables share the one style that has the break)
+    assert_eq!(c.matches(r#"fo:break-before="page""#).count(), 1, "{c}");
+    assert_eq!(c.matches(r#"table:style-name="Tbl2""#).count(), 2, "{c}");
+    assert_eq!(back.blocks.len(), 5);
+}
+
+#[test]
 fn hidden_sections_are_not_shown_and_are_written_back_where_they_were() {
     // LibreOffice 25.2 hides display="none" and a condition that is true or that it cannot
     // work out; a condition that is false with the variables the file declares shows it
