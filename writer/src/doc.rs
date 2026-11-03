@@ -1927,6 +1927,12 @@ impl Writer {
                 self.opened += 1;
                 self.view_only = false;
                 self.set_doc(doc);
+                // `text:tracked-changes text:track-changes` (ODF 1.3 part 3, 5.5.1): the file
+                // says recording is on, so the Track changes switch is on
+                if rep.record_changes {
+                    self.track = true;
+                    self.track_base = Some(self.doc.paragraphs().map(para_text).collect());
+                }
                 self.adopt_font();
                 self.relayout_keep();
                 self.path = None;

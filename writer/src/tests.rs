@@ -6251,4 +6251,53 @@ mod review_tests {
             assert!(this.doc.tracked_changes().is_empty());
         });
     }
+
+    /// An odt with changes (made by LibreOffice, see tools/odt_revision_samples.py) is
+    /// judged and shown in the four modes like a docx, recording is on when the file says
+    /// so, and the file saved from it keeps the changes
+    #[gpui::test]
+    fn an_odt_with_changes_is_reviewed_like_a_docx(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            this.open_odt(std::path::Path::new("changes-basic.odt"), include_bytes!("../../odt/testdata/changes-basic.odt").to_vec());
+            assert!(this.track, "the file says recording is on");
+            assert_eq!(this.doc.tracked_changes().len(), 4);
+            let shown = this.doc.body_text();
+            assert_eq!(shown, "The brown and red fox ver the lazy dog.\nA second paragraph stays as it is.");
+            // The four modes
+            this.run_cmd("review-view", cx);
+            this.choose_list("review-view", "original", cx);
+            assert_eq!(this.doc.body_text(), "The quick brown fox jumps over the lazy dog.\nA second paragraph stays as it is.");
+            this.choose_list("review-view", "final", cx);
+            assert_eq!(this.doc.body_text(), shown);
+            this.choose_list("review-view", "markup", cx);
+            assert_eq!(this.doc.tracked_changes().len(), 4);
+            // The file saved from it keeps the changes
+            let xml = ooxml::write_document_xml(&this.doc_for_save(None));
+            assert_eq!(xml.matches("<w:ins ").count(), 2, "the insertion and the one a deletion is inside of");
+            assert_eq!(xml.matches("<w:del ").count(), 3);
+            // Reject all: the original text; one undo brings the changes back; then accept all
+            this.review_resolve(kumihan::RevAction::Reject, true);
+            assert!(this.doc.tracked_changes().is_empty());
+            assert_eq!(this.doc.body_text(), "The quick brown fox jumps over the lazy dog.\nA second paragraph stays as it is.");
+            this.undo_step();
+            assert_eq!(this.doc.tracked_changes().len(), 4);
+            this.review_resolve(kumihan::RevAction::Accept, true);
+            assert_eq!(this.doc.body_text(), shown);
+        });
+    }
+
+    /// An odt that says recording is on opens with the Track changes switch on, also when it
+    /// holds no change
+    #[gpui::test]
+    fn an_odt_with_recording_on_turns_the_switch_on(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _| {
+            assert!(!this.track);
+            this.open_odt(std::path::Path::new("changes-recording.odt"), include_bytes!("../../odt/testdata/changes-recording.odt").to_vec());
+            assert!(this.track);
+            assert!(this.track_base.is_some());
+            assert!(this.doc.tracked_changes().is_empty());
+        });
+    }
 }
