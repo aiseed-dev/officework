@@ -106,6 +106,10 @@ pub(crate) struct W<'a> {
     /// The named styles that paragraphs with contextual spacing are written under: the name
     /// and the style it stands on. They carry no format
     pub named_para: BTreeMap<String, String>,
+    /// A paragraph of the document has contextual spacing and the document is an odt that was
+    /// read: the paragraphs that name a style are then all written under it, because LibreOffice
+    /// compares the named style of neighbours whether or not the neighbour has the property
+    pub contextual_doc: bool,
 }
 
 impl<'a> W<'a> {
@@ -128,6 +132,9 @@ impl<'a> W<'a> {
             next_comment: 0,
             pending_master: None,
             named_para: BTreeMap::new(),
+            contextual_doc: doc.odf_source
+                && (doc.paragraphs().any(|p| p.contextual_spacing == Some(true))
+                    || doc.tables().any(|t| t.all_paragraphs().iter().any(|p| p.contextual_spacing == Some(true)))),
         }
     }
 

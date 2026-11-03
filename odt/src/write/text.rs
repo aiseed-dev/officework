@@ -416,7 +416,7 @@ impl W<'_> {
             inner.push_str(m);
         }
         let base = match &p.style_id {
-            Some(id) if p.contextual_spacing == Some(true) => self.contextual_style(id, &base),
+            Some(id) if p.contextual_spacing == Some(true) || self.contextual_doc => self.contextual_style(id, &base),
             _ => base,
         };
         let style = if inner.is_empty() { base } else { self.auto_style("paragraph", "P", Some(&base), &attrs, &inner) };

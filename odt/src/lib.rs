@@ -192,7 +192,8 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     st.add(&xml::parse(&pool::styles_xml()));
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, list_next: 0, list_by_style: BTreeMap::new(), group: None, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), odf_source: true, ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default() };
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, list_next: 0, list_by_style: BTreeMap::new(), group: None, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), odf_source: true, ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default(), contextual_styles: false };
+    c.contextual_styles = c.st.any_prop("paragraph", "para", "style:contextual-spacing", "true");
     let settings = xml::parse(settings);
     if let Some((begin, end)) = forbidden_chars(&settings) {
         c.doc.kinsoku_rules.no_start = Some(begin);
@@ -252,6 +253,10 @@ struct Conv {
     /// The family type and pitch of the faces the text uses, by family and slot
     /// (East Asian or not), as the file declares them
     fonts: std::cell::RefCell<BTreeMap<(String, bool), (String, String)>>,
+    /// Some paragraph style of the file has `style:contextual-spacing`: every paragraph then keeps
+    /// its named style (`Paragraph::style_id`), because LibreOffice cuts the space between
+    /// neighbours of one named style whether or not the neighbour has the property itself
+    contextual_styles: bool,
 }
 
 /// Where a paragraph stands in lists: the list style and the level of each
@@ -517,19 +522,22 @@ impl Conv {
         // the property and the named style it is compared by (LibreOffice compares the named
         // paragraph styles); the layout cuts the space (`theme::compose`), so an edit between
         // two such paragraphs changes the spacing with it
-        if pp.get("style:contextual-spacing").map(String::as_str) == Some("true") {
+        let flagged = pp.get("style:contextual-spacing").map(String::as_str) == Some("true");
+        if flagged {
             p.contextual_spacing = Some(true);
-            p.style_id = Some(self.st.named("paragraph", &sname));
         }
         // A heading whose paragraph style is not one of Heading 1 to 10 (Subtitle, a style of the
         // file's own) keeps its style name: when it has no text, the writer must not put it under
         // Heading N, whose height LibreOffice measures otherwise (see `write::text`)
-        if n.name == "text:h" && p.style_id.is_none() {
-            let named = self.st.named("paragraph", &sname);
-            let is_heading_n = named.strip_prefix("Heading_20_").is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()));
-            if !is_heading_n {
-                p.style_id = Some(named);
-            }
+        let named = self.st.named("paragraph", &sname);
+        let is_heading_n = named.strip_prefix("Heading_20_").is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()));
+        let named = if named.is_empty() { "Standard".to_string() } else { named };
+        // A file with contextual spacing keeps the named style of every paragraph, so that a
+        // neighbour of the same style that does not have the property counts as the same style.
+        // A heading of Heading N stays without one (its role is its style) unless it has the
+        // property; the layout names it by its level then
+        if flagged || (n.name == "text:h" && !is_heading_n) || (self.contextual_styles && !(n.name == "text:h" && is_heading_n)) {
+            p.style_id = Some(named);
         }
         // A heading or paragraph with no run keeps its line. The paragraph mark
         // (`loext:marker-style-name`, on top of the paragraph style) gives the height of

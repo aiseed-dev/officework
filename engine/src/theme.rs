@@ -1778,7 +1778,7 @@ fn hyou_style_wo_ateru(
             }
             let n = cell.paragraphs.len();
             let ids: Vec<Option<String>> =
-                cell.paragraphs.iter().map(|p| p.style_id.clone()).collect();
+                cell.paragraphs.iter().map(|p| tsuzuki_style(p, odf_source)).collect();
             // Whether each paragraph has contextual spacing; the space is cut
             // after the loop, when every paragraph has its own
             let mut tsuzuki_no: Vec<bool> = Vec::with_capacity(n);
@@ -1879,6 +1879,17 @@ fn hyou_style_wo_ateru(
                 }
             }
         }
+    }
+}
+
+/// The style that [`tsuzuki_no_kiri`] compares a paragraph by: the style it names. A heading of
+/// an odt that names none is of "Heading N" (the reader leaves the name out when it is that
+/// style, as the role says it)
+fn tsuzuki_style(p: &crate::doc::Paragraph, odf: bool) -> Option<String> {
+    match (&p.style_id, p.style) {
+        (Some(id), _) => Some(id.clone()),
+        (None, crate::doc::ParaStyle::Heading(n)) if odf => Some(format!("Heading_20_{n}")),
+        _ => None,
     }
 }
 
@@ -2271,7 +2282,7 @@ pub fn compose(doc: &Document, theme: &Theme) -> Document {
         .blocks
         .iter()
         .map(|b| match b {
-            crate::doc::Block::Para(p) => p.style_id.clone(),
+            crate::doc::Block::Para(p) => tsuzuki_style(p, doc.odf_source),
             _ => None,
         })
         .collect();

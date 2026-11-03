@@ -820,7 +820,8 @@ fn contextual_spacing_stays_a_property_of_the_paragraph() {
     assert_eq!((paras[1].space_before_pt, paras[1].space_after_pt), (6.0, 6.0));
     assert_eq!(paras[0].contextual_spacing, Some(true));
     assert_eq!(paras[0].style_id.as_deref(), Some("Info"));
-    assert!(paras[2].contextual_spacing.is_none() && paras[2].style_id.is_none());
+    // (the paragraph with no style belongs to Standard, which a file with the property keeps too)
+    assert!(paras[2].contextual_spacing.is_none() && paras[2].style_id.as_deref() == Some("Standard"));
     assert!(d.odf_source);
     // The layout cuts the space between a and b; the space above a and below b stays
     assert_eq!(spaces(&d), [(6.0, 0.0), (0.0, 6.0), (0.0, 0.0)]);
@@ -860,6 +861,27 @@ fn contextual_spacing_goes_through_an_odt_and_follows_an_edit() {
     // Taking one away: the two that are left are next to each other
     same.blocks.remove(1);
     assert_eq!(spaces(&same), [(6.0, 0.0), (0.0, 6.0)]);
+}
+
+#[test]
+fn a_neighbour_of_the_same_style_without_the_property_counts_as_the_same_style() {
+    // `b` is of style Info but turns the property off on its own; LibreOffice still cuts the
+    // space below `a` (it compares the named styles), and does not cut the space above `b`
+    let auto = r#"<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Info"><style:paragraph-properties style:contextual-spacing="false"/></style:style>"#;
+    let d = built(r#"<text:p text:style-name="Info">a</text:p><text:p text:style-name="P1">b</text:p><text:p text:style-name="Info">c</text:p>"#, auto, INFO);
+    let paras = paras_of(&d);
+    assert_eq!(paras[1].contextual_spacing, None);
+    assert_eq!(paras[1].style_id.as_deref(), Some("Info"));
+    assert_eq!(spaces(&d), [(6.0, 0.0), (6.0, 6.0), (6.0, 6.0)]);
+    // Written and read again, the three are still of one named style
+    let (b, bytes) = again(&d);
+    let ps = paras_of(&b);
+    assert!(ps[0].style_id.is_some() && ps[0].style_id == ps[1].style_id && ps[1].style_id == ps[2].style_id);
+    assert_eq!(spaces(&b), [(6.0, 0.0), (6.0, 6.0), (6.0, 6.0)]);
+    assert!(part(&bytes, "content.xml").matches(r#"parent-style-name="Ctx_Info""#).count() >= 2);
+    // A file with no paragraph style of the property keeps no names
+    let plain = built(r#"<text:p text:style-name="Info">a</text:p><text:p>b</text:p>"#, "", "");
+    assert!(paras_of(&plain).iter().all(|p| p.style_id.is_none()));
 }
 
 #[test]

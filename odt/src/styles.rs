@@ -195,6 +195,13 @@ impl Styles {
         at
     }
 
+    /// Whether any style of the family (the default style, a named or an automatic one) gives
+    /// `key` the `value` in `group`
+    pub fn any_prop(&self, family: &str, group: &str, key: &str, value: &str) -> bool {
+        let has = |s: &Style| s.groups.get(group).and_then(|g| g.get(key)).is_some_and(|v| v == value);
+        self.defaults.get(family).is_some_and(has) || self.styles.values().any(|s| s.family == family && has(s))
+    }
+
     /// The effective properties of a group of a style
     pub fn props(&self, family: &str, name: &str, group: &str) -> Props {
         let mut out = Props::new();
