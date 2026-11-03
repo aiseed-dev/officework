@@ -100,6 +100,8 @@ pub(crate) struct W<'a> {
     /// The names of the bookmarks by the id of their marks, for those that have both marks
     pub bookmarks: HashMap<String, String>,
     pub next_comment: u32,
+    /// The master page (and the page number) that the next paragraph or table starts
+    pub pending_master: Option<(String, Option<i32>)>,
 }
 
 impl<'a> W<'a> {
@@ -120,6 +122,7 @@ impl<'a> W<'a> {
             next_frame: 0,
             bookmarks: bookmark_names(doc),
             next_comment: 0,
+            pending_master: None,
         }
     }
 
@@ -194,13 +197,9 @@ impl<'a> W<'a> {
         if doc.watermark.is_some() {
             self.note("透かし(odt に書いていない。保存で失われる)");
         }
-        if !doc.sect_hf.is_empty() {
-            self.note("節ごとのヘッダー・フッター(odt に書いていない。保存で失われる)");
-        }
-        let (mut sect, mut fields, mut east, mut fit, mut rtl, mut pchange, mut tchange, mut float) =
-            (false, false, false, false, false, false, false, false);
+        let (mut fields, mut east, mut fit, mut rtl, mut pchange, mut tchange, mut float) =
+            (false, false, false, false, false, false, false);
         for_each_para(doc, &mut |p| {
-            sect |= p.sect.is_some();
             // The instructions of a docx field that ODF has no field for; a date, a time and an
             // input field are written as fields, the page numbers as the marks of the page
             fields |= p.field_spans().iter().any(|f| !matches!(kumihan::FieldInstr::parse(&f.instr).name.as_str(), "DATE" | "TIME" | "FILLIN" | "PAGE" | "NUMPAGES"));
@@ -220,9 +219,6 @@ impl<'a> W<'a> {
                 tchange |= !t.revs.is_empty();
                 float |= t.float_pos.is_some();
             }
-        }
-        if sect {
-            self.note("途中の節の用紙の設定(odt に書いていない。保存で失われる)");
         }
         if fields {
             self.note("フィールドの命令(odt に書いていない。今の字だけが残る。保存で失われる)");

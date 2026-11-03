@@ -573,3 +573,34 @@ fn a_date_that_is_not_fixed_shows_now_as_libreoffice_does() {
     assert_eq!(shown, format!("{:04}-{:02}-{:02}", now.year, now.month, now.day));
     assert!(!p.field_spans()[0].locked);
 }
+
+#[test]
+fn master_pages_are_sections_with_their_own_page_header_and_footer_and_come_back() {
+    let content = r##"<office:document-content><office:automatic-styles><style:style style:name="P1" style:family="paragraph" style:master-page-name="One"/><style:style style:name="P2" style:family="paragraph" style:master-page-name="Two"><style:paragraph-properties style:page-number="5"/></style:style></office:automatic-styles><office:body><office:text><text:p text:style-name="P1">A</text:p><text:p>B</text:p><text:p text:style-name="P2">C</text:p><text:p>D</text:p></office:text></office:body></office:document-content>"##;
+    let styles = r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="2cm" fo:margin-bottom="2cm" fo:margin-left="2cm" fo:margin-right="2cm"/></style:page-layout><style:page-layout style:name="pm2"><style:page-layout-properties fo:page-width="29.7cm" fo:page-height="21cm" fo:margin-top="1cm" fo:margin-bottom="1cm" fo:margin-left="3cm" fo:margin-right="3cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="One" style:page-layout-name="pm1"><style:header><text:p>Head one</text:p></style:header></style:master-page><style:master-page style:name="Two" style:page-layout-name="pm2"><style:footer><text:p>Foot two</text:p></style:footer></style:master-page></office:master-styles></office:document-styles>"##;
+    let (d, _) = super::parse(content, styles, "");
+    // The paragraph before the second master page ends the first section
+    let kumihan::Block::Para(b) = &d.blocks[1] else { panic!("no paragraph") };
+    let sb = b.sect.as_ref().expect("the first section ends at B");
+    assert_eq!((sb.page.w_mm, sb.page.left_mm), (210.0, 20.0));
+    assert!(!sb.continuous);
+    let hf = d.sect_hf.get(&1).expect("the header of the first section");
+    assert_eq!(hf.header.paragraphs.len(), 1);
+    assert!(hf.footer.paragraphs.is_empty());
+    let pg = d.page.expect("page");
+    assert_eq!((pg.w_mm, pg.h_mm, pg.left_mm), (297.0, 210.0, 30.0));
+    assert!(d.header.paragraphs.is_empty() && d.footer.paragraphs.len() == 1);
+    assert_eq!(d.page_start, Some(5));
+    let (back, bytes) = again(&d);
+    let kumihan::Block::Para(b2) = &back.blocks[1] else { panic!("no paragraph") };
+    assert_eq!(b2.sect.as_ref().map(|s| (s.page.w_mm, s.page.left_mm)), Some((210.0, 20.0)));
+    assert_eq!(back.sect_hf.get(&1).map(|h| h.header.paragraphs.len()), Some(1));
+    assert_eq!(back.page.map(|p| (p.w_mm, p.left_mm)), Some((297.0, 30.0)));
+    assert_eq!(back.page_start, Some(5));
+    assert!(back.header.paragraphs.is_empty() && back.footer.paragraphs.len() == 1);
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"style:master-page-name="Converted1""#) && c.contains(r#"style:page-number="5""#));
+    let st = part(&bytes, "styles.xml");
+    assert!(st.contains(r#"<style:master-page style:name="Standard""#) && st.contains(r#"<style:master-page style:name="Converted1""#));
+    assert_same(&d, &back);
+}

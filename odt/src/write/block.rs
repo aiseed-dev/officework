@@ -342,10 +342,21 @@ impl W<'_> {
     /// The body of the document
     pub(super) fn body(&mut self) -> String {
         let doc = self.doc;
-        let items = items_of_blocks(&doc.blocks);
         let mut s = String::new();
+        // The sections are the master pages: a section starts at the block after the
+        // paragraph that ends the one before it, and its first paragraph or table names
+        // its master page
+        let secs = super::page::sections(doc);
+        let mut body = String::new();
+        for (k, sec) in secs.iter().enumerate() {
+            if k > 0 || sec.number.is_some() {
+                self.pending_master = Some((sec.name.clone(), sec.number));
+            }
+            let items = items_of_blocks(&doc.blocks[sec.start..sec.end]);
+            body.push_str(&self.items(items, "Standard"));
+            self.pending_master = None;
+        }
         // The tracked changes come first in the text
-        let body = self.items(items, "Standard");
         s.push_str(&self.tracked_changes_xml());
         s.push_str(&body);
         s
@@ -404,7 +415,14 @@ impl W<'_> {
         if t.bidi_visual {
             ta.push_str(r#" style:writing-mode="rl-tb""#);
         }
-        let tstyle = self.auto_style("table", "Tbl", None, "", &format!("<style:table-properties{ta}/>"));
+        let mut tattrs = String::new();
+        if let Some((master, number)) = self.pending_master.take() {
+            let _ = write!(tattrs, r#" style:master-page-name="{}""#, esc(&master));
+            if let Some(n) = number {
+                let _ = write!(ta, r#" style:page-number="{n}""#);
+            }
+        }
+        let tstyle = self.auto_style("table", "Tbl", None, &tattrs, &format!("<style:table-properties{ta}/>"));
         let mut x = format!(r#"<table:table table:name="{name}" table:style-name="{tstyle}">"#);
         for w in &cols {
             let rel = (w / 25.4 * 1440.0).round().max(1.0) as u32;

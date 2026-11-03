@@ -348,8 +348,20 @@ impl W<'_> {
             ParaStyle::Tof => ("text:p", "Illustration_20_Index_20_1".to_string()),
             ParaStyle::Body => ("text:p", parent.to_string()),
         };
-        let inner = self.para_props(p, skip, in_list);
-        let style = if inner.is_empty() { base } else { self.auto_style("paragraph", "P", Some(&base), "", &inner) };
+        let mut inner = self.para_props(p, skip, in_list);
+        // A paragraph that starts a section starts a page of the section's master page
+        let mut attrs = String::new();
+        if let Some((master, number)) = self.pending_master.take() {
+            let _ = write!(attrs, r#" style:master-page-name="{}""#, esc(&master));
+            if let Some(n) = number {
+                let pn = format!(r#"<style:paragraph-properties style:page-number="{n}""#);
+                inner = if inner.is_empty() { format!("{pn}/>") } else { inner.replacen("<style:paragraph-properties", &pn, 1) };
+            }
+            if inner.is_empty() {
+                inner = "<style:paragraph-properties/>".to_string();
+            }
+        }
+        let style = if inner.is_empty() { base } else { self.auto_style("paragraph", "P", Some(&base), &attrs, &inner) };
         let mut x = format!(r#"<{tag} text:style-name="{}""#, esc(&style));
         if let ParaStyle::Heading(n) = p.style {
             let _ = write!(x, r#" text:outline-level="{}""#, n.clamp(1, 9));

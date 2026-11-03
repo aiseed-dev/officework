@@ -151,7 +151,7 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     st.add(&xml::parse(&pool::styles_xml()));
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true };
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new() };
     let settings = xml::parse(settings);
     if let Some((begin, end)) = forbidden_chars(&settings) {
         c.doc.kinsoku_rules.no_start = Some(begin);
@@ -160,6 +160,18 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     c.tabs_relative = tabs_relative_to_indent(&settings);
     c.run(&content, &meta);
     (c.doc, c.rep)
+}
+
+/// What one master page gives to the pages that use it
+#[derive(Default)]
+struct Seg {
+    page: PageSetup,
+    header: HeadFoot,
+    footer: HeadFoot,
+    first_header: Option<HeadFoot>,
+    first_footer: Option<HeadFoot>,
+    title_pg: bool,
+    color: Option<String>,
 }
 
 struct Conv {
@@ -178,6 +190,9 @@ struct Conv {
     /// A tab stop is measured from the left indent of its paragraph (the setting
     /// `TabsRelativeToIndent`, true unless the file says otherwise), not from the margin
     tabs_relative: bool,
+    /// Where a paragraph or a table of the body starts a page with a master page of
+    /// its own: the index of its block, the master page, the number it gives the page
+    seg_marks: Vec<(usize, String, Option<i32>)>,
 }
 
 /// Where a paragraph stands in lists: the list style and the level of each
@@ -185,6 +200,8 @@ struct Conv {
 #[derive(Clone, Default)]
 struct Ctx {
     lists: Vec<(Option<String>, u32)>,
+    /// The blocks go to the body of the document (a cell, a note or a header is not)
+    top: bool,
     /// The width a table here may take (mm): the text width of the page, or
     /// the width of the cell it stands in
     avail_mm: f32,
@@ -208,7 +225,7 @@ impl Conv {
                 self.rep.record_changes = self.ch.read(list);
             }
             master = self.first_master(office_text);
-            self.blocks(office_text, &Ctx { avail_mm: self.text_width(master.as_deref()), ..Default::default() }, &mut blocks);
+            self.blocks(office_text, &Ctx { avail_mm: self.text_width(master.as_deref()), top: true, ..Default::default() }, &mut blocks);
         }
         self.doc.blocks = blocks;
         self.doc.tracked_changes = self.ch.used;
@@ -233,9 +250,20 @@ impl Conv {
     fn blocks(&mut self, n: &Node, ctx: &Ctx, out: &mut Vec<Block>) {
         for c in n.nodes() {
             match c.name.as_str() {
-                "text:p" | "text:h" => out.extend(self.para(c, ctx, None)),
+                "text:p" | "text:h" => {
+                    if ctx.top {
+                        let st = self.style_name(c);
+                        self.mark_master("paragraph", &st, out);
+                    }
+                    out.extend(self.para(c, ctx, None))
+                }
                 "text:list" => self.list(c, ctx, out),
                 "table:table" => {
+                    if ctx.top {
+                        if let Some(st) = c.attr("table:style-name") {
+                            self.mark_master("table", st, out);
+                        }
+                    }
                     if let Some(t) = self.table(c, ctx) {
                         out.push(Block::Table(t));
                     }
@@ -314,6 +342,17 @@ impl Conv {
                 _ => {}
             }
         }
+    }
+
+    /// A paragraph or a table whose style names a master page starts a page of that
+    /// master page (ODF 1.3, 20.309 `style:master-page-name`)
+    fn mark_master(&mut self, family: &str, style: &str, out: &[Block]) {
+        let Some(m) = self.st.find(family, style, |st| st.master_page.clone()) else { return };
+        // Drawings that stand alone before the paragraph (anchored to a page) are on its page
+        let drawings_only = |b: &Block| matches!(b, Block::Para(p) if p.runs.iter().all(|r| r.text.is_empty()) && (!p.images.is_empty() || !p.anchors.is_empty()));
+        let at = if out.iter().all(drawings_only) { 0 } else { out.len() };
+        let number = self.st.props(family, style, "para").get("style:page-number").and_then(|v| v.trim().parse::<i32>().ok());
+        self.seg_marks.push((at, m, number));
     }
 
     // ---- paragraphs -----------------------------------------------------
@@ -1060,7 +1099,7 @@ impl Conv {
                         let rep = c.attr("table:number-columns-repeated").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).min(64);
                         for _ in 0..rep {
                             let room = (col..(col + span).min(t.col_mm.len())).map(|k| t.col_mm[k]).sum::<f32>() - 4.0;
-                            let mut cb = self.cell(c, &Ctx { avail_mm: room.max(10.0), ..ctx.clone() });
+                            let mut cb = self.cell(c, &Ctx { avail_mm: room.max(10.0), top: false, ..ctx.clone() });
                             cb.col_span = span.min(255) as u8;
                             if rs > 1 {
                                 cb.v_merge = VMerge::Start;
@@ -1172,14 +1211,84 @@ impl Conv {
 
     // ---- page -----------------------------------------------------------
 
-    fn page_setup(&mut self, name: Option<String>) {
+    /// The pages of the document. Each paragraph or table that names a master page
+    /// starts a page of that master page, and the master pages are the sections of
+    /// the model: the paragraph before it ends a section (`Paragraph::sect`) that
+    /// holds the page of the master page before, and the header and footer go to
+    /// `Document::sect_hf`. The last master page is the document's own
+    fn page_setup(&mut self, first: Option<String>) {
+        let marks = std::mem::take(&mut self.seg_marks);
+        let mut starts: Vec<(usize, Option<String>, Option<i32>)> = vec![(0, first, None)];
+        for (at, m, n) in marks {
+            if at == 0 {
+                starts[0] = (0, Some(m), n);
+            } else {
+                starts.push((at, Some(m), n));
+            }
+        }
+        let mut segs: Vec<(usize, Seg, Option<i32>)> = Vec::new();
+        let mut names: Vec<Option<String>> = Vec::new();
+        for (at, m, n) in starts {
+            names.push(m.clone());
+            match self.seg_of(m.as_deref()) {
+                Some(seg) => segs.push((at, seg, n)),
+                None => return,
+            }
+        }
+        self.doc.page_color = segs[0].1.color.clone();
+        let last = segs.len() - 1;
+        let mut shift = 0usize;
+        for k in 0..last {
+            let mut end = segs[k + 1].0 + shift - 1;
+            // A section ends with a paragraph: after a table that ends one, an empty one is put
+            if !matches!(self.doc.blocks[end], Block::Para(_)) {
+                // (Between two tables of one master page there is no place for it, and no
+                // other page is needed: the page break before the second table is not kept)
+                if names[k] == names[k + 1] {
+                    continue;
+                }
+                let run = Run { text: String::new(), size_pt: None, font: None, fmt: CharFormat::default() };
+                self.doc.blocks.insert(end + 1, Block::Para(Paragraph { runs: vec![run], ..Default::default() }));
+                shift += 1;
+                end += 1;
+            }
+            let seg = &segs[k].1;
+            if let Block::Para(p) = &mut self.doc.blocks[end] {
+                p.sect = Some(kumihan::SectionBreak { raw: String::new(), page: seg.page, continuous: false });
+            }
+            self.doc.sect_hf.insert(
+                end,
+                kumihan::SectionHf {
+                    header: seg.header.clone(),
+                    footer: seg.footer.clone(),
+                    first_header: seg.first_header.clone(),
+                    first_footer: seg.first_footer.clone(),
+                    title_pg: seg.title_pg,
+                    page_start: segs[k].2,
+                },
+            );
+        }
+        let (_, seg, number) = segs.pop().expect("a master page");
+        self.doc.page = Some(seg.page);
+        self.doc.header = seg.header;
+        self.doc.footer = seg.footer;
+        self.doc.first_header = seg.first_header;
+        self.doc.first_footer = seg.first_footer;
+        self.doc.title_pg = seg.title_pg;
+        self.doc.page_start = number;
+    }
+
+    /// The page, header and footer a master page gives (the first master page when
+    /// none is named; LibreOffice's "Standard" is the first in the files it writes)
+    fn seg_of(&mut self, name: Option<&str>) -> Option<Seg> {
         let master = name
-            .as_ref()
-            .and_then(|n| self.st.masters.iter().find(|m| &m.name == n))
+            .and_then(|n| self.st.masters.iter().find(|m| m.name == n))
+            .or_else(|| self.st.masters.iter().find(|m| m.name == "Standard"))
             .or_else(|| self.st.masters.first())
             .cloned();
-        let Some(m) = master else { return };
-        let Some(l) = self.st.layouts.get(&m.layout).cloned() else { return };
+        let m = master?;
+        let l = self.st.layouts.get(&m.layout).cloned()?;
+        let mut seg = Seg::default();
         let mut pg = PageSetup::default();
         let mm = |k: &str| l.props.get(k).and_then(|v| len_mm(v));
         if let Some(v) = mm("fo:page-width") {
@@ -1204,31 +1313,32 @@ impl Conv {
         // The first page's own header and footer
         if let Some(h) = m.header_first.clone() {
             let blocks = self.hf_blocks(&h);
-            self.doc.first_header = Some(HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() });
-            self.doc.title_pg = true;
+            seg.first_header = Some(HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() });
+            seg.title_pg = true;
         }
         if let Some(f) = m.footer_first.clone() {
             let blocks = self.hf_blocks(&f);
-            self.doc.first_footer = Some(HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() });
-            self.doc.title_pg = true;
+            seg.first_footer = Some(HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() });
+            seg.title_pg = true;
         }
         // The colour of the page
-        self.doc.page_color = l.props.get("fo:background-color").and_then(|v| color_of(v));
+        seg.color = l.props.get("fo:background-color").and_then(|v| color_of(v));
         if let Some(h) = hdr {
             let blocks = self.hf_blocks(&h);
             let height = hf(&l.header, "fo:min-height").max(hf(&l.header, "svg:height"));
             pg.top_mm = top + height + hf(&l.header, "fo:margin-bottom");
             pg.header_mm = top;
-            self.doc.header = HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() };
+            seg.header = HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() };
         }
         if let Some(f) = ftr {
             let blocks = self.hf_blocks(&f);
             let height = hf(&l.footer, "fo:min-height").max(hf(&l.footer, "svg:height"));
             pg.bottom_mm = bottom + height + hf(&l.footer, "fo:margin-top");
             pg.footer_mm = bottom;
-            self.doc.footer = HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() };
+            seg.footer = HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() };
         }
-        self.doc.page = Some(pg);
+        seg.page = pg;
+        Some(seg)
     }
 
     /// The master page of the first paragraph or table that names one

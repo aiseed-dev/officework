@@ -22,39 +22,117 @@ fn is_empty(h: &HeadFoot) -> bool {
     h.paragraphs.is_empty() && h.blocks.is_empty()
 }
 
+/// One section: the blocks `start..end`, the page and the header and footer they have
+pub(super) struct Sec {
+    pub name: String,
+    pub start: usize,
+    pub end: usize,
+    pub page: PageSetup,
+    pub header: HeadFoot,
+    pub footer: HeadFoot,
+    pub first_header: Option<HeadFoot>,
+    pub first_footer: Option<HeadFoot>,
+    pub title_pg: bool,
+    /// The number of the first page of the section
+    pub number: Option<i32>,
+}
+
+/// The sections of the body, in order. A paragraph that ends a section
+/// (`Paragraph::sect`) has the page and, in `Document::sect_hf`, the header and
+/// footer of the section; the last section is the document's own. A section
+/// that has no header and footer of its own takes the document's
+pub(super) fn sections(doc: &kumihan::Document) -> Vec<Sec> {
+    let ends: Vec<usize> = doc
+        .blocks
+        .iter()
+        .enumerate()
+        .filter(|(i, b)| matches!(b, kumihan::Block::Para(p) if p.sect.is_some()) && i + 1 < doc.blocks.len())
+        .map(|(i, _)| i)
+        .collect();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    // A section that the next one goes on from in the same page (`continuous`) has no master
+    // page of its own: ODF starts a page with every master page. The first section of such a
+    // group gives the page and the header and footer
+    let mut group: Option<usize> = None;
+    for &e in &ends {
+        let Some(kumihan::Block::Para(p)) = doc.blocks.get(e) else { continue };
+        let sb = p.sect.as_ref().expect("a section break");
+        let first = *group.get_or_insert(e);
+        if sb.continuous {
+            continue;
+        }
+        group = None;
+        let Some(kumihan::Block::Para(pf)) = doc.blocks.get(first) else { continue };
+        let page = pf.sect.as_ref().map_or(sb.page, |s| s.page);
+        let hf = doc.sect_hf.get(&first);
+        out.push(Sec {
+            name: if out.is_empty() { "Standard".into() } else { format!("Converted{}", out.len()) },
+            start,
+            end: e + 1,
+            page,
+            header: hf.map_or_else(|| doc.header.clone(), |h| h.header.clone()),
+            footer: hf.map_or_else(|| doc.footer.clone(), |h| h.footer.clone()),
+            first_header: hf.map_or_else(|| doc.first_header.clone(), |h| h.first_header.clone()),
+            first_footer: hf.map_or_else(|| doc.first_footer.clone(), |h| h.first_footer.clone()),
+            title_pg: hf.map_or(doc.title_pg, |h| h.title_pg),
+            number: hf.and_then(|h| h.page_start),
+        });
+        start = e + 1;
+    }
+    // The last section has the page of the document (also when it goes on from sections that
+    // are continuous: the page of the document is what the file has always been written with)
+    out.push(Sec {
+        name: if out.is_empty() { "Standard".into() } else { format!("Converted{}", out.len()) },
+        start,
+        end: doc.blocks.len(),
+        page: doc.page.clone().unwrap_or_default(),
+        header: doc.header.clone(),
+        footer: doc.footer.clone(),
+        first_header: doc.first_header.clone(),
+        first_footer: doc.first_footer.clone(),
+        title_pg: doc.title_pg,
+        number: doc.page_start,
+    });
+    out
+}
+
 impl W<'_> {
-    /// The master page, after writing the page layout to the automatic styles
-    /// of `styles.xml`. The header and the footer are written here
+    /// The master pages, after writing the page layouts to the automatic styles
+    /// of `styles.xml`. The headers and the footers are written here
     pub(super) fn page_styles(&mut self) -> String {
         let doc = self.doc;
-        let pg = doc.page.clone().unwrap_or_default();
         self.in_styles = true;
-        let hdr = !is_empty(&doc.header);
-        let ftr = !is_empty(&doc.footer);
-        let first_h = doc.title_pg.then(|| doc.first_header.clone().unwrap_or_default());
-        let first_f = doc.title_pg.then(|| doc.first_footer.clone().unwrap_or_default());
-        let has_h = hdr || first_h.as_ref().is_some_and(|h| !is_empty(h));
-        let has_f = ftr || first_f.as_ref().is_some_and(|h| !is_empty(h));
+        let mut all = String::new();
+        for sec in sections(doc) {
+            let hdr = !is_empty(&sec.header);
+            let ftr = !is_empty(&sec.footer);
+            let first_h = sec.title_pg.then(|| sec.first_header.clone().unwrap_or_default());
+            let first_f = sec.title_pg.then(|| sec.first_footer.clone().unwrap_or_default());
+            let has_h = hdr || first_h.as_ref().is_some_and(|h| !is_empty(h));
+            let has_f = ftr || first_f.as_ref().is_some_and(|h| !is_empty(h));
 
-        // The page layout
-        let layout = self.page_layout(&pg, has_h, has_f);
+            // The page layout
+            let layout = self.page_layout(&sec.page, has_h, has_f);
 
-        let mut m = format!(r#"<style:master-page style:name="Standard" style:page-layout-name="{layout}">"#);
-        if has_h {
-            m.push_str(&self.hf("style:header", &doc.header));
-            if let Some(h) = &first_h {
-                m.push_str(&self.hf("style:header-first", h));
+            let mut m = format!(r#"<style:master-page style:name="{}" style:page-layout-name="{layout}">"#, sec.name);
+            if has_h {
+                m.push_str(&self.hf("style:header", &sec.header));
+                if let Some(h) = &first_h {
+                    m.push_str(&self.hf("style:header-first", h));
+                }
             }
-        }
-        if has_f {
-            m.push_str(&self.hf("style:footer", &doc.footer));
-            if let Some(f) = &first_f {
-                m.push_str(&self.hf("style:footer-first", f));
+            if has_f {
+                m.push_str(&self.hf("style:footer", &sec.footer));
+                if let Some(f) = &first_f {
+                    m.push_str(&self.hf("style:footer-first", f));
+                }
             }
+            m.push_str("</style:master-page>");
+            all.push_str(&m);
         }
-        m.push_str("</style:master-page>");
         self.in_styles = false;
-        m
+        all
     }
 
     fn hf(&mut self, tag: &str, h: &HeadFoot) -> String {
