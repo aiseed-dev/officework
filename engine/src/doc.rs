@@ -788,6 +788,13 @@ pub struct Paragraph {
     /// (`w:contextualSpacing`, ECMA-376 17.3.1.9). Three-valued: the style
     /// may say it and the paragraph cancel it
     pub contextual_spacing: Option<bool>,
+    /// **The size and the face of the paragraph mark** of a paragraph that has text (an odt's
+    /// `loext:marker-style-name`, over the paragraph style's own text properties; a docx's
+    /// `w:pPr/w:rPr`). A file that LibreOffice made from a Word file lets the mark give the
+    /// height of the last line, so a paragraph whose mark is larger than its text is taller. A
+    /// paragraph with no text keeps its mark in its one empty run instead. Only the size and
+    /// the face are held; `None` for a paragraph whose mark is not told
+    pub mark: Option<Box<Run>>,
     /// **1 行だけを頁の境に残さない**(docx の `w:widowControl`、
     /// ECMA-376 17.3.1.44)。Word の既定は入で、`<w:widowControl w:val="0"/>`
     /// と書いたときだけ切れます。`None` は「言っていない」で、入と同じです

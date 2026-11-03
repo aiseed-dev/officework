@@ -362,10 +362,12 @@ impl W<'_> {
     /// the size and the font of the mark in the one empty run of such a paragraph (as a docx
     /// does), and LibreOffice takes the height of the empty line from them
     fn mark_props(&mut self, p: &Paragraph) -> Option<String> {
-        if p.runs.iter().any(|r| !r.text.is_empty() || r.fmt.footnote.is_some()) {
-            return None;
-        }
-        let r = p.runs.first()?;
+        let r = if p.runs.iter().any(|r| !r.text.is_empty() || r.fmt.footnote.is_some()) {
+            // A paragraph with text: the mark it was read with, if the file has one
+            p.mark.as_deref()?
+        } else {
+            p.runs.first()?
+        };
         let inner = self.run_props_for(r, true, true);
         (!inner.is_empty()).then_some(inner)
     }
@@ -398,7 +400,10 @@ impl W<'_> {
         // paragraph itself (the mark's, as the model keeps them): an empty line, or one with
         // nothing but a picture in it. The mark is written too, as LibreOffice does
         let mark = self.mark_props(p);
-        if let Some(m) = &mark {
+        // (For a paragraph with text the mark is the marker style alone: the text properties of
+        // the paragraph would reach the runs that say nothing of their own)
+        let has_text = p.runs.iter().any(|r| !r.text.is_empty() || r.fmt.footnote.is_some());
+        if let (Some(m), false) = (&mark, has_text) {
             inner.push_str(m);
         }
         let base = match &p.style_id {

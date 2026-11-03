@@ -1063,3 +1063,39 @@ fn a_frame_keeps_its_own_border_and_padding_not_those_of_the_shapes() {
     let inner = styles.iter().find(|s| s.contains("#ff0000")).expect("the inner frame's border");
     assert!(inner.contains(r#"fo:padding-left="2mm""#), "{inner}");
 }
+
+#[test]
+fn the_empty_line_of_a_file_of_word_is_measured_in_the_east_asian_size() {
+    // `ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph` is on in a file that LibreOffice made
+    // from a Word file; its empty lines then follow the East Asian size (checked in LibreOffice 25.2)
+    let styles = r#"<office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="11pt" style:font-size-asian="18pt" style:language-asian="ja" style:country-asian="JP"/></style:default-style></office:styles>"#;
+    let on = r#"<office:document-settings><office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph" config:type="boolean">true</config:config-item></config:config-item-set></office:settings></office:document-settings>"#;
+    let size = |d: &Document| match &d.blocks[0] {
+        kumihan::Block::Para(p) => p.runs[0].size_pt,
+        _ => None,
+    };
+    assert_eq!(size(&from_parts("<text:p/>", "", styles, on)), Some(18.0));
+    assert_eq!(size(&from_parts("<text:p/>", "", styles, "")), Some(11.0));
+}
+
+#[test]
+fn the_mark_of_a_paragraph_with_text_goes_through_an_odt() {
+    // In a file of Word the mark of a paragraph gives the height of its last line, so a mark
+    // larger than the text is kept: the paragraph's marker style comes back
+    let on = r#"<office:document-settings><office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph" config:type="boolean">true</config:config-item></config:config-item-set></office:settings></office:document-settings>"#;
+    let auto = r#"<style:style style:name="T9" style:family="text"><style:text-properties fo:font-size="30pt"/></style:style>"#;
+    let d = from_parts(r#"<text:p loext:marker-style-name="T9">text</text:p><text:p>plain</text:p>"#, auto, "", on);
+    let marks: Vec<Option<f32>> = d.blocks.iter().filter_map(|b| if let kumihan::Block::Para(p) = b { Some(p.mark.as_ref().and_then(|m| m.size_pt)) } else { None }).collect();
+    assert_eq!(marks[0], Some(30.0));
+    let (b, bytes) = again(&d);
+    assert!(part(&bytes, "content.xml").contains("loext:marker-style-name"));
+    let back: Vec<Option<f32>> = b.blocks.iter().filter_map(|b| if let kumihan::Block::Para(p) = b { Some(p.mark.as_ref().and_then(|m| m.size_pt)) } else { None }).collect();
+    assert_eq!(back[0], Some(30.0));
+    // The text's own runs do not get the size
+    if let kumihan::Block::Para(p) = &b.blocks[0] {
+        assert!(p.runs.iter().all(|r| r.size_pt != Some(30.0)));
+    }
+    // Without the option of Word the mark is not held
+    let off = from_parts(r#"<text:p loext:marker-style-name="T9">text</text:p>"#, auto, "", "");
+    assert!(matches!(&off.blocks[0], kumihan::Block::Para(p) if p.mark.is_none()));
+}

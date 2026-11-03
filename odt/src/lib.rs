@@ -523,15 +523,30 @@ impl Conv {
         }
         // A heading or paragraph with no run keeps its line. The paragraph mark
         // (`loext:marker-style-name`, on top of the paragraph style) gives the height of
-        // that line, as the properties of the mark do in a docx
+        // that line, as the properties of the mark do in a docx. In a file with the
+        // compatibility option of Word (the mark of a paragraph gives the height of its last
+        // line), LibreOffice measures the line in the East Asian font when the text properties
+        // name a CJK language for East Asian text. Checked with an empty heading whose East
+        // Asian size was changed: the line followed it, the Western size did not. A file of
+        // LibreOffice's own measures it in the Western font
+        let word_mark = self.doc.odf_compat.as_ref().is_some_and(|c| {
+            c.iter().any(|(n, _, v)| n == "ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph" && v == "true")
+        });
+        let marker = n.attr("loext:marker-style-name");
+        let look = match marker {
+            Some(m) => self.look(&tp, &[self.st.props("text", m, "text")]),
+            None => tp.clone(),
+        };
+        let asian = word_mark
+            && look
+                .get("style:language-asian")
+                .is_some_and(|l| matches!(l.as_str(), "ja" | "zh" | "ko"));
+        let mark = Run { text: String::new(), size_pt: self.size_of(&look, asian), font: self.face(&look, asian), fmt: self.char_fmt(&look, asian) };
         if p.runs.is_empty() {
-            let marker = n.attr("loext:marker-style-name");
-            let look = match marker {
-                Some(m) => self.look(&tp, &[self.st.props("text", m, "text")]),
-                None => tp.clone(),
-            };
-            let fmt = self.char_fmt(&look, false);
-            p.runs.push(Run { text: String::new(), size_pt: self.size_of(&look, false), font: self.face(&look, false), fmt });
+            p.runs.push(mark);
+        } else if word_mark {
+            // The mark of a paragraph with text gives the height of its last line
+            p.mark = Some(Box::new(mark));
         }
         // A tab stop counts from the left indent, which a list may have given (the model counts
         // from the margin, as a docx does)

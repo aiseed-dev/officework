@@ -5160,7 +5160,7 @@ pub(super) fn parse_document_rels_num(
                                 images: std::mem::take(&mut images),
                                 comments: std::mem::take(&mut para_comments),
                                 bookmarks: std::mem::take(&mut para_marks),
-                                page_break_before, keep_next, keep_lines, contextual_spacing: contextual, widow_control, list,
+                                page_break_before, keep_next, keep_lines, contextual_spacing: contextual, mark: None, widow_control, list,
                                 // 深さ: w:ind(直接指定)が無ければ w:ilvl から
                                 indent: indent.max(ilvl),
                                 list_level: ilvl_seen.then(|| kumihan::ListLevel { level: ilvl, indent_at_read: indent.max(ilvl) }),

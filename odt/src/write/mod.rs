@@ -140,7 +140,7 @@ impl<'a> W<'a> {
         if id == base {
             return base.to_string();
         }
-        let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+        let safe: String = id.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
         let name = if safe.starts_with("Ctx_") { safe } else { format!("Ctx_{safe}") };
         self.named_para.entry(name.clone()).or_insert_with(|| base.to_string());
         name
