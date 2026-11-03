@@ -268,6 +268,11 @@ pub struct CharFormat {
     /// 持っていて、うちは1行あたり2文字ほど多く詰めていました
     /// (2026-09-01 発注者「漢字の横幅は同じはず。どうして文字数が違ってくる」)。
     pub spacing_pt: f32,
+    /// **The language of the run's Western text** when it is not American English (an odt's
+    /// `fo:language` and `fo:country`: `ja`, `fr-FR`). LibreOffice picks the stand-in for a
+    /// face that is not installed by the language, and a Western text in `ja` takes a Japanese
+    /// face, which has other widths than the Western stand-in. Only an odt carries it
+    pub lang: Option<String>,
     /// **文字の横倍率**(%。docx の `w:rPr/w:w`。0 は無指定 = 100%)。
     /// 「文字の幅を 150% にする」の指定で、官公庁の様式 288 枚のうち 68 枚が
     /// 持つ。字送りをこの倍率で伸縮し、PDF は字形も横に伸縮する(`Tz`)。
@@ -1878,6 +1883,12 @@ pub struct Table {
     /// あれば比を保ったまま本文の幅へ伸ばします。無ければ `w:gridCol` の
     /// 合計をそのまま使います
     pub width_pct: Option<f32>,
+    /// **`style:rel-width` of an odt table** (%), as the file says it next to its `style:width`.
+    /// LibreOffice places a table that has it in another way than one without it (the table
+    /// of a label sheet with a margin of -4.76mm took the width of its columns, and its
+    /// text stood 29pt to the left without it). The layout does not act on it; saving an odt
+    /// writes it back
+    pub rel_width_pct: Option<f32>,
     /// **The width the table asks for** (`w:tblW w:type="dxa"`, ECMA-376
     /// 17.4.63, in mm here).
     ///
@@ -2147,6 +2158,22 @@ pub struct SectionBreak {
     /// 段組みを変えるためだけの節が実物には多く、そこで頁を割ると
     /// 見た目が大きく変わる(2026-08-10、pyoffice の指摘)
     pub continuous: bool,
+}
+
+/// How an odt declares a face (`style:font-face`): the family type and the pitch. LibreOffice
+/// picks a stand-in for a face that is not installed by them, and the stand-in has its own
+/// widths and line height, so they belong to the layout (see [`Document::odf_fonts`])
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FontDecl {
+    /// The name of the family, as `Run::font` has it
+    pub family: String,
+    /// The declaration is the one the East Asian slot (`style:font-name-asian`) names. A face
+    /// is often declared once for each slot, with another family type
+    pub asian: bool,
+    /// `style:font-family-generic`: `roman`, `swiss`, `modern`, `decorative`, `script`, `system`
+    pub generic: String,
+    /// `style:font-pitch`: `fixed` or `variable`
+    pub pitch: String,
 }
 
 /// A section of an odt that is not shown (see [`Document::hidden_sections`])
@@ -2463,6 +2490,18 @@ pub struct Document {
     /// that saving an odt writes them back. Each stands before the block `at` of
     /// `blocks` (a position that does not follow later edits of the blocks)
     pub hidden_sections: Vec<HiddenSection>,
+    /// **The layout settings of an odt** (the items of `ooo:configuration-settings` in its
+    /// `settings.xml`: LibreOffice's compatibility options such as `AddParaTableSpacing`,
+    /// `PrinterIndependentLayout`), as name, `config:type` and value. A file that LibreOffice
+    /// made from a Word file carries the options of Word, and the lines and pages come out
+    /// differently without them. `None` when the file has no such set: saving then writes the
+    /// options LibreOffice gives a new document. Saving an odt writes the items back as they
+    /// were; one that the file does not have stays missing (LibreOffice then takes the old
+    /// default of that option)
+    pub odf_compat: Option<Vec<(String, String, String)>>,
+    /// **The faces an odt declares** (`style:font-face`), for the slots the text uses them in.
+    /// Saving an odt writes them back; a face that is not here is declared by its name only
+    pub odf_fonts: Vec<FontDecl>,
     /// **先頭頁だけ別のヘッダー・フッター**(docx の `w:titlePg`)。最後の節の分。
     /// 真で `first_header` が無ければ、先頭頁のヘッダーは空
     pub title_pg: bool,

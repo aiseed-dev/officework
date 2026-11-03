@@ -5390,6 +5390,7 @@ pub(super) fn parse_document_rels_num(
                                 align: b.align,
                                 fixed_layout: b.fixed_layout,
                                 width_pct: b.width_pct,
+                                rel_width_pct: None,
                                 width_stated: b.width_stated,
                                 alt_title: b.alt_title,
                                 alt_descr: b.alt_descr,

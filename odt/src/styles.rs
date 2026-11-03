@@ -83,6 +83,8 @@ pub struct Styles {
     pub lists: BTreeMap<String, Vec<ListLevel>>,
     /// `style:font-name` → the family it stands for
     pub faces: BTreeMap<String, String>,
+    /// `style:font-name` → the family type and the pitch the declaration gives
+    pub face_kinds: BTreeMap<String, (String, String)>,
     pub layouts: BTreeMap<String, PageLayout>,
     pub masters: Vec<MasterPage>,
     /// `number:date-style` and `number:time-style` by name
@@ -98,6 +100,10 @@ impl Styles {
             for f in d.nodes().filter(|n| n.name == "style:font-face") {
                 if let (Some(n), Some(fam)) = (f.attr("style:name"), f.attr("svg:font-family")) {
                     self.faces.insert(n.to_string(), unquote(fam));
+                    self.face_kinds.insert(
+                        n.to_string(),
+                        (f.attr("style:font-family-generic").unwrap_or_default().to_string(), f.attr("style:font-pitch").unwrap_or_default().to_string()),
+                    );
                 }
             }
         }

@@ -446,7 +446,7 @@ impl W<'_> {
         let total = t.width_mm.unwrap_or(sum);
         // The table
         let mut ta = format!(r#" style:width="{}""#, mm(total));
-        if let Some(p) = t.width_pct {
+        if let Some(p) = t.width_pct.or(t.rel_width_pct) {
             let _ = write!(ta, r#" style:rel-width="{}%""#, trim(p, 2));
         }
         match t.align {

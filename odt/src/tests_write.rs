@@ -13,7 +13,7 @@ fn norm_para(p: &mut kumihan::Paragraph) {
             _ => out.push(r),
         }
     }
-    if out.len() == 1 && out[0].text.is_empty() && out[0].fmt.footnote.is_none() {
+    if out.len() == 1 && out[0].text.is_empty() && out[0].fmt.footnote.is_none() && out[0].size_pt.is_none() && out[0].font.is_none() && out[0].fmt == Default::default() {
         out.clear();
     }
     p.runs = out;
@@ -426,7 +426,10 @@ fn a_picture_in_the_line_comes_back_with_its_data_and_size() {
     assert_eq!(p.images.len(), 1);
     assert_eq!(*p.images[0].bytes, *png);
     assert_eq!((p.images[0].w_mm, p.images[0].h_mm), (30.0, 20.0));
-    assert!(part(&bytes, "META-INF/manifest.xml").contains("Pictures/image1.png"));
+    // The picture is named by its content, so two documents never share a name for different pictures
+    let m = part(&bytes, "META-INF/manifest.xml");
+    assert!(m.contains("Pictures/") && m.contains(".png"), "{m}");
+    assert!(!m.contains("Pictures/image1"), "{m}");
 }
 
 #[test]
@@ -659,4 +662,129 @@ fn the_writing_mode_of_a_paragraph_comes_back() {
     assert_eq!(flags(&d, 2), (None, None));
     let (b, _) = again(&d);
     assert_eq!((flags(&b, 0), flags(&b, 1), flags(&b, 2)), (flags(&d, 0), flags(&d, 1), flags(&d, 2)));
+}
+
+/// An odt with its own `styles.xml` (and settings)
+fn from_parts(body: &str, auto: &str, styles: &str, settings: &str) -> Document {
+    let content = format!(
+        r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f" xmlns:table="tb" xmlns:draw="d" xmlns:svg="sv" xmlns:loext="l" xmlns:xlink="x"><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:text>{body}</office:text></office:body></office:document-content>"##
+    );
+    super::parse_with_settings(&content, &format!("<office:document-styles>{styles}</office:document-styles>"), "", settings).0
+}
+
+#[test]
+fn the_compatibility_settings_of_the_file_are_written_back_as_they_were() {
+    let settings = r##"<office:document-settings><office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="AddParaTableSpacing" config:type="boolean">false</config:config-item><config:config-item config:name="PrinterIndependentLayout" config:type="string">high-resolution</config:config-item><config:config-item config:name="PrinterName" config:type="string">Some_Printer</config:config-item><config:config-item config:name="TabsRelativeToIndent" config:type="boolean">true</config:config-item></config:config-item-set></office:settings></office:document-settings>"##;
+    let d = from_parts("<text:p>x</text:p>", "", "", settings);
+    // The printer is not a layout setting, and the tab setting is the writer's own
+    let names: Vec<&str> = d.odf_compat.as_ref().expect("settings").iter().map(|i| i.0.as_str()).collect();
+    assert_eq!(names, ["AddParaTableSpacing", "PrinterIndependentLayout"]);
+    let (b, bytes) = again(&d);
+    assert_eq!(b.odf_compat, d.odf_compat);
+    let s = part(&bytes, "settings.xml");
+    assert!(s.contains(r#"config:name="AddParaTableSpacing" config:type="boolean">false<"#), "{s}");
+    // One the file does not have stays missing: LibreOffice then takes its old default
+    assert!(!s.contains("AddExternalLeading") && !s.contains("Some_Printer"), "{s}");
+    assert!(s.contains(r#"config:name="TabsRelativeToIndent" config:type="boolean">false<"#));
+    // A document with no settings gets those of a new LibreOffice document
+    let (b, bytes) = again(&from_parts("<text:p>x</text:p>", "", "", ""));
+    assert_eq!(b.odf_compat.as_ref().map(|c| c.iter().any(|i| i.0 == "AddExternalLeading")), Some(true));
+    assert!(part(&bytes, "settings.xml").contains("AddExternalLeading"));
+}
+
+#[test]
+fn an_empty_paragraph_keeps_the_size_of_its_mark_and_the_style_says_it_too() {
+    let styles = r##"<office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="12pt" style:font-name="Serif"/></style:default-style><style:style style:name="Standard" style:family="paragraph"><style:text-properties fo:font-size="18pt"/></style:style></office:styles>"##;
+    let d = from_parts(
+        r#"<text:p text:style-name="Standard" loext:marker-style-name="M"/><text:p text:style-name="Standard"/>"#,
+        r##"<style:style style:name="M" style:family="text"><style:text-properties fo:font-size="5pt" style:font-size-asian="5pt"/></style:style>"##,
+        styles,
+        "",
+    );
+    let size = |d: &Document, i: usize| match &d.blocks[i] {
+        kumihan::Block::Para(p) => p.runs.first().and_then(|r| r.size_pt),
+        _ => None,
+    };
+    // The mark gives the size; with no mark of its own the paragraph style does
+    assert_eq!((size(&d, 0), size(&d, 1)), (Some(5.0), Some(18.0)));
+    let (b, bytes) = again(&d);
+    assert_eq!((size(&b, 0), size(&b, 1)), (Some(5.0), Some(18.0)));
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains("loext:marker-style-name="), "{c}");
+    // LibreOffice takes the height of the empty line from the paragraph's own properties:
+    // the style of the paragraph has the size as well
+    assert!(c.contains(r#"<style:text-properties fo:font-size="5pt""#) && c.matches(r#"fo:font-size="5pt""#).count() >= 2, "{c}");
+}
+
+#[test]
+fn the_declaration_of_a_face_its_language_and_kerning_come_back() {
+    let styles = r##"<office:font-face-decls><style:font-face style:name="Gothic" svg:font-family="'Gothic'" style:font-family-generic="roman" style:font-pitch="variable"/><style:font-face style:name="Gothic1" svg:font-family="'Gothic'" style:font-family-generic="system" style:font-pitch="variable"/></office:font-face-decls><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="12pt" style:font-name="Gothic" style:font-name-asian="Gothic1" style:letter-kerning="true" fo:language="en" fo:country="US"/></style:default-style></office:styles>"##;
+    let d = from_parts(
+        r#"<text:p><text:span text:style-name="J">Tony</text:span> 日本語</text:p>"#,
+        r##"<style:style style:name="J" style:family="text"><style:text-properties fo:language="ja" fo:country="JP" fo:font-size="9pt"/></style:style>"##,
+        styles,
+        "",
+    );
+    assert_eq!(d.kern, Some(0.0));
+    let kumihan::Block::Para(p) = &d.blocks[0] else { panic!("no paragraph") };
+    assert_eq!(p.runs[0].fmt.lang.as_deref(), Some("ja-JP"));
+    assert_eq!(p.runs[1].fmt.lang, None);
+    let (b, bytes) = again(&d);
+    let kumihan::Block::Para(q) = &b.blocks[0] else { panic!("no paragraph") };
+    assert_eq!(q.runs[0].fmt.lang.as_deref(), Some("ja-JP"));
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"fo:language="ja" fo:country="JP""#), "{c}");
+    let s = part(&bytes, "styles.xml");
+    // Each slot has the declaration the file gave it, the East Asian one under the name with a 1
+    assert!(s.contains(r#"style:name="Gothic" svg:font-family="Gothic" style:font-family-generic="roman" style:font-pitch="variable""#), "{s}");
+    assert!(s.contains(r#"style:name="Gothic1" svg:font-family="Gothic" style:font-family-generic="system""#), "{s}");
+    assert!(s.contains(r#"style:font-name-asian="Gothic1""#) && s.contains(r#"style:letter-kerning="true""#), "{s}");
+    // No kerning in the file, none written
+    let d = from_parts("<text:p>x</text:p>", "", r#"<office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="12pt" style:letter-kerning="false"/></style:default-style></office:styles>"#, "");
+    assert_eq!(d.kern, None);
+    assert!(part(&again(&d).1, "styles.xml").contains(r#"style:letter-kerning="false""#));
+}
+
+#[test]
+fn a_table_keeps_its_relative_width_and_its_place_at_the_right() {
+    let d = from_parts(
+        r#"<table:table table:style-name="T1"><table:table-column table:style-name="C"/><table:table-row><table:table-cell><text:p>a</text:p></table:table-cell></table:table-row></table:table><text:p>b</text:p><table:table table:style-name="T2"><table:table-column table:style-name="C"/><table:table-row><table:table-cell><text:p>c</text:p></table:table-cell></table:table-row></table:table>"#,
+        r##"<style:style style:name="T1" style:family="table"><style:table-properties style:width="15cm" style:rel-width="100%" table:align="left" fo:margin-left="-0.5cm"/></style:style><style:style style:name="T2" style:family="table"><style:table-properties style:width="6cm" table:align="right"/></style:style><style:style style:name="C" style:family="table-column"><style:table-column-properties style:column-width="5cm"/></style:style>"##,
+        "",
+        "",
+    );
+    let kumihan::Block::Table(t1) = &d.blocks[0] else { panic!("no table") };
+    let kumihan::Block::Table(t2) = &d.blocks[2] else { panic!("no table") };
+    assert_eq!((t1.rel_width_pct, t1.width_pct), (Some(100.0), None));
+    assert_eq!(t2.align, Some(kumihan::Align::Right));
+    let (b, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"style:rel-width="100%""#) && c.contains(r#"table:align="right""#), "{c}");
+    let kumihan::Block::Table(u) = &b.blocks[0] else { panic!("no table") };
+    assert_eq!(u.rel_width_pct, Some(100.0));
+}
+
+#[test]
+fn a_frame_with_an_svg_and_a_png_is_one_picture_and_the_png_is_shown() {
+    let content = r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:draw="d" xmlns:xlink="x"><office:body><office:text><text:p><draw:frame text:anchor-type="as-char" svg:width="2cm" svg:height="1cm"><draw:image xlink:href="Pictures/a.svg"/><draw:image xlink:href="Pictures/a.png"/></draw:frame></text:p></office:text></office:body></office:document-content>"##;
+    let mut media = std::collections::BTreeMap::new();
+    media.insert("Pictures/a.svg".to_string(), std::sync::Arc::new(b"<svg/>".to_vec()));
+    media.insert("Pictures/a.png".to_string(), std::sync::Arc::new(b"png".to_vec()));
+    let (d, _) = super::parse_with(content, "<office:document-styles/>", "", "", media);
+    let kumihan::Block::Para(p) = &d.blocks[0] else { panic!("no paragraph") };
+    assert_eq!(p.images.len(), 1);
+    assert_eq!(p.images[0].bytes.as_slice(), b"png");
+}
+
+#[test]
+fn the_indents_of_a_list_in_the_old_mode_win_over_the_margin_of_the_paragraph() {
+    let d = from_parts(
+        r#"<text:list text:style-name="L"><text:list-item><text:p text:style-name="P">item</text:p></text:list-item></text:list>"#,
+        r##"<style:style style:name="P" style:family="paragraph"><style:paragraph-properties fo:margin-left="0cm" fo:text-indent="0cm"/></style:style>"##,
+        r##"<office:styles><text:list-style style:name="L"><text:list-level-style-bullet text:level="1" text:bullet-char="o"><style:list-level-properties text:space-before="1.69cm" text:min-label-width="0.5cm"/></text:list-level-style-bullet></text:list-style></office:styles>"##,
+        "",
+    );
+    let kumihan::Block::Para(p) = &d.blocks[0] else { panic!("no paragraph") };
+    // 1.69cm + 0.5cm to the text, and the label starts 0.5cm before it
+    assert!((p.left_twips - 1242).abs() <= 2 && (p.first_line_twips + 283).abs() <= 2, "{} {}", p.left_twips, p.first_line_twips);
 }

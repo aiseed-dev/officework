@@ -257,6 +257,11 @@ impl W<'_> {
         if !latin && !asian {
             latin = true;
         }
+        self.run_props_for(r, latin, asian)
+    }
+
+    /// The text properties of a run for the Western letters, the East Asian ones, or both
+    fn run_props_for(&mut self, r: &Run, latin: bool, asian: bool) -> String {
         let mut a = String::new();
         // What the document's default style says is not said again
         let d = self.doc;
@@ -269,15 +274,26 @@ impl W<'_> {
             }
         }
         if let Some(f) = &r.font {
-            let f = self.font(f);
             if latin && d.font_latin.as_deref() != Some(f.as_str()) {
-                let _ = write!(a, r#" style:font-name="{}""#, esc(&f));
+                let n = self.font(f, false);
+                let _ = write!(a, r#" style:font-name="{}""#, esc(&n));
             }
             if asian && !(d.font.as_deref() == Some(f.as_str()) && d.font != d.font_latin) {
-                let _ = write!(a, r#" style:font-name-asian="{}""#, esc(&f));
+                let n = self.font(f, true);
+                let _ = write!(a, r#" style:font-name-asian="{}""#, esc(&n));
             }
         }
         let f = &r.fmt;
+        if let Some(l) = f.lang.as_deref().filter(|_| latin) {
+            match l.split_once('-') {
+                Some((l, c)) => {
+                    let _ = write!(a, r#" fo:language="{}" fo:country="{}""#, esc(l), esc(c));
+                }
+                None => {
+                    let _ = write!(a, r#" fo:language="{}""#, esc(l));
+                }
+            }
+        }
         if f.bold {
             if latin {
                 a.push_str(r#" fo:font-weight="bold""#);
@@ -337,6 +353,18 @@ impl W<'_> {
         Some(self.auto_style("text", "T", None, "", &inner))
     }
 
+    /// The text properties of the paragraph mark, for a paragraph with no text. The model keeps
+    /// the size and the font of the mark in the one empty run of such a paragraph (as a docx
+    /// does), and LibreOffice takes the height of the empty line from them
+    fn mark_props(&mut self, p: &Paragraph) -> Option<String> {
+        if p.runs.iter().any(|r| !r.text.is_empty() || r.fmt.footnote.is_some()) {
+            return None;
+        }
+        let r = p.runs.first()?;
+        let inner = self.run_props_for(r, true, true);
+        (!inner.is_empty()).then_some(inner)
+    }
+
     /// A paragraph or a heading. `parent` is the named style of a body
     /// paragraph here (Standard in the text, Header in a header)
     pub(crate) fn para(&mut self, p: &Paragraph, parent: &str, skip: Skip, in_list: bool) -> String {
@@ -361,8 +389,18 @@ impl W<'_> {
                 inner = "<style:paragraph-properties/>".to_string();
             }
         }
+        // A paragraph with no text takes the height of its line from the text properties of the
+        // paragraph itself (the mark's, as the model keeps them): an empty line, or one with
+        // nothing but a picture in it. The mark is written too, as LibreOffice does
+        let mark = self.mark_props(p);
+        if let Some(m) = &mark {
+            inner.push_str(m);
+        }
         let style = if inner.is_empty() { base } else { self.auto_style("paragraph", "P", Some(&base), &attrs, &inner) };
         let mut x = format!(r#"<{tag} text:style-name="{}""#, esc(&style));
+        if let Some(m) = mark.map(|m| self.auto_style("text", "T", None, "", &m)) {
+            let _ = write!(x, r#" loext:marker-style-name="{}""#, esc(&m));
+        }
         if let ParaStyle::Heading(n) = p.style {
             let _ = write!(x, r#" text:outline-level="{}""#, n.clamp(1, 9));
         }

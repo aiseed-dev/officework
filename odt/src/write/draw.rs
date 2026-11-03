@@ -33,7 +33,13 @@ impl W<'_> {
             return p.clone();
         }
         let (ext, mime) = media_type(bytes);
-        let path = format!("Pictures/image{}.{ext}", self.pictures.len() + 1);
+        // The name comes from the content, as LibreOffice names a picture, so that two documents
+        // never use one name for two pictures
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for &byte in bytes.iter() {
+            h = (h ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        let path = format!("Pictures/{h:016X}{:08X}.{ext}", bytes.len() as u32);
         self.pictures.push((path.clone(), bytes.clone(), mime));
         path
     }

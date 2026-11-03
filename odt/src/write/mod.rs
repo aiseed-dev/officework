@@ -25,7 +25,7 @@ mod draw;
 mod page;
 mod text;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::io::{Seek, Write};
 use std::sync::Arc;
@@ -84,7 +84,8 @@ pub(crate) struct W<'a> {
     /// Whether the styles go to `styles.xml` now
     pub in_styles: bool,
     /// The faces used, for `office:font-face-decls`
-    pub fonts: BTreeSet<String>,
+    /// The faces declared: the name of the declaration, the family, the family type and the pitch
+    pub fonts: BTreeMap<String, (String, String, String)>,
     /// Counters of the names of automatic styles, by prefix
     counters: HashMap<String, u32>,
     /// The list styles by the key of the list
@@ -111,7 +112,7 @@ impl<'a> W<'a> {
             content: AutoStyles::default(),
             styles: AutoStyles::default(),
             in_styles: false,
-            fonts: BTreeSet::new(),
+            fonts: BTreeMap::new(),
             counters: HashMap::new(),
             lists: block::Lists::default(),
             pictures: Vec::new(),
@@ -240,17 +241,39 @@ impl<'a> W<'a> {
         }
     }
 
-    /// Register a face and give back its name for `style:font-name`
-    pub fn font(&mut self, name: &str) -> String {
-        self.fonts.insert(name.to_string());
-        name.to_string()
+    /// Declare a face for the Western slot (`style:font-name`) or the East Asian one
+    /// (`style:font-name-asian`) and give back the name of the declaration. A file often declares
+    /// a face twice, once for each slot, with another family type; the second declaration then
+    /// has the name with a 1 after it, as LibreOffice names it
+    pub fn font(&mut self, name: &str, asian: bool) -> String {
+        let find = |asian: bool| self.doc.odf_fonts.iter().find(|f| f.family == name && f.asian == asian);
+        let (mine, other) = (find(asian), find(!asian));
+        let kind = |f: Option<&kumihan::FontDecl>| f.map(|f| (f.generic.clone(), f.pitch.clone())).unwrap_or_default();
+        let decl = match (mine, other) {
+            (Some(m), Some(o)) if asian && (m.generic != o.generic || m.pitch != o.pitch) => format!("{name}1"),
+            _ => name.to_string(),
+        };
+        let (generic, pitch) = kind(mine);
+        let e = self.fonts.entry(decl.clone()).or_insert_with(|| (name.to_string(), String::new(), String::new()));
+        if e.1.is_empty() && !generic.is_empty() {
+            e.1 = generic;
+            e.2 = pitch;
+        }
+        decl
     }
 
     fn font_decls(&self) -> String {
         let mut s = String::from("<office:font-face-decls>");
-        for f in &self.fonts {
+        for (decl, (f, generic, pitch)) in &self.fonts {
             let fam = if f.chars().any(|c| !c.is_ascii_alphanumeric() && c != '-') { format!("'{f}'") } else { f.clone() };
-            let _ = write!(s, r#"<style:font-face style:name="{}" svg:font-family="{}"/>"#, esc(f), esc(&fam));
+            let mut extra = String::new();
+            if !generic.is_empty() {
+                let _ = write!(extra, r#" style:font-family-generic="{}""#, esc(generic));
+            }
+            if !pitch.is_empty() {
+                let _ = write!(extra, r#" style:font-pitch="{}""#, esc(pitch));
+            }
+            let _ = write!(s, r#"<style:font-face style:name="{}" svg:font-family="{}"{extra}/>"#, esc(decl), esc(&fam));
         }
         s.push_str("</office:font-face-decls>");
         s
@@ -426,9 +449,11 @@ impl W<'_> {
     fn styles_xml(&mut self, masters: &str) -> String {
         let doc = self.doc;
         let mut s = format!(r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles {NS}>"#);
+        // (The default style declares its faces, so it comes before the list of faces)
+        let default = self.default_style();
         s.push_str(&self.font_decls());
         s.push_str("<office:styles>");
-        s.push_str(&self.default_style());
+        s.push_str(&default);
         s.push_str(&named_styles());
         s.push_str(&notes_configuration(doc));
         s.push_str("</office:styles><office:automatic-styles>");
@@ -451,13 +476,16 @@ impl W<'_> {
             let _ = write!(t, r#" style:font-size-asian="{}""#, pt(sz));
         }
         if let Some(f) = &doc.font_latin {
-            let f = self.font(f);
+            let f = self.font(f, false);
             let _ = write!(t, r#" style:font-name="{}""#, esc(&f));
         }
         // (A document with no East Asian face of its own has the Western one
         // in `font`: it is not written as an East Asian face)
-        if let Some(f) = doc.font.as_ref().filter(|_| doc.font != doc.font_latin || doc.font_latin.is_none()).filter(|f| !f.is_empty()) {
-            let f = self.font(f);
+        // (An odt that declares the East Asian face on its own does say it: the declaration has
+        // another family type than the Western one)
+        let own_decl = |f: &String| doc.odf_fonts.iter().any(|d| d.asian && &d.family == f);
+        if let Some(f) = doc.font.as_ref().filter(|f| doc.font != doc.font_latin || doc.font_latin.is_none() || own_decl(f)).filter(|f| !f.is_empty()) {
+            let f = self.font(f, true);
             let _ = write!(t, r#" style:font-name-asian="{}""#, esc(&f));
         }
         if let Some(c) = &doc.color {
@@ -466,7 +494,11 @@ impl W<'_> {
         // The text is Japanese for the line breaking rules of LibreOffice,
         // which look at the language of the East Asian text (the lists of
         // characters in settings.xml are those of ja-JP)
-        t.push_str(r#" fo:language="en" fo:country="US" style:language-asian="ja" style:country-asian="JP" style:letter-kerning="true""#);
+        let _ = write!(
+            t,
+            r#" fo:language="en" fo:country="US" style:language-asian="ja" style:country-asian="JP" style:letter-kerning="{}""#,
+            doc.kern.is_some()
+        );
         // Space between East Asian text and Western letters and digits, which the
         // text here has unless a paragraph turns it off
         let mut p = String::from(r#" style:text-autospace="ideograph-alpha""#);
@@ -657,11 +689,22 @@ const COMPAT: &[(&str, &str)] = &[
 fn settings_xml(doc: &Document) -> String {
     let mut s = format!(r#"<?xml version="1.0" encoding="UTF-8"?><office:document-settings {NS}><office:settings>"#);
     s.push_str(r#"<config:config-item-set config:name="ooo:configuration-settings">"#);
-    for (name, v) in COMPAT {
-        let _ = write!(s, r#"<config:config-item config:name="{name}" config:type="boolean">{v}</config:config-item>"#);
+    match &doc.odf_compat {
+        // The file's own options, no more and no fewer: one that is missing means the old
+        // default of that option to LibreOffice, as it did in the file we read
+        Some(items) => {
+            for (name, ty, v) in items {
+                let _ = write!(s, r#"<config:config-item config:name="{}" config:type="{}">{}</config:config-item>"#, esc(name), esc(ty), esc(v));
+            }
+        }
+        None => {
+            for (name, v) in COMPAT {
+                let _ = write!(s, r#"<config:config-item config:name="{name}" config:type="boolean">{v}</config:config-item>"#);
+            }
+            s.push_str(r#"<config:config-item config:name="PrinterIndependentLayout" config:type="string">high-resolution</config:config-item>"#);
+            s.push_str(r#"<config:config-item config:name="CharacterCompressionType" config:type="short">0</config:config-item>"#);
+        }
     }
-    s.push_str(r#"<config:config-item config:name="PrinterIndependentLayout" config:type="string">high-resolution</config:config-item>"#);
-    s.push_str(r#"<config:config-item config:name="CharacterCompressionType" config:type="short">0</config:config-item>"#);
     s.push_str(r#"<config:config-item config:name="TabsRelativeToIndent" config:type="boolean">false</config:config-item>"#);
     let odf = kumihan::KinsokuRules::odf();
     let r = &doc.kinsoku_rules;

@@ -125,6 +125,46 @@ fn forbidden_chars(settings: &Node) -> Option<(String, String)> {
     })
 }
 
+/// **The layout settings of the document** (the items of the set `ooo:configuration-settings`
+/// of `settings.xml`), as name, type and value, in the file's order; `None` when the file has no
+/// such set. The settings of the printer, of the view and of saving are left out: they do not
+/// change the lines or the pages (`PrinterIndependentLayout` does, and stays). `TabsRelativeToIndent` is left out too: the model counts a
+/// tab stop from the margin and the writer says so itself
+fn layout_settings(settings: &Node) -> Option<Vec<(String, String, String)>> {
+    fn find<'a>(n: &'a Node) -> Option<&'a Node> {
+        for c in n.nodes() {
+            if c.name == "config:config-item-set" && c.attr("config:name") == Some("ooo:configuration-settings") {
+                return Some(c);
+            }
+            if let Some(f) = find(c) {
+                return Some(f);
+            }
+        }
+        None
+    }
+    let set = find(settings)?;
+    let skip = |n: &str| {
+        n == "TabsRelativeToIndent"
+            || (n.starts_with("Print") && n != "PrinterIndependentLayout")
+            || ["Embed", "Current", "Rsid", "Redline", "Save", "Load", "Link", "View"].iter().any(|p| n.starts_with(p))
+            || matches!(
+                n,
+                "PrinterName" | "PrinterSetup" | "PrinterPaperFromSetup" | "ChartAutoUpdate" | "IsLabelDocument" | "InBrowseMode" | "AllowPrintJobCancel" | "ImagePreferredDPI" | "ShowRedlineChanges"
+            )
+    };
+    Some(
+        set.nodes()
+            .filter(|i| i.name == "config:config-item")
+            .filter_map(|i| {
+                let name = i.attr("config:name")?;
+                let ty = i.attr("config:type")?;
+                let v: String = i.kids.iter().filter_map(|k| if let Kid::Text(t) = k { Some(t.as_str()) } else { None }).collect();
+                (!skip(name) && matches!(ty, "boolean" | "short" | "int" | "long" | "string")).then(|| (name.to_string(), ty.to_string(), v.trim().to_string()))
+            })
+            .collect(),
+    )
+}
+
 /// **`TabsRelativeToIndent`** of `settings.xml` (`ooo:configuration-settings`): whether the
 /// position of a tab stop counts from the left indent of the paragraph. LibreOffice does that
 /// for an odt unless the setting is false (a file that came from a docx says false); checked
@@ -152,14 +192,21 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     st.add(&xml::parse(&pool::styles_xml()));
     st.add(&styles);
     st.add(&content);
-    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new() };
+    let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new(), ch: Default::default(), tabs_relative: true, seg_marks: Vec::new(), vars: BTreeMap::new(), fonts: Default::default() };
     let settings = xml::parse(settings);
     if let Some((begin, end)) = forbidden_chars(&settings) {
         c.doc.kinsoku_rules.no_start = Some(begin);
         c.doc.kinsoku_rules.no_end = Some(end);
     }
     c.tabs_relative = tabs_relative_to_indent(&settings);
+    c.doc.odf_compat = layout_settings(&settings);
     c.run(&content, &meta);
+    c.doc.odf_fonts = c
+        .fonts
+        .take()
+        .into_iter()
+        .map(|((family, asian), (generic, pitch))| kumihan::FontDecl { family, asian, generic, pitch })
+        .collect();
     (c.doc, c.rep)
 }
 
@@ -196,6 +243,9 @@ struct Conv {
     seg_marks: Vec<(usize, String, Option<i32>)>,
     /// The values of the variables the document declares, for the conditions of sections
     vars: BTreeMap<String, (String, String)>,
+    /// The family type and pitch of the faces the text uses, by family and slot
+    /// (East Asian or not), as the file declares them
+    fonts: std::cell::RefCell<BTreeMap<(String, bool), (String, String)>>,
 }
 
 /// Where a paragraph stands in lists: the list style and the level of each
@@ -216,6 +266,8 @@ impl Conv {
         // Defaults of the document: the default paragraph style's face and size
         let text = self.st.props("paragraph", "", "text");
         self.doc.size_pt = text.get("fo:font-size").and_then(|v| len_pt(v));
+        // Kerning of the default style (`style:letter-kerning`): on at every size, or off
+        self.doc.kern = (text.get("style:letter-kerning").map(String::as_str) == Some("true")).then_some(0.0);
         // A document with no East Asian default face takes the other face for both: a
         // document with no default face at all set a picture on its line a page too low
         self.doc.font_latin = self.face(&text, false);
@@ -438,10 +490,17 @@ impl Conv {
         p.fields = std::mem::take(&mut col.fields);
         p.comments = std::mem::take(&mut col.comments);
         p.runs = col.finish(self);
-        // A heading or paragraph with no run keeps its line
+        // A heading or paragraph with no run keeps its line. The paragraph mark
+        // (`loext:marker-style-name`, on top of the paragraph style) gives the height of
+        // that line, as the properties of the mark do in a docx
         if p.runs.is_empty() {
-            let (size, font) = (None::<f32>, None::<String>);
-            p.runs.push(Run { text: String::new(), size_pt: size, font, fmt: CharFormat::default() });
+            let marker = n.attr("loext:marker-style-name");
+            let look = match marker {
+                Some(m) => self.look(&tp, &[self.st.props("text", m, "text")]),
+                None => tp.clone(),
+            };
+            let fmt = self.char_fmt(&look, false);
+            p.runs.push(Run { text: String::new(), size_pt: self.size_of(&look, false), font: self.face(&look, false), fmt });
         }
         // A tab stop counts from the left indent, which a list may have given (the model counts
         // from the margin, as a docx does)
@@ -654,10 +713,14 @@ impl Conv {
             (Some(l), f, _, _) => (l, f.unwrap_or(0)),
             (None, _, sb, mw) => (sb.unwrap_or(0) + mw.unwrap_or(0), -mw.unwrap_or(0)),
         };
-        if !pp.contains_key("fo:margin-left") {
+        // A list level in the old mode (`text:space-before`, `text:min-label-width`, no label
+        // alignment) sets the indents of its paragraphs whatever their own say: LibreOffice's
+        // paragraphs of such a list carry `fo:margin-left="0cm"`, and stand at the list's place
+        let old_mode = left.is_none() && (sb.is_some() || mw.is_some());
+        if old_mode || !pp.contains_key("fo:margin-left") {
             p.left_twips = l;
         }
-        if !pp.contains_key("fo:text-indent") {
+        if old_mode || !pp.contains_key("fo:text-indent") {
             p.first_line_twips = f;
         }
         p.ind_itta = true;
@@ -846,8 +909,20 @@ impl Conv {
                 let g = gstyle(self, n);
                 let place = anchor::Place::of(n, &g);
                 let in_line = place.anchor_type == "as-char";
+                // The images of a frame are one picture in several forms (LibreOffice writes an
+                // SVG with a PNG after it): the first form the engine can draw is the picture,
+                // and the others are not shown
+                let forms: Vec<&Node> = n
+                    .nodes()
+                    .filter(|c| c.name == "draw:image" && self.media.contains_key(c.attr("xlink:href").unwrap_or_default().trim_start_matches("./")))
+                    .collect();
+                let is_svg = |c: &Node| {
+                    c.attr("draw:mime-type") == Some("image/svg+xml") || c.attr("xlink:href").is_some_and(|h| h.to_ascii_lowercase().ends_with(".svg"))
+                };
+                let chosen = forms.iter().find(|c| !is_svg(c)).or(forms.first()).copied();
                 for c in n.nodes() {
                     match c.name.as_str() {
+                        "draw:image" if chosen.is_some_and(|k| !std::ptr::eq(k, c)) && forms.iter().any(|f| std::ptr::eq(*f, c)) => {}
                         "draw:image" => {
                             let href = c.attr("xlink:href").unwrap_or_default();
                             if let Some(bytes) = self.media.get(href.trim_start_matches("./")).cloned() {
@@ -1040,6 +1115,14 @@ impl Conv {
         } else {
             ("style:font-name", "fo:font-family")
         };
+        // The declaration of the face the slot names is kept (the first one of each slot)
+        if let Some(n) = tp.get(name) {
+            if let (Some((generic, pitch)), family) = (self.st.face_kinds.get(n.as_str()), self.st.font_family(n)) {
+                if !family.is_empty() && !generic.is_empty() {
+                    self.fonts.borrow_mut().entry((family.clone(), asian)).or_insert_with(|| (generic.clone(), pitch.clone()));
+                }
+            }
+        }
         tp.get(name)
             .map(|n| self.st.font_family(n))
             .or_else(|| tp.get(fam).map(|f| f.trim().trim_matches('\'').trim_matches('"').to_string()))
@@ -1083,6 +1166,16 @@ impl Conv {
             f.spacing_pt = v;
         }
         f.ruby = tp.get(RUBY_KEY).cloned();
+        // The language of Western text (the writer's default is American English)
+        if !asian {
+            let lang = tp.get("fo:language").map(|l| l.to_ascii_lowercase()).filter(|l| !l.is_empty() && l != "zxx");
+            let country = tp.get("fo:country").map(|c| c.to_ascii_uppercase()).filter(|c| !c.is_empty() && c != "NONE");
+            f.lang = match (lang.as_deref(), country.as_deref()) {
+                (None, _) | (Some("en"), None) | (Some("en"), Some("US")) => None,
+                (Some(l), Some(c)) => Some(format!("{l}-{c}")),
+                (Some(l), None) => Some(l.to_string()),
+            };
+        }
         f
     }
 
@@ -1102,9 +1195,16 @@ impl Conv {
         if tprops.contains_key("style:width") || tprops.contains_key("style:rel-width") {
             t.width_mm = Some(table_w);
         }
+        t.rel_width_pct = tprops.get("style:rel-width").and_then(|r| r.trim_end_matches('%').trim().parse::<f32>().ok());
         if let Some(m) = tprops.get("fo:margin-left").and_then(|v| len_mm(v)) {
             t.indent_mm = m;
         }
+        // A table narrower than the text stands at the right or in the middle
+        t.align = match tprops.get("table:align").map(String::as_str) {
+            Some("right") => Some(Align::Right),
+            Some("center") => Some(Align::Center),
+            _ => None,
+        };
         // Columns
         let mut heads = 0usize;
         let mut rows_src: Vec<(&Node, bool)> = Vec::new();
@@ -1310,8 +1410,9 @@ impl Conv {
                 if names[k] == names[k + 1] {
                     continue;
                 }
-                let run = Run { text: String::new(), size_pt: None, font: None, fmt: CharFormat::default() };
-                self.doc.blocks.insert(end + 1, Block::Para(Paragraph { runs: vec![run], ..Default::default() }));
+                // The paragraph is not in the file, so it takes next to no room: 1pt high
+                let run = Run { text: String::new(), size_pt: Some(1.0), font: None, fmt: CharFormat::default() };
+                self.doc.blocks.insert(end + 1, Block::Para(Paragraph { runs: vec![run], line_pt: Some((1.0, true)), ..Default::default() }));
                 shift += 1;
                 end += 1;
             }

@@ -47,6 +47,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="+")
     ap.add_argument("--work", default="")
+    ap.add_argument("--chunk", type=int, default=10, help="how many files LibreOffice gets in one run")
     ap.add_argument("-v", action="store_true")
     a = ap.parse_args()
     work = a.work or tempfile.mkdtemp(prefix="odtw-")
@@ -66,8 +67,14 @@ def main() -> int:
             print(f"{name}: write failed: {r.stderr.strip()[:200]}")
             continue
         ours[name] = (f, dst, r.stderr)
-    todo = [f for n, (f, d, _) in ours.items()] + [d for n, (f, d, _) in ours.items()]
-    subprocess.run([sys.executable, os.path.join(ROOT, "tools/lo_pdf.py"), *todo, "--out", work], capture_output=True)
+    # LibreOffice does not give the same PDF for a file when it has already shown many others in
+    # the same run (a Japanese text came out four characters narrower per line in the 190th
+    # document), so the files go to it a few at a time, each with its own original
+    items = list(ours.items())
+    for i in range(0, len(items), a.chunk):
+        part = items[i : i + a.chunk]
+        todo = [f for n, (f, d, _) in part] + [d for n, (f, d, _) in part]
+        subprocess.run([sys.executable, os.path.join(ROOT, "tools/lo_pdf.py"), *todo, "--out", work], capture_output=True)
     for name, (src, dst, err) in ours.items():
         p1 = os.path.join(work, name + ".lo.pdf")
         p2 = os.path.join(work, name + ".ow.lo.pdf")
