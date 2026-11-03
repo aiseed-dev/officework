@@ -206,8 +206,10 @@ def run(sources, out_dir, timeout):
     if busy:
         raise VmError(f"Word or Excel is already running ({busy}); close it first")
 
+    # `; $true`: Remove-Item on a missing path sets $? to false even with
+    # SilentlyContinue, so powershell.exe would exit with 1 on the first run
     ps_ok(f"New-Item -ItemType Directory -Force {ROOT}\\in,{ROOT}\\out | Out-Null; "
-          f"Remove-Item -Force {ROOT}\\in\\*,{ROOT}\\out\\*,{ROOT}\\done.txt -ErrorAction SilentlyContinue")
+          f"Remove-Item -Force {ROOT}\\in\\*,{ROOT}\\out\\*,{ROOT}\\done.txt -ErrorAction SilentlyContinue; $true")
     for name in ("ms_pdf.ps1", "close.ps1"):
         put_script(name)
     for src in sources:
