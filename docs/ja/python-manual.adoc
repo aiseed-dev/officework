@@ -673,7 +673,7 @@ t.frame(sql, limit=200)                   # 同じ答えを polars の DataFrame
 
 変更履歴のある docx は、読めて、保存もできます。読む本文(`paragraph.text`、`doc.text`)は、変更をすべて承諾した姿です。挿入された字は入り、削除された字は入りません。`save` は変更を、書いた人と日時もそのままで書き戻します。承諾と拒否は `doc.accept_all_changes()` と `doc.reject_all_changes()`、1つずつなら `doc.changes` の要素の `accept()` と `reject()` です。変更の一覧は `doc.changes` で、各要素は `kind`・`author`・`date`・`text` を持ちます。変更履歴を取り除く前の本文は `doc.original_text` です。表・行・セル・節の書式の変更のように、拒否できない変更は `doc.changes` に残ります。
 
-odt も `Doc.open("文書.odt")` で開けて、変更履歴は同じように読めます(LibreOffice の変更履歴です)。odt には書けないので、`save` が書くのは docx、PDF、PNG、adoc です。`.odt` の名前で保存しようとするとエラーになります。odt の書式の変更は、変更前の書式がファイルに無いので、承諾はできますが拒否はできません。
+odt も `Doc.open("文書.odt")` で開けて、変更履歴は同じように読めます(LibreOffice の変更履歴です)。`save` は `.odt` の名前で odt も書きます(ほかに docx、PDF、PNG、adoc)。odt に書けなかったものは `doc.unsupported` に足されます。odt の書式の変更は、変更前の書式がファイルに無いので、承諾はできますが拒否はできません。
 
 [source,python]
 ----

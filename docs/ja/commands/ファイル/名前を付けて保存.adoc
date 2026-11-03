@@ -21,13 +21,16 @@ docx で開いたものを docx で保存し直しても、元のファイルと
 
 |officework の文書 |`.adoc`
 |Word 文書 |`.docx`
+|OpenDocument テキスト |`.odt`
 |===
 
-*拡張子で形が決まります。* `.adoc` を選べば AsciiDoc、`.docx` を選べば Word 文書になります。
+*拡張子で形が決まります。* `.adoc` を選べば AsciiDoc、`.docx` を選べば Word 文書、`.odt` を選べば OpenDocument テキストになります。
+odt で開いた文書は、拡張子を書かないと `.odt` で保存します。
 
 == プログラムから
 
 [source,python]
 ----
 d.save("別の名前.docx")
+d.save("別の名前.odt")
 ----

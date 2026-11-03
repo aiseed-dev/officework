@@ -219,3 +219,95 @@ LibreOffice の PDF と officework の PDF を、同じ書体(Noto Serif CJK JP)
 * U+2011(改行しないハイフン)は、LibreOffice が ASCII のハイフンに置き換えて描くので、幅が違って行が合いません。
 * U+2215 は、LibreOffice は行頭に置けますが、UAX #14 の表は置けないとします。
 * U+302E と U+302F(ハングルの声調記号)は、LibreOffice が前の字とつなぎます。
+
+== odt の書き出し(2026-11-04)
+
+「ODF を先にする」(2026-10-02)の続きです。odt は読み込みだけで、保存は docx でした。odt を書く道を `odt` crate に作りました(`odt/src/write/`)。
+アプリの保存(`Ctrl+S`)と「名前を付けて保存」、Python の `Doc.save("x.odt")` が、この道を通ります。
+
+=== 作りかた
+
+読み込みは、スタイルの継承を解いて、結果を段落と run に持たせます。書き出しは、その逆です。段落と run が言っていることを、
+同じ内容ごとに1つの自動スタイル(`office:automatic-styles`)にして書きます。`styles.xml` の名前つきスタイルは、
+Standard、見出し 1〜9、表題、引用、目次 1〜3、ヘッダー、フッター、脚注の少数で、プロパティは持ちません。
+プロパティを持たせると、モデルが「言っていない」書式に、名前つきスタイルの書式が重なって見えるためです。
+
+LibreOffice のソースは、書くべき要素と属性の名前だけを `xmloff/source/text`、`xmloff/source/style` で確かめました。実装は写していません。
+
+* 空白は ODF 1.3 の 6.1.2 に従います。連続する空白は1つに畳まれるので、最初の空白だけを素の空白で書き、残りは `text:s` で書きます。
+  段落の先頭、タブと改行の後、段落の終わりの空白は、全部 `text:s` です。変更の印が終わりにあるときは、空白を素のまま書きます(読み込みが落とさないため)。
+* 和文の run は `style:font-name-asian`、`style:font-size-asian`、`style:font-weight-asian`、`style:font-style-asian` に、欧文の run は `fo:font-size`、
+  `style:font-name`、`fo:font-weight`、`fo:font-style` に書きます。両方の字を含む run は両方に書きます。文書の既定の書体と大きさと同じ値は、run には書きません。
+* 既定のスタイルに `fo:language="en" fo:country="US" style:language-asian="ja" style:country-asian="JP"` を書きます。
+  LibreOffice は、東アジアの字の言語で禁則の表(`ForbiddenCharacters`)を選ぶので、日本語の禁則が効くためです。
+  `style:letter-kerning="true"` と `style:text-autospace="ideograph-alpha"` も、LibreOffice の既定のスタイルと同じに書きます。
+* タブの位置は、LibreOffice が `TabsRelativeToIndent`(既定は真)のとき、段落の左のインデントから数えます。インデント 2cm、タブ 5cm の段落で、
+  タブの後の字は余白から 7cm の所に出ることを確かめました。モデルは余白から数えます(docx と同じ)。そこで、読み込みは、この設定が真なら
+  タブの位置にインデントを足します。書き出しは、`settings.xml` に `TabsRelativeToIndent` を偽で書いて、余白からの位置をそのまま書きます。
+* 用紙は `style:page-layout` と `style:master-page` に書きます。読み込みは、レイアウトの上の余白をヘッダーの位置、本文の始まりをヘッダーの高さと下の空きを足した所と読みます。
+  書き出しはその逆で、`header_mm` を余白に、`top_mm - header_mm` をヘッダーの高さと下の空き(5mm まで)に分けます。
+* 禁則の表は、LibreOffice の ja_JP の表と違うときだけ、`settings.xml` の `ForbiddenCharacters`(言語 ja、国 JP)に書きます。
+
+=== 書くもの(ODF の要素ごと)
+
+* `office:meta`:`meta:generator`、`dc:title`、`dc:subject`、`dc:description`、`meta:keyword`、`meta:initial-creator`、`dc:creator`、`meta:creation-date`、`dc:date`
+* `office:settings`:`TabsRelativeToIndent`、`ForbiddenCharacters`
+* `styles.xml`:`style:default-style`(段落)、名前つきスタイル、`text:notes-configuration`(脚注と文末脚注の番号の形)、`style:page-layout`(用紙・余白・背景色・段組み・縦書き・ヘッダーとフッターの高さ)、`style:master-page`(`style:header`、`style:footer`、`style:header-first`、`style:footer-first`)
+* `content.xml` の段落:`text:p`、`text:h`(`text:outline-level`)、`fo:text-align`、`fo:margin-left`、`fo:margin-right`、`fo:text-indent`、`fo:margin-top`、`fo:margin-bottom`、`fo:line-height`、`style:line-height-at-least`、
+  `style:line-break`、`style:punctuation-wrap`、`style:text-autospace`(なしのとき)、`fo:word-wrap`、`style:writing-mode`、`fo:break-before`、`fo:keep-with-next`、`fo:keep-together`、`fo:orphans`、`fo:widows`、
+  `fo:background-color`、`fo:border-*`、`fo:padding`、`style:tab-stops`(種類と点線)、`style:drop-cap`
+* 文字:`fo:font-size`、`style:font-name`(欧文と東アジア)、`fo:font-weight`、`fo:font-style`、`style:text-underline-style`、`style:text-line-through-style`、`fo:text-transform`、`style:text-position`、`fo:color`、`fo:background-color`、`fo:letter-spacing`、`style:text-scale`
+* 本文の中:`text:span`、`text:a`(`xlink:href`)、`text:s`、`text:tab`、`text:line-break`、`text:page-number`、`text:page-count`、`text:bookmark`、`text:bookmark-start`、`text:bookmark-end`、`text:bookmark-ref`、`text:note`(脚注と文末脚注)、`text:ruby`、`office:annotation`
+* 箇条書きと番号:`text:list`、`text:list-item`、`text:list-header`、`text:list-style`(`text:list-level-style-bullet`、`text:list-level-style-number`。印・書式・前と後の字・表示する段数・インデント・色)、`text:continue-numbering`
+* 表:`table:table`、`table:table-column`、`table:table-header-rows`、`table:table-row`、`table:table-cell`(`table:number-columns-spanned`、`table:number-rows-spanned`)、`table:covered-table-cell`、入れ子の表、`style:table-properties`(幅・位置)、`style:table-column-properties`、`style:table-row-properties`(高さ・割らない)、`style:table-cell-properties`(罫線・塗り・縦の揃え・余白)
+* 図:`draw:frame`(`draw:image`、`draw:text-box`)、`draw:custom-shape`(`draw:enhanced-geometry` の `draw:type`)、`draw:line`、`style:graphic-properties`(位置・折り返し・重なり・塗り・線・余白)、`Pictures/`
+* 変更履歴:`text:tracked-changes`(`text:track-changes`)、`text:changed-region`(`text:insertion`、`text:deletion`、`text:format-change`、`text:merge-last-paragraph`)、`text:change-start`、`text:change-end`、`text:change`
+
+=== 書かないもの
+
+書かないものは、保存したときの画面の下とメモ(右クリックの「この版で読み飛ばしたもの」)に出ます。出す文は読み込みと書き出しで1つの一覧です。
+
+* 読み込みが落とすもの:フィールド(`text:date` など。今の字だけが残ります)、目次と索引、フォームの部品、条件で隠れる節、経路で描く図形、埋め込みの物、参照の印(`text:reference-mark`)
+* 模型が持っていて odt に書けないもの:ページに貼り付く図形、手描きの線、透かし、節ごとのヘッダーとフッターと用紙、行グリッドと文字グリッド、
+  差し込みフィールド、記入欄(コンテンツコントロール)、docx のフィールドの命令、縦中横と組み文字、文字幅の合わせ込み、右から左へ並ぶ字、
+  段落と表の書式の変更の記録、浮かぶ表の位置、ヘッダーとフッターの中の図形
+* 名前つきスタイルのプロパティ:書きません。段落と文字に書きます。
+
+=== LibreOffice との比べ方
+
+`tools/odt_write_compare.py` を作りました。odt を、LibreOffice で PDF にし、officework で読んで書き直した odt も LibreOffice で PDF にして、
+ページ数と、行ごとの字と位置(`pdftotext -bbox-layout` の行の左上の座標を 0.5pt まで)を比べます。LibreOffice は 25.2.3.2 で、設定の置き場は別にしています(`tools/lo_pdf.py`)。
+読んで書いてまた読んだときに同じ模型になるかは、`odt/src/tests_write.rs` が確かめます(長さは小さな差を許します)。
+
+=== 比べた結果(ファイルごと)
+
+行の字と位置が元と全部同じだったもの(ページ数も同じ):
+
+* `odt/testdata/` の 6 つ(`changes-basic`、`changes-format`、`changes-join`、`changes-recording`、`changes-table`、`changes-whole`)。LibreOffice で fodt にして数えた変更の数、種類、書いた人も、元と同じです。
+* `hello`、`feature_text`、`feature_text_bold`、`feature_text_italic`、`feature_text_background-color`、`feature_table`、`feature_table_merged-cells`、`feature_table_merged-cells_all`、`vmerge-cell-border`、`tdf92586`(表のものは字の無い表です)
+* `annotation-formatting`(箇条書きとコメント)、`tdf74524`(コメントと頁番号)、`fdo79269_header`(先頭頁だけ別のフッター)、`tdf76349_1columnBreak`、`tdf94882`、`tdf113289`、`tdf133459`、`paste-first-para-direct-format`、`fdo53210`、`fdo69979`
+* LibreOffice の標準の型紙 `CV`、`Default`、`Modern`、`Simple`
+
+違いが残るもの。どれも、読み込みが持たない物が原因で、書き出しが落としたわけではありません。
+
+* `borders_ooo33`:二重線の罫線(`style:border-line-width`)と、セルの左右の罫線の太さを、読み込みが持ちません。行の位置が 2.5pt ずれます。字は同じです。
+* `space`:見出しにスタイルの名前が無く、LibreOffice は組み込みの見出し 1 の余白を使います。こちらは使いません。字は同じです。
+* `Modern_business_letter_serif`、`Modern_business_letter_sans_serif`:日付のフィールドは今の字(`December 9, 2025`)になり、LibreOffice は今日の日付を出します。「Dear 」の後の入力欄の空白、側面の模様(経路で描く図形)が無いことも違います。
+* `Resume1page`:2 段に分けた節の位置を、読み込みが持ちません。字は同じです。
+
+docx から作った odt(`docx_odt` の例、`sample/` の docx)は、LibreOffice が docx を直に開いた PDF と、`報告書` と `議事録` が行の字まで同じです。`送付状` は字が同じで、17 行のうち 2 行の切れ目が違います。`01_日本語の組版`、`03_申込書`、`04_月次報告`、`種の納品書` は字の数が違うか行の切れ目が違い、表の幅と書体が違うためです。
+
+=== 決めたこと
+
+* タブの位置は、余白から数えて持ちます。LibreOffice は `TabsRelativeToIndent` が真のとき(既定)、段落の左のインデントから数えます(インデント 2cm、タブ 5cm で、字が余白から 7cm の所に出ることを確かめました)。
+  読み込みは、この設定が真ならインデントを足します。書き出しは、`settings.xml` に偽を書いて、余白からの位置をそのまま書きます。
+* `settings.xml` には、LibreOffice が新しい文書に書く互換の設定を全部書きます。一部だけ書くと、書いていない設定が古い既定になって、行が 0.35pt ずつ短くなりました(`AddExternalLeading` が無いため)。何も書かなければ、今の既定です。
+* 名前つきスタイルには書式を持たせません。持たせると、モデルが「言っていない」書式に、スタイルの書式が重なります。
+* 段落の区切りをまたぐ削除は、読み込みが段落を切って持ちます。書き出しは、削除の印のある段落を1つに戻します。次の段落が削除の続きを持たないときも、削除の終わりは次の段落の頭です(LibreOffice の `merge-last-paragraph` の既定)。
+* 別の人に削除された挿入は、`text:deletion`、`text:insertion` の順に書きます。逆の順にすると、LibreOffice は削除を読みません。
+
+=== LibreOffice で決まらなかったこと
+
+* 見出しにスタイルの名前が無いとき、LibreOffice は組み込みの見出しの書式を使います。その書式の値は、ファイルに無いので、こちらでは決めていません。
+* 縦書き(`style:writing-mode`)を、読み込みが読みません。書き出しは、文書全体が縦書きのときだけ、用紙に書きます。
+* モデルの `Itta`(言った・言わない)は、odt には直しようがありません。書式は、言った物だけを書きます。

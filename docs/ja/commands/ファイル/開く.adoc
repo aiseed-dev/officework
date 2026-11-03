@@ -26,6 +26,7 @@ link:../右クリック/この版で読み飛ばしたもの.adoc[この版で�
 
 |officework の文書 |`.adoc` `.asciidoc`
 |Word 文書と HTML |`.docx` `.html` `.htm`
+|OpenDocument テキスト |`.odt`
 |マクロ・文字だけのファイル |`.py` `.txt` `.md` `.toml` `.json` `.csv`
 |===
 
