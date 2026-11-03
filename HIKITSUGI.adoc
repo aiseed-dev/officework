@@ -237,6 +237,13 @@ Fable が触るので、Opus はそこを触らない。** それ以外の write
    サインインしている利用者のタスクとして動かします。
 ** Word か Excel がすでに動いているときは、道具は始めずに止まります。発注者の窓の
    可能性があるためです。
+** Word に「何が見えるか」を調べる道具もあります(2026-11-04)。`tools/winvm_word.py` は、docx を
+   修復なしで開き(開けなければエラー)、変更履歴・コメント・フィールドの一覧を JSON で返し、
+   PDF(`--markup` でマークアップ付き、`--update` でフィールド更新後、`--print` で印刷)を作ります。
+   使い方の例は `tools/winvm_word_revisions.py`(保存した docx の突き合わせ)、
+   `tools/winvm_word_dates.py`(日付の絵の控えを作る)、`tools/word_eq_sample.py`・
+   `tools/word_fields_sample.py`(見本の docx)です。結果は flet-client.ja.adoc の
+   フィールド(段 4)の項にあります。
 ** **Word を強制終了しません。** 強制終了すると Word が回復用のファイルを残します。
    すると、次に窓を出さずに動かした Word が、終わるときにそのファイルの扱いを聞く
    ダイアログを出し、見えないまま待ち続けます(2026-10-12 に起きました)。
