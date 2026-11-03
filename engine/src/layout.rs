@@ -281,7 +281,7 @@ pub fn raised_rise_mm(fmt: &CharFormat, size_pt: f32) -> f32 {
 /// pad's characters in the face and size of the text, or the text's own
 /// natural width when that is wider. Returns the paragraph with the runs
 /// of each such field fitted, or `None` when it holds none.
-fn eq_fitted(p: &Paragraph, m: &Metrics, base: f32) -> Option<Paragraph> {
+fn eq_fitted(p: &Paragraph, m: &Metrics, base: f32, moji: f32) -> Option<Paragraph> {
     if p.fields.is_empty() {
         return None;
     }
@@ -302,11 +302,21 @@ fn eq_fitted(p: &Paragraph, m: &Metrics, base: f32) -> Option<Paragraph> {
         let Some(first) = mid.first() else { continue };
         let size = first.pt(base);
         let font = first.font.as_deref();
-        let adv = |c: char| m.advance_for(font, c, size);
+        // The grid adds its space to every character of the pad and of the
+        // text, as it does to the text drawn (Word 16.0.20527: six full-width
+        // spaces at 12pt and charSpace 4096 are 78.0pt, not 72pt)
+        let grid = if moji != 0.0 && p.snaps_to_grid() { moji } else { 0.0 };
+        let adv = |c: char| m.advance_for(font, c, size) + if c.is_control() { 0.0 } else { grid };
         let pad_mm: f32 = eq.pad.chars().map(adv).sum();
         let text_mm: f32 = mid
             .iter()
-            .map(|r| r.text.chars().map(|c| m.advance_for(r.font.as_deref(), c, r.pt(base)) + r.fmt.spacing_pt * PT_TO_MM).sum::<f32>())
+            .map(|r| {
+                r.text
+                    .chars()
+                    .map(|c| m.advance_for(r.font.as_deref(), c, r.pt(base)) + r.fmt.spacing_pt * PT_TO_MM
+                        + if c.is_control() { 0.0 } else { grid })
+                    .sum::<f32>()
+            })
             .sum();
         let width_mm = pad_mm.max(text_mm);
         let twips = (width_mm / 25.4 * 72.0 * 20.0).round() as i32;
@@ -327,7 +337,7 @@ pub const REV_BAR_MM: f32 = 3.0;
 pub(super) fn tokenize(
     p: &Paragraph, m: &Metrics, notes: &mut NoteCount, base: f32, moji: f32,
 ) -> (Vec<Tok>, std::collections::HashMap<usize, f32>) {
-    if let Some(q) = eq_fitted(p, m, base) {
+    if let Some(q) = eq_fitted(p, m, base, moji) {
         return tokenize(&q, m, notes, base, moji);
     }
     let mut out = Vec::new();
@@ -377,8 +387,11 @@ pub(super) fn tokenize(
         let bai = if run.fmt.w_pct > 0.0 { run.fmt.w_pct / 100.0 } else { 1.0 };
         let okuri = |ch: char| {
             let sizen = (m.advance_for(run.font.as_deref(), ch, rpt) * bai + aki).max(0.0);
-            if masu != 0.0 && zenkaku(ch) {
-                // 全角の字はグリッドの空きを足して送る(字の大きさに関わらず一定)
+            if masu != 0.0 && !ch.is_control() {
+                // The grid's space is added to every character, a half-width
+                // letter or space too, whatever the size (ECMA-376 17.6.5
+                // charSpace; Word 16.0.20527 gave 8.0pt for a 6pt letter and
+                // 14.0pt for a 12pt one at charSpace 8192, 2026-11-04)
                 (sizen + masu).max(0.0)
             } else {
                 sizen
@@ -408,6 +421,12 @@ pub(super) fn tokenize(
             };
             if kern != 0.0 && !gone {
                 kerns.insert(off, kern);
+            }
+            // The grid's extra space is part of the advance too: note it, so
+            // the print ends a stretch of text after the character and the
+            // next one stands where the layout put it
+            if masu != 0.0 && !ch.is_control() && !gone {
+                *kerns.entry(off).or_insert(0.0) += masu;
             }
             let okuri = |c: char| okuri(c) + kern;
             // **A slash follows the Unicode line breaking rules** (UAX #14),
@@ -478,13 +497,18 @@ pub(super) fn tokenize(
     (out, kerns)
 }
 
-/// **A run fit into a width** (`w:fitText`, ECMA-376 17.3.2.14): the
-/// characters of the run, or of the runs that follow each other with the same
-/// id, are spread (or drawn together) by the same amount each, so that all of
-/// them together take `w:val` twips. The extra goes after every character,
-/// the last one too, so the group is exactly that wide. The width is put in
-/// the advance and noted with the kerning, as for the automatic space, so the
-/// PDF and the screen start a new stretch of text after each character
+/// **A run fit into a width** (`w:fitText`, ECMA-376 17.3.2.14, and
+/// `EQ \o\ad`): the characters of the run, or of the runs that follow each
+/// other with the same id, are spread (or drawn together) so that all of them
+/// together take `w:val` twips. Word puts the first character at the left
+/// edge and the last one at the right edge and shares the rest equally
+/// between the characters, so the extra is (width - natural width) divided by
+/// (characters - 1) and nothing follows the last character. A single
+/// character stands at the left edge and the space is left after it, so the
+/// text that follows still starts at the end of the width (Word 16.0.20527,
+/// 2026-11-04: 所在地 in 63pt at 0, 26.3 and 52.6). The width is put in the
+/// advance and noted with the kerning, as for the automatic space, so the PDF
+/// and the screen start a new stretch of text after each character
 fn fit_text(out: &mut [Tok], kerns: &mut std::collections::HashMap<usize, f32>) {
     let ft_of = |t: &Tok| match t {
         Tok::One(_, _, _, f, ..) | Tok::Space(_, _, _, f, ..) | Tok::Word(_, _, f, _) => f.fit_text,
@@ -513,17 +537,27 @@ fn fit_text(out: &mut [Tok], kerns: &mut std::collections::HashMap<usize, f32>) 
         }).sum();
         let target = first.width_twips as f32 / 20.0 * 25.4 / 72.0;
         if n > 0 && target > 0.0 {
-            let extra = (target - natural) / n as f32;
+            // One character keeps the whole extra after it; with more, the
+            // last one gets none and the others share it
+            let gaps = if n > 1 { n - 1 } else { 1 };
+            let extra = (target - natural) / gaps as f32;
+            let mut at = 0usize;
             for t in &mut out[i..j] {
                 match t {
                     Tok::One(_, w, _, _, _, o) | Tok::Space(_, w, _, _, _, o) => {
-                        *w += extra;
-                        *kerns.entry(*o).or_insert(0.0) += extra;
+                        if at < gaps {
+                            *w += extra;
+                            *kerns.entry(*o).or_insert(0.0) += extra;
+                        }
+                        at += 1;
                     }
                     Tok::Word(cs, ..) => {
                         for (_, w, o) in cs.iter_mut() {
-                            *w += extra;
-                            *kerns.entry(*o).or_insert(0.0) += extra;
+                            if at < gaps {
+                                *w += extra;
+                                *kerns.entry(*o).or_insert(0.0) += extra;
+                            }
+                            at += 1;
                         }
                     }
                 }
@@ -3285,7 +3319,7 @@ fn cell_content_mm(cell: &Cellbox, table: &Table, m: &Metrics, doc: &Document, b
         for line in break_para(para, m, 1.0e4, None, false, &mut notes, pbase, tsume, moji,
                                doc.wrap_trail_spaces, &doc.kinsoku_rules) {
             // The letters are not placed yet: add up their advances
-            let w: f32 = line.iter().map(|c| c.w_mm + c.kern_mm).sum();
+            let w: f32 = line.iter().map(|c| c.w_mm).sum();
             widest = widest.max(w + side);
         }
     }

@@ -342,6 +342,37 @@ mod flags_tests {
         assert!((s2.lines[0].cells[2].x_mm - plain.lines[0].cells[2].x_mm).abs() < 0.01);
     }
 
+    /// With a character grid the pad of `EQ \o\ad` takes the grid's space
+    /// for each of its characters, and so does the text that is spread:
+    /// Word 16.0.20527 (2026-11-04) gave 78.0pt for six full-width spaces at
+    /// 12pt and charSpace 4096, and the second character of a two-character
+    /// heading stood 13pt + (78 - 26) pt after the first
+    #[test]
+    fn eq_distribute_counts_the_space_of_the_character_grid() {
+        use crate::field::{FieldMark, FieldPart};
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let mut d = Document::plain("氏名：");
+        let pad: String = "\u{3000}".repeat(6);
+        if let Block::Para(p) = &mut d.blocks[0] {
+            let mut b = FieldMark::new(FieldPart::Begin, "f1", 0);
+            b.instr = format!("eq \\o\\ad(氏名,{pad})");
+            p.fields = vec![b, FieldMark::new(FieldPart::End, "f1", "氏名".len())];
+        }
+        let grid = 1.0 * 25.4 / 72.0;
+        d.page = Some(PageSetup { char_grid: true, char_space_pt: 1.0, ..Default::default() });
+        let pt = d.base_pt();
+        let s = layout(&d, &m, &Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 });
+        let cells = &s.lines[0].cells;
+        assert_eq!(cells.len(), 3, "{cells:?}");
+        let each = m.advance_mm('\u{3000}', pt) + grid;
+        let got = cells[2].x_mm - cells[0].x_mm;
+        assert!((got - 6.0 * each).abs() < 0.01, "the colon starts {got} mm after the heading; the pad is {} mm", 6.0 * each);
+        // The last character of the heading stands at the right edge of the pad
+        let last = cells[1].x_mm + m.advance_mm('氏', pt) + grid - cells[0].x_mm;
+        assert!((last - 6.0 * each).abs() < 0.01, "{last}");
+    }
+
     #[test]
     fn fit_text_spreads_the_characters_over_the_width() {
         let data = test_font();
@@ -357,6 +388,38 @@ mod flags_tests {
         let mm = 1200.0 / 20.0 * 25.4 / 72.0;
         let total = cells[1].x_mm + cells[1].w_mm - cells[0].x_mm;
         assert!((total - mm).abs() < 0.01, "{total} against {mm}");
+        // Word's way: the last character stands at the right edge and the
+        // space is only between the characters, none after the last one
+        let right = cells[1].x_mm + cells[1].w_mm;
+        assert!((right - cells[0].x_mm - mm).abs() < 0.01, "the last character ends at the right edge");
+        assert!(cells[1].kern_mm.abs() < 1e-6, "no space after the last character");
+        assert!(cells[0].kern_mm > 0.0, "the space is after the first");
+        // Three characters share the space equally: extra = (width - natural) / 2
+        let mut d3 = Document::plain("均等割");
+        if let Block::Para(p) = &mut d3.blocks[0] {
+            p.runs[0].fmt.fit_text = Some(FitText { width_twips: 1800, id: Some(8) });
+        }
+        let s3 = layout(&d3, &m, &Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 });
+        let c3 = &s3.lines[0].cells;
+        let w3 = c3[2].w_mm; // the last one has no extra
+        let target3 = 1800.0 / 20.0 * 25.4 / 72.0;
+        let extra = (target3 - 3.0 * w3) / 2.0;
+        assert!((c3[1].x_mm - c3[0].x_mm - (w3 + extra)).abs() < 0.01);
+        assert!((c3[2].x_mm - c3[1].x_mm - (w3 + extra)).abs() < 0.01);
+        assert!((c3[2].x_mm + c3[2].w_mm - c3[0].x_mm - target3).abs() < 0.01);
+        // One character stands at the left edge and the text after it starts
+        // at the end of the width
+        let mut d1 = Document::plain("均");
+        if let Block::Para(p) = &mut d1.blocks[0] {
+            p.runs[0].fmt.fit_text = Some(FitText { width_twips: 1200, id: Some(9) });
+            let mut r2 = p.runs[0].clone();
+            r2.text = "後".into();
+            r2.fmt.fit_text = None;
+            p.runs.push(r2);
+        }
+        let s1 = layout(&d1, &m, &Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 });
+        let c1 = &s1.lines[0].cells;
+        assert!((c1[1].x_mm - c1[0].x_mm - mm).abs() < 0.01, "{} against {mm}", c1[1].x_mm - c1[0].x_mm);
         // Two runs with one id are fit together into one width
         let mut d = Document::plain("均");
         if let Block::Para(p) = &mut d.blocks[0] {
@@ -1042,10 +1105,12 @@ mod list_tests {
         assert_eq!(paras[2].runs[0].text, "three");
     }
 
-    /// **文字グリッド**(`w:docGrid w:type="linesAndChars"`。2026-09-09)。全角の字は
-    /// 自然の幅に charSpace の空きを足して送り(字の大きさに関わらず一定。Word の
-    /// PDF で測った。10 回目)、半角はそのまま。負の上余白は絶対値で持ち、
-    /// ヘッダーがあっても押さない
+    /// **The character grid** (`w:docGrid w:type="linesAndChars"`). Every
+    /// character, a half-width one too, takes its natural width plus the
+    /// space of `w:charSpace`, whatever the size (Word 16.0.20527 gave 8.0pt
+    /// for a 6pt letter and 14.0pt for a 12pt one at 8192, 2026-11-04). A
+    /// negative top margin is kept as its absolute value and the header does
+    /// not push it
     #[test]
     fn full_width_characters_sit_on_the_character_grid() {
         let data = test_font();
@@ -1069,7 +1134,7 @@ mod list_tests {
             Tok::Word(cs, ..) => cs.iter().map(|(_, w, _)| *w).sum(),
         }).collect();
         assert!((w[0] - (sizen("あ", 10.0) + aki)).abs() < 0.001, "全角に空きが足されていない: {w:?}");
-        assert!((w[1] - sizen("a", 10.0)).abs() < 0.001, "半角まで空きが付いた: {w:?}");
+        assert!((w[1] - (sizen("a", 10.0) + aki)).abs() < 0.001, "half-width letter takes the grid space too: {w:?}");
         // 大きい字も足す空きは同じ(升の倍数には切り上げない)
         let mut big = Paragraph::default();
         big.runs.push(Run { text: "訴".into(), size_pt: Some(18.0), font: None, fmt: Default::default() });
