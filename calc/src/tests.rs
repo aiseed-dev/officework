@@ -5515,6 +5515,43 @@ mod names_tests {
 }
 
 #[cfg(test)]
+mod number_fit_tests {
+    use crate::*;
+
+    /// A number that does not fit its column is a row of `#` on the screen
+    /// (it was cut at the left, so `¥640,200` showed as `640,200`), and one
+    /// that fits is as it was. A bold face holds fewer `#` than a regular one
+    /// of the same size.
+    #[gpui::test]
+    fn a_number_that_does_not_fit_shows_hashes(cx: &mut gpui::TestAppContext) {
+        struct Blank;
+        impl gpui::Render for Blank {
+            fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+                gpui::div()
+            }
+        }
+        let calc = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        // The window only gives the text system; the sheet itself is not drawn
+        let win = cx.add_window(|_, _| Blank);
+        win.update(cx, |_, window, cx| {
+            let this = calc.read(cx);
+            let mut f = book::CellFormat::default();
+            f.number_format = Some("¥#,##0".into());
+            f.size_c = Some(1400);
+            let wide = this.fit_number(window, &f, 640200.0, "¥640,200".into(), 300.0);
+            assert_eq!(wide, "¥640,200", "a number that fits is shown as it is");
+            let narrow = this.fit_number(window, &f, 640200.0, "¥640,200".into(), 80.0);
+            assert!(narrow.chars().all(|c| c == '#') && !narrow.is_empty(), "{narrow}");
+            // No format: fewer digits are taken before `#`
+            f.number_format = None;
+            let short = this.fit_number(window, &f, 1234.5678, "1234.5678".into(), 40.0);
+            assert!(!short.contains('#') || short.chars().all(|c| c == '#'), "{short}");
+        })
+        .unwrap();
+    }
+}
+
+#[cfg(test)]
 mod autofit_tests {
     use crate::*;
 

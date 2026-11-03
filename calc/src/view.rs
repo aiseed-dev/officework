@@ -348,6 +348,53 @@ impl Calc {
         Some(SharedString::from(kazoku))
     }
 
+    /// **What a number shows when its column is too narrow for it.** A number
+    /// with no format takes fewer digits (`book::hyoujun_no_kouho`); one that
+    /// still does not fit becomes a row of `#`, as many as fit. The `#` is as
+    /// wide as Excel's face makes it where that is known, as on paper
+    /// (`kumihan::font::hash_em_face`). `col_px` is the column's width; the
+    /// box keeps 6 pixels clear on each side and a pixel for the grid line, so
+    /// a number is shown only when it can be seen whole.
+    pub(crate) fn fit_number(&self, window: &Window, f: &book::CellFormat, n: f64, shown: String, col_px: f32) -> String {
+        let avail = col_px - 13.0;
+        let size = cell_font_px(f.size_c, self.zoom);
+        let family = f.font.as_deref()
+            .and_then(|name| self.screen_family(name))
+            .unwrap_or_else(|| self.font_name.clone());
+        let font = gpui::Font {
+            family,
+            features: Default::default(),
+            fallbacks: None,
+            weight: if f.bold { gpui::FontWeight::BOLD } else { gpui::FontWeight::NORMAL },
+            style: if f.italic { gpui::FontStyle::Italic } else { gpui::FontStyle::Normal },
+        };
+        let width = |t: &str| -> f32 {
+            let run = gpui::TextRun {
+                len: t.len(),
+                font: font.clone(),
+                color: gpui::black(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            f32::from(window.text_system().shape_line(SharedString::from(t.to_string()), px(size), &[run], None).width)
+        };
+        if width(&shown) <= avail {
+            return shown;
+        }
+        if f.number_format.is_none() {
+            if let Some(short) = book::hyoujun_no_kouho(n).into_iter().find(|s| width(s) <= avail) {
+                return short;
+            }
+        }
+        let named = f.font.clone().or_else(|| self.book.default_font.as_ref().map(|(n, _)| n.clone())).unwrap_or_default();
+        let named = if named.is_empty() && book::unnamed_digit_em() > 0.55 { "游ゴシック".to_string() } else { named };
+        let one = kumihan::font::hash_em_face(&named, f.bold).map(|em| em * size).unwrap_or_else(|| width("#"));
+        // The `#` fill the width Excel gives text: the column less 2 pixels on
+        // each side, as on paper (`paper::grid::MASU_PAD_MM`)
+        "#".repeat(if one > 0.0 { ((col_px - 4.0) / one).floor().max(1.0) as usize } else { 1 })
+    }
+
     /// Registers every face of the families met while drawing (regular, bold,
     /// …, as the writer does), and says whether anything was added
     fn register_fonts(&self, cx: &mut Context<Self>) -> bool {
@@ -1781,6 +1828,19 @@ impl Render for Calc {
                                 cx.notify();
                             })));
                 }
+                // **A number that does not fit its column is shown as `#`**, as
+                // Excel and the print do (`paper::grid`); it never runs out of
+                // the cell, where the box would cut off its left end (the `¥`
+                // of `¥640,200`)
+                let shown = match &v {
+                    Value::Number(n) if !sel && !self.show_formulas && !f.wrap && !f.shrink
+                        && f.rotation.map_or(true, |r| r == 0)
+                        && !shown.is_empty() && !spill_from.contains(&p) =>
+                    {
+                        self.fit_number(window, &f, *n, shown, self.col_px(c))
+                    }
+                    _ => shown,
+                };
                 // 選択中のセルは、確定前の入力をその場に見せる
                 let shown = if sel { self.input.text().to_string() } else { shown };
                 // はみ出しで描くセルは、ここでは文字を出さない(二重描き防止)。

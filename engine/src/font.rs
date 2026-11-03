@@ -1111,11 +1111,24 @@ pub fn digit_em_named(name: &str) -> Option<f32> {
 /// (0.587em), where Noto Sans CJK JP, which stands for it, gives 0.555em and
 /// one `#` more
 pub fn hash_em_named(name: &str) -> Option<f32> {
+    hash_em_face(name, false)
+}
+
+/// [`hash_em_named`] for the regular or the bold face of the font: a bold
+/// face is wider, so fewer `#` fit the same cell
+pub fn hash_em_face(name: &str, bold: bool) -> Option<f32> {
     match digit_key(name).as_str() {
-        "游ゴシック" | "游ゴシックmedium" | "yugothic" => Some(0.587),
+        "游ゴシック" | "游ゴシックmedium" | "yugothic" => Some(if bold { YU_GOTHIC_BOLD_HASH_EM } else { 0.587 }),
         _ => None,
     }
 }
+
+/// The width of `#` (em) in Yu Gothic Bold. **Not measured yet**: the regular
+/// width stands in until Excel's PDF gives it (`tools/gen_hash_probe.py`).
+/// Excel set 6 `#` of the bold 14pt `¥640,200` in a column of 10 digits where
+/// 7 are set at 0.587, so the bold `#` is wider than 0.594 em (and not wider
+/// than 0.693 em) in that cell
+const YU_GOTHIC_BOLD_HASH_EM: f32 = 0.587;
 
 /// The digit widths (em) of the faces Office ships, keyed by
 /// [`digit_key`]. MS Gothic and MS Mincho and their kin have half-width

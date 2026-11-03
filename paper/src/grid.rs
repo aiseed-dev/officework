@@ -2108,7 +2108,7 @@ fn draw_sheet(
                 // its default (Yu Gothic in Japanese)
                 let na = cell.fmt.font.as_deref().unwrap_or(default_font);
                 let na = if na.is_empty() && book::unnamed_digit_em() > 0.55 { "游ゴシック" } else { na };
-                let hitotsu = kumihan::font::hash_em_named(na)
+                let hitotsu = kumihan::font::hash_em_face(na, bold)
                     .map(|em| em * pt * 25.4 / 72.0)
                     .unwrap_or_else(|| haba.ji_mm(ji_fno(fno_cell, '#') as usize, '#', pt));
                 if haba_cell(&shown, pt) > naka && hitotsu > 0.0 {
