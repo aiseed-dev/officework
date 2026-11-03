@@ -883,6 +883,9 @@ impl Writer {
             "toc" | "toc-update" => self.make_toc(),
             // 図表目次も同じ作法(Tof の印)
             "tof" | "tof-update" => self.make_tof(),
+            // Euro-Office's F9 and "Update field" of the context menu: the
+            // fields of the selection, or the field at the caret
+            "update-field" => self.update_fields_here(),
             // ヘッダー・フッターの編集(パネル。開いている間、打鍵はそこへ)
             "edit-header" => self.open_hf(false),
             "edit-footer" => self.open_hf(true),

@@ -131,8 +131,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("paper_mm_margins_mm", "Papel {:.0}×{:.0}mm / márgenes {:.0}mm{}"),
     ("bookmark_not_found", "No se encontró el marcador \"{}\""),
     ("reference_inserted_editing_inside", "Referencia a \"{}\" insertada ({}; si edita dentro se convierte en texto normal)"),
-    ("references_updated_cannot_undone", "{} referencias actualizadas (esta operación no se puede deshacer)"),
-    ("references_up_date", "Las referencias están al día"),
     ("type_bookmark_name_before", "Escriba un nombre de marcador antes de agregar"),
     ("bookmark_already_exists", "El marcador \"{}\" ya existe"),
     ("bookmark_added_goes_into", "Marcador \"{}\" agregado (entra en el docx al guardar)"),
@@ -2251,4 +2249,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("save_keeps_only_text", "Si guarda en este formato, todas las características a excepción del texto se perderán."),
     ("csv_saved_current_sheet_only", "El formato CSV no admite guardar un archivo de varias hojas, por lo que solo se guardó la hoja actual."),
     ("scenario_part", "Escenario"),
+    ("update_field", "Actualizar campos"),
+    ("fields_updated", "{} campos actualizados"),
+    ("fields_up_to_date", "Los campos están al día"),
+    ("no_field_here", "No hay ningún campo en el cursor"),
 ];

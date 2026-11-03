@@ -1415,12 +1415,28 @@ impl Writer {
         if self.acted {
             return; // この一手ではもう控えた
         }
-        self.undo_stack.push(Snapshot {
+        let now = Snapshot {
             doc: self.doc.clone(),
             text: self.ed.text().to_string(),
             cursor: self.ed.cursor(),
             target: self.target,
-        });
+        };
+        self.push_checkpoint(now, typing);
+    }
+
+    /// [`Self::checkpoint`] for a change that is made first and found to have
+    /// changed something only afterwards (updating the fields): `before` is the
+    /// state as it was before the change. Does nothing in the cases where
+    /// `checkpoint` does nothing
+    pub(crate) fn checkpoint_after(&mut self, before: Snapshot) {
+        if self.in_panel() || self.acted {
+            return;
+        }
+        self.push_checkpoint(before, false);
+    }
+
+    fn push_checkpoint(&mut self, now: Snapshot, typing: bool) {
+        self.undo_stack.push(now);
         // 深すぎる控えは持たない(文書を丸ごと持つので)
         const KEEP: usize = 100;
         if self.undo_stack.len() > KEEP {

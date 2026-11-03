@@ -83,6 +83,7 @@ DESC = {
     "Help": ("ヘルプ", "Help"),
     "InsDate": ("今日の日付を挿入", "Insert today's date"),
     "InsTime": ("今の時刻を挿入", "Insert the current time"),
+    "UpdateFields": ("フィールドを更新する(選んだ範囲のフィールド、無ければカーソルの所のフィールド)", "Update the fields of the selection, or the field at the caret"),
     "PrevSheet": ("前のシートへ", "Previous sheet"),
     "NextSheet": ("次のシートへ", "Next sheet"),
     "CycleRef": ("参照の $ 回し", "Cycle $ in the reference"),

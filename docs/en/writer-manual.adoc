@@ -166,6 +166,7 @@ You can rebind in settings.toml: `key.bold = "alt-b"` replaces the default keys 
 |Ctrl+- |Smaller UI text
 |Ctrl+K |Hyperlink
 |Esc |Cancel / close
+|F9 |Update the fields of the selection, or the field at the caret
 |Ctrl+E |Align centre
 |Ctrl+L |Align left
 |Ctrl+R |Align right
@@ -206,10 +207,10 @@ Sample: `sample/writer/02_縦書きの手紙.docx`.
 == Headings, TOC, bookmarks, cross-references (References)
 
 * *Headings*: Home > paragraph styles (or References > Add Text to cycle body → heading 1 → 2 → 3)
-* *TOC / table of figures*: page numbers are computed with *the same layout as print (PDF)*, so they can't disagree with the paper. After edits, press Update to rebuild. Stored in docx as static text
+* *TOC / table of figures*: page numbers are computed with *the same layout as print (PDF)*, so they can't disagree with the paper. After edits, press Update to rebuild. Stored in docx as static text. To work out only the page numbers of a docx table of contents again, put the caret in one of its lines and press F9
 * *Captions*: "Figure N" below the paragraph; inside a table, "Table N" below the table (figures and tables are numbered separately, automatically)
 * *Footnotes*: References > Footnote puts a mark at the caret and opens a field to type the note. With text selected, the selected text moves into the note
-* *Bookmarks*: add/remove/jump from a dialog. *Cross-references* insert a bookmark's text or page number into the body (shown with a light shade = computed value; stored as REF / PAGEREF fields, so Word can recalculate them)
+* *Bookmarks*: add/remove/jump from a dialog. *Cross-references* insert a bookmark's text or page number into the body (shown with a light shade = computed value; stored as REF / PAGEREF fields, so Word can recalculate them). A field keeps the result the file holds: opening and saving do not work it out again. To work it out again, put the caret in the field and press F9, or choose "Update field" from the right-click menu. With a range selected, the fields in the range are worked out again. Undo (Ctrl+Z) brings the old value back
 
 == Forms (form fields / content controls)
 
@@ -873,9 +874,9 @@ These settings are treated as Word treats them.
 * *Headers and footers*: a footer of two or more lines is stacked upwards from its distance to the edge of the paper. A paragraph of half-width characters only is advanced by the height of the Latin font
 * *A page break at the start of a paragraph*: that paragraph starts on a new page. A paragraph holding nothing but a page break starts the next paragraph on a new page
 * *Paragraphs that only set an outline level*: they are not treated as headings, and their formatting is left alone. They used to be treated as headings, so saving rewrote the paragraph style to a heading style
-* *Page numbers that start again*: a section that states a starting number gives it to the page the section begins in. A section that goes on in the middle of a page (a "continuous" section break) does the same: the page it begins in takes the new number. The number's format (roman numerals and so on) follows the section the page begins in. The page numbers of the contents and of cross-references are counted again by this
+* *Page numbers that start again*: a section that states a starting number gives it to the page the section begins in. A section that goes on in the middle of a page (a "continuous" section break) does the same: the page it begins in takes the new number. The number's format (roman numerals and so on) follows the section the page begins in. The page numbers of the contents and of cross-references are counted again by this. A cross-reference to a page is shown, on the screen and on paper, with the number counted again; the value in the file changes only when you press F9
 * *EQ fields that spread a heading evenly*: `EQ \o\ad(商号又は名称,　　　　　　)`, common in government forms, is drawn from the text inside the instruction, spread evenly over the width of the spaces after it. Saving keeps it as it is
-* *Date, time and sequence fields*: when printing, DATE and TIME give today's date and time and SEQ gives the numbers counted again in order. AUTHOR, TITLE, SUBJECT, KEYWORDS and COMMENTS give the values of the document's properties. A field set not to update keeps the result in the file. The screen shows the results the file holds
+* *Date, time and sequence fields*: when printing, DATE and TIME give today's date and time and SEQ gives the numbers counted again in order. AUTHOR, TITLE, SUBJECT, KEYWORDS and COMMENTS give the values of the document's properties. A field set not to update keeps the result in the file. The screen shows the results the file holds. A value worked out again with F9 or "Update field" goes into the saved file too
 
 Some things still differ from Word.
 

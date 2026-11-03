@@ -128,8 +128,6 @@
  "paper_mm_margins_mm": "용지 {:.0}×{:.0}mm / 여백 {:.0}mm{}",
  "bookmark_not_found": "책갈피 '{}'을(를) 찾을 수 없습니다",
  "reference_inserted_editing_inside": "'{}'에 대한 참조를 삽입했습니다({}. 참조는 편집으로 안을 건드리면 일반 텍스트로 돌아갑니다)",
- "references_updated_cannot_undone": "참조를 {}곳 업데이트했습니다(이 작업은 되돌릴 수 없습니다)",
- "references_up_date": "참조는 최신 상태입니다",
  "type_bookmark_name_before": "책갈피 이름을 입력한 후 추가하세요",
  "bookmark_already_exists": "책갈피 '{}'이(가) 이미 있습니다",
  "bookmark_added_goes_into": "책갈피 '{}'을(를) 추가했습니다(저장하면 docx에 들어갑니다)",
@@ -2399,5 +2397,9 @@
  "excel_tables": "표",
  "save_keeps_only_text": "이 형식으로 저장하면 텍스트를 제외한 모든 기능이 손실됩니다.",
  "csv_saved_current_sheet_only": "CSV 형식은 다중 시트 파일을 저장하지 않으므로 현재 시트만 저장했습니다.",
- "scenario_part": "시나리오"
+ "scenario_part": "시나리오",
+ "update_field": "필드 새로고침",
+ "fields_updated": "필드 {}개를 새로고침했습니다",
+ "fields_up_to_date": "필드는 최신 상태입니다",
+ "no_field_here": "커서 위치에 필드가 없습니다"
 }

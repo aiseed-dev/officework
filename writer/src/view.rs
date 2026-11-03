@@ -1785,7 +1785,7 @@ impl Render for Writer {
             let has_sel = self.ed.has_selection();
             // (id, 名前, 付記, 押せるか)。"" は仕切り。
             // 照合は id — 名前は見せる字だけなので訳してよい
-            let entries: Vec<(&'static str, &'static str, &'static str, bool)> = vec![
+            let mut entries: Vec<(&'static str, &'static str, &'static str, bool)> = vec![
                 ("cut", ui::t!("cut"), "Ctrl+X", has_sel),
                 ("copy", ui::t!("copy"), "Ctrl+C", has_sel),
                 ("paste", ui::t!("paste"), "Ctrl+V", true),
@@ -1810,6 +1810,11 @@ impl Render for Writer {
                 // ここから見られます。読めなかった物があるときだけ出します
                 ("show-notes", ui::t!("skipped_version"), "", !self.notes.is_empty()),
             ];
+            // Euro-Office shows "Update field" first among the items of the
+            // paragraph, and only when the caret is in a field
+            if self.updatable_field_here() {
+                entries.splice(4..4, [("update-field", ui::t!("update_field"), "F9", true), ("", "", "", false)]);
+            }
             let h_est = entries.len() as f32 * 25.0 + 10.0;
             let win_w = f32::from(window.viewport_size().width);
             let mx = mx.min((win_w - 28.0 - 230.0).max(0.0));
@@ -1906,6 +1911,7 @@ impl Render for Writer {
             .on_action(cx.listener(Writer::do_help))
             .on_action(cx.listener(Writer::do_ins_date))
             .on_action(cx.listener(Writer::do_ins_time))
+            .on_action(cx.listener(Writer::do_update_fields))
             .on_action(cx.listener(Writer::do_bold))
             .on_action(cx.listener(Writer::do_italic))
             .on_action(cx.listener(Writer::do_underline))

@@ -608,6 +608,38 @@ impl PyDoc {
         Ok(paper::doc_leaves(&sheet, page).len())
     }
 
+    /// **Work the fields of the document out again** and return how many
+    /// results changed. A field keeps the result the file holds until this is
+    /// called (opening and saving do not work it out): the page and the text of
+    /// a cross reference (`PAGEREF`, `REF`), `DATE`, `TIME`, `SEQ` and the
+    /// document properties. Page numbers come from the same layout as the PDF.
+    /// A cross reference to a bookmark that is not there is left as it is.
+    fn update_fields(&self) -> PyResult<usize> {
+        let mut g = lock(&self.inner)?;
+        let has_ref = g.doc.paragraphs().flat_map(|p| p.runs.iter()).any(|r| r.fmt.field.is_some());
+        // Laying the document out is the costly part: only when a page is asked for
+        let labels = if has_ref
+            && g.doc.paragraphs().flat_map(|p| p.runs.iter()).any(|r| r.fmt.field.as_ref().is_some_and(|f| f.page))
+        {
+            paper::page_labels(&g.doc, None).map_err(|e| PyValueError::new_err(format!("紙面を組めない: {e}")))?
+        } else {
+            Default::default()
+        };
+        let texts: std::collections::BTreeMap<String, String> = g
+            .doc
+            .paragraphs()
+            .flat_map(|p| p.runs.iter())
+            .filter_map(|r| r.fmt.field.as_ref())
+            .filter(|f| !f.page)
+            .filter_map(|f| Some((f.name.clone(), g.doc.bookmark_text(&f.name)?.trim().to_string())))
+            .collect();
+        let mut n = g.doc.refresh_fields(|name, page| {
+            if page { labels.get(name).cloned() } else { texts.get(name).cloned() }
+        });
+        n += g.doc.update_fields(&kumihan::FieldTime::now());
+        Ok(n)
+    }
+
     /// 読めなかった物の帳簿 [(名前, 回数)]。空なら取りこぼしなし。
     /// **黙って落とさない** — ここに出た物も、原本から持ち越されて保存はされる。
     #[getter]

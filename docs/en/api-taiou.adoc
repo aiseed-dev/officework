@@ -489,6 +489,7 @@ package" in link:python-manual.adoc[the Python manual].
 |Select word |語を選択 |❌ |画面の選択です。プログラムは字を直に切り出せます |— |—
 |Select line |行を選択 |❌ |同じく画面の選択です |— |—
 |Word count |文字数を数える |✅ |len(d.text) |len(d.text) |—
+|Update field |フィールドの更新 |✅ |d.update_fields() |— |—
 |Skipped by this version |この版で読み飛ばしたもの |✅ |d.unsupported |— |—
 |— |形式を選択して貼り付け |❌ |画面の貼り付けです。プログラムは入れる値を自分で選べます |— |—
 |— |返信を追加 | |— |— |—

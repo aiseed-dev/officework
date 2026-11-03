@@ -618,6 +618,8 @@ HOKA = [
     ("右クリック", "select_word", "", "", ""),
     ("右クリック", "select_line", "", "", ""),
     ("右クリック", "word_count", "len(d.text)", "len(d.text)", ""),
+    # Euro-Office's "Update field" (F9). Only a field of the cursor shows it
+    ("右クリック", "update_field", "d.update_fields()", "", ""),
     # 読み飛ばした部品の一覧は officework だけの物です。
     # 本家の2つには同じ物がありません(2026-08-25 api_param_check が見つけた)
     ("右クリック", "skipped_version", "d.unsupported", "", ""),
@@ -683,6 +685,7 @@ HOKA_UGOKU = {
     "Web の形で書き出す(HTML)", "adoc 形式にする(本文と書式を分ける)", "保護する",
     # 右クリックとシート見出し
     "返信を追加",                       # calc/src/view.rs の comment-reply
+    "フィールドの更新",                 # writer/src/view.rs の update-field(F9 も同じ)
     "画像として保存(SVG)",              # calc/src/view.rs の sh-save
     # **隠すと戻すは別のボタンです**(`calc/src/picks.rs` の hide / unhide)。
     # 「非表示・再表示」と1つに書いてありましたが、画面では2項目です

@@ -131,8 +131,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("paper_mm_margins_mm", "Giấy {:.0}×{:.0}mm / lề {:.0}mm{}"),
     ("bookmark_not_found", "Không tìm thấy dấu trang \"{}\""),
     ("reference_inserted_editing_inside", "Đã chèn tham chiếu đến \"{}\" ({}; nếu sửa bên trong sẽ trở thành chữ thường)"),
-    ("references_updated_cannot_undone", "Đã cập nhật {} tham chiếu (thao tác này không hoàn tác được)"),
-    ("references_up_date", "Các tham chiếu đã là mới nhất"),
     ("type_bookmark_name_before", "Hãy gõ tên dấu trang trước khi thêm"),
     ("bookmark_already_exists", "Dấu trang \"{}\" đã tồn tại"),
     ("bookmark_added_goes_into", "Đã thêm dấu trang \"{}\" (sẽ vào docx khi lưu)"),
@@ -2251,4 +2249,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("save_keeps_only_text", "Nếu bạn lưu ở định dạng này, tất cả các tính năng trừ văn bản sẽ bị mất."),
     ("csv_saved_current_sheet_only", "Định dạng CSV không hỗ trợ lưu tệp nhiều trang tính, vì vậy chỉ trang tính hiện tại được lưu."),
     ("scenario_part", "Kịch bản"),
+    ("update_field", "Cập nhật trường"),
+    ("fields_updated", "Đã cập nhật {} trường"),
+    ("fields_up_to_date", "Các trường đã là mới nhất"),
+    ("no_field_here", "Không có trường nào tại con trỏ"),
 ];

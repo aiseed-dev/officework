@@ -361,3 +361,37 @@ if os.path.exists(SAMPLE):
         d3.save(out)
         check("<w:ins " not in document_xml(out) and "<w:del " not in document_xml(out), "変更履歴の無い文書に変更履歴が出る")
 print("tracked changes: ok")
+
+# --- フィールドは update_fields で計算し直す(開く・保存では計算し直さない)---------------
+# Euro-Office と同じ。PAGEREF の結果は、ファイルにある "99" のまま保存され、
+# update_fields() を呼んだときだけページ番号になる
+with tempfile.TemporaryDirectory() as t:
+    base = os.path.join(t, "base.docx")
+    d = doc.Doc()
+    d.add_paragraph("見出し")
+    d.add_paragraph("参照: ")
+    d.save(base)
+    stale = os.path.join(t, "stale.docx")
+    with zipfile.ZipFile(base) as zin, zipfile.ZipFile(stale, "w") as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename == "word/document.xml":
+                x = data.decode("utf-8")
+                # bookmark the first paragraph, and put a stale PAGEREF in the second
+                x = x.replace("<w:r>", '<w:bookmarkStart w:id="1" w:name="h1"/><w:r>', 1)
+                at = x.index("</w:p>")
+                x = x[:at] + '<w:bookmarkEnd w:id="1"/>' + x[at:]
+                at = x.rindex("</w:p>")
+                x = x[:at] + ('<w:fldSimple w:instr=" PAGEREF h1 \\h "><w:r><w:t>99</w:t></w:r></w:fldSimple>') + x[at:]
+                data = x.encode("utf-8")
+            zout.writestr(item, data)
+    d = doc.Doc.open(stale)
+    check(d[1].text.endswith("99"), f"ファイルの結果を読めない: {d[1].text!r}")
+    resaved = os.path.join(t, "resaved.docx")
+    d.save(resaved)
+    check("99" in zipfile.ZipFile(resaved).read("word/document.xml").decode("utf-8"), "保存で結果が計算し直された")
+    n = d.update_fields()
+    check(n == 1, f"update_fields の返り値が {n}")
+    check(d[1].text.endswith("1") and not d[1].text.endswith("99"), f"ページ番号にならない: {d[1].text!r}")
+    check(d.update_fields() == 0, "2回目も変わった")
+print("update_fields: ok")

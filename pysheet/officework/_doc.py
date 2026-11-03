@@ -2007,6 +2007,18 @@ class Doc(NoStrayAttributes):
         (表の名前, 別紙の最初の行, 最後の行) の並びです。"""
         return list(getattr(self, "_bessi", None) or [])
 
+    def update_fields(self):
+        """文書のフィールドを計算し直します。返り値は結果が変わったフィールドの数です。
+
+        フィールドは、ファイルにある結果のままです。開く・保存する・印刷するときに
+        計算し直しません。計算し直すのは、このメソッドと、画面の F9 と
+        「フィールドの更新」だけです。計算し直すのは、相互参照(``PAGEREF`` のページ番号と
+        ``REF`` のしおりの字)、``DATE``・``TIME``・``SEQ``、文書の情報の
+        フィールド(``AUTHOR``・``TITLE`` など)です。ページ番号は PDF と同じ組み方で数えます。
+        しおりが無い相互参照は、そのままにします。
+        """
+        return self._d.update_fields()
+
     def page_count(self):
         """ページ数を数えます。PDF と同じ組み方で紙面を組みます(PDF は書きません)。"""
         return self._d.page_count()

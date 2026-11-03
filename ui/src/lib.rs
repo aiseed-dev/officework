@@ -618,6 +618,8 @@ actions!(
         /// 毎日使う鍵。**受け口は両方のアプリに置く**(片方だけだと嘘になる)
         InsertFn, PercentFmt, Print, FullScreen, SaveAs, FlashFill,
         ZoomReset, Help, InsDate, InsTime,
+        /// Update the fields (F9). **Only writer has a receiver**
+        UpdateFields,
         /// シートの行き来と参照の $ 回し。**calc だけ**が受け口を持つ —
         /// writer にシートも A1 参照も無い
         PrevSheet, NextSheet, CycleRef,
@@ -710,7 +712,7 @@ fn make_binding(key: &str, name: &str, context: &'static str) -> Option<KeyBindi
         DocHome, DocEnd, EditCell, Recalc, RecalcSheet, NewLine, UiBigger,
         UiSmaller, InsLink, Bold, Italic, Underline, Strikeout, ArrayEnter,
         InsertFn, PercentFmt, Print, FullScreen, SaveAs, FlashFill, ZoomReset,
-        Help, InsDate, InsTime, PrevSheet, NextSheet, CycleRef, SlicerMulti,
+        Help, InsDate, InsTime, UpdateFields, PrevSheet, NextSheet, CycleRef, SlicerMulti,
         SlicerClear, CellFormat, SelectCol, SelectRow, AutoSum, FillDown,
         FillRight, Jump, ToggleFilter, MakeTable, AddComment, AlignLeft,
         AlignCenter, AlignRight, AlignJustify, PageBreak, FontBigger,

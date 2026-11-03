@@ -126,7 +126,10 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
             Some(id) => {
                 // 文書の画面で押せるボタンだけ(灰色の物は画面と同じく断る)。
                 // タイトルバーの4つはリボンの表に無いので、別に見る
+                // F9 and the context menu have no ribbon button: "update-field"
+                // is pressed here the way the key would
                 let aru = face::tabs::TITLEBAR.contains(&id.as_str())
+                    || id == "update-field"
                     // Every button, also the ones the ribbon settings file
                     // hides: hiding takes a button off the ribbon, not away
                     || face::ribbon::base().iter()

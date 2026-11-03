@@ -131,8 +131,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("paper_mm_margins_mm", "Carta {:.0}×{:.0}mm / margini {:.0}mm{}"),
     ("bookmark_not_found", "Segnalibro \"{}\" non trovato"),
     ("reference_inserted_editing_inside", "Riferimento a \"{}\" inserito ({}; modificandolo all'interno torna testo normale)"),
-    ("references_updated_cannot_undone", "{} riferimenti aggiornati (operazione non annullabile)"),
-    ("references_up_date", "I riferimenti sono aggiornati"),
     ("type_bookmark_name_before", "Digitare un nome di segnalibro prima di aggiungere"),
     ("bookmark_already_exists", "Il segnalibro \"{}\" esiste già"),
     ("bookmark_added_goes_into", "Segnalibro \"{}\" aggiunto (entra nel docx al salvataggio)"),
@@ -2251,4 +2249,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("save_keeps_only_text", "Se salvi in questo formato, tutte le funzioni eccetto il testo andranno perse."),
     ("csv_saved_current_sheet_only", "Il formato CSV non supporta il salvataggio di un file a più fogli, quindi è stato salvato solo il foglio corrente."),
     ("scenario_part", "Scenario"),
+    ("update_field", "Aggiorna campo"),
+    ("fields_updated", "{} campi aggiornati"),
+    ("fields_up_to_date", "I campi sono aggiornati"),
+    ("no_field_here", "Nessun campo in corrispondenza del cursore"),
 ];

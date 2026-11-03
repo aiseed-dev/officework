@@ -482,6 +482,7 @@ def 大文字にする(段落):
 |Select word |語を選択 |❌ |画面の選択です。プログラムは字を直に切り出せます |— |—
 |Select line |行を選択 |❌ |同じく画面の選択です |— |—
 |Word count |link:commands/右クリック/文字数を数える.adoc[文字数を数える] |✅ |len(d.text) |len(d.text) |—
+|Update field |link:commands/右クリック/フィールドの更新.adoc[フィールドの更新] |✅ |d.update_fields() |— |—
 |Skipped by this version |link:commands/右クリック/この版で読み飛ばしたもの.adoc[この版で読み飛ばしたもの] |✅ |d.unsupported |— |—
 |— |形式を選択して貼り付け |❌ |画面の貼り付けです。プログラムは入れる値を自分で選べます |— |—
 |— |link:commands/右クリック/返信を追加.adoc[返信を追加] | |— |— |—

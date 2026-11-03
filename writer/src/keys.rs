@@ -366,7 +366,7 @@ impl Writer {
         "fontname", "fontsize",
         "pageorient", "pagesize", "pagemargins",
         "edit-header", "edit-footer", "pagenum",
-        "parastyle", "toc", "toc-update", "numpages", "datetime",
+        "parastyle", "toc", "toc-update", "update-field", "numpages", "datetime",
         "multilevels", "darkmode", "ui-bigger", "ui-smaller", "text-from-file", "add-text", "line-numbers",
         "insshape", "inssmartart", "inschart", "instextart",
         "insequation", "instext", "pagecolor", "comment", "watermark", "bookmarks",
@@ -809,6 +809,12 @@ impl Writer {
     }
     pub(crate) fn do_ins_time(&mut self, _: &ui::InsTime, _: &mut Window, cx: &mut Context<Self>) {
         self.insert_stamp(true, cx);
+    }
+    /// F9 = update the fields of the selection, or the field at the caret
+    /// (Euro-Office's UpdateFields)
+    pub(crate) fn do_update_fields(&mut self, _: &ui::UpdateFields, _: &mut Window, cx: &mut Context<Self>) {
+        self.run_cmd("update-field", cx);
+        cx.notify();
     }
     pub(crate) fn insert_stamp(&mut self, time: bool, cx: &mut Context<Self>) {
         let stamp = ui::now_stamp();

@@ -128,8 +128,6 @@
  "paper_mm_margins_mm": "用紙 {:.0}×{:.0}mm / 余白 {:.0}mm{}",
  "bookmark_not_found": "しおり「{}」が見つかりません",
  "reference_inserted_editing_inside": "「{}」への参照を挿しました({}。参照は編集で中を触ると普通の字に戻ります)",
- "references_updated_cannot_undone": "参照を {} 箇所更新しました(この操作は戻せません)",
- "references_up_date": "参照は最新です",
  "type_bookmark_name_before": "しおりの名前を打ってから追加してください",
  "bookmark_already_exists": "しおり「{}」は既にあります",
  "bookmark_added_goes_into": "しおり「{}」を付けました(保存で docx に入ります)",
@@ -2399,5 +2397,9 @@
  "excel_tables": "テーブル",
  "save_keeps_only_text": "この形式で保存すると、テキスト以外のすべての機能が失われます。",
  "csv_saved_current_sheet_only": "CSV 形式は複数のシートを保存できないため、現在のシートだけを保存しました。",
- "scenario_part": "シナリオ"
+ "scenario_part": "シナリオ",
+ "update_field": "フィールドの更新",
+ "fields_updated": "フィールドを {} 箇所更新しました",
+ "fields_up_to_date": "フィールドは最新です",
+ "no_field_here": "カーソルの位置にフィールドがありません"
 }

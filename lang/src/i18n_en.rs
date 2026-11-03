@@ -131,8 +131,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("paper_mm_margins_mm", "Paper {:.0}×{:.0}mm / margins {:.0}mm{}"),
     ("bookmark_not_found", "Bookmark \"{}\" not found"),
     ("reference_inserted_editing_inside", "Reference to \"{}\" inserted ({}; editing inside turns it into plain text)"),
-    ("references_updated_cannot_undone", "{} references updated (this cannot be undone)"),
-    ("references_up_date", "References are up to date"),
     ("type_bookmark_name_before", "Type a bookmark name before adding"),
     ("bookmark_already_exists", "Bookmark \"{}\" already exists"),
     ("bookmark_added_goes_into", "Bookmark \"{}\" added (goes into the docx on save)"),
@@ -2251,4 +2249,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("save_keeps_only_text", "If you save in this format, all features except the text will be lost."),
     ("csv_saved_current_sheet_only", "The CSV format does not support saving a multi-sheet file, so only the current sheet was saved."),
     ("scenario_part", "Scenario"),
+    ("update_field", "Update field"),
+    ("fields_updated", "{} fields updated"),
+    ("fields_up_to_date", "Fields are up to date"),
+    ("no_field_here", "There is no field at the cursor"),
 ];

@@ -2720,6 +2720,20 @@ pub fn doc_leaf(sheet: &kumihan::Sheet, page: kumihan::PageSetup, k: usize) -> O
     doc_leaves(sheet, page).into_iter().nth(k)
 }
 
+/// **The number printed on the page of each bookmark** (what a `PAGEREF`
+/// shows), by name: the document is composed with `theme` (the default one when
+/// `None`) and laid out as the paper does, with the numbers of its sections
+/// (`w:pgNumType`, ECMA-376 17.6.12)
+pub fn page_labels(
+    doc: &kumihan::Document,
+    theme: Option<&kumihan::theme::Theme>,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let mut composed = compose_doc(doc, theme);
+    let run_fonts = resolve_run_fonts(&mut composed);
+    let opts = DocOpts { page_labels: true, ..Default::default() };
+    layout_doc(&composed, &opts, &run_fonts).map(|l| l.page_labels)
+}
+
 /// 文書を紙面に組む。**PDF と画面が同じ道を通る**ための1本です。
 ///
 /// 返りは(組んだ紙面, 紙の設定, 書体の実体)。

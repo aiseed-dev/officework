@@ -879,9 +879,7 @@ impl Writer {
         labels: &mut Option<std::collections::BTreeMap<String, String>>,
     ) -> Option<String> {
         if !page {
-            let range = self.doc.bookmark_range(name)?;
-            let t = self.doc.body_text();
-            return t.get(range).map(|s| s.trim().to_string());
+            return self.doc.bookmark_text(name).map(|s| s.trim().to_string());
         }
         self.doc.bookmark_range(name)?;
         labels.get_or_insert_with(|| self.print_page_labels()).get(name).cloned()
@@ -899,10 +897,7 @@ impl Writer {
             default_theme = kumihan::theme::default_theme();
             &default_theme
         };
-        let mut composed = paper::compose_doc(&self.doc, Some(theme));
-        let run_fonts = paper::resolve_run_fonts(&mut composed);
-        let opts = paper::DocOpts { page_labels: true, ..Default::default() };
-        paper::layout_doc(&composed, &opts, &run_fonts).map(|l| l.page_labels).unwrap_or_default()
+        paper::page_labels(&self.doc, Some(theme)).unwrap_or_default()
     }
 
     /// 相互参照を挿す。値を普通の字として打ってから、その範囲を参照にする。
@@ -924,37 +919,135 @@ impl Writer {
         .into();
     }
 
-    /// 参照を計算し直す。run の text を直に書き換えるので、編集の平文も作り直す
-    /// (**undo の控えはここで失われる** — そう言う)。
+    /// **Update the fields** (Euro-Office: F9, and "Update field" in the
+    /// context menu). A field keeps the result it has until this is asked for;
+    /// opening, saving and printing do not work it out again.
+    ///
+    /// The fields of the selection are updated, or the field at the caret when
+    /// nothing is selected. The lines of a table of contents are one field: the
+    /// caret in one of them updates all of them. Undo brings the old results
+    /// back.
+    pub(crate) fn update_fields_here(&mut self) {
+        if self.in_panel() || !matches!(self.target, Target::Body) {
+            self.status = ui::t!("no_field_here").into();
+            return;
+        }
+        self.flush_target();
+        let range = self.field_range_here();
+        if !self.doc.field_in(range.clone()) {
+            self.status = ui::t!("no_field_here").into();
+            return;
+        }
+        self.update_fields_in(Some(range));
+    }
+
+    /// Whether the caret (or the selection) is in a field: the context menu
+    /// shows "Update field" then
+    pub(crate) fn updatable_field_here(&self) -> bool {
+        if self.in_panel() || !matches!(self.target, Target::Body) {
+            return false;
+        }
+        self.doc.field_in(self.field_range_here())
+    }
+
+    /// The bytes of the body that "update field" works on: the selection, made
+    /// to take the whole table of contents when it touches a line of one
+    fn field_range_here(&self) -> std::ops::Range<usize> {
+        let sel = self.ed.selection();
+        let (mut a, mut b) = (sel.start, sel.end);
+        let mut at = 0usize;
+        // (first byte, last byte, is a line of a table of contents)
+        let mut spans: Vec<(usize, usize, bool)> = Vec::new();
+        for p in self.doc.paragraphs() {
+            let len: usize = p.runs.iter().map(|r| r.text.len()).sum();
+            spans.push((at, at + len, p.toc || matches!(p.style, kumihan::ParaStyle::Toc(_))));
+            at += len + 1;
+        }
+        let touches = |s: &(usize, usize, bool), a: usize, b: usize| !(s.1 < a || b < s.0);
+        if let Some(k) = spans.iter().position(|s| s.2 && touches(s, a, b)) {
+            let (mut first, mut last) = (k, k);
+            while first > 0 && spans[first - 1].2 {
+                first -= 1;
+            }
+            while last + 1 < spans.len() && spans[last + 1].2 {
+                last += 1;
+            }
+            a = a.min(spans[first].0);
+            b = b.max(spans[last].1);
+        }
+        a..b
+    }
+
+    /// Update every field of the document (the button of the cross-reference
+    /// panel). Undo brings the old results back.
     pub(crate) fn refresh_refs(&mut self) {
+        self.acted = false;
         self.switch_target(Target::Body);
         self.flush_target();
+        self.update_fields_in(None);
+    }
+
+    /// Work the fields out again in `range` (bytes of the body; `None` is the
+    /// whole document): the page of a cross reference and the text of a
+    /// bookmark (`PAGEREF`, `REF`), and the date, the time, the sequence
+    /// numbers and the document properties. A cross reference to a bookmark
+    /// that is not there is left as it is.
+    fn update_fields_in(&mut self, range: Option<std::ops::Range<usize>>) {
+        let before = Snapshot {
+            doc: self.doc.clone(),
+            text: self.ed.text().to_string(),
+            cursor: self.ed.cursor(),
+            target: self.target,
+        };
+        // The page of a bookmark is worked out by laying the document out, so
+        // that is done only when there is a cross reference to work out
+        let has_ref = self.doc.paragraphs().flat_map(|p| p.runs.iter()).any(|r| r.fmt.field.is_some());
         let mut labels = None;
-        let vals: std::collections::BTreeMap<(String, bool), String> = self
-            .doc
-            .paragraphs()
-            .flat_map(|p| p.runs.iter())
-            .filter_map(|r| r.fmt.field.clone())
-            .map(|f| {
-                let v = self.ref_value_with(&f.name, f.page, &mut labels).unwrap_or_else(|| "?".into());
-                ((f.name, f.page), v)
-            })
-            .collect();
-        let n = self
-            .doc
-            .refresh_fields(|name, page| vals.get(&(name.to_string(), page)).cloned());
-        if n > 0 {
-            let cur = self.ed.cursor();
-            self.ed = Editor::new(&self.doc.body_text());
-            let len = self.ed.text().len();
-            self.ed.move_to(cur.min(len), false);
-            self.dirty = true;
-            self.relayout_keep();
-            self.status =
-                ui::tf!("references_updated_cannot_undone", n).into();
+        let vals: std::collections::BTreeMap<(String, bool), String> = if has_ref {
+            self.doc
+                .paragraphs()
+                .flat_map(|p| p.runs.iter())
+                .filter_map(|r| r.fmt.field.clone())
+                .filter_map(|f| {
+                    let v = self.ref_value_with(&f.name, f.page, &mut labels)?;
+                    Some(((f.name, f.page), v))
+                })
+                .collect()
         } else {
-            self.status = ui::t!("references_up_date").into();
+            Default::default()
+        };
+        let mut n = self
+            .doc
+            .refresh_fields_in(range.clone(), |name, page| vals.get(&(name.to_string(), page)).cloned());
+        // The paragraphs the byte range touches, for the fields that are worked
+        // out from their instruction
+        let paras = range.map(|r| {
+            let mut at = 0usize;
+            let mut first = None;
+            let mut last = 0usize;
+            for (i, p) in self.doc.paragraphs().enumerate() {
+                let len: usize = p.runs.iter().map(|r| r.text.len()).sum();
+                if !(at + len < r.start || r.end < at) {
+                    first.get_or_insert(i);
+                    last = i;
+                }
+                at += len + 1;
+            }
+            first.map_or(0..0, |f| f..last + 1)
+        });
+        n += self.doc.update_fields_in(&kumihan::FieldTime::now(), paras);
+        if n == 0 {
+            self.status = ui::t!("fields_up_to_date").into();
+            return;
         }
+        self.checkpoint_after(before);
+        let cur = self.ed.cursor();
+        self.ed = Editor::new(&self.doc.body_text());
+        let len = self.ed.text().len();
+        self.ed.move_to(cur.min(len), false);
+        self.dirty = true;
+        self.relayout_keep();
+        self.status = ui::tf!("fields_updated", n).into();
     }
 
     /// Add a bookmark: over the selection, or over the paragraph of the cursor

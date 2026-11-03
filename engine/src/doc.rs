@@ -3495,12 +3495,32 @@ impl Document {
         &mut self,
         value: impl Fn(&str, bool) -> Option<String>,
     ) -> usize {
+        self.refresh_fields_in(None, value)
+    }
+
+    /// [`Self::refresh_fields`] for the references that touch `range` only.
+    /// `range` is a range of bytes of [`Self::body_text`]; a reference touches
+    /// it when its result and the range share a byte or meet at an end, so a
+    /// caret at the edge of a result is in it. `None` is every reference
+    pub fn refresh_fields_in(
+        &mut self,
+        range: Option<std::ops::Range<usize>>,
+        value: impl Fn(&str, bool) -> Option<String>,
+    ) -> usize {
         let mut n = 0usize;
+        let mut at = 0usize;
         for b in &mut self.blocks {
             let Block::Para(p) = b else { continue };
+            let len: usize = p.runs.iter().map(|r| r.text.len()).sum();
             let snap = p.snap_text();
+            let mut run_at = at;
             for r in &mut p.runs {
+                let (r0, r1) = (run_at, run_at + r.text.len());
+                run_at = r1;
                 let Some(f) = &r.fmt.field else { continue };
+                if range.as_ref().is_some_and(|g| r1 < g.start || g.end < r0) {
+                    continue;
+                }
                 if let Some(v) = value(&f.name, f.page) {
                     if v != r.text {
                         r.text = v;
@@ -3509,8 +3529,39 @@ impl Document {
                 }
             }
             p.follow_field_text(snap);
+            at += len + 1;
         }
         n
+    }
+
+    /// Whether a field is at `range` (bytes of [`Self::body_text`]; a caret is
+    /// an empty range): a cross reference, a field with its marks in the
+    /// paragraph, or a line of a table of contents. A field touches the range
+    /// as [`Self::refresh_fields_in`] says
+    pub fn field_in(&self, range: std::ops::Range<usize>) -> bool {
+        let mut at = 0usize;
+        for p in self.paragraphs() {
+            let len: usize = p.runs.iter().map(|r| r.text.len()).sum();
+            let touches = |a: usize, b: usize| !(at + b < range.start || range.end < at + a);
+            if touches(0, len) {
+                if p.toc || matches!(p.style, ParaStyle::Toc(_)) {
+                    return true;
+                }
+                let mut run_at = 0usize;
+                for r in &p.runs {
+                    let r1 = run_at + r.text.len();
+                    if r.fmt.field.is_some() && touches(run_at, r1) {
+                        return true;
+                    }
+                    run_at = r1;
+                }
+                if p.field_spans().iter().any(|f| f.has_result && touches(f.from, f.to)) {
+                    return true;
+                }
+            }
+            at += len + 1;
+        }
+        false
     }
 
     /// 選択範囲(の頭)の位置にある run。書式の表示・読み取りの元。

@@ -128,8 +128,6 @@
  "paper_mm_margins_mm": "Papier {:.0}×{:.0}mm / Ränder {:.0}mm{}",
  "bookmark_not_found": "Textmarke „{}“ nicht gefunden",
  "reference_inserted_editing_inside": "Verweis auf „{}“ eingefügt ({}; wer darin editiert, macht ihn zu normalem Text)",
- "references_updated_cannot_undone": "{} Verweise aktualisiert (das lässt sich nicht rückgängig machen)",
- "references_up_date": "Die Verweise sind aktuell",
  "type_bookmark_name_before": "Erst einen Namen für die Textmarke eingeben, dann hinzufügen",
  "bookmark_already_exists": "Textmarke „{}“ gibt es schon",
  "bookmark_added_goes_into": "Textmarke „{}“ gesetzt (geht beim Speichern in die docx)",
@@ -2399,5 +2397,9 @@
  "excel_tables": "Tabellen",
  "save_keeps_only_text": "Wenn Sie in diesem Format speichern, werden alle Objekte außer Text verloren gehen.",
  "csv_saved_current_sheet_only": "Das CSV-Format unterstützt nicht das Speichern einer Datei mit mehreren Blättern, daher wurde nur das aktuelle Blatt gespeichert.",
- "scenario_part": "Szenario"
+ "scenario_part": "Szenario",
+ "update_field": "Feld aktualisieren",
+ "fields_updated": "{} Felder aktualisiert",
+ "fields_up_to_date": "Die Felder sind aktuell",
+ "no_field_here": "An der Cursorposition befindet sich kein Feld"
 }

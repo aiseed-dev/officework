@@ -301,7 +301,7 @@ rejecting a change is done in Word for now. Changes inside the text of a
 comment are not kept. Footnote marks that sit outside a paragraph
 are lost. Fields (a table of contents, page numbers, dates, cross-references,
 EQ and the like) keep their instruction, switches and result, and are written
-back as they were, so Word can update the contents. What could not be read is listed under the
+back as they were, so Word can update the contents. A result stays the value the file holds until you press F9 or choose "Update field" from the right-click menu. What could not be read is listed under the
 right-click item
 link:../ja/commands/右クリック/この版で読み飛ばしたもの.adoc[この版で読み飛ばしたもの].
 What happens on the way back out is listed on

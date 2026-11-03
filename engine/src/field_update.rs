@@ -263,39 +263,59 @@ impl Document {
     /// worked out. The new result is put in the first run of the old one
     /// ([`Paragraph::set_field_result`]). Returns how many results changed
     pub fn update_fields(&mut self, now: &FieldTime) -> usize {
+        self.update_fields_in(now, None)
+    }
+
+    /// [`Self::update_fields`] for the fields of some paragraphs only: `only`
+    /// is a range of the numbers of the paragraphs of the body, counted as
+    /// [`Document::paragraphs`] counts them (a table is skipped). A sequence is
+    /// still counted over the whole document, so a `SEQ` in the range gets the
+    /// number it has there. `None` is every paragraph, those of the tables
+    /// included. Returns how many results changed
+    pub fn update_fields_in(&mut self, now: &FieldTime, only: Option<std::ops::Range<usize>>) -> usize {
         let props = self.props.clone();
         let mut changed = 0usize;
         // SEQ: the counter of each identifier, and the heading level that
         // resets it (`\s`)
         let mut counters: std::collections::HashMap<String, (i64, Option<u8>)> = Default::default();
+        // `f` gets the paragraph and its number among the paragraphs of the
+        // body (None for a paragraph in a table)
         fn walk(
             blocks: &mut [Block],
-            f: &mut dyn FnMut(&mut Paragraph),
+            f: &mut dyn FnMut(&mut Paragraph, Option<usize>),
         ) {
+            let mut top = 0usize;
             for b in blocks {
                 match b {
                     Block::Para(p) => {
+                        let n = top;
+                        top += 1;
                         if let Some(t) = p.nested.as_deref_mut() {
                             for c in t.rows.iter_mut().flatten() {
                                 for q in &mut c.paragraphs {
-                                    f(q);
+                                    f(q, None);
                                 }
                             }
                         } else {
-                            f(p);
+                            f(p, Some(n));
                         }
                     }
                     Block::Table(t) => {
                         for c in t.rows.iter_mut().flatten() {
                             for q in &mut c.paragraphs {
-                                f(q);
+                                f(q, None);
                             }
                         }
                     }
                 }
             }
         }
-        walk(&mut self.blocks, &mut |p| {
+        walk(&mut self.blocks, &mut |p, number| {
+            let in_range = match (&only, number) {
+                (None, _) => true,
+                (Some(r), Some(n)) => r.contains(&n),
+                (Some(_), None) => false,
+            };
             // A heading resets the sequences that name its level
             if let ParaStyle::Heading(level) = p.style {
                 for (n, lvl) in counters.values_mut() {
@@ -350,7 +370,7 @@ impl Document {
                     _ => None,
                 };
                 let Some(new) = new else { continue };
-                if p.text_between(sp.from, sp.to) != new {
+                if in_range && p.text_between(sp.from, sp.to) != new {
                     p.set_field_result(&sp.id, &new);
                     changed += 1;
                 }

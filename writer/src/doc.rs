@@ -1116,10 +1116,15 @@ impl Writer {
             // **様式(セル)は docx にも出します。** 画面と同じ表になります
             kumihan::theme::apply_forms(&mut doc, th);
         }
-        // 相互参照は保存の写しで計算し直す(docx のキャッシュを新しく保つ。
-        // 画面の平文はそのまま — 見えている値の更新は「参照を更新」で)
-        let labels = std::cell::RefCell::new(None);
-        doc.refresh_fields(|name, page| self.ref_value_with(name, page, &mut labels.borrow_mut()));
+        // A docx keeps the result a field has until the user updates it (F9 or
+        // "Update field", as in Euro-Office): saving does not work a
+        // cross reference out again. An .adoc is different: the text of an
+        // `<<name>>` it holds is only the name, so the result is worked out
+        // for the docx that is made from it
+        if self.native {
+            let labels = std::cell::RefCell::new(None);
+            doc.refresh_fields(|name, page| self.ref_value_with(name, page, &mut labels.borrow_mut()));
+        }
         // **表の式は docx へ値で焼く**(2026-08-20 発注者。SEKKEI「3段目」)。
         //
         // いままで docx には `=SUM(B2:B4)` の字がそのまま出ていました。

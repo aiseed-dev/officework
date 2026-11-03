@@ -516,14 +516,6 @@
     "kind": "msg"
   },
   {
-    "key": "references_updated_cannot_undone",
-    "kind": "msg"
-  },
-  {
-    "key": "references_up_date",
-    "kind": "msg"
-  },
-  {
     "key": "type_bookmark_name_before",
     "kind": "msg"
   },
@@ -9573,6 +9565,22 @@
   },
   {
     "key": "scenario_part",
+    "kind": "msg"
+  },
+  {
+    "key": "update_field",
+    "kind": "msg"
+  },
+  {
+    "key": "fields_updated",
+    "kind": "msg"
+  },
+  {
+    "key": "fields_up_to_date",
+    "kind": "msg"
+  },
+  {
+    "key": "no_field_here",
     "kind": "msg"
   }
 ]

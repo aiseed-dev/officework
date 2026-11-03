@@ -128,8 +128,6 @@
  "paper_mm_margins_mm": "Kertas {:.0}×{:.0}mm / margin {:.0}mm{}",
  "bookmark_not_found": "Marka buku \"{}\" tidak ditemukan",
  "reference_inserted_editing_inside": "Referensi ke \"{}\" disisipkan ({}; mengedit isinya mengubahnya menjadi teks biasa)",
- "references_updated_cannot_undone": "{} referensi diperbarui (tindakan ini tidak bisa dibatalkan)",
- "references_up_date": "Referensi sudah terbaru",
  "type_bookmark_name_before": "Ketik nama marka buku sebelum menambahkan",
  "bookmark_already_exists": "Marka buku \"{}\" sudah ada",
  "bookmark_added_goes_into": "Marka buku \"{}\" ditambahkan (masuk ke docx saat disimpan)",
@@ -2399,5 +2397,9 @@
  "excel_tables": "Tabel",
  "save_keeps_only_text": "Jika Anda menyimpan dengan format ini, semua fitur kecuali teks akan hilang.",
  "csv_saved_current_sheet_only": "Format CSV tidak mendukung penyimpanan file multi-sheet, sehingga hanya sheet ini yang disimpan.",
- "scenario_part": "Skenario"
+ "scenario_part": "Skenario",
+ "update_field": "Perbarui ruas",
+ "fields_updated": "{} ruas diperbarui",
+ "fields_up_to_date": "Ruas sudah terbaru",
+ "no_field_here": "Tidak ada ruas pada kursor"
 }

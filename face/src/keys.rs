@@ -119,6 +119,8 @@ pub const KEYS_CALC: &[(&str, &str)] = &[
 /// writer では中央揃え — **本家の手の記憶がアプリごとに違う**ので、
 /// 同じ鍵でも表を分けて別の操作に割り当てる
 pub const KEYS_WRITER: &[(&str, &str)] = &[
+    // Euro-Office's UpdateFields; calc's F9 is Recalc
+    ("f9", "UpdateFields"),
     ("ctrl-e", "AlignCenter"),
     ("ctrl-l", "AlignLeft"),
     ("ctrl-r", "AlignRight"),

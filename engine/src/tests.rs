@@ -2443,6 +2443,73 @@ mod ref_field_tests {
         assert_eq!(d.body_text(), "仕様は3ージを見る", "本文まで変わった");
     }
 
+    /// Two references in two paragraphs: only the one the range touches is
+    /// worked out again (F9 on a selection or at the caret)
+    #[test]
+    fn only_the_references_in_the_range_are_recalculated() {
+        let mut d = Document::plain("");
+        let mk = |text: &str, name: &str| {
+            let mut p = Paragraph {
+                runs: vec![Run { text: text.into(), size_pt: None, font: None, fmt: Default::default() }],
+                ..Default::default()
+            };
+            p.runs[0].fmt.field = Some(RefField { name: name.into(), page: true });
+            Block::Para(p)
+        };
+        d.blocks = vec![mk("3", "a"), mk("4", "b")];
+        // the caret at the end of the first result touches it, not the second
+        assert_eq!(d.body_text(), "3\n4");
+        let n = d.refresh_fields_in(Some(1..1), |_, _| Some("9".into()));
+        assert_eq!(n, 1);
+        assert_eq!(d.body_text(), "9\n4");
+        // a range over both
+        assert_eq!(d.refresh_fields_in(Some(0..3), |_, _| Some("7".into())), 2);
+        assert_eq!(d.body_text(), "7\n7");
+        // a range between them touches none
+        let mut d2 = Document::plain("");
+        d2.blocks = vec![mk("3", "a"), mk("", "x"), mk("4", "b")];
+        d2.blocks[1] = Block::Para(Paragraph::default());
+        assert_eq!(d2.refresh_fields_in(Some(2..2), |_, _| Some("1".into())), 0);
+    }
+
+    #[test]
+    fn a_field_is_found_at_the_caret() {
+        let d = field_doc(); // "仕様は" + a reference of 4 bytes... + "を見る"
+        let (s, e) = ("仕様は".len(), "仕様は3ページ".len());
+        assert!(d.field_in(s..s), "the caret at the start of the result");
+        assert!(d.field_in(e..e), "the caret at the end of the result");
+        assert!(d.field_in(s + 1..s + 1), "the caret inside the result");
+        assert!(!d.field_in(0..0), "the caret before the result");
+        assert!(!d.field_in(e + 1..e + 1), "the caret after the result");
+        assert!(d.field_in(0..d.body_text().len()), "a selection over the result");
+    }
+
+    #[test]
+    fn a_line_of_a_table_of_contents_is_a_field() {
+        let mut d = Document::plain("本文\n目次の行");
+        d.blocks = d
+            .blocks
+            .into_iter()
+            .enumerate()
+            .map(|(i, b)| match b {
+                Block::Para(mut p) if i == 1 => {
+                    p.style = ParaStyle::Toc(1);
+                    Block::Para(p)
+                }
+                b => b,
+            })
+            .collect();
+        assert!(!d.field_in(0..0));
+        assert!(d.field_in("本文\n".len() + 3..("本文\n".len() + 3)));
+        // The result of a `TOC` field of a docx is marked, not styled
+        let mut d = Document::plain("本文\n目次の行");
+        if let Block::Para(p) = &mut d.blocks[1] {
+            p.toc = true;
+        }
+        assert!(d.field_in("本文\n".len() + 3..("本文\n".len() + 3)));
+        assert!(!d.field_in(0..0));
+    }
+
     #[test]
     fn a_references_value_can_be_recalculated() {
         let mut d = field_doc();
@@ -5638,6 +5705,21 @@ mod field_update_tests {
         d.update_fields(&spec_time());
         let t: Vec<String> = d.paragraphs().map(|p| p.runs.iter().map(|r| r.text.as_str()).collect()).collect();
         assert_eq!(t, vec!["1", "2", "章", "1"]);
+    }
+
+    #[test]
+    fn a_range_limits_the_fields_worked_out_from_their_instruction() {
+        let mut d = Document::plain("");
+        d.blocks = vec![
+            Block::Para(field_para("", r#" SEQ 図 "#, "9")),
+            Block::Para(field_para("", r#" SEQ 図 "#, "9")),
+            Block::Para(field_para("", r#" SEQ 図 "#, "9")),
+        ];
+        // only the second paragraph is worked out, and it still counts as the
+        // second of the sequence
+        assert_eq!(d.update_fields_in(&spec_time(), Some(1..2)), 1);
+        let t: Vec<String> = d.paragraphs().map(|p| p.runs.iter().map(|r| r.text.as_str()).collect()).collect();
+        assert_eq!(t, vec!["9", "2", "9"]);
     }
 
     #[test]

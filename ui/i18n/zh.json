@@ -128,8 +128,6 @@
  "paper_mm_margins_mm": "纸张 {:.0}×{:.0}mm / 页边距 {:.0}mm{}",
  "bookmark_not_found": "未找到书签“{}”",
  "reference_inserted_editing_inside": "已插入指向“{}”的引用({};编辑其内部会使其变为普通文字)",
- "references_updated_cannot_undone": "已更新 {} 处引用(此操作无法撤销)",
- "references_up_date": "引用已是最新",
  "type_bookmark_name_before": "请先输入书签名称再添加",
  "bookmark_already_exists": "书签“{}”已存在",
  "bookmark_added_goes_into": "已添加书签“{}”(保存时写入 docx)",
@@ -2399,5 +2397,9 @@
  "excel_tables": "表格",
  "save_keeps_only_text": "如果您以此格式保存，除文本之外的所有功能将丢失。",
  "csv_saved_current_sheet_only": "CSV格式不支持保存多工作表文件，因此仅保存了当前工作表。",
- "scenario_part": "方案"
+ "scenario_part": "方案",
+ "update_field": "更新字段",
+ "fields_updated": "已更新 {} 个字段",
+ "fields_up_to_date": "字段已是最新",
+ "no_field_here": "光标处没有字段"
 }

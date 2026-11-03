@@ -131,8 +131,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("paper_mm_margins_mm", "Papier {:.0}×{:.0}mm / marges {:.0}mm{}"),
     ("bookmark_not_found", "Signet « {} » introuvable"),
     ("reference_inserted_editing_inside", "Référence à « {} » insérée ({} ; modifier son contenu la retransforme en texte ordinaire)"),
-    ("references_updated_cannot_undone", "{} références mises à jour (cette opération est irréversible)"),
-    ("references_up_date", "Les références sont à jour"),
     ("type_bookmark_name_before", "Tapez un nom de signet avant d'ajouter"),
     ("bookmark_already_exists", "Le signet « {} » existe déjà"),
     ("bookmark_added_goes_into", "Signet « {} » ajouté (il entre dans le docx à l'enregistrement)"),
@@ -2251,4 +2249,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("save_keeps_only_text", "Si vous enregistrez dans ce format, toutes les fonctions sauf le texte seront perdues."),
     ("csv_saved_current_sheet_only", "Le format CSV ne permet pas d'enregistrer un fichier à plusieurs feuilles : seule la feuille en cours a été enregistrée."),
     ("scenario_part", "Scénario"),
+    ("update_field", "Mettre à jour le champ"),
+    ("fields_updated", "{} champs mis à jour"),
+    ("fields_up_to_date", "Les champs sont à jour"),
+    ("no_field_here", "Il n'y a pas de champ à l'emplacement du curseur"),
 ];

@@ -5788,3 +5788,160 @@ mod shape_pick_tests {
         });
     }
 }
+
+/// Field updates follow Euro-Office: a field keeps its result until the user
+/// updates it (F9, "Update field"); opening and saving do not work it out again.
+#[cfg(test)]
+mod field_update_tests {
+    use crate::*;
+
+    /// A heading that holds the bookmark `h1`, and a paragraph that holds a
+    /// `PAGEREF` to it with the stale result "99"
+    fn doc_with_stale_page_ref() -> kumihan::Document {
+        let mut d = kumihan::adoc::parse("= 題\n\n[[h1]]\n== 第1章\n\n本文。\n").expect("parses");
+        let mut p = kumihan::Paragraph {
+            runs: vec![kumihan::Run {
+                text: "99".into(),
+                size_pt: None,
+                font: None,
+                fmt: kumihan::CharFormat {
+                    field: Some(kumihan::RefField { name: "h1".into(), page: true }),
+                    ..Default::default()
+                },
+            }],
+            ..Default::default()
+        };
+        p.style = kumihan::ParaStyle::Body;
+        d.blocks.push(kumihan::Block::Para(p));
+        d
+    }
+
+    fn ref_texts(w: &Writer) -> Vec<String> {
+        w.doc
+            .paragraphs()
+            .flat_map(|p| p.runs.iter())
+            .filter(|r| r.fmt.field.is_some())
+            .map(|r| r.text.clone())
+            .collect()
+    }
+
+    fn caret_in_the_reference(w: &mut Writer) {
+        let text = w.ed.text().to_string();
+        let at = text.rfind("99").expect("the result is in the text");
+        w.ed.move_to(at + 1, false);
+    }
+
+    #[gpui::test]
+    fn the_command_updates_the_field_at_the_caret_and_undo_brings_the_old_result_back(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            this.set_doc(doc_with_stale_page_ref());
+            // Not in a field: nothing to update
+            this.ed.move_to(0, false);
+            assert!(!this.updatable_field_here());
+            this.run_cmd("update-field", cx);
+            assert_eq!(ref_texts(this), vec!["99"], "a caret outside a field updated it");
+            // In the field: it is updated to the page of the bookmark
+            caret_in_the_reference(this);
+            assert!(this.updatable_field_here(), "the menu would not offer the update");
+            this.run_cmd("update-field", cx);
+            let page = ref_texts(this).remove(0);
+            assert_ne!(page, "99", "the result was not updated");
+            assert!(page.chars().all(|c| c.is_ascii_digit()), "not a page number: {page}");
+            assert!(this.dirty);
+            // Undo brings the old result back, in one step
+            this.undo_step();
+            assert_eq!(ref_texts(this), vec!["99"]);
+            this.redo_step();
+            assert_eq!(ref_texts(this), vec![page]);
+        });
+    }
+
+    #[gpui::test]
+    fn a_selection_updates_the_fields_in_it(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            this.set_doc(doc_with_stale_page_ref());
+            let len = this.ed.text().len();
+            this.ed.move_to(0, false);
+            this.ed.move_to(len, true);
+            this.run_cmd("update-field", cx);
+            assert_ne!(ref_texts(this), vec!["99"], "the selection did not update the field");
+        });
+    }
+
+    #[gpui::test]
+    fn saving_keeps_the_stored_result(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _| {
+            this.set_doc(doc_with_stale_page_ref());
+            this.native = false; // a docx
+            let out = this.doc_for_save(None);
+            let kept: Vec<String> = out
+                .paragraphs()
+                .flat_map(|p| p.runs.iter())
+                .filter(|r| r.fmt.field.is_some())
+                .map(|r| r.text.clone())
+                .collect();
+            assert_eq!(kept, vec!["99"], "saving worked the field out again");
+        });
+    }
+
+    /// An .adoc has no stored result (the text of `<<name>>` is the name), so
+    /// the docx made from it gets the worked-out value
+    #[gpui::test]
+    fn an_adoc_works_the_reference_out_for_the_docx_it_makes(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _| {
+            this.set_doc(doc_with_stale_page_ref());
+            this.native = true;
+            let out = this.doc_for_save(None);
+            let got: Vec<String> = out
+                .paragraphs()
+                .flat_map(|p| p.runs.iter())
+                .filter(|r| r.fmt.field.is_some())
+                .map(|r| r.text.clone())
+                .collect();
+            assert_ne!(got, vec!["99"]);
+        });
+    }
+
+    /// The page numbers inside a table of contents are fields too: the caret in
+    /// a line updates all of them, and "Update table of contents" gives fresh
+    /// numbers
+    #[gpui::test]
+    fn the_page_numbers_in_a_table_of_contents_are_updated(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            let mut d = doc_with_stale_page_ref();
+            if let Some(kumihan::Block::Para(p)) = d.blocks.last_mut() {
+                p.style = kumihan::ParaStyle::Toc(1);
+                p.runs.insert(
+                    0,
+                    kumihan::Run { text: "第1章 ".into(), size_pt: None, font: None, fmt: Default::default() },
+                );
+            }
+            this.set_doc(d);
+            // The caret on the title part of the line is in the table of contents
+            let text = this.ed.text().to_string();
+            this.ed.move_to(text.rfind("第1章").unwrap() + 1, false);
+            assert!(this.updatable_field_here());
+            this.run_cmd("update-field", cx);
+            assert_ne!(ref_texts(this), vec!["99"], "the page number of the line was not updated");
+            this.undo_step();
+            assert_eq!(ref_texts(this), vec!["99"]);
+            // "Update table of contents" makes the lines new, with the page number
+            this.run_cmd("toc-update", cx);
+            let toc: Vec<String> = this
+                .doc
+                .paragraphs()
+                .filter(|p| matches!(p.style, kumihan::ParaStyle::Toc(_)))
+                .map(|p| p.runs.iter().map(|r| r.text.as_str()).collect())
+                .collect();
+            assert!(!toc.is_empty());
+            assert!(toc.iter().all(|l| !l.contains("99")), "a stale number stayed in the table of contents: {toc:?}");
+        });
+    }
+}

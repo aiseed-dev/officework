@@ -515,6 +515,19 @@ When a named font is not installed on the machine, the engine substitutes the ma
 
 The chosen font may still lack characters the document uses; the English default font has no kana, for example. In that case the engine picks a font that covers every character in the document, keeping the same family (serif stays serif).
 
+=== Working fields out again
+
+The fields of a docx (cross-references, dates, sequence numbers and so on) keep the result the file holds. Opening, saving and `save` do not work them out again. Only `update_fields` does.
+
+[source,python]
+----
+d = doc.Doc.open("report.docx")
+d.update_fields()         # -> how many fields changed their result
+d.save("report.docx")     # the values worked out again are written
+----
+
+It works out cross-references (the page number of a `PAGEREF`, the bookmark's text of a `REF`), `DATE`, `TIME`, `SEQ`, and the document-property fields (`AUTHOR`, `TITLE` and so on). Page numbers are counted with the same layout as the PDF. A cross-reference to a bookmark that is not there, and a field set not to update, are left as they are. It does what F9 does on the screen.
+
 === What it does not do — and what is reported but never lost
 
 Body reading covers paragraphs and tables (sections are separate under `d.sections`, comments under `d.comments`, inline pictures under `d.inline_shapes`).
