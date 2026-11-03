@@ -1307,7 +1307,19 @@ impl Conv {
     fn text_box(&mut self, t: &Node, place: &anchor::Place, g: &Props, in_line: bool, col: &mut Collector) {
         let saved = std::mem::take(&mut self.extra);
         let mut b = Vec::new();
-        self.blocks(t, &Ctx { avail_mm: (place.w_mm - 4.0).max(10.0), ..Default::default() }, &mut b);
+        // The room inside the frame: its width less the padding and the border on both sides
+        // (a frame that states none has none; LibreOffice's own default style gives 0.25cm)
+        let side = |k: &str| {
+            let one = |name: &str| g.get(name).and_then(|v| len_mm(v));
+            let pad = one(&format!("fo:padding-{k}")).or_else(|| one("fo:padding")).unwrap_or(0.0);
+            let border = g.get(&format!("fo:border-{k}")).or_else(|| g.get("fo:border")).map_or(0.0, |v| {
+                let (on, pt, _) = border_of(v);
+                if on { pt * 25.4 / 72.0 } else { 0.0 }
+            });
+            pad + border
+        };
+        let inner = place.w_mm - side("left") - side("right");
+        self.blocks(t, &Ctx { avail_mm: inner.max(10.0), ..Default::default() }, &mut b);
         self.extra = saved;
         if in_line {
             self.extra.append(&mut b);

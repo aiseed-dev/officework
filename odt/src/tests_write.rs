@@ -1230,6 +1230,19 @@ fn a_shape_in_the_line_makes_the_line_as_high_as_it_is() {
 }
 
 #[test]
+fn the_language_of_western_text_in_a_text_box_comes_back() {
+    // The text of a box goes through WordprocessingML (`w:lang`), and the Western text in
+    // Japanese is set in a Japanese face by LibreOffice, which is wider than the stand-in for
+    // English (the cover title of 7e53ee0d lost a character to the next line without it)
+    let auto = r#"<style:style style:name="T1" style:family="text"><style:text-properties fo:language="ja" fo:country="JP"/></style:style><style:style style:name="fr1" style:family="graphic"><style:graphic-properties style:vertical-pos="from-top" style:vertical-rel="paragraph" style:horizontal-pos="from-left" style:horizontal-rel="page-content"/></style:style>"#;
+    let body = r#"<text:p><draw:frame draw:style-name="fr1" text:anchor-type="paragraph" svg:x="0cm" svg:y="0cm" svg:width="6cm"><draw:text-box fo:min-height="1cm"><text:p><text:span text:style-name="T1">[title]</text:span></text:p></draw:text-box></draw:frame></text:p>"#;
+    let d = from_parts(body, auto, "", "");
+    let (_, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"fo:language="ja""#) && c.contains(r#"fo:country="JP""#), "{c}");
+}
+
+#[test]
 fn an_empty_heading_of_a_style_of_the_file_is_not_written_under_heading_n() {
     let styles = r#"<style:style style:name="Subtitle" style:family="paragraph"><style:paragraph-properties fo:margin-top="0pt"/></style:style><style:style style:name="Heading_20_1" style:family="paragraph" style:default-outline-level="1"/>"#;
     let body = r#"<text:h text:style-name="Subtitle" text:outline-level="2"/><text:h text:style-name="Heading_20_1" text:outline-level="1"/><text:h text:style-name="Subtitle" text:outline-level="2">text</text:h>"#;

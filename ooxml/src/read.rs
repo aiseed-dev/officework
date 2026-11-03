@@ -98,6 +98,23 @@ fn para_run_extras(e: &BytesStart, name: &[u8], flags: &mut kumihan::ParaFlags, 
     if in_rpr {
         match name {
             b"rtl" => fmt.rtl = on(e),
+            // The language of the run's Western text (`w:lang w:val`, 17.3.2.20): kept only when
+            // it is not American English, which the model takes for the default (an odt's
+            // Western text in Japanese is set in a Japanese face by LibreOffice)
+            b"lang" => {
+                fmt.lang = attr(e, "val").and_then(|v| {
+                    let v = v.trim().to_string();
+                    let (l, c) = match v.split_once('-') {
+                        Some((l, c)) => (l.to_ascii_lowercase(), Some(c.to_ascii_uppercase())),
+                        None => (v.to_ascii_lowercase(), None),
+                    };
+                    match (l.as_str(), c.as_deref()) {
+                        ("" | "zxx", _) | ("en", None | Some("US")) => None,
+                        (l, Some(c)) => Some(format!("{l}-{c}")),
+                        (l, None) => Some(l.to_string()),
+                    }
+                });
+            }
             b"fitText" => {
                 // `w:val` is the width in twips; without it there is nothing to fit to
                 if let Some(w) = attr(e, "val").and_then(|v| v.parse::<f32>().ok()) {

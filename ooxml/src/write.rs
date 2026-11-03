@@ -1317,6 +1317,12 @@ pub(super) fn write_rpr(w: &mut Writer<Cursor<Vec<u8>>>, run: &kumihan::Run) {
     if run.fmt.rtl {
         w.write_event(Event::Empty(BS::new("w:rtl"))).unwrap();
     }
+    // The language of the Western text (`w:lang`, 17.3.2.20), before `w:eastAsianLayout`
+    if let Some(l) = &run.fmt.lang {
+        let mut e = BS::new("w:lang");
+        e.push_attribute(("w:val", l.as_str()));
+        w.write_event(Event::Empty(e)).unwrap();
+    }
     if let Some(ea) = &run.fmt.east_asian {
         let mut e = BS::new("w:eastAsianLayout");
         if let Some(id) = ea.id {
