@@ -91,3 +91,76 @@ fn the_first_page_has_its_own_header_and_a_paragraph_its_borders() {
     assert!(p.border.bottom && !p.border.top);
     assert_eq!(p.border.w_pt, 1.0);
 }
+
+fn first_para(d: &kumihan::Document) -> &kumihan::Paragraph {
+    d.blocks.iter().find_map(|b| if let Block::Para(p) = b { Some(p) } else { None }).expect("a paragraph")
+}
+
+#[test]
+fn line_break_and_punctuation_wrap_are_read() {
+    let auto = r#"<style:style style:name="S" style:family="paragraph"><style:paragraph-properties style:line-break="strict" style:punctuation-wrap="hanging"/></style:style><style:style style:name="N" style:family="paragraph"><style:paragraph-properties style:line-break="normal" style:punctuation-wrap="simple"/></style:style><style:style style:name="Q" style:family="paragraph"/>"#;
+    let d = doc(r#"<text:p text:style-name="S">a</text:p><text:p text:style-name="N">b</text:p><text:p text:style-name="Q">c</text:p>"#, auto);
+    let ps: Vec<&kumihan::Paragraph> = d.blocks.iter().filter_map(|b| if let Block::Para(p) = b { Some(p) } else { None }).collect();
+    assert_eq!((ps[0].flags.kinsoku, ps[0].flags.overflow_punct), (Some(true), Some(true)));
+    assert_eq!((ps[1].flags.kinsoku, ps[1].flags.overflow_punct), (Some(false), Some(false)));
+    // left out: LibreOffice's strict and hanging, which the layout takes when nothing is stated
+    assert_eq!((ps[2].flags.kinsoku, ps[2].flags.overflow_punct), (None, None));
+    assert!(ps[2].flags.kinsoku_on() && ps[2].flags.overflow_on());
+}
+
+#[test]
+fn the_default_style_can_state_the_line_break() {
+    let content = r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s"><office:body><office:text><text:p>x</text:p></office:text></office:body></office:document-content>"##;
+    let styles = r##"<office:document-styles><office:styles><style:default-style style:family="paragraph"><style:paragraph-properties style:punctuation-wrap="simple" style:line-break="normal"/></style:default-style></office:styles></office:document-styles>"##;
+    let d = super::parse(content, styles, "").0;
+    let p = first_para(&d);
+    assert_eq!((p.flags.kinsoku, p.flags.overflow_punct), (Some(false), Some(false)));
+}
+
+#[test]
+fn odf_text_takes_libreoffices_japanese_lists() {
+    let d = doc("<text:p>x</text:p>", "");
+    assert_eq!(d.kinsoku_rules, kumihan::KinsokuRules::odf());
+    assert!(d.kinsoku_rules.bars_start('ー') && !d.kinsoku_rules.bars_start('〜'));
+}
+
+fn settings(entries: &str) -> String {
+    format!(
+        r##"<office:document-settings xmlns:office="o" xmlns:config="c" xmlns:ooo="oo"><office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item-map-indexed config:name="ForbiddenCharacters">{entries}</config:config-item-map-indexed></config:config-item-set></office:settings></office:document-settings>"##
+    )
+}
+
+fn entry(lang: &str, country: &str, begin: &str, end: &str) -> String {
+    format!(
+        r##"<config:config-item-map-entry><config:config-item config:name="Language" config:type="string">{lang}</config:config-item><config:config-item config:name="Country" config:type="string">{country}</config:config-item><config:config-item config:name="Variant" config:type="string"/><config:config-item config:name="BeginLine" config:type="string">{begin}</config:config-item><config:config-item config:name="EndLine" config:type="string">{end}</config:config-item></config:config-item-map-entry>"##
+    )
+}
+
+fn with_settings(settings: &str) -> kumihan::Document {
+    let content = r##"<office:document-content xmlns:office="o" xmlns:text="t"><office:body><office:text><text:p>x</text:p></office:text></office:body></office:document-content>"##;
+    super::parse_with_settings(content, "<x/>", "", settings).0
+}
+
+#[test]
+fn the_documents_own_forbidden_characters_replace_the_lists() {
+    // As LibreOffice writes them (read back from a document it saved)
+    let d = with_settings(&settings(&entry("ja", "JP", "あ々", "い")));
+    assert_eq!(d.kinsoku_rules.no_start.as_deref(), Some("あ々"));
+    assert_eq!(d.kinsoku_rules.no_end.as_deref(), Some("い"));
+    assert!(d.kinsoku_rules.bars_start('あ') && !d.kinsoku_rules.bars_start('ー'));
+    // other lists of the odf setting stay
+    assert_eq!(d.kinsoku_rules.hanging.as_deref(), Some("、。，．"));
+    assert!(d.kinsoku_rules.uax14);
+    // an empty ja-JP entry means no forbidden character, as in LibreOffice
+    let d = with_settings(&settings(&entry("ja", "JP", "", "")));
+    assert_eq!(d.kinsoku_rules.no_start.as_deref(), Some(""));
+    assert!(!d.kinsoku_rules.bars_start('ー'));
+    // an entry of another language, or with no country, is not used
+    for e in [entry("zh", "CN", "あ", "い"), entry("ja", "", "あ", "い")] {
+        let d = with_settings(&settings(&e));
+        assert_eq!(d.kinsoku_rules, kumihan::KinsokuRules::odf());
+    }
+    // the ja-JP entry is found among others
+    let d = with_settings(&settings(&format!("{}{}", entry("zh", "CN", "x", "y"), entry("ja", "JP", "あ", "い"))));
+    assert_eq!(d.kinsoku_rules.no_start.as_deref(), Some("あ"));
+}

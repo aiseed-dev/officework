@@ -2218,18 +2218,36 @@ pub struct KinsokuRules {
     pub no_start: Option<String>,
     /// `w:noLineBreaksAfter` (Japanese): the characters that may not end a line
     pub no_end: Option<String>,
+    /// The characters that may stand past the end of a line when the
+    /// paragraph allows punctuation outside the margin. `None` is every
+    /// character that may not begin a line (what Word does); LibreOffice
+    /// hangs only 、。，． (`LineBreakHangingCharacters`)
+    pub hanging: Option<String>,
+    /// Also keep a line from breaking where the Unicode line breaking rules
+    /// (UAX #14) allow no break. LibreOffice does this besides its lists
+    /// (checked against its PDFs on 2026-11-03: 1365 characters, each as the
+    /// first character after a line break and as the last before one, agree
+    /// with "UAX #14 and the list"). On for text read from ODF, off for docx
+    pub uax14: bool,
 }
 
 impl KinsokuRules {
-    /// The lists officework used before the standard setting was taken for
-    /// docx: small kana, the long vowel mark, … and 〜 and a few more may
-    /// not begin a line. Kept for text read from ODF until they are checked
-    /// against LibreOffice's Japanese setting.
+    /// **LibreOffice's Japanese setting**, which applies to text read from
+    /// ODF. The three lists are copied as they are from
+    /// `i18npool/source/localedata/data/ja_JP.xml` of the LibreOffice source
+    /// (master, read 2026-11-03): `ForbiddenLineBeginCharacters`,
+    /// `ForbiddenLineEndCharacters` and `LineBreakHangingCharacters`.
+    ///
+    /// The lists equal ECMA-376's strict setting except for ¢ (U+00A2) and £
+    /// (U+00A3), where ECMA-376 has ￠ and ￡, and the backslash, which
+    /// LibreOffice does not have.
     pub fn odf() -> Self {
         KinsokuRules {
             strict: false,
-            no_start: Some("、。，．・：；？！ヽヾゝゞ々ー〜…‥ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ）」』】〕〉》〙〗ゕゖㇷ゚%‰′″℃)]}>,.:;?!".to_string()),
-            no_end: Some("（「『【〔〈《〘〖([{<".to_string()),
+            no_start: Some("!%),.:;?]}¢°’”‰′″℃、。々〉》」』】〕ぁぃぅぇぉっゃゅょゎ゛゜ゝゞァィゥェォッャュョヮヵヶ・ーヽヾ！％），．：；？］｝｡｣､･ｧｨｩｪｫｬｭｮｯｰﾞﾟ¢".to_string()),
+            no_end: Some("$([¥{£‘“〈《「『【〔＄（［｛｢£￥".to_string()),
+            hanging: Some("、。，．".to_string()),
+            uax14: true,
         }
     }
 
@@ -2239,6 +2257,44 @@ impl KinsokuRules {
             Some(l) => l.contains(c),
             None if self.strict => KINSOKU_NO_START_STRICT.contains(c),
             None => KINSOKU_NO_START.contains(c),
+        }
+    }
+
+    /// Whether the Unicode line breaking rules (UAX #14) allow no break
+    /// between `a` and `b`. Always `false` unless [`KinsokuRules::uax14`] is on
+    pub fn uax14_joins(&self, a: char, b: char) -> bool {
+        if !self.uax14 {
+            return false;
+        }
+        // LibreOffice never breaks a line after a slash, though UAX #14 allows
+        // it before letters and ideographs ("licenses/permits" and "山/天" stay
+        // whole in its PDFs; checked 2026-11-03)
+        if a == '/' {
+            return true;
+        }
+        // A space may end a line before a character that is not ASCII: with
+        // "ab" + space + 」 or ー, LibreOffice breaks at the space and the
+        // space begins the next line, where UAX #14 would join the space to
+        // the word before it (LB7) and keep 」 from beginning a line even
+        // after the space (LB13). Before an ASCII ? or / it does keep them
+        // together, as UAX #14 says
+        if a == ' ' && !b.is_ascii() {
+            return false;
+        }
+        let mut s = String::with_capacity(8);
+        s.push(a);
+        s.push(b);
+        let at = a.len_utf8();
+        let allowed = unicode_linebreak::linebreaks(&s)
+            .any(|(i, o)| i == at && o == unicode_linebreak::BreakOpportunity::Allowed);
+        !allowed
+    }
+
+    /// Whether `c` may stand past the end of a line (hanging punctuation)
+    pub fn hangs(&self, c: char) -> bool {
+        match &self.hanging {
+            Some(l) => l.contains(c),
+            None => self.bars_start(c),
         }
     }
 

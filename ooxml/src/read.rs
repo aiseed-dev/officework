@@ -5665,6 +5665,8 @@ pub(super) fn kinsoku_rules_in(settings: &str) -> kumihan::KinsokuRules {
         }),
         no_start: list("noLineBreaksBefore"),
         no_end: list("noLineBreaksAfter"),
+        hanging: None,
+        uax14: false,
     }
 }
 

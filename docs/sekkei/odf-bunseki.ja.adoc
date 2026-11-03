@@ -162,3 +162,60 @@ Excel は欄いっぱいに並べる
 
 * 既定の東アジアの字体が無い文書で、表の中の大きな画像が 1 頁ぶん下に出た。`Document::font` を欧文の字体で埋めて直した。
 * 相対の列幅(`style:rel-column-width`)を読まず、入れ子の表が細くなった。
+
+== odt の禁則(2026-11-03)
+
+odt を読んだ文章は、LibreOffice が折る所で折ります。LibreOffice の PDF と行ごとに比べて決めました。LibreOffice は 25.2.3.2 です。
+
+=== 決めたこと
+
+* 行頭に置けない字、行末に置けない字、ぶら下げる字の3つの表は、LibreOffice のソースの
+  `i18npool/source/localedata/data/ja_JP.xml`(master、2026-11-03 に読んだ)を、そのまま `KinsokuRules::odf()` に写しました。
+  docx の表(ECMA-376 17.3.1.16)とは、¢ と £ の字(ECMA-376 は ￠ と ￡)と、バックスラッシュの有無が違います。
+* ぶら下げるのは 、。，． の4字だけです。docx では、行頭に置けない字ならどれでもぶら下がります。
+  odt では ）や」は行に入らないとき、前の字ごと次の行へ送ります。
+* LibreOffice は、この表のほかに Unicode の改行規則(UAX #14)も使っています。〜 … ‥ は表に無いのに行頭に来ません。
+  € のように表に無い字も、行末に来ません。そこで odt では、UAX #14 が折れないとする所でも折りません
+  (`KinsokuRules::uax14`、crate は `unicode-linebreak` 0.1.5)。docx は変えていません。
+* UAX #14 に加えた例外が2つあります。どちらも LibreOffice の PDF の行で確かめました。
+** スラッシュの後ろでは折りません。「licenses/permits」や「山/天」が1行に残ります。
+** 空白の次が ASCII 以外の字のときは、空白の所で折れます。「ab」、空白、「」」の並びでは、LibreOffice は空白を次の行の頭に置きます。
+* UAX #14 で折れる位置を先に探し、そのあとで表によって戻します。表で戻したあとに UAX #14 をもう一度は見ません。
+
+=== 読む属性
+
+* `style:line-break`:`strict` は表を使い、`normal` は使いません。書いていないときは `strict` です。
+  LibreOffice は、保存する既定の段落スタイルに `strict` と `hanging` を書きます。`normal` でも UAX #14 は効きます。
+  確かめた方法は、「ab」、空白、「%」の並びを行末で折る文書です。`normal` のときだけ % が行頭に来ます。
+* `style:punctuation-wrap`:`hanging` はぶら下げ、`simple` はぶら下げません。書いていないときは `hanging` です。
+* `settings.xml` の `ForbiddenCharacters`(`ooo:configuration-settings` の中の `config:config-item-map-indexed`)。
+  言語が ja、国が JP の項目だけを読みます。その項目の `BeginLine` と `EndLine` が、LibreOffice の表を丸ごと置き換えます。
+  空の項目は「禁則の字なし」の意味になります。国が空の項目は LibreOffice も使いません。他の言語の項目は読みません。
+  エンジンは字ごとの言語を持たないためです。
+
+ODF 1.3 の仕様の本文は、この環境では読めませんでした(OASIS の HTML が途中で切れます)。
+既定値は LibreOffice の動きと、xmloff の `txtprhdl.cxx`(`hanging`/`simple`、`strict`/`normal` の対応)で決めました。
+
+=== 比べた結果
+
+LibreOffice の PDF と officework の PDF を、同じ書体(Noto Serif CJK JP)で行ごとに比べました。
+
+* 行頭と行末の字を1字ずつ試す文書(391 段落、782 行)は、表を替える前は 104 段落、209 行が一致しました。
+  替えた後は 390 段落、780 行が一致します。
+* 1365 字を行頭と行末に置く文書(2730 段落)で、「UAX #14 が折れる、かつ表に無い」という規則と LibreOffice の動きが、
+  行頭は全部、行末は14字を除いて一致しました。行末の14字は、字の幅が収まるかどうかの違いと、スラッシュと、
+  U+302E と U+302F です。
+* 属性の組み合わせ(`strict`・`normal`・`hanging`・`simple` の8通り)で166字を試し、`normal` と `simple` の効き方も同じでした。
+* `settings.xml` の表の置き換え(ja-JP、空、国なし、他の言語)は、LibreOffice が保存した文書でも同じでした。
+* 文章を12通りの行長で折った文書(96 段落)は、和文だけの段落が全部一致しました。
+
+=== 残っている違い
+
+* 英字と数字のそばの折り方は、禁則ではない別の原因で違います。和文と英字・数字の間の空きが、
+  LibreOffice は行末で数えず、officework は数えるので、英字を含む行が1字ずれることがあります。
+  ハイフンの後ろで折る(「03-」と「1234-5678」)のも LibreOffice だけです。
+  odt の `style:text-autospace` はまだ読んでいません。
+* 英字、空白、% の並びのように、空白の次に % ¢ ‰ ″ ℃ が来ると、LibreOffice は英字ごと次の行へ送ります。officework は空白の所で折ります。
+* U+2011(改行しないハイフン)は、LibreOffice が ASCII のハイフンに置き換えて描くので、幅が違って行が合いません。
+* U+2215 は、LibreOffice は行頭に置けますが、UAX #14 の表は置けないとします。
+* U+302E と U+302F(ハングルの声調記号)は、LibreOffice が前の字とつなぎます。

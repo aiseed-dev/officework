@@ -5272,6 +5272,66 @@ mod bookmark_edit_tests {
         assert!(own.bars_start('あ') && !own.bars_start('、'));
         assert!(own.bars_end('い') && !own.bars_end('「'));
     }
+
+    /// **ODF text takes LibreOffice's Japanese lists** (`ja_JP.xml` of the
+    /// LibreOffice source, master, read 2026-11-03), verbatim: the lists equal
+    /// ECMA-376's strict ones except for ¢ and £ in place of ￠ and ￡
+    #[test]
+    fn the_odf_kinsoku_lists_are_libreoffices() {
+        let odf = KinsokuRules::odf();
+        assert_eq!(
+            odf.no_start.as_deref(),
+            Some("!%),.:;?]}¢°’”‰′″℃、。々〉》」』】〕ぁぃぅぇぉっゃゅょゎ゛゜ゝゞァィゥェォッャュョヮヵヶ・ーヽヾ！％），．：；？］｝｡｣､･ｧｨｩｪｫｬｭｮｯｰﾞﾟ¢")
+        );
+        assert_eq!(odf.no_end.as_deref(), Some("$([¥{£‘“〈《「『【〔＄（［｛｢£￥"));
+        // only 、。，． hang past the end of a line
+        for c in "、。，．".chars() {
+            assert!(odf.hangs(c), "{c}");
+        }
+        for c in "」）ー！？".chars() {
+            assert!(odf.bars_start(c) && !odf.hangs(c), "{c}");
+        }
+        // 〜 … ‥ are not in the list, UAX #14 keeps them from beginning a line
+        assert!(!odf.bars_start('〜') && odf.uax14_joins('川', '〜'));
+        assert!(odf.uax14_joins('川', '…') && odf.uax14_joins('川', '‥'));
+        // an opening quotation mark or a prefix sign is not left at the end
+        assert!(odf.uax14_joins('‘', '川') && odf.uax14_joins('€', '川'));
+        // the ordinary break between two ideographs stays
+        assert!(!odf.uax14_joins('川', '山'));
+        // the docx setting has no UAX #14
+        assert!(!KinsokuRules::default().uax14_joins('川', '〜'));
+    }
+
+    /// With UAX #14 on, a character that may not begin a line takes the
+    /// character before it to the next line, also when the list is off
+    /// (`style:line-break="normal"`); the hanging 、 stays on the line
+    #[test]
+    fn odf_lines_break_by_the_lists_and_uax14() {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let w = m.advance_for(None, 'あ', 10.0);
+        let line_lens = |text: &str, kin: &KinsokuRules, kinsoku: bool, hang: bool| -> Vec<usize> {
+            let mut p = Paragraph::default();
+            p.runs.push(Run { text: text.into(), size_pt: Some(10.0), font: None, fmt: Default::default() });
+            p.flags.kinsoku = Some(kinsoku);
+            p.flags.overflow_punct = Some(hang);
+            break_para(&p, &m, w * 4.0 + 0.1, None, false, &mut NoteCount::default(), 10.0, false, 0.0, false, kin)
+                .iter().map(|l| l.len()).collect()
+        };
+        let odf = KinsokuRules::odf();
+        // the fifth character begins the second line unless it may not
+        assert_eq!(line_lens("あいうえお", &odf, true, true), vec![4, 1]);
+        assert_eq!(line_lens("あいうえ…お", &odf, true, true), vec![3, 3], "… may not begin a line");
+        assert_eq!(line_lens("あいうえ〜お", &odf, false, true), vec![3, 3], "UAX #14 holds with the list off");
+        assert_eq!(line_lens("あいうえぁお", &odf, true, true), vec![3, 3], "small kana is in the list");
+        assert_eq!(line_lens("あいうえ」お", &odf, true, true), vec![3, 3], "」 does not hang");
+        assert_eq!(line_lens("あいうえ、お", &odf, true, true), vec![5, 1], "、 hangs");
+        assert_eq!(line_lens("あいうえ、お", &odf, true, false), vec![3, 3], "simple wrap: 、 does not hang");
+        assert_eq!(line_lens("あいう「えお", &odf, true, true), vec![3, 3], "「 is not left at the end");
+        // docx lists are untouched: 〜 and … may begin a line there
+        let docx = KinsokuRules::default();
+        assert_eq!(line_lens("あいうえ…お", &docx, true, true), vec![4, 2]);
+    }
 }
 
 #[cfg(test)]

@@ -54,7 +54,7 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
     if content.is_empty() {
         return Err("content.xml がありません(odt ではない可能性)".into());
     }
-    let (styles, meta) = (part("styles.xml"), part("meta.xml"));
+    let (styles, meta, settings) = (part("styles.xml"), part("meta.xml"), part("settings.xml"));
     // The pictures: `Pictures/…` and the replacement images of objects
     let mut media: BTreeMap<String, Arc<Vec<u8>>> = BTreeMap::new();
     let names: Vec<String> = zip.file_names().map(str::to_string).collect();
@@ -70,20 +70,61 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
             }
         }
     }
-    Ok(parse_with(&content, &styles, &meta, media))
+    Ok(parse_with(&content, &styles, &meta, &settings, media))
 }
 
 /// Read the parts of an odt (`content.xml`, `styles.xml`, `meta.xml`)
 pub fn parse(content: &str, styles: &str, meta: &str) -> (Document, Report) {
-    parse_with(content, styles, meta, BTreeMap::new())
+    parse_with(content, styles, meta, "", BTreeMap::new())
 }
 
-fn parse_with(content: &str, styles: &str, meta: &str, media: BTreeMap<String, Arc<Vec<u8>>>) -> (Document, Report) {
+/// Read the parts of an odt with its `settings.xml`, which can hold the
+/// document's own lists of characters that may not begin or end a line
+pub fn parse_with_settings(content: &str, styles: &str, meta: &str, settings: &str) -> (Document, Report) {
+    parse_with(content, styles, meta, settings, BTreeMap::new())
+}
+
+/// **The document's own forbidden characters** (`ForbiddenCharacters` in
+/// `settings.xml`, which LibreOffice writes under
+/// `ooo:configuration-settings`). One entry per language, with `Language`,
+/// `Country`, `Variant`, `BeginLine` and `EndLine`. An entry for ja-JP
+/// replaces both of LibreOffice's Japanese lists, also when it is empty;
+/// an entry with no country is not used (checked against LibreOffice's PDFs on
+/// 2026-11-03). Other languages are not looked at: the engine uses the
+/// Japanese lists for all text
+fn forbidden_chars(settings: &Node) -> Option<(String, String)> {
+    fn find<'a>(n: &'a Node, out: &mut Vec<&'a Node>) {
+        for c in n.nodes() {
+            if c.name == "config:config-item-map-indexed" && c.attr("config:name") == Some("ForbiddenCharacters") {
+                out.extend(c.nodes().filter(|e| e.name == "config:config-item-map-entry"));
+            } else {
+                find(c, out);
+            }
+        }
+    }
+    let mut entries = Vec::new();
+    find(settings, &mut entries);
+    entries.into_iter().find_map(|e| {
+        let item = |name: &str| -> String {
+            e.nodes()
+                .find(|i| i.name == "config:config-item" && i.attr("config:name") == Some(name))
+                .map(|i| i.kids.iter().filter_map(|k| if let Kid::Text(t) = k { Some(t.as_str()) } else { None }).collect())
+                .unwrap_or_default()
+        };
+        (item("Language") == "ja" && item("Country") == "JP").then(|| (item("BeginLine"), item("EndLine")))
+    })
+}
+
+fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BTreeMap<String, Arc<Vec<u8>>>) -> (Document, Report) {
     let (content, styles, meta) = (xml::parse(content), xml::parse(styles), xml::parse(meta));
     let mut st = Styles::default();
     st.add(&styles);
     st.add(&content);
     let mut c = Conv { st, rep: Report::default(), list_seq: 0, doc: Document { kinsoku_rules: kumihan::KinsokuRules::odf(), ..Default::default() }, pending_break: false, media, next_id: 0, extra: Vec::new() };
+    if let Some((begin, end)) = forbidden_chars(&xml::parse(settings)) {
+        c.doc.kinsoku_rules.no_start = Some(begin);
+        c.doc.kinsoku_rules.no_end = Some(end);
+    }
     c.run(&content, &meta);
     (c.doc, c.rep)
 }
@@ -296,6 +337,22 @@ impl Conv {
             }
         } else if let Some(pt) = pp.get("style:line-height-at-least").and_then(|v| len_pt(v)) {
             p.line_pt = Some((pt, false));
+        }
+        // `style:line-break` (LibreOffice's "forbidden
+        // rules"): "strict" applies the lists of characters that may not
+        // begin or end a line, "normal" does not. `style:punctuation-wrap`:
+        // "hanging" lets 、。 stand past the end of a line, "simple" does not.
+        // Left out, LibreOffice takes "strict" and "hanging" (it writes both
+        // into its default paragraph style)
+        match pp.get("style:line-break").map(String::as_str) {
+            Some("strict") => p.flags.kinsoku = Some(true),
+            Some("normal") => p.flags.kinsoku = Some(false),
+            _ => {}
+        }
+        match pp.get("style:punctuation-wrap").map(String::as_str) {
+            Some("hanging") => p.flags.overflow_punct = Some(true),
+            Some("simple") => p.flags.overflow_punct = Some(false),
+            _ => {}
         }
         if pp.get("fo:break-before").map(String::as_str) == Some("page") {
             p.page_break_before = true;

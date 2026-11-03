@@ -801,9 +801,25 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
     fn close(done: &mut Vec<Vec<Cell>>, cur: &mut Vec<Cell>, w_cur: &mut f32,
              incoming_head: Option<char>, kinsoku: bool, kin: &KinsokuRules) -> Vec<Cell> {
         let mut carry: Vec<Cell> = Vec::new();
-        // 1) The character that causes the break may not begin a line: take
+        // 1) Where the Unicode line breaking rules allow no break (ODF text
+        //    only, `KinsokuRules::uax14`; it holds when the paragraph turns
+        //    the list rules off, as `style:line-break="normal"` does), take
+        //    the last character over to the next line. LibreOffice finds this
+        //    break first and moves it back by the lists afterwards, without
+        //    looking at these rules again (a space that the lists leave at the
+        //    head of a line is the proof; checked 2026-11-03)
+        while kin.uax14 && cur.len() > 1 {
+            let head = carry.first().map(|c| c.ch).or(incoming_head);
+            let (Some(head), Some(last)) = (head, cur.last().map(|c| c.ch)) else { break };
+            if !kin.uax14_joins(last, head) {
+                break;
+            }
+            carry.insert(0, cur.pop().unwrap());
+        }
+        // 2) The character that causes the break may not begin a line: take
         //    characters back until the new line's head is allowed to begin one
-        if kinsoku && incoming_head.is_some_and(|c| kin.bars_start(c)) {
+        let head = carry.first().map(|c| c.ch).or(incoming_head);
+        if kinsoku && head.is_some_and(|c| kin.bars_start(c)) {
             while cur.len() > 1 {
                 let c = cur.pop().unwrap();
                 let head_ok = !kin.bars_start(c.ch);
@@ -813,7 +829,7 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
                 }
             }
         }
-        // 2) Leave no character that may not end a line (an opening bracket)
+        // 3) Leave no character that may not end a line (an opening bracket)
         //    at the end
         while kinsoku && cur.len() > 1 && cur.last().is_some_and(|c| kin.bars_end(c.ch)) {
             let c = cur.pop().unwrap();
@@ -1012,9 +1028,17 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
         // Which characters those are is `KinsokuRules` (ECMA-376 17.3.1.16):
         // small kana and the long vowel mark are not among them by default
         let oikomi = overflow
-            && matches!(&tok, Tok::One(ch, ..) if kin.bars_start(*ch))
+            && matches!(&tok, Tok::One(ch, ..) if kin.hangs(*ch))
             && !cur.is_empty()
-            && !cur.last().is_some_and(|c: &Cell| kin.bars_start(c.ch));
+            // docx: not after a character that may not begin a line itself.
+            // With a list of hanging characters (ODF), one character hangs
+            // after anything that fits, so 、 hangs after ）, as in
+            // LibreOffice's PDF; once the line is over the measure, none
+            && if kin.hanging.is_some() {
+                w_cur <= measure + FIT_EPS_MM
+            } else {
+                !cur.last().is_some_and(|c: &Cell| kin.bars_start(c.ch))
+            };
         // **句読点の詰め**(Word の compressPunctuation。2026-09-09)。行の約物の
         // 空きを詰めれば入る字は、行に留めます([`tsume_yoyuu`])
         let yoyuu = if tsume { tsume_goukei(&cur) + tsume_goukei(&cells) } else { 0.0 };

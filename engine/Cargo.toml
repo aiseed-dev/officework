@@ -10,6 +10,10 @@ book = { path = "../book" }
 hyphenation = { version = "0.8", features = ["embed_en-us"] }
 toml_edit = { version = "0.25.13", default-features = false, features = ["parse"] }
 ttf-parser = "0.20"
+# Unicode line breaking (UAX #14). Text read from ODF may not break where
+# LibreOffice does not break, and LibreOffice follows UAX #14 besides the
+# forbidden-character lists (see `KinsokuRules::uax14`). Version pinned
+unicode-linebreak = "=0.1.5"
 # OMML(docx と xlsx の数式)を読むのに使います。
 # 書き出しはしません — 読むだけです
 quick-xml = "0.36"
