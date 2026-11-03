@@ -4183,6 +4183,167 @@ mod package_tests {
     /// 空の `<font/>` だと Excel は自分の既定(游ゴシック 12pt など)を当て、
     /// 列の幅と行の高さがこちらの紙と合わない(2026-09-08、Excel の PDF と
     /// 並べて見つけた)
+    fn part_names(buf: &[u8]) -> Vec<String> {
+        let mut z = zip::ZipArchive::new(Cursor::new(buf)).unwrap();
+        (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect()
+    }
+
+    fn part_text(buf: &[u8], name: &str) -> String {
+        let mut z = zip::ZipArchive::new(Cursor::new(buf)).unwrap();
+        let mut s = String::new();
+        z.by_name(name).unwrap().read_to_string(&mut s).unwrap();
+        s
+    }
+
+    /// The values of `attr="…"` in `xml`, in order
+    fn attr_values<'a>(xml: &'a str, attr: &str) -> Vec<&'a str> {
+        let key = format!("{attr}=\"");
+        xml.split(key.as_str()).skip(1).filter_map(|s| s.split('"').next()).collect()
+    }
+
+    /// Parts that have no content type, neither an `Override` of their own
+    /// nor a `Default` for their extension (ECMA-376 Part 2, 10.1.2.3), and
+    /// overrides for parts that are not in the package
+    fn content_type_problems(buf: &[u8]) -> Vec<String> {
+        let names = part_names(buf);
+        let ct = part_text(buf, "[Content_Types].xml");
+        let defaults: Vec<String> = attr_values(&ct, "Extension").iter().map(|e| e.to_lowercase()).collect();
+        let overrides: Vec<&str> = attr_values(&ct, "PartName");
+        let mut bad = Vec::new();
+        for n in names.iter().filter(|n| *n != "[Content_Types].xml") {
+            let ext = n.rsplit('.').next().unwrap_or("").to_lowercase();
+            if !overrides.contains(&format!("/{n}").as_str()) && !defaults.contains(&ext) {
+                bad.push(format!("no content type: {n}"));
+            }
+        }
+        for o in overrides {
+            if !names.contains(&o.trim_start_matches('/').to_string()) {
+                bad.push(format!("override of a missing part: {o}"));
+            }
+        }
+        bad
+    }
+
+    /// `r:id`, `r:embed` and `r:link` in an XML part that name a relationship
+    /// the part's .rels does not have, and Ids used twice in one .rels
+    fn relationship_id_problems(buf: &[u8]) -> Vec<String> {
+        let names = part_names(buf);
+        let mut bad = Vec::new();
+        for n in names.iter().filter(|n| n.ends_with(".rels")) {
+            let ids = attr_values(&part_text(buf, n), "Id").into_iter().map(String::from).collect::<Vec<_>>();
+            for (i, id) in ids.iter().enumerate() {
+                if ids[..i].contains(id) {
+                    bad.push(format!("{n}: Id {id} is used twice"));
+                }
+            }
+        }
+        for n in names.iter().filter(|n| n.ends_with(".xml") && *n != "[Content_Types].xml") {
+            let xml = part_text(buf, n);
+            let used: Vec<&str> = ["r:id", "r:embed", "r:link", "r:pict"]
+                .iter()
+                .flat_map(|a| attr_values(&xml, a))
+                .collect();
+            if used.is_empty() { continue }
+            let (dir, base) = n.rsplit_once('/').unwrap_or(("", n));
+            let rels = if dir.is_empty() { format!("_rels/{base}.rels") } else { format!("{dir}/_rels/{base}.rels") };
+            let have: Vec<String> = if names.contains(&rels) {
+                attr_values(&part_text(buf, &rels), "Id").into_iter().map(String::from).collect()
+            } else {
+                Vec::new()
+            };
+            for u in used {
+                if !have.iter().any(|h| h == u) {
+                    bad.push(format!("{n}: {u} has no relationship"));
+                }
+            }
+        }
+        bad
+    }
+
+    /// Everything the package must satisfy: no relationship to a missing
+    /// part, a content type for every part, no dangling r:id
+    fn package_problems(buf: &[u8]) -> Vec<String> {
+        let mut bad = dangling_targets(buf);
+        bad.extend(content_type_problems(buf));
+        bad.extend(relationship_id_problems(buf));
+        bad
+    }
+
+    /// **The writer never writes a relationship whose target is missing,
+    /// whatever the book holds.** Excel takes such a package for a damaged
+    /// file and does not open it (13 of the 17 files in sample/ were written
+    /// so by an older writer; found by opening them in Excel 16.0.20527,
+    /// 2026-11-04). This book has one of every kind of part the writer
+    /// makes, and it is written both new and over the file it wrote.
+    #[test]
+    fn a_book_with_every_kind_of_part_is_a_consistent_package() {
+        let png = {
+            let mut d = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+            d.extend_from_slice(&[0; 32]);
+            d
+        };
+        let mut b = Book::new();
+        b.sheets.push(book::Sheet::new("集計"));
+        b.theme = vec!["FFFFFF".into(), "000000".into()];
+        for (r, v) in [["品名", "数量"], ["鉛筆", "3"]].iter().enumerate() {
+            for (c, t) in v.iter().enumerate() {
+                b.sheets[0].set(Pos::new(r as u32, c as u32), Cell::input(t));
+            }
+        }
+        b.sheets[0].links.insert(Pos::new(1, 0), "https://example.co.jp/".into());
+        b.sheets[0].links.insert(Pos::new(1, 1), "#集計!A1".into());
+        b.sheets[0].comments.insert(Pos::new(0, 0), book::CommentThread {
+            entries: vec![book::CommentEntry { who: "事務局".into(), when: String::new(), text: "確認".into() }],
+            ..Default::default()
+        });
+        b.sheets[0].comments.insert(Pos::new(0, 1), "古い形のコメント".into());
+        b.sheets[0].images_new.push(book::SheetImage {
+            at: Pos::new(4, 3), dx_px: 0.0, dy_px: 0.0, width_px: 100.0, height_px: 60.0, data: png, z: 0,
+        });
+        b.sheets[0].shapes_new.push(book::SheetShape {
+            at: Pos::new(8, 1), width_px: 120.0, height_px: 80.0, kind: "rect".into(),
+            text: Some("枠".into()), ..Default::default()
+        });
+        b.sheets[0].tables.push(book::TableDef {
+            name: "売上表".into(), a: Pos::new(0, 0), b: Pos::new(1, 1), ..Default::default()
+        });
+        b.sheets[1].set(Pos::new(0, 0), Cell::input("二枚目"));
+
+        let mut first = Vec::new();
+        write(&b, Cursor::new(&mut first)).unwrap();
+        let bad = package_problems(&first);
+        assert!(bad.is_empty(), "a new package: {bad:?}");
+
+        // saved over the file it wrote: what is carried over keeps its relationships
+        let (read_back, _) = crate::xlsx::read(Cursor::new(&first)).unwrap();
+        let mut second = Vec::new();
+        crate::xlsx::write_with(&read_back, Some(Cursor::new(&first)), Cursor::new(&mut second)).unwrap();
+        let bad = package_problems(&second);
+        assert!(bad.is_empty(), "a package saved over its original: {bad:?}");
+    }
+
+    /// The sample workbooks of the repository are packages Excel can open
+    /// (and the writer writes them again without breaking the package)
+    #[test]
+    fn the_sample_workbooks_are_consistent_packages() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sample");
+        let mut n = 0;
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("xlsx") { continue }
+            let bytes = std::fs::read(&p).unwrap();
+            let bad = package_problems(&bytes);
+            assert!(bad.is_empty(), "{}: {bad:?}", p.display());
+            let (book, _) = crate::xlsx::read(Cursor::new(&bytes)).unwrap();
+            let mut out = Vec::new();
+            crate::xlsx::write_with(&book, Some(Cursor::new(&bytes)), Cursor::new(&mut out)).unwrap();
+            let bad = package_problems(&out);
+            assert!(bad.is_empty(), "{} saved again: {bad:?}", p.display());
+            n += 1;
+        }
+        assert!(n >= 10, "the sample workbooks were not found ({n})");
+    }
+
     #[test]
     fn the_default_font_and_row_height_are_written_explicitly() {
         let mut s = Sheet { name: "帳票".into(), ..Default::default() };

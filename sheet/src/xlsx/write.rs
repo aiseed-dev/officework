@@ -2279,6 +2279,10 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                         || ty.ends_with("/comments")
                         || ty.ends_with("/vmlDrawing")
                         || ty.ends_with("/table")
+                        // The thread parts are written again below, so the
+                        // original's relationship to one would be a second
+                        // one with the same Id, or to a part that is gone
+                        || ty.ends_with("/threadedComment")
                     {
                         continue;
                     }
