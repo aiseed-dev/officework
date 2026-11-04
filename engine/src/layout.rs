@@ -948,6 +948,15 @@ pub(super) fn marker_cells(para: &Paragraph, m: &Metrics, marker: Option<&str>, 
 pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Option<&str>,
               hyphenate: bool, notes: &mut NoteCount, base: f32, tsume: bool, moji: f32,
               wrap_trail: bool, kin: &KinsokuRules) -> Vec<Vec<Cell>> {
+    break_para_with(para, m, measure, marker, hyphenate, notes, base, tsume, moji, wrap_trail, kin, None)
+}
+
+/// [`break_para`] with the first `narrow.0` lines `narrow.1` mm shorter: the room a drop cap
+/// takes beside them
+#[allow(clippy::too_many_arguments)]
+pub(super) fn break_para_with(para: &Paragraph, m: &Metrics, measure: f32, marker: Option<&str>,
+              hyphenate: bool, notes: &mut NoteCount, base: f32, tsume: bool, moji: f32,
+              wrap_trail: bool, kin: &KinsokuRules, narrow: Option<(usize, f32)>) -> Vec<Vec<Cell>> {
     // **見出しは大きく太く組む**([`head_scale`])。大きさは「基準」を
     // 持ち上げる形にするので、run が自分で大きさを言っていればそちらが勝つ
     // (docx の作法どおり — run の指定はスタイルより強い)
@@ -1200,6 +1209,10 @@ pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Op
             }
             continue;
         }
+        let measure = match narrow {
+            Some((n, w)) if done.len() < n => (measure - w).max(1.0),
+            _ => measure,
+        };
         let measure = if done.is_empty() { (measure - first_mm).max(1.0) } else { measure };
         // **A character that may not begin a line stays at the end of the
         // line, past the measure** (hanging punctuation, "oikomi").
@@ -2000,44 +2013,71 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                     }
                 };
                 // ドロップキャップ: 頭の1字を大きな1行として先に置き、
-                // 残りは行長をその幅ぶん狭めて組む(Word は数行だけ回り込むが、
-                // この版は段落まるごと狭める近似)
+                // 残りは行長をその幅ぶん狭めて組む(docx は、Word が数行だけ回り込むのを、
+                // 段落まるごと狭める近似で組む)。
+                //
+                // **odt の `style:drop-cap`** は行数・字数・字との間を持つ(`dropcap_odf`)。
+                // 大きな字は、N 行目のベースラインに立ち、N 行を占めます。字の大きさは、
+                // LibreOffice 25.2 の PDF から測った式 `((N - 1) × 行の送り + 0.88 × 本文の大きさ) / 0.66`
+                // で決め(Liberation Serif で N = 2 は 37.0pt、N = 3 は 57.9pt)、
+                // 狭めるのは最初の N 行だけです
                 let mut cap_shift = 0.0f32;
                 let mut cap_len = 0usize;
+                let mut cap_lines = 0usize;
                 let mut owned_rest: Option<Paragraph> = None;
                 if para.dropcap {
                     let first = para.runs.first();
-                    if let Some(ch) = first.and_then(|r| r.text.chars().next()) {
+                    let odf = para.dropcap_odf;
+                    let take = odf.map_or(1, |d| d.length.max(1) as usize);
+                    let letters: Vec<char> = first.map(|r| r.text.chars().take(take).collect()).unwrap_or_default();
+                    if !letters.is_empty() {
                         let size0 = first.and_then(|r| r.size_pt).unwrap_or(base);
-                        let cap_pt = size0 * 2.8;
-                        let cap_w = m.advance_mm(ch, cap_pt) + 1.0;
-                        cap_len = ch.len_utf8();
-                        cap_shift = cap_w;
-                        // 1行下のベースラインに置く = 2行に掛かる見た目
-                        sheet.lines.push(Line {
-                            cells: vec![Cell { kern_mm: 0.0,
+                        let lh = lh_of(para, frame, base, pfont.as_deref(), pitch);
+                        let (cap_pt, rows, gap) = match odf {
+                            Some(d) => {
+                                let n = d.lines.max(2) as f32;
+                                (((n - 1.0) * lh / PT_TO_MM + 0.88 * size0) / 0.66, n as usize, d.distance_mm)
+                            }
+                            None => (size0 * 2.8, 0, 1.0),
+                        };
+                        let mut cells = Vec::new();
+                        let mut x = indent_mm;
+                        for &ch in &letters {
+                            let w = m.advance_mm(ch, cap_pt);
+                            cells.push(Cell { kern_mm: 0.0,
                                 ch,
-                                x_mm: indent_mm,
-                                w_mm: cap_w,
+                                x_mm: x,
+                                w_mm: w,
                                 size_pt: cap_pt,
                                 fmt: first.map(|r| r.fmt.clone()).unwrap_or_default(),
                                 font: first.and_then(|r| r.font.clone()),
-                                off: 0,
-                            }],
-                            y_mm: y + lh_of(para, frame, base, pfont.as_deref(), pitch),
+                                off: letters.iter().take(cells.len()).map(|c| c.len_utf8()).sum::<usize>(),
+                            });
+                            x += w;
+                        }
+                        cap_len = letters.iter().map(|c| c.len_utf8()).sum();
+                        cap_shift = x - indent_mm + gap;
+                        cap_lines = rows;
+                        // The baseline of the last line it covers (the second line when the
+                        // number is not stated)
+                        let down = if rows > 0 { rows - 1 } else { 1 };
+                        sheet.lines.push(Line {
+                            cells,
+                            y_mm: y + lh * down as f32,
                             from_body: true,
                             x0_mm: indent_mm,
                             para0: para_byte0,
                             keep_next: para.keep_next == Some(true), keep_lines: para.keep_lines == Some(true), widow: para.widow_control != Some(false),
                             byte0: para_byte0,
                             cell: None,
-                            dip_mm: 0.0,
+                            // On the baseline of the text beside it
+                            dip_mm: if odf.is_some() { dip_of(para, frame, base, pfont.as_deref(), size0, pitch) } else { 0.0 },
                             before_mm: 0.0,
                             head: 0,
                         });
                         let mut rest = para.clone();
                         if let Some(r0) = rest.runs.first_mut() {
-                            r0.text = r0.text[cap_len..].to_string();
+                            r0.text = r0.text[cap_len.min(r0.text.len())..].to_string();
                         }
                         // The offsets of the pictures refer to the whole text, so they
                         // move back by the dropped capital; one right after it
@@ -2051,12 +2091,14 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                     }
                 }
                 let para_eff: &Paragraph = owned_rest.as_ref().unwrap_or(para);
+                let measure_full = measure;
                 let measure = (measure - cap_shift).max(em);
                 let first_mm = first_line_mm(para_eff, base);
                 let marker_len = marker_cells(para, m, marker.as_deref(), base);
-                let gyou = break_para(para_eff, m, measure, marker.as_deref(),
+                let gyou = break_para_with(para_eff, m, if cap_lines > 0 { measure_full } else { measure }, marker.as_deref(),
                                       doc.hyphenate, &mut note_no, base, doc.compress_punct, moji,
-                                      doc.wrap_trail_spaces, &doc.kinsoku_rules);
+                                      doc.wrap_trail_spaces, &doc.kinsoku_rules,
+                                      (cap_lines > 0).then_some((cap_lines, cap_shift)));
                 let gyou_kazu = gyou.len();
                 // The pictures that stand in the lines, per line; the others
                 // (after a line break) stay below
@@ -2066,6 +2108,8 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                     mid_placed[k] = true;
                 }
                 for (line_no, mut cells) in gyou.into_iter().enumerate() {
+                    // Past the lines the drop cap stands beside, the text has the whole width
+                    let (measure, cap_shift) = if cap_lines > 0 && line_no >= cap_lines { (measure_full, 0.0) } else { (measure, cap_shift) };
                     // 1行目だけ字下げのぶん右へ(行長は組み手が縮めている)
                     let indent_of = if line_no == 0 { first_mm } else { 0.0 };
                     // 頭の1字を除いたぶん、バイト位置を戻す

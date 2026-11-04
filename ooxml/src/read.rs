@@ -5298,7 +5298,7 @@ pub(super) fn parse_document_rels_num(
                                 style_id: pstyle_id.take(),
                                 shade: shade.take(), boxed,
                                 border: para_border,
-                                dropcap: false,
+                                dropcap: false, dropcap_odf: None,
                                 images_new: Vec::new(),
                                 runs: if runs.is_empty() {
                                 // An empty paragraph is as high as its paragraph

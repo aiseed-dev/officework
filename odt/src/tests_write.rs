@@ -246,6 +246,18 @@ fn explore() {
 }
 
 #[test]
+fn drop_caps_and_gradient_fills_come_back_the_same() {
+    same("drop-cap.odt");
+    same("gradient-fill.odt");
+    let src = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata").join("drop-cap.odt")).expect("test file");
+    let (a, b, _) = round(&src);
+    for d in [&a, &b] {
+        let caps: Vec<_> = d.paragraphs().filter_map(|p| p.dropcap_odf).collect();
+        assert_eq!(caps.iter().map(|c| (c.lines, c.length)).collect::<Vec<_>>(), vec![(3, 1), (2, 1), (3, 2)]);
+    }
+}
+
+#[test]
 fn the_left_pages_header_and_footer_come_back_the_same() {
     same("header-left.odt");
     let src = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata").join("header-left.odt")).expect("test file");

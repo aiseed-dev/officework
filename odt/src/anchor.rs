@@ -173,6 +173,8 @@ pub struct Look {
     /// `svg:stroke-opacity`). None is opaque
     pub fill_alpha: Option<f32>,
     pub line_alpha: Option<f32>,
+    /// A gradient fill (`a:gradFill`) that stands in place of `fill`
+    pub grad: Option<String>,
     /// WordprocessingML paragraphs of the text in the box
     pub text: Option<String>,
     /// Insets (left, top, right, bottom) in mm
@@ -200,9 +202,152 @@ pub fn opacity_of(v: &str) -> Option<f32> {
     }
 }
 
+/// A percentage or a fraction as ODF writes it (`40%`, `0.4`), as a fraction
+fn frac_of(v: &str) -> Option<f32> {
+    opacity_of(v)
+}
+
+/// An angle of a `draw:gradient` in degrees: `45deg`, `0.5rad` or, as ODF 1.1 wrote it, a number
+/// of tenths of a degree
+fn angle_of(v: &str) -> Option<f32> {
+    let v = v.trim();
+    if let Some(d) = v.strip_suffix("deg") {
+        return d.trim().parse().ok();
+    }
+    if let Some(r) = v.strip_suffix("rad") {
+        return r.trim().parse::<f32>().ok().map(f32::to_degrees);
+    }
+    v.parse::<f32>().ok().map(|t| t / 10.0)
+}
+
+/// A colour `RRGGBB` as its three channels
+pub fn rgb_hex(v: &str) -> Option<[f32; 3]> {
+    rgb_of(v)
+}
+
+fn rgb_of(v: &str) -> Option<[f32; 3]> {
+    let h = v.trim().strip_prefix('#').unwrap_or(v.trim());
+    if h.len() != 6 {
+        return None;
+    }
+    let c = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok().map(f32::from);
+    Some([c(0)?, c(2)?, c(4)?])
+}
+
+/// The colour stops of a `draw:gradient`: the stops LibreOffice 7.6 and later write
+/// (`loext:gradient-stop`), or the start and the end colour scaled by their intensities
+fn colour_stops(g: &crate::xml::Node) -> Option<Vec<(f32, [f32; 3])>> {
+    let stops: Vec<(f32, [f32; 3])> = g
+        .nodes()
+        .filter(|n| n.name == "loext:gradient-stop")
+        .filter_map(|n| Some((frac_of(n.attr("svg:offset")?)?, rgb_of(n.attr("loext:color-value")?)?)))
+        .collect();
+    if stops.len() >= 2 {
+        return Some(stops);
+    }
+    let scaled = |colour: &str, intensity: &str| {
+        let k = g.attr(intensity).and_then(frac_of).unwrap_or(1.0);
+        rgb_of(g.attr(colour)?).map(|c| [c[0] * k, c[1] * k, c[2] * k])
+    };
+    Some(vec![(0.0, scaled("draw:start-color", "draw:start-intensity")?), (1.0, scaled("draw:end-color", "draw:end-intensity")?)])
+}
+
+/// The opacity stops of a `draw:opacity`: `loext:opacity-stop`, or the opacity at the start and
+/// at the end
+fn opacity_stops(o: &crate::xml::Node) -> Vec<(f32, f32)> {
+    let stops: Vec<(f32, f32)> = o
+        .nodes()
+        .filter(|n| n.name == "loext:opacity-stop")
+        .filter_map(|n| Some((frac_of(n.attr("svg:offset")?)?, frac_of(n.attr("svg:stop-opacity")?)?)))
+        .collect();
+    if stops.len() >= 2 {
+        return stops;
+    }
+    let at = |k: &str| o.attr(k).and_then(frac_of).unwrap_or(1.0);
+    vec![(0.0, at("draw:start")), (1.0, at("draw:end"))]
+}
+
+fn lerp_at<T: Copy>(stops: &[(f32, T)], p: f32, mix: impl Fn(T, T, f32) -> T) -> T {
+    let mut sorted = stops.to_vec();
+    sorted.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    if p <= sorted[0].0 {
+        return sorted[0].1;
+    }
+    for w in sorted.windows(2) {
+        if p <= w[1].0 {
+            let span = (w[1].0 - w[0].0).max(1e-6);
+            return mix(w[0].1, w[1].1, ((p - w[0].0) / span).clamp(0.0, 1.0));
+        }
+    }
+    sorted[sorted.len() - 1].1
+}
+
+/// **A gradient fill of an odt as `a:gradFill`** (ECMA-376 20.1.8.33), so that it is drawn the way a
+/// docx's is. `gradient` is the `draw:gradient` the style names, `opacity` the `draw:opacity` it
+/// names for the transparency, and `solid` the colour of a solid fill that has such a
+/// transparency. `alpha` multiplies every stop (`draw:opacity` of the style).
+///
+/// ODF's angle runs counter-clockwise from the top to the bottom, DrawingML's clockwise from the
+/// left to the right, so a linear gradient turns by `90 - angle` degrees. An axial gradient has
+/// its start colour in the middle, and the gradients that follow the shape (radial, ellipsoid,
+/// square, rectangular) their start colour on the outside, where DrawingML starts from the
+/// middle: their stops run the other way. `draw:border` is the share at the start that keeps the
+/// start colour
+pub fn gradient_fill(gradient: Option<&crate::xml::Node>, opacity: Option<&crate::xml::Node>, solid: Option<[f32; 3]>, alpha: f32) -> Option<String> {
+    let geometry = gradient.or(opacity)?;
+    let colours: Vec<(f32, [f32; 3])> = match gradient {
+        Some(g) => colour_stops(g)?,
+        None => vec![(0.0, solid?), (1.0, solid?)],
+    };
+    let opacities: Vec<(f32, f32)> = opacity.map(opacity_stops).unwrap_or_else(|| vec![(0.0, 1.0), (1.0, 1.0)]);
+    let mut positions: Vec<f32> = colours.iter().map(|c| c.0).chain(opacities.iter().map(|o| o.0)).collect();
+    positions.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    positions.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
+    let mix3 = |a: [f32; 3], b: [f32; 3], t: f32| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    let mut stops: Vec<(f32, [f32; 3], f32)> = positions
+        .iter()
+        .map(|&p| (p, lerp_at(&colours, p, mix3), lerp_at(&opacities, p, |a, b, t| a + (b - a) * t) * alpha))
+        .collect();
+    let border = geometry.attr("draw:border").and_then(frac_of).unwrap_or(0.0).clamp(0.0, 0.95);
+    if border > 0.0 {
+        let first = stops[0];
+        for s in &mut stops {
+            s.0 = border + s.0 * (1.0 - border);
+        }
+        stops.insert(0, (0.0, first.1, first.2));
+    }
+    let style = geometry.attr("draw:style").unwrap_or("linear");
+    let around = matches!(style, "radial" | "ellipsoid" | "square" | "rectangular");
+    let stops: Vec<(f32, [f32; 3], f32)> = match style {
+        "axial" => {
+            let mut v: Vec<_> = stops.iter().rev().map(|s| (0.5 - s.0 / 2.0, s.1, s.2)).collect();
+            v.extend(stops.iter().skip(1).map(|s| (0.5 + s.0 / 2.0, s.1, s.2)));
+            v
+        }
+        _ if around => stops.iter().rev().map(|s| (1.0 - s.0, s.1, s.2)).collect(),
+        _ => stops,
+    };
+    let mut gs = String::new();
+    for (p, c, a) in &stops {
+        let hex = format!("{:02X}{:02X}{:02X}", c[0].round().clamp(0.0, 255.0) as u8, c[1].round().clamp(0.0, 255.0) as u8, c[2].round().clamp(0.0, 255.0) as u8);
+        gs.push_str(&format!(r#"<a:gs pos="{}">{}</a:gs>"#, (p.clamp(0.0, 1.0) * 100_000.0).round() as i64, colour_xml(&hex, Some(*a))));
+    }
+    let direction = if around {
+        let pc = |k: &str| (geometry.attr(k).and_then(frac_of).unwrap_or(0.5) * 100_000.0).round() as i64;
+        let (cx, cy) = (pc("draw:cx"), pc("draw:cy"));
+        let path = if matches!(style, "radial" | "ellipsoid") { "circle" } else { "rect" };
+        format!(r#"<a:path path="{path}"><a:fillToRect l="{cx}" t="{cy}" r="{}" b="{}"/></a:path>"#, 100_000 - cx, 100_000 - cy)
+    } else {
+        let theta = geometry.attr("draw:angle").and_then(angle_of).unwrap_or(0.0);
+        format!(r#"<a:lin ang="{}" scaled="0"/>"#, ((90.0 - theta).rem_euclid(360.0) * 60_000.0).round() as i64)
+    };
+    Some(format!(r#"<a:gradFill rotWithShape="1"><a:gsLst>{gs}</a:gsLst>{direction}</a:gradFill>"#))
+}
+
 /// A drawn shape or a text box
 pub fn shape(p: &Place, l: &Look) -> String {
     let fill = match &l.fill {
+        _ if l.grad.is_some() => l.grad.clone().unwrap_or_default(),
         Some(c) => format!(r#"<a:solidFill>{}</a:solidFill>"#, colour_xml(c, l.fill_alpha)),
         None => "<a:noFill/>".to_string(),
     };

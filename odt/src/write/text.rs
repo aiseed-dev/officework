@@ -425,7 +425,11 @@ impl W<'_> {
             a.push((k, v));
         }
         let tabs = tab_stops_xml(&p.tab_stops);
-        let drop = if p.dropcap { r#"<style:drop-cap style:lines="3" style:length="1" style:distance="2mm"/>"#.to_string() } else { String::new() };
+        let drop = match (p.dropcap, p.dropcap_odf) {
+            (_, Some(d)) => format!(r#"<style:drop-cap style:lines="{}" style:length="{}" style:distance="{}"/>"#, d.lines, d.length, crate::write::mm(d.distance_mm)),
+            (true, None) => r#"<style:drop-cap style:lines="3" style:length="1" style:distance="2mm"/>"#.to_string(),
+            (false, None) => String::new(),
+        };
         (a, tabs, drop)
     }
 

@@ -980,3 +980,29 @@ ECMA-376 の決め(17.15.1.35、17.10.5、17.10.2)は次のとおりです。
 * アプリでの確認(デバッグ版、見えない別の画面): `~/odtw/appchk3/hf_first_label_docx.png`(1頁目の「最初のページのヘッダー」のラベルと、その下の本文が読める)、`~/odtw/appchk3/hf_even_status_docx.png`(2頁目の「偶数ページのヘッダー」のラベル。2頁目の破線の内側を押すと、ステータスバーが「偶数ページのヘッダーを編集中」に変わった)、`~/odtw/appchk3/odt_even_pages.png`(odt の偶数頁が左頁用のヘッダーを出している)。
 * 確かめられなかったこと: 実際のキーボードとマウスの入力は、外から送れないので試していません。`drag` の API(押す、動かす、離す)で、破線の内側のクリックを確かめました。docx は、設定の `docx_edit = "1"` が無いと見るだけで開きます。
 
+
+==== odt のドロップキャップとグラデーション(2026-11-04)
+
+odt の `style:drop-cap` と、図形と枠の `draw:gradient`・`draw:opacity` を、読んでいませんでした。
+ドロップキャップは普通の段落として、グラデーションは塗りなしか単色として出ていました。
+
+ドロップキャップ:
+
+* `style:drop-cap` の `style:lines`(覆う行数)、`style:length`(字数)、`style:distance`(本文との間)を、段落の `dropcap_odf`(`DropCapOdf`)に読みます。スタイルから引き継ぐので、`styles.xml` の段落スタイルに書いてあっても効きます(`odt/src/styles.rs` が属性を段落の性質に入れます)。行数が1以下のスタイルは、ドロップキャップがありません。`style:length` が `word` のときは、1字として扱います。
+* 組み(`engine/src/layout.rs`)は、`dropcap_odf` があるときだけ、LibreOffice 25.2 に合わせます。
+** 頭の字は、行数の最後の行のベースラインに立ちます。
+** 字の大きさは、LibreOffice の PDF から測った式 `((行数 - 1) × 行の送り + 0.88 × 本文の大きさ) / 0.66` で決めます。Liberation Serif の 12pt で、2 行は 37.0pt、3 行は 57.9pt で、LibreOffice と 0.1pt の違いに収まりました。
+** 狭めるのは、最初の `style:lines` 行だけです(`break_para_with`)。docx のドロップキャップは、これまでの近似(2.8 倍の大きさで、段落ぜんたいを狭める)のままです。
+* odt の書き出しは、`dropcap_odf` の値をそのまま `style:drop-cap` に書きます。
+* LibreOffice 25.2 の PDF と並べました(`~/odtw/g3`)。3 行・1 字、2 行・1 字、3 行・2 字の 3 つの段落で、頭の字の位置と大きさ、続く行の折り返しが同じ並びです。続く行の字の位置は、2.7pt ほど右に出ます。本文の書体が違い、頭の字の幅が違うためです。
+* 残っていること。段落が行数より短いとき、LibreOffice は段落を行数の分まで高くしますが、うちは高くしません。`style:style-name`(頭の字の文字スタイル)は読まないので、書き戻しでは落ちます。
+
+グラデーション:
+
+* `draw:fill="gradient"` の図形と枠は、`draw:fill-gradient-name` が指す `draw:gradient`(`styles.xml`)を、DrawingML の `a:gradFill` にして持ちます。以後の道は docx の図形と同じで、画面にも PDF にも出ます(`odt/src/anchor.rs` の `gradient_fill`)。
+** 色の並びは、`loext:gradient-stop`(LibreOffice 7.6 以後が書く)があればそれを、無ければ開始色と終了色(`draw:start-intensity` と `draw:end-intensity` の分だけ暗くする)を使います。`draw:border` は、開始色のままにする、始めの分の割合です。
+** 向き: linear は `90 - 角度` 度(ODF の角度は反時計回りで上から下、DrawingML は時計回りで左から右)。axial は開始色が真ん中、終了色が両端です。radial、ellipsoid、square、rectangular は、開始色が外側で、DrawingML の円は中心が始まりなので、並びを逆にします(`draw:cx`、`draw:cy` は `a:fillToRect`)。
+* `draw:opacity-name` が指す `draw:opacity`(`loext:opacity-stop`、または `draw:start` と `draw:end`)は、色の並びと同じ位置にそろえて、色ごとの `a:alpha` にします。単色の塗り(`draw:fill="solid"`)に透明度のグラデーションが付いているときも、同じ道で、1色が透けていきます。スタイルの `draw:opacity` は、全部の色に掛けます。
+* 書き出しは、図形ごとの控えがあるので、`draw:gradient` と `draw:opacity` の名前と、`styles.xml` の定義(`odf_draw_defs`)をそのまま書き戻します。
+* LibreOffice 25.2 の PDF と並べました(`~/odtw/g3`)。linear(0 度と 45 度)、axial、3色と透明度のグラデーション、単色と透明度、枠の linear は、同じ見え方です。radial と rectangular は、うちの PDF と画面が線形のグラデーションしか描けず(`pdfw::Grad`)、docx の `a:path` と同じに、ならした1色で出ます。これは直していません。
+* 試験: `odt` の `style_drop_cap_is_read_and_written_back`、`a_gradient_fill_and_its_opacity_become_a_gradfill`、`drop_caps_and_gradient_fills_come_back_the_same`(`odt/testdata/drop-cap.odt`、`gradient-fill.odt`)、`engine` の `dropcap_odf_tests`。

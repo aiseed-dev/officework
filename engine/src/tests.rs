@@ -2667,6 +2667,58 @@ mod dropcap_tests {
 }
 
 #[cfg(test)]
+mod dropcap_odf_tests {
+    use super::*;
+
+    /// An odt's drop cap (`style:drop-cap`): the capital covers its lines, stands on the baseline
+    /// of the last of them, and only those lines are set narrow
+    #[test]
+    fn a_drop_cap_of_three_lines_narrows_three_lines_only() {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let text = format!("春{}", "はあけぼの。".repeat(30));
+        let mut d = Document::plain(&text);
+        if let Block::Para(p) = &mut d.blocks[0] {
+            p.dropcap = true;
+            p.dropcap_odf = Some(DropCapOdf { lines: 3, length: 1, distance_mm: 2.0 });
+        }
+        let s = layout(&d, &m, &Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 });
+        let cap = &s.lines[0];
+        assert_eq!(cap.text(), "春");
+        // Three lines high: the size grows with the number of lines
+        assert!(cap.cells[0].size_pt > 30.0, "{}", cap.cells[0].size_pt);
+        let body: Vec<&Line> = s.lines.iter().skip(1).collect();
+        assert!(body.len() > 4);
+        // The cap stands on the baseline of the third line
+        assert!((cap.y_mm + cap.dip_mm - (body[2].y_mm + body[2].dip_mm)).abs() < 0.01, "{} {}", cap.y_mm, body[2].y_mm);
+        // The first three lines begin right of the capital, the rest at the margin
+        let (x0, x3) = (body[0].cells[0].x_mm, body[3].cells[0].x_mm);
+        assert!(x0 > cap.cells[0].w_mm + 1.9, "{x0}");
+        assert!(x3 < 0.5, "{x3}");
+        assert!(body[2].cells[0].x_mm > cap.cells[0].w_mm, "the third line is narrow too");
+        // The lines before the margin are as wide as the room allows: a line past the third
+        // holds more letters than one beside the capital
+        assert!(body[3].cells.len() > body[0].cells.len(), "{} {}", body[3].cells.len(), body[0].cells.len());
+        let got: usize = s.lines.iter().map(|l| l.cells.len()).sum();
+        assert_eq!(got, text.chars().count());
+    }
+
+    #[test]
+    fn a_drop_cap_takes_the_letters_it_asks_for() {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let mut d = Document::plain(&format!("春夏{}", "はあけぼの。".repeat(10)));
+        if let Block::Para(p) = &mut d.blocks[0] {
+            p.dropcap = true;
+            p.dropcap_odf = Some(DropCapOdf { lines: 2, length: 2, distance_mm: 0.0 });
+        }
+        let s = layout(&d, &m, &Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 });
+        assert_eq!(s.lines[0].text(), "春夏");
+        assert_eq!(s.lines[1].byte0, "春夏".len());
+    }
+}
+
+#[cfg(test)]
 mod column_tests {
     use super::*;
 

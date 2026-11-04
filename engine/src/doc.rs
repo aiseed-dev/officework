@@ -1049,6 +1049,10 @@ pub struct Paragraph {
     /// ドロップキャップ(頭の1字を大きく)。docx では w:framePr の
     /// 「枠の段落+本文の段落」に割れるが、モデルでは1つの段落で持つ
     pub dropcap: bool,
+    /// What an odt's `style:drop-cap` says (ODF 1.3). With it the capital stands over
+    /// that many lines and the text beside it is narrowed for those lines only; without it
+    /// (a docx) the capital is two lines high and the whole paragraph is narrowed
+    pub dropcap_odf: Option<DropCapOdf>,
     /// **AsciiDoc の原文のまま持ち越す行。**
     ///
     /// 本家にあってうちが扱わない書き方(註記・コードの塊・取り込みなど)は、
@@ -2346,6 +2350,16 @@ impl Document {
             (HfPart::Even, true) => ef.get_or_insert_with(blank),
         }
     }
+}
+
+/// A drop cap as ODF states it (`style:drop-cap`): the number of lines it covers
+/// (`style:lines`), of letters it takes (`style:length`; the word is taken as one letter) and the
+/// distance to the text (`style:distance`)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DropCapOdf {
+    pub lines: u8,
+    pub length: u8,
+    pub distance_mm: f32,
 }
 
 /// 段の間(mm)。Word の既定(425twip ≒ 7.5mm)に合わせる

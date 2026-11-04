@@ -189,6 +189,19 @@ fn tabs_relative_to_indent(settings: &Node) -> bool {
     find(settings).unwrap_or(true)
 }
 
+/// The `draw:gradient` and `draw:opacity` of `styles.xml`, which a graphic style names
+fn draw_resources(styles: &Node) -> BTreeMap<(String, String), Node> {
+    let mut out = BTreeMap::new();
+    if let Some(office_styles) = styles.child("office:document-styles").unwrap_or(styles).child("office:styles") {
+        for n in office_styles.nodes().filter(|n| matches!(n.name.as_str(), "draw:gradient" | "draw:opacity")) {
+            if let Some(name) = n.attr("draw:name") {
+                out.insert((n.name.clone(), name.to_string()), n.clone());
+            }
+        }
+    }
+    out
+}
+
 /// The drawing resources of `styles.xml` (`office:styles`): gradients, hatches, fill images, line
 /// ends and dashes, which the graphic styles of shapes name, and the default style of shapes
 fn draw_defs(styles: &Node, media: &BTreeMap<String, Arc<Vec<u8>>>) -> Vec<kumihan::OdfDrawDef> {
@@ -229,6 +242,7 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     c.doc.odf_source = true;
     c.doc.kinsoku_rules = kumihan::KinsokuRules::odf();
     c.media = media;
+    c.draw_res = draw_resources(&styles);
     let settings = xml::parse(settings);
     if let Some((begin, end)) = forbidden_chars(&settings) {
         c.doc.kinsoku_rules.no_start = Some(begin);
@@ -271,6 +285,8 @@ struct Conv {
     /// with `text:continue-numbering` carries on the numbers of the one before it
     list_next: u32,
     list_by_style: BTreeMap<String, u32>,
+    /// The `draw:gradient` and `draw:opacity` of `styles.xml`, by element name and `draw:name`
+    draw_res: BTreeMap<(String, String), Node>,
     /// The anchor type and the graphic properties of the group whose shapes are being read
     group: Option<(String, Props)>,
     /// What the outermost group being read says about itself (see [`anchor::note_node`]), and a
@@ -341,6 +357,7 @@ impl Conv {
             list_seq: 0,
             list_next: 0,
             list_by_style: BTreeMap::new(),
+            draw_res: BTreeMap::new(),
             group: None,
             group_note: Vec::new(),
             doc: Document::default(),
@@ -915,6 +932,16 @@ impl Conv {
         if let Some(t) = self.st.tabs("paragraph", style) {
             p.tab_stops = tab_stops_of(t);
         }
+        // `style:drop-cap` (ODF 1.3, 17.6.1): the capital covers `style:lines` lines (a style of
+        // one line has none), takes `style:length` letters (`word`: the first word, which is
+        // taken here as one letter) and stands `style:distance` from the text
+        let lines = pp.get("style:drop-cap-lines").and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(0);
+        if lines >= 2 {
+            let length = pp.get("style:drop-cap-length").and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1).max(1);
+            let distance_mm = pp.get("style:drop-cap-distance").and_then(|v| len_mm(v)).unwrap_or(0.0);
+            p.dropcap = true;
+            p.dropcap_odf = Some(kumihan::DropCapOdf { lines: lines.min(9), length, distance_mm });
+        }
     }
 
     fn list_props(&mut self, p: &mut Paragraph, ctx: &Ctx, style: &str, pp: &Props, has_mark: bool) {
@@ -1429,6 +1456,17 @@ impl Conv {
         // A text frame draws its border with `fo:border`; `draw:stroke` is the line of a shape. The
         // default graphic style gives every style a blue solid stroke, which a frame does not draw
         look.fill_alpha = g.get("draw:opacity").and_then(|v| anchor::opacity_of(v));
+        // A gradient fill, or a solid one whose transparency is a gradient of its own
+        let named = |tag: &str, key: &str| g.get(key).and_then(|n| self.draw_res.get(&(tag.to_string(), n.clone())));
+        let opacity = named("draw:opacity", "draw:opacity-name");
+        look.grad = match g.get("draw:fill").map(String::as_str) {
+            Some("gradient") => anchor::gradient_fill(named("draw:gradient", "draw:fill-gradient-name"), opacity, None, look.fill_alpha.unwrap_or(1.0)),
+            Some("solid") if opacity.is_some() => {
+                let c = g.get("draw:fill-color").map(|v| v.trim_start_matches('#').to_string());
+                anchor::gradient_fill(None, opacity, c.as_deref().and_then(anchor::rgb_hex), look.fill_alpha.unwrap_or(1.0))
+            }
+            _ => None,
+        };
         look.line_alpha = g.get("svg:stroke-opacity").and_then(|v| anchor::opacity_of(v));
         if !frame && g.get("draw:stroke").map(String::as_str) != Some("none") {
             if let Some(c) = colour("svg:stroke-color") {

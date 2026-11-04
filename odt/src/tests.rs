@@ -493,3 +493,37 @@ mod tracked {
         assert!(xml.contains("bold"));
     }
 }
+
+#[test]
+fn style_drop_cap_is_read_and_written_back() {
+    let content = r##"<office:document-content><office:automatic-styles><style:style style:name="D" style:family="paragraph"><style:paragraph-properties><style:drop-cap style:lines="3" style:length="2" style:distance="1.5mm"/></style:paragraph-properties></style:style><style:style style:name="N" style:family="paragraph"><style:paragraph-properties><style:drop-cap style:lines="1" style:length="1" style:distance="0mm"/></style:paragraph-properties></style:style></office:automatic-styles><office:body><office:text><text:p text:style-name="D">Of all the words</text:p><text:p text:style-name="N">plain</text:p></office:text></office:body></office:document-content>"##;
+    let d = super::parse(content, "<office:document-styles/>", "").0;
+    let ps: Vec<_> = d.paragraphs().collect();
+    assert!(ps[0].dropcap);
+    assert_eq!(ps[0].dropcap_odf, Some(kumihan::DropCapOdf { lines: 3, length: 2, distance_mm: 1.5 }));
+    // A style of one line has no drop cap
+    assert!(!ps[1].dropcap && ps[1].dropcap_odf.is_none());
+}
+
+#[test]
+fn a_gradient_fill_and_its_opacity_become_a_gradfill() {
+    let styles = r##"<office:document-styles><office:styles><draw:gradient draw:name="G1" draw:style="linear" draw:start-color="#ff0000" draw:end-color="#0000ff" draw:start-intensity="100%" draw:end-intensity="100%" draw:angle="45deg" draw:border="0%"/><draw:gradient draw:name="G2" draw:style="axial" draw:start-color="#ff0000" draw:end-color="#0000ff" draw:start-intensity="100%" draw:end-intensity="100%" draw:angle="0deg" draw:border="0%"/><draw:gradient draw:name="G3" draw:style="radial" draw:cx="50%" draw:cy="50%" draw:start-color="#ff0000" draw:end-color="#0000ff" draw:start-intensity="100%" draw:end-intensity="100%" draw:border="0%"/><draw:opacity draw:name="O1" draw:style="linear" draw:start="100%" draw:end="0%" draw:angle="45deg" draw:border="0%"/></office:styles></office:document-styles>"##;
+    let shape = |style: &str| format!(r##"<draw:custom-shape text:anchor-type="paragraph" draw:style-name="{style}" svg:x="0mm" svg:y="0mm" svg:width="40mm" svg:height="30mm"><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle"/></draw:custom-shape>"##);
+    let content = format!(
+        r##"<office:document-content><office:automatic-styles><style:style style:name="a" style:family="graphic"><style:graphic-properties draw:fill="gradient" draw:fill-gradient-name="G1" draw:opacity-name="O1"/></style:style><style:style style:name="b" style:family="graphic"><style:graphic-properties draw:fill="gradient" draw:fill-gradient-name="G2"/></style:style><style:style style:name="c" style:family="graphic"><style:graphic-properties draw:fill="gradient" draw:fill-gradient-name="G3"/></style:style><style:style style:name="d" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#336699" draw:opacity-name="O1"/></style:style></office:automatic-styles><office:body><office:text><text:p>x{}{}{}{}</text:p></office:text></office:body></office:document-content>"##,
+        shape("a"), shape("b"), shape("c"), shape("d")
+    );
+    let d = super::parse(&content, styles, "").0;
+    let anchors: Vec<&String> = d.paragraphs().flat_map(|p| p.anchors.iter()).collect();
+    assert_eq!(anchors.len(), 4);
+    // Linear, 45 degrees counter-clockwise: 90 - 45 = 45 degrees clockwise (2 700 000), and the
+    // second stop is transparent
+    assert!(anchors[0].contains(r#"<a:lin ang="2700000""#) && anchors[0].contains(r#"<a:alpha val="0"/>"#), "{}", anchors[0]);
+    assert!(anchors[0].contains(r#"<a:gs pos="0"><a:srgbClr val="FF0000"/>"#) && anchors[0].contains(r#"<a:gs pos="100000"><a:srgbClr val="0000FF">"#), "{}", anchors[0]);
+    // Axial: the start colour in the middle, the end colour at both edges
+    assert!(anchors[1].contains(r#"<a:gs pos="0"><a:srgbClr val="0000FF"/>"#) && anchors[1].contains(r#"<a:gs pos="50000"><a:srgbClr val="FF0000"/>"#) && anchors[1].contains(r#"<a:gs pos="100000"><a:srgbClr val="0000FF"/>"#), "{}", anchors[1]);
+    // Radial: the start colour on the outside, which is the last stop of DrawingML's circle
+    assert!(anchors[2].contains(r#"<a:path path="circle">"#) && anchors[2].contains(r#"<a:gs pos="0"><a:srgbClr val="0000FF"/>"#) && anchors[2].contains(r#"<a:gs pos="100000"><a:srgbClr val="FF0000"/>"#), "{}", anchors[2]);
+    // A solid colour with a transparency gradient fades the one colour
+    assert!(anchors[3].contains(r#"val="336699""#) && anchors[3].contains(r#"<a:alpha val="0"/>"#) && anchors[3].contains("<a:gradFill"), "{}", anchors[3]);
+}
