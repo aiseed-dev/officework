@@ -66,7 +66,19 @@ def run(sources, out_dir, timeout, activate=False):
             if not left:
                 break
             time.sleep(2)
+        if not left:
+            # An Excel was seen 10 seconds after a run had quit its own
+            # (2026-11-04, cause not found): look again after a pause
+            time.sleep(20)
+            left = w.ps_ok("@(Get-Process EXCEL -ErrorAction SilentlyContinue | "
+                           f"Where-Object {{ $_.StartTime -ge [datetime]::Parse('{since}') }} | "
+                           "ForEach-Object { $_.ProcessName + ' ' + $_.Id }) -join ', '").strip()
         if left:
+            # Who started it: the parent and the command line say
+            print(w.ps_ok("Get-CimInstance Win32_Process -Filter \"Name='EXCEL.EXE'\" | ForEach-Object { "
+                          "'EXCEL ' + $_.ProcessId + ' parent=' + $_.ParentProcessId + ' ' + "
+                          "(Get-Process -Id $_.ParentProcessId -ErrorAction SilentlyContinue).ProcessName + "
+                          "' started ' + $_.CreationDate + ' ' + $_.CommandLine }; $true"), file=sys.stderr)
             print(f"STILL RUNNING in Windows: {left}. Not killed; close it there", file=sys.stderr)
             status = 2
         print(w.ps_ok(f"Get-Content -Encoding UTF8 {R}\\geom_log.txt"), end="")
