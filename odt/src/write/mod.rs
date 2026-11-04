@@ -105,6 +105,9 @@ pub(crate) struct W<'a> {
     pub note_count: [usize; 2],
     pub tracked: changes::Tracked,
     pub next_frame: u32,
+    /// The gradients the shapes of the model use (`draw:gradient`, with the key they are known
+    /// by); they stand in `styles.xml` once the content is written
+    pub gradients: Vec<(String, String)>,
     /// The names of the bookmarks by the id of their marks, for those that have both marks
     pub bookmarks: HashMap<String, String>,
     pub next_comment: u32,
@@ -147,6 +150,7 @@ impl<'a> W<'a> {
             note_count: [0, 0],
             tracked: changes::Tracked::default(),
             next_frame: 0,
+            gradients: Vec::new(),
             bookmarks: bookmark_names(doc),
             next_comment: 0,
             pending_master: None,
@@ -595,6 +599,9 @@ impl W<'_> {
                 }
                 None => s.push_str(&d.xml),
             }
+        }
+        for (_, x) in &self.gradients {
+            s.push_str(x);
         }
         s.push_str("</office:styles><office:automatic-styles>");
         for x in &self.styles.xml {

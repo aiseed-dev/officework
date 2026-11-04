@@ -248,6 +248,55 @@ impl W<'_> {
         Some(x)
     }
 
+    /// The name of the `draw:gradient` that says a gradient fill of DrawingML. A linear gradient
+    /// turns by `90 - angle` degrees (DrawingML's angle runs clockwise from left to right, ODF's
+    /// counter-clockwise from top to bottom); a gradient that follows the shape starts from the
+    /// outside in ODF and from the middle in DrawingML, so its stops run the other way. Every
+    /// stop is written as LibreOffice writes them, so that more than two colours survive
+    fn gradient(&mut self, g: &book::Gradient) -> String {
+        let hex = |c: &str| format!("#{}", c.trim_start_matches('#').to_ascii_lowercase());
+        let path = g.path.is_some();
+        let mut stops: Vec<(f32, &str)> = g.stops.iter().map(|(p, c)| (*p as f32 / 1000.0, c.as_str())).collect();
+        if path {
+            stops = stops.into_iter().rev().map(|(p, c)| (1.0 - p, c)).collect();
+        }
+        let (first, last) = (stops[0].1, stops[stops.len() - 1].1);
+        let style = match g.path.as_deref() {
+            None => "linear",
+            Some("circle") => "radial",
+            Some(_) => "rectangular",
+        };
+        let mut attrs = format!(r#" draw:style="{style}""#);
+        match g.path.as_deref() {
+            None => {
+                let odf = (90.0 - g.degree_c as f32 / 100.0).rem_euclid(360.0);
+                let _ = write!(attrs, r#" draw:angle="{}deg""#, odf.round() as i32);
+            }
+            Some(p) => {
+                attrs.push_str(r#" draw:cx="50%" draw:cy="50%""#);
+                if p != "circle" {
+                    attrs.push_str(r#" draw:angle="90deg""#);
+                }
+            }
+        }
+        let mut inner = String::new();
+        for (p, c) in &stops {
+            let _ = write!(inner, r#"<loext:gradient-stop svg:offset="{}" loext:color-type="rgb" loext:color-value="{}"/>"#, (p * 1000.0).round() / 1000.0, hex(c));
+        }
+        let key = format!("{attrs}|{inner}|{}|{}", hex(first), hex(last));
+        if let Some(i) = self.gradients.iter().position(|(k, _)| *k == key) {
+            return format!("OwGradient{}", i + 1);
+        }
+        let name = format!("OwGradient{}", self.gradients.len() + 1);
+        let xml = format!(
+            r#"<draw:gradient draw:name="{name}"{attrs} draw:start-color="{}" draw:end-color="{}" draw:start-intensity="100%" draw:end-intensity="100%" draw:border="0%">{inner}</draw:gradient>"#,
+            hex(first),
+            hex(last)
+        );
+        self.gradients.push((key, xml));
+        name
+    }
+
     fn anchor_xml(&mut self, a: &str, p: &Paragraph) -> Option<String> {
         if let Some(note) = anchor::note_of(a).filter(|n| n.name == "shape") {
             if note.attr("element") == Some("draw:frame") {
@@ -288,7 +337,8 @@ impl W<'_> {
         // `fo:background-color` and its line as `fo:border`; any other shape has `draw:fill`
         // and `draw:stroke`
         let turned = shape.rot != 0.0 || shape.flip_h || shape.flip_v;
-        let is_box = a.contains("<wps:txbx>") && shape.prst == "rect" && shape.custom.is_none() && !turned;
+        // (A frame has a colour for its background and no gradient)
+        let is_box = a.contains("<wps:txbx>") && shape.prst == "rect" && shape.custom.is_none() && !turned && shape.grad.is_none();
         if bytes.is_none() {
             if is_box {
                 if let Some(c) = &shape.fill {
@@ -301,11 +351,15 @@ impl W<'_> {
                     None => gp.push_str(r#" fo:border="none""#),
                 }
             } else {
-                match &shape.fill {
-                    Some(c) => {
+                match (&shape.grad, &shape.fill) {
+                    (Some(g), _) => {
+                        let name = self.gradient(g);
+                        let _ = write!(gp, r#" draw:fill="gradient" draw:fill-gradient-name="{name}""#);
+                    }
+                    (_, Some(c)) => {
                         let _ = write!(gp, r##" draw:fill="solid" draw:fill-color="#{c}""##);
                     }
-                    None => gp.push_str(r#" draw:fill="none""#),
+                    _ => gp.push_str(r#" draw:fill="none""#),
                 }
                 match &shape.line {
                     Some((c, w)) => {
@@ -813,6 +867,8 @@ struct Shape {
     inset: [f32; 4],
     anchor: String,
     flip_v: bool,
+    /// A gradient fill (`a:gradFill`), which `fill` then holds no colour of
+    grad: Option<book::Gradient>,
 }
 
 impl Shape {
@@ -820,6 +876,7 @@ impl Shape {
         let prst = attr_of(sp, "<a:prstGeom", "prst").unwrap_or_else(|| "rect".into());
         // The fill is what stands before the line
         let before_ln = ln_at(sp).map_or(sp, |i| &sp[..i]);
+        let grad = ooxml::gradient_fill(a, &[]).filter(|g| g.stops.len() >= 2);
         let fill = between(before_ln, "<a:solidFill>", "</a:solidFill>")
             .and_then(|f| attr_of(f, "<a:srgbClr", "val"))
             .map(|c| c.to_ascii_lowercase());
@@ -863,6 +920,7 @@ impl Shape {
             inset: [ins("lIns"), ins("tIns"), ins("rIns"), ins("bIns")],
             anchor: attr_of(a, "<wps:bodyPr", "anchor").unwrap_or_else(|| "t".into()),
             flip_v: attr_of(sp, "<a:xfrm", "flipV").as_deref() == Some("1"),
+            grad,
         }
     }
 }

@@ -4866,6 +4866,19 @@ mod doc_shape_kind_tests {
     }
 
     #[test]
+    fn a_gradient_fill_is_written_and_read_back() {
+        let grad = book::Gradient { degree_c: 4500, stops: vec![(0, "FF0000".into()), (250, "00FF00".into()), (1000, "0000FF".into())], path: None };
+        let d = sp("ellipse", |l| l.fill_grad = Some(grad.clone()));
+        let x = crate::shape_anchor_xml(&d, 1);
+        assert!(x.contains(r#"<a:gs pos="25000"><a:srgbClr val="00FF00">"#) && x.contains(r#"<a:lin ang="2700000" scaled="0"/>"#) && !x.contains("<a:solidFill><a:srgbClr val=\"99CCFF\""), "{x}");
+        assert_eq!(through_docx(&d).look.fill_grad, Some(grad));
+        let round = book::Gradient { degree_c: 0, stops: vec![(0, "FFFF00".into()), (1000, "800000".into())], path: Some("circle".into()) };
+        let d = sp("rect", |l| l.fill_grad = Some(round.clone()));
+        assert!(crate::shape_anchor_xml(&d, 1).contains(r#"<a:path path="circle"><a:fillToRect"#));
+        assert_eq!(through_docx(&d).look.fill_grad, Some(round));
+    }
+
+    #[test]
     fn the_adjust_values_and_the_dash_are_written() {
         let d = sp("roundRect", |l| { l.adj = vec![("adj".into(), 50000.0)]; l.dash = Some("dash".into()) });
         let x = crate::shape_anchor_xml(&d, 1);

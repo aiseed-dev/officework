@@ -2060,3 +2060,38 @@ fn a_shape_of_a_geometry_that_odt_cannot_hold_is_said_in_the_notes() {
     assert!(!part(&bytes, "content.xml").contains("<draw:custom-shape"));
     assert!(rep.notes.iter().any(|n| n.contains("保存で失われる")), "{:?}", rep.notes);
 }
+
+#[test]
+fn a_gradient_fill_of_a_page_shape_is_written_as_a_gradient() {
+    let grad = |degree_c: i32, stops: &[(u32, &str)], path: Option<&str>| {
+        let mut look = look_of("ellipse");
+        look.fill = Some("808080".into());
+        look.fill_grad = Some(book::Gradient {
+            degree_c,
+            stops: stops.iter().map(|(p, c)| (*p, c.to_string())).collect(),
+            path: path.map(String::from),
+        });
+        look
+    };
+    // Two colours at 45 degrees (DrawingML) are 45 degrees in ODF; 0 degrees is 90
+    let (c, notes) = page_shape_odt(grad(4500, &[(0, "FF0000"), (1000, "0000FF")], None), 20.0, 30.0, 40.0, 20.0);
+    assert!(c.contains(r#"draw:fill="gradient""#) && c.contains(r#"draw:fill-gradient-name="OwGradient1""#), "{c}");
+    assert!(notes.is_empty(), "{notes:?}");
+    // The definition stands in styles.xml, the stops as LibreOffice writes them
+    let mut d = Document::plain("x");
+    let sp = kumihan::DocShape { page: 0, x_mm: 1.0, y_mm: 2.0, w_mm: 30.0, h_mm: 20.0, look: grad(0, &[(0, "FF0000"), (300, "00FF00"), (1000, "0000FF")], None), z: 0 };
+    let sp2 = kumihan::DocShape { look: grad(0, &[(0, "FFFF00"), (1000, "800000")], Some("circle")), ..sp.clone() };
+    if let Some(kumihan::Block::Para(p)) = d.blocks.get_mut(0) {
+        p.anchors.push(ooxml::shape_anchor_run(&sp, 9000));
+        p.anchors.push(ooxml::shape_anchor_run(&sp2, 9001));
+    }
+    let (bytes, _) = super::write_bytes(&d).expect("write");
+    let s = part(&bytes, "styles.xml");
+    assert!(s.contains(r##"draw:name="OwGradient1" draw:style="linear" draw:angle="90deg" draw:start-color="#ff0000" draw:end-color="#0000ff""##), "{s}");
+    assert!(s.contains(r##"svg:offset="0.3" loext:color-type="rgb" loext:color-value="#00ff00""##), "{s}");
+    // A gradient that follows the shape starts from the outside
+    assert!(s.contains(r##"draw:style="radial" draw:cx="50%" draw:cy="50%" draw:start-color="#800000" draw:end-color="#ffff00""##), "{s}");
+    // And it is read back as the same gradient from the file it was written to
+    let (back, _) = crate::read(std::io::Cursor::new(bytes.clone())).expect("read");
+    assert!(back.odf_draw_defs.iter().any(|d| d.xml.contains("OwGradient1")), "{:?}", back.odf_draw_defs);
+}

@@ -5633,10 +5633,11 @@ pub fn shape_anchor_xml(sp: &kumihan::DocShape, id: usize) -> String {
     } else {
         format!(r#"<a:alpha val="{}"/>"#, (a * 100_000.0) as i64)
     };
-    let fill = match look.fill.as_deref() {
-        Some(c) => format!(r#"<a:solidFill><a:srgbClr val="{}">{usu}</a:srgbClr></a:solidFill>"#,
+    let fill = match (&look.fill_grad, look.fill.as_deref()) {
+        (Some(g), _) if !g.stops.is_empty() => gradient_fill_xml(g, &usu),
+        (_, Some(c)) => format!(r#"<a:solidFill><a:srgbClr val="{}">{usu}</a:srgbClr></a:solidFill>"#,
                            c.trim_start_matches('#')),
-        None => "<a:noFill/>".into(),
+        _ => "<a:noFill/>".into(),
     };
     let line = match look.line.as_deref() {
         Some(c) => format!(
@@ -6660,7 +6661,7 @@ fn shape_look(a: &str, palette: &[String], lines: &[f32]) -> Option<book::SheetS
 /// 20.1.8.33): the stops in place order, and the angle of a linear one
 /// (`a:lin ang`, 60000ths of a degree, 20.1.8.41). A gradient that follows
 /// the shape (`a:path`, 20.1.8.46) keeps its kind in `path`.
-fn gradient_fill(a: &str, palette: &[String]) -> Option<book::Gradient> {
+pub fn gradient_fill(a: &str, palette: &[String]) -> Option<book::Gradient> {
     let from = a.find("<wps:spPr").or_else(|| a.find("<a:spPr"))?;
     let to = a[from..]
         .find("</wps:spPr>")
@@ -6699,6 +6700,32 @@ fn gradient_fill(a: &str, palette: &[String]) -> Option<book::Gradient> {
         .unwrap_or(0);
     let path = body.find("<a:path ").map(|i| attr_str(&body[i..], "path"));
     Some(book::Gradient { degree_c, stops, path })
+}
+
+/// The gradient fill of a shape as DrawingML (`a:gradFill`, ECMA-376 20.1.8.33): the stops
+/// (`a:gsLst`, 20.1.8.37, positions in 1000ths of a percent) and then either the angle of a
+/// linear gradient (`a:lin`, 20.1.8.41, 60000ths of a degree) or the kind of a gradient that
+/// follows the shape (`a:path`, 20.1.8.46, centred by `a:fillToRect`). `alpha` is the
+/// transparency element of every stop colour.
+fn gradient_fill_xml(g: &book::Gradient, alpha: &str) -> String {
+    let mut s = String::from(r#"<a:gradFill rotWithShape="1"><a:gsLst>"#);
+    for (pos, c) in &g.stops {
+        s.push_str(&format!(
+            r#"<a:gs pos="{}"><a:srgbClr val="{}">{alpha}</a:srgbClr></a:gs>"#,
+            (*pos).min(1000) * 100,
+            c.trim_start_matches('#')
+        ));
+    }
+    s.push_str("</a:gsLst>");
+    match &g.path {
+        Some(p) => s.push_str(&format!(
+            r#"<a:path path="{}"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>"#,
+            esc(p)
+        )),
+        None => s.push_str(&format!(r#"<a:lin ang="{}" scaled="0"/>"#, (g.degree_c.rem_euclid(36000) as i64) * 600)),
+    }
+    s.push_str("</a:gradFill>");
+    s
 }
 
 /// One colour for a gradient: the first two stops mixed half and half, as
