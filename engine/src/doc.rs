@@ -2475,9 +2475,19 @@ impl KinsokuRules {
     }
 
     /// Whether the Unicode line breaking rules (UAX #14) allow no break
-    /// between `a` and `b`. Always `false` unless [`KinsokuRules::uax14`] is on
-    pub fn uax14_joins(&self, a: char, b: char) -> bool {
+    /// between `a` and `b`, where `before` is the character in front of `a`.
+    /// Always `false` unless [`KinsokuRules::uax14`] is on
+    pub fn uax14_joins(&self, before: Option<char>, a: char, b: char) -> bool {
         if !self.uax14 {
+            return false;
+        }
+        // LibreOffice breaks after a hyphen that stands between digits
+        // ("1234-5678" and "1,000-2,000" break after the hyphen; UAX #14
+        // joins a hyphen to the digit after it, LB25). It does not when a
+        // letter comes before the hyphen ("ab-12" stays whole). This is its
+        // rule i#83229 in the line breaking data of i18npool; the cases are
+        // checked in its PDFs by `tools/odt_mixed_compare.py` (2026-11-05)
+        if a == '-' && (b.is_ascii_digit() || b == '-') && before.is_some_and(|c| c.is_ascii_digit()) {
             return false;
         }
         // LibreOffice never breaks a line after a slash, though UAX #14 allows
@@ -2492,6 +2502,13 @@ impl KinsokuRules {
         // the word before it (LB7) and keep 」 from beginning a line even
         // after the space (LB13). Before an ASCII ? or / it does keep them
         // together, as UAX #14 says
+        //
+        // A space does not end a line before a sign that follows a number
+        // (% ¢ ‰ ″ ℃) either: "ab %" moves to the next line as a whole,
+        // where UAX #14 would break at the space (checked 2026-11-05)
+        if a == ' ' && matches!(b, '%' | '¢' | '‰' | '″' | '℃') {
+            return true;
+        }
         if a == ' ' && !b.is_ascii() {
             return false;
         }

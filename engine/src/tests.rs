@@ -1008,6 +1008,28 @@ mod list_tests {
         assert!(n2 == 0 && (big_only - plain).abs() < 1e-6, "kerned under its size");
     }
 
+    /// The space between East Asian text and Latin letters is a quarter of the size
+    /// of the character on its left for docx, a fifth for ODF (LibreOffice), and
+    /// the ODF one is not counted where a line ends
+    #[test]
+    fn the_space_between_japanese_and_latin_text_follows_the_source() {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let mut p = Paragraph::default();
+        p.runs.push(Run { text: "日本語ABC".into(), size_pt: Some(20.0), font: None, fmt: Default::default() });
+        let gap = |odf: bool| -> f32 {
+            let (_, kerns, gaps) = tokenize_odf(&p, &m, &mut NoteCount::default(), 10.0, 0.0, odf);
+            assert_eq!(gaps.len(), usize::from(odf));
+            kerns.values().sum::<f32>()
+        };
+        assert!((gap(false) - 20.0 * 0.25 * 25.4 / 72.0).abs() < 1e-4);
+        assert!((gap(true) - 20.0 * 0.2 * 25.4 / 72.0).abs() < 1e-4);
+        // none for an ASCII sign or a bracket
+        p.runs[0].text = "日本語(ABC".into();
+        let (_, kerns, _) = tokenize_odf(&p, &m, &mut NoteCount::default(), 10.0, 0.0, true);
+        assert!(kerns.is_empty());
+    }
+
     #[test]
     fn a_slash_lets_the_line_break_after_it_as_unicode_says() {
         let data = test_font();
@@ -5692,14 +5714,20 @@ mod bookmark_edit_tests {
             assert!(odf.bars_start(c) && !odf.hangs(c), "{c}");
         }
         // 〜 … ‥ are not in the list, UAX #14 keeps them from beginning a line
-        assert!(!odf.bars_start('〜') && odf.uax14_joins('川', '〜'));
-        assert!(odf.uax14_joins('川', '…') && odf.uax14_joins('川', '‥'));
+        assert!(!odf.bars_start('〜') && odf.uax14_joins(None, '川', '〜'));
+        assert!(odf.uax14_joins(None, '川', '…') && odf.uax14_joins(None, '川', '‥'));
         // an opening quotation mark or a prefix sign is not left at the end
-        assert!(odf.uax14_joins('‘', '川') && odf.uax14_joins('€', '川'));
+        assert!(odf.uax14_joins(None, '‘', '川') && odf.uax14_joins(None, '€', '川'));
         // the ordinary break between two ideographs stays
-        assert!(!odf.uax14_joins('川', '山'));
+        assert!(!odf.uax14_joins(None, '川', '山'));
         // the docx setting has no UAX #14
-        assert!(!KinsokuRules::default().uax14_joins('川', '〜'));
+        assert!(!KinsokuRules::default().uax14_joins(None, '川', '〜'));
+        // a hyphen between digits may end a line, after a letter it may not
+        // (LibreOffice's rule i#83229); a number sign after a space stays with it
+        assert!(!odf.uax14_joins(Some('4'), '-', '5') && !odf.uax14_joins(Some('4'), '-', '-'));
+        assert!(odf.uax14_joins(Some('b'), '-', '5') && odf.uax14_joins(None, '-', '5'));
+        assert!(odf.uax14_joins(Some('b'), ' ', '%') && odf.uax14_joins(Some('b'), ' ', '℃'));
+        assert!(!odf.uax14_joins(Some('b'), ' ', 'a'));
     }
 
     /// With UAX #14 on, a character that may not begin a line takes the

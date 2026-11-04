@@ -328,8 +328,19 @@ pub const REV_BAR_MM: f32 = 3.0;
 pub(super) fn tokenize(
     p: &Paragraph, m: &Metrics, notes: &mut NoteCount, base: f32, moji: f32,
 ) -> (Vec<Tok>, std::collections::HashMap<usize, f32>) {
+    let (toks, kerns, _) = tokenize_odf(p, m, notes, base, moji, false);
+    (toks, kerns)
+}
+
+/// [`tokenize`] for either kind of source. `odf` sets the space between East
+/// Asian text and Latin letters the way LibreOffice does (see [`auto_space`]);
+/// the third result holds the width of that space for each byte offset, which
+/// is also part of `kerns`
+pub(super) fn tokenize_odf(
+    p: &Paragraph, m: &Metrics, notes: &mut NoteCount, base: f32, moji: f32, odf: bool,
+) -> (Vec<Tok>, std::collections::HashMap<usize, f32>, std::collections::HashMap<usize, f32>) {
     if let Some(q) = eq_fitted(p, m, base, moji) {
-        return tokenize(&q, m, notes, base, moji);
+        return tokenize_odf(&q, m, notes, base, moji, odf);
     }
     let mut out = Vec::new();
     let mut kerns = std::collections::HashMap::new();
@@ -467,7 +478,8 @@ pub(super) fn tokenize(
             out.push(Tok::Word(word, rpt, run.fmt.clone(), run.font.clone()));
         }
     }
-    auto_space(p, &mut out, &mut kerns);
+    let mut auto_gaps = std::collections::HashMap::new();
+    auto_space(p, &mut out, &mut kerns, odf, &mut auto_gaps);
     fit_text(&mut out, &mut kerns);
     inline_widths(p, &mut out, &mut kerns);
     // `w:wordWrap` off (ECMA-376 17.3.1.45): a line may break between any
@@ -486,7 +498,7 @@ pub(super) fn tokenize(
         }
         out = parts;
     }
-    (out, kerns)
+    (out, kerns, auto_gaps)
 }
 
 /// **The width of a picture in the line** goes into the advance of the
@@ -618,7 +630,16 @@ fn fit_text(out: &mut [Tok], kerns: &mut std::collections::HashMap<usize, f32>) 
 /// PDFs, 2026-10-12: "2026[0.25]年[0.25]8[0.25]月", "A[0.25]社", "3%増").
 /// The space goes on the left letter's advance and is noted with the
 /// kerning, so the PDF and the screen start a new stretch after it
-fn auto_space(p: &Paragraph, out: &mut [Tok], kerns: &mut std::collections::HashMap<usize, f32>) {
+///
+/// **ODF** (`odf`, LibreOffice's `style:text-autospace="ideograph-alpha"`): the
+/// space is a fifth of the size of the character on its left, whichever it is
+/// (measured in LibreOffice 25.2's PDFs, 2026-11-05: 2.4pt at 12pt, 4pt after a
+/// 20pt kanji, 2pt after a 10pt letter). It stands between kana, kanji and the
+/// half-width kana on one side and Latin, Greek and Cyrillic letters or digits
+/// on the other; ASCII signs, "%", brackets and the full-width signs have none.
+/// The width is also put in `gaps`, since a line does not count it at its end
+fn auto_space(p: &Paragraph, out: &mut [Tok], kerns: &mut std::collections::HashMap<usize, f32>,
+              odf: bool, gaps: &mut std::collections::HashMap<usize, f32>) {
     let de = p.auto_space_de.unwrap_or(true);
     let dn = p.auto_space_dn.unwrap_or(true);
     if !de && !dn {
@@ -644,7 +665,9 @@ fn auto_space(p: &Paragraph, out: &mut [Tok], kerns: &mut std::collections::Hash
         | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}'
         | '\u{FF10}'..='\u{FF19}' | '\u{FF21}'..='\u{FF3A}' | '\u{FF41}'..='\u{FF5A}'
         | '\u{FF66}'..='\u{FF9F}' | '\u{20000}'..='\u{3FFFF}');
-    let latin = |c: char| c.is_ascii_alphabetic() || (('\u{C0}'..='\u{24F}').contains(&c) && c.is_alphabetic());
+    let latin = |c: char| c.is_ascii_alphabetic()
+        || (('\u{C0}'..='\u{24F}').contains(&c) && c.is_alphabetic())
+        || (odf && (('\u{370}'..='\u{52F}').contains(&c) && c.is_alphabetic()));
     let digit = |c: char| c.is_ascii_digit();
     let between = |a: char, b: char| {
         let pair = |x: &dyn Fn(char) -> bool| (wa(a) && x(b)) || (x(a) && wa(b));
@@ -655,12 +678,15 @@ fn auto_space(p: &Paragraph, out: &mut [Tok], kerns: &mut std::collections::Hash
         if !between(a, b) {
             continue;
         }
-        let gap = 0.25 * sz * PT_TO_MM;
+        let gap = if odf { 0.2 } else { 0.25 } * sz * PT_TO_MM;
         match &mut out[ti] {
             Tok::One(_, x, ..) | Tok::Space(_, x, ..) => *x += gap,
             Tok::Word(cs, ..) => cs[k].1 += gap,
         }
         *kerns.entry(o).or_insert(0.0) += gap;
+        if odf {
+            *gaps.entry(o).or_insert(0.0) += gap;
+        }
     }
 }
 
@@ -985,7 +1011,8 @@ pub(super) fn break_para_with(para: &Paragraph, m: &Metrics, measure: f32, marke
         while kin.uax14 && cur.len() > 1 {
             let head = carry.first().map(|c| c.ch).or(incoming_head);
             let (Some(head), Some(last)) = (head, cur.last().map(|c| c.ch)) else { break };
-            if !kin.uax14_joins(last, head) {
+            let before = cur.len().checked_sub(2).map(|i| cur[i].ch);
+            if !kin.uax14_joins(before, last, head) {
                 break;
             }
             carry.insert(0, cur.pop().unwrap());
@@ -1102,8 +1129,18 @@ pub(super) fn break_para_with(para: &Paragraph, m: &Metrics, measure: f32, marke
             });
         (((tugi.0 - hidari_tw) / 20.0) * 25.4 / 72.0, tugi.1, tugi.2)
     };
-    let (toks, kerns) = tokenize(para, m, notes, base, moji);
+    let (toks, kerns, auto_gaps) = tokenize_odf(para, m, notes, base, moji, kin.uax14);
     let kern_at = |o: usize| kerns.get(&o).copied().unwrap_or(0.0);
+    // The space between East Asian text and Latin letters of an ODF paragraph is
+    // not counted at the end of a line (LibreOffice breaks the line between the
+    // two characters and the space stays out), so a character fits there
+    // without it
+    let tail_gap = |t: &Tok| -> f32 {
+        match t {
+            Tok::One(.., o) | Tok::Space(.., o) => auto_gaps.get(o).copied().unwrap_or(0.0),
+            Tok::Word(cs, ..) => cs.last().and_then(|c| auto_gaps.get(&c.2)).copied().unwrap_or(0.0),
+        }
+    };
     // **The width of the text a tab carries to its stop.** A centre or a
     // right stop needs to know how wide the run after the tab is, up to the
     // next tab or the end of the line (ECMA-376 17.3.1.37), so the tokens
@@ -1245,7 +1282,7 @@ pub(super) fn break_para_with(para: &Paragraph, m: &Metrics, measure: f32, marke
         // of the line is laid to end exactly there, and float rounding put
         // the page number of a table of contents entry over the end
         // (2026-10-17)
-        if w_cur + w - yoyuu > measure + FIT_EPS_MM && !cur.is_empty() && !oikomi {
+        if w_cur + w - yoyuu - tail_gap(tok) > measure + FIT_EPS_MM && !cur.is_empty() && !oikomi {
             if let Tok::Space(..) = tok {
                 // **行末の空白は折らず、右の余白へぶら下げます**(2026-09-09、Word の
                 // PDF で測った)。半角も全角も同じで、幅の上限は無い。裁判所の訴状の
@@ -1311,6 +1348,17 @@ pub(super) fn break_para_with(para: &Paragraph, m: &Metrics, measure: f32, marke
     }
     if !cur.is_empty() || done.is_empty() {
         done.push(cur);
+    }
+    // The space after the last character of a line is not part of the line
+    if !auto_gaps.is_empty() {
+        for line in &mut done {
+            if let Some(c) = line.last_mut() {
+                if let Some(g) = auto_gaps.get(&c.off) {
+                    c.w_mm = (c.w_mm - g).max(0.0);
+                    c.kern_mm = (c.kern_mm - g).max(0.0);
+                }
+            }
+        }
     }
     // 太字は**紙面のセルにだけ**掛ける。模型の run は触らない —
     // 触ると開いて保存しただけで文書に `<w:b/>` が焼き付く。
