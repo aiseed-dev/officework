@@ -527,3 +527,72 @@ fn a_gradient_fill_and_its_opacity_become_a_gradfill() {
     // A solid colour with a transparency gradient fades the one colour
     assert!(anchors[3].contains(r#"val="336699""#) && anchors[3].contains(r#"<a:alpha val="0"/>"#) && anchors[3].contains("<a:gradFill"), "{}", anchors[3]);
 }
+
+/// An odt with three master pages: the first has a header, a footer, a first-page header and a
+/// left (even) header; the second has no header; the third has a header of its own
+const THREE_MASTERS_STYLES: &str = r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="1cm" fo:margin-bottom="1cm" fo:margin-left="2cm" fo:margin-right="2cm"><style:header-style><style:header-footer-properties fo:min-height="0.8cm"/></style:header-style><style:footer-style><style:header-footer-properties fo:min-height="0.8cm"/></style:footer-style></style:page-layout-properties></style:page-layout><style:page-layout style:name="pm2"><style:page-layout-properties fo:page-width="29.7cm" fo:page-height="21cm" fo:margin-top="2cm" fo:margin-bottom="2cm" fo:margin-left="2cm" fo:margin-right="2cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"><style:header><text:p>H-odd</text:p></style:header><style:header-left><text:p>H-even</text:p></style:header-left><style:header-first><text:p>H-first</text:p></style:header-first><style:footer><text:p>F-one</text:p></style:footer></style:master-page><style:master-page style:name="M2" style:page-layout-name="pm2"></style:master-page><style:master-page style:name="M3" style:page-layout-name="pm1"><style:header><text:p>H-three</text:p></style:header></style:master-page></office:master-styles></office:document-styles>"##;
+
+const THREE_MASTERS_CONTENT: &str = r##"<office:document-content><office:automatic-styles><style:style style:name="P2" style:family="paragraph" style:master-page-name="M2"/><style:style style:name="P3" style:family="paragraph" style:master-page-name="M3"/></office:automatic-styles><office:body><office:text><text:p>one</text:p><text:p text:style-name="P2">two</text:p><text:p text:style-name="P3">three</text:p></office:text></office:body></office:document-content>"##;
+
+/// The text of the header or footer parts of every section of a document: for each section the
+/// default, first-page and even-page parts, as the pages show them
+fn hf_summary(d: &kumihan::Document) -> Vec<String> {
+    let t = |h: &kumihan::HeadFoot| kumihan::paras_text(&h.paragraphs);
+    let o = |h: &Option<kumihan::HeadFoot>| h.as_ref().map(|h| kumihan::paras_text(&h.paragraphs)).unwrap_or_default();
+    // What the pages show: the first-page parts only with `title_pg`, the even-page parts
+    // only when the odd and even pages differ (otherwise the even pages show the default parts)
+    let one = |h: &kumihan::HeadFoot, f: &kumihan::HeadFoot, fh: &Option<kumihan::HeadFoot>, ff: &Option<kumihan::HeadFoot>,
+               eh: &Option<kumihan::HeadFoot>, ef: &Option<kumihan::HeadFoot>, title_pg: bool, even_odd: bool| {
+        let (fh, ff) = if title_pg { (o(fh), o(ff)) } else { Default::default() };
+        let (eh, ef) = if even_odd { (o(eh), o(ef)) } else { (t(h), t(f)) };
+        format!("{}|{}|{}|{}|{}|{}|{}", t(h), t(f), fh, ff, eh, ef, title_pg)
+    };
+    let mut v: Vec<String> = d
+        .sect_hf
+        .values()
+        .map(|s| one(&s.header, &s.footer, &s.first_header, &s.first_footer, &s.even_header, &s.even_footer, s.title_pg, s.even_odd))
+        .collect();
+    v.push(one(&d.header, &d.footer, &d.first_header, &d.first_footer, &d.even_header, &d.even_footer, d.title_pg, d.even_odd));
+    v
+}
+
+/// Saving an odt as a docx writes the parts of every section: the first-page and the even-page
+/// headers and footers, `w:titlePg` and `w:evenAndOddHeaders`, and the paper of each section
+#[test]
+fn an_odt_saved_as_a_docx_keeps_the_header_parts_of_every_section() {
+    let d = super::parse(THREE_MASTERS_CONTENT, THREE_MASTERS_STYLES, "").0;
+    let before = hf_summary(&d);
+    let mut out = std::io::Cursor::new(Vec::new());
+    ooxml::write(&d, &mut out).expect("written");
+    let bytes = out.into_inner();
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes.clone())).unwrap();
+    let mut read = |n: &str| {
+        let mut s = String::new();
+        std::io::Read::read_to_string(&mut z.by_name(n).unwrap(), &mut s).unwrap();
+        s
+    };
+    let doc_xml = read("word/document.xml");
+    assert!(doc_xml.contains("<w:titlePg/>"), "{doc_xml}");
+    assert!(doc_xml.contains(r#"w:type="first""#) && doc_xml.contains(r#"w:type="even""#));
+    assert_eq!(doc_xml.matches("<w:sectPr>").count(), 3, "one section properties for each section");
+    assert!(read("word/settings.xml").contains("<w:evenAndOddHeaders/>"));
+    let (back, _) = ooxml::read(std::io::Cursor::new(bytes)).expect("read back");
+    assert_eq!(hf_summary(&back), before);
+    // The paper of the second section is landscape
+    let Block::Para(p) = &back.blocks[1] else { panic!("not a paragraph") };
+    let page = p.sect.as_ref().expect("a section break").page;
+    assert!(page.w_mm > page.h_mm, "{page:?}");
+}
+
+/// A section whose master page has no header does not inherit the header of the one before
+#[test]
+fn a_section_without_a_header_gets_an_empty_part_in_the_docx() {
+    let d = super::parse(THREE_MASTERS_CONTENT, THREE_MASTERS_STYLES, "").0;
+    let mut out = std::io::Cursor::new(Vec::new());
+    ooxml::write(&d, &mut out).expect("written");
+    let (back, _) = ooxml::read(std::io::Cursor::new(out.into_inner())).expect("read back");
+    let second = back.sect_hf.values().nth(1).expect("the second section");
+    assert_eq!(kumihan::paras_text(&second.header.paragraphs), "");
+    assert_eq!(kumihan::paras_text(&second.footer.paragraphs), "");
+    assert!(!second.even_odd || kumihan::paras_text(&second.even_header.as_ref().map_or(vec![], |h| h.paragraphs.clone())) == "");
+}

@@ -3226,7 +3226,35 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
         has
     });
     ORIG_NUM.with(|c| c.set(orig_num));
-    let (body, new_media, cmts_out) = write_document_full(doc);
+    // The header and footer parts that the model holds without a part of the package, and the
+    // section properties of the sections that came from an odt
+    let (used_names, used_ids) = original.as_mut().map_or_else(Default::default, |r| {
+        let mut names = std::collections::HashSet::new();
+        let mut ids = std::collections::HashSet::new();
+        if r.seek(std::io::SeekFrom::Start(0)).is_ok() {
+            if let Ok(mut z) = zip::ZipArchive::new(&mut *r) {
+                names = z.file_names().map(str::to_string).collect();
+                if let Ok(mut f) = z.by_name("word/_rels/document.xml.rels") {
+                    let mut t = String::new();
+                    let _ = f.read_to_string(&mut t);
+                    for part in t.split("Id=\"").skip(1) {
+                        if let Some(e) = part.find('"') {
+                            ids.insert(part[..e].to_string());
+                        }
+                    }
+                }
+            }
+        }
+        let _ = r.seek(std::io::SeekFrom::Start(0));
+        (names, ids)
+    });
+    let planned = super::write_hf::plan(doc, &used_names, &used_ids);
+    let (doc_body, new_hf): (&Document, &[super::write_hf::NewPart]) = match &planned {
+        Some((d, p)) => (d, p.as_slice()),
+        None => (doc, &[]),
+    };
+    let even_odd_now = super::write_hf::needs_even_odd(doc);
+    let (body, new_media, cmts_out) = write_document_full(doc_body);
     SARA.with(|c| c.set(false));
     ORIG_NUM.with(|c| c.set(false));
     // 今回こちらが作り直す部品の名前(これ以外の joimg は既存画像として持ち越す)
@@ -3484,7 +3512,7 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
              "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"),
             (ftr.as_ref().map(|(n, _)| n.as_str()),
              "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"),
-            ((doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some())
+            ((doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some() || even_odd_now)
                 .then_some("word/settings.xml"),
              "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"),
             ((!cmts_out.is_empty()).then_some("word/comments.xml"),
@@ -3508,6 +3536,15 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
             if !ct.contains(&format!("PartName=\"/{name}\"")) {
                 add.push_str(&format!(
                     r#"<Override PartName="/{name}" ContentType="{ty}"/>"#));
+            }
+        }
+        for x in new_hf {
+            let ty = if x.footer { "footer" } else { "header" };
+            if !ct.contains(&format!("PartName=\"/{}\"", x.name)) {
+                add.push_str(&format!(
+                    r#"<Override PartName="/{}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.{ty}+xml"/>"#,
+                    x.name
+                ));
             }
         }
         if !add.is_empty() {
@@ -3624,7 +3661,8 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
     // 本文の rels。原本の関係(既存の画像・ヘッダー等)は残し、
     // 挿した画像のぶん(rIdJO1〜)と、新しく作るヘッダー・フッターを足す
     if orig_rels.is_some() || !new_media.is_empty() || hdr.is_some() || ftr.is_some()
-        || doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some()
+        || doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some() || even_odd_now
+        || !new_hf.is_empty()
         || !cmts_out.is_empty() || !orig_has_styles || !collect_links(doc).is_empty()
         || (iru_ban && !orig_has_num)
     {
@@ -3721,7 +3759,7 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
         // Checked by type, as the core properties above: `/word/settings.xml`
         // is the same part (Part 1 11.3.3, one relationship from the main
         // document)
-        if (doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some())
+        if (doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some() || even_odd_now)
             && !rels.contains("relationships/settings\"")
         {
             add.push_str(&format!(
@@ -3747,6 +3785,20 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
             }
             add.push_str(&format!(
                 r#"<Relationship Id="{rid}" Type="{RNS_DOC}/{ty}" Target="{target}"/>"#
+            ));
+        }
+        for x in new_hf {
+            let ty = if x.footer { "footer" } else { "header" };
+            let needle = format!("<Relationship Id=\"{}\"", x.rid);
+            if let Some(i) = rels.find(&needle) {
+                if let Some(j) = rels[i..].find("/>") {
+                    rels.replace_range(i..i + j + 2, "");
+                }
+            }
+            add.push_str(&format!(
+                r#"<Relationship Id="{}" Type="{RNS_DOC}/{ty}" Target="{}"/>"#,
+                x.rid,
+                x.name.strip_prefix("word/").unwrap_or(&x.name),
             ));
         }
         // **自己完結の `<Relationships/>` も受ける。** 閉じ札を探すだけだと、
@@ -3778,6 +3830,10 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
         zip.start_file(name.clone(), opts).map_err(|e| e.to_string())?;
         zip.write_all(xml.as_bytes()).map_err(|e| e.to_string())?;
     }
+    for x in new_hf {
+        zip.start_file(x.name.clone(), opts).map_err(|e| e.to_string())?;
+        zip.write_all(x.xml.as_bytes()).map_err(|e| e.to_string())?;
+    }
     // コメントの部品
     if !cmts_out.is_empty() {
         zip.start_file("word/comments.xml", opts).map_err(|e| e.to_string())?;
@@ -3797,7 +3853,7 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
     }
     // 設定(settings.xml)。ページの色を見せる旗と、ハイフネーションの旗を
     // 織り込む。原本の settings は他の設定ごと生かす(丸ごと作り直さない)
-    if doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some()
+    if doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some() || even_odd_now
         || orig_settings.is_some()
     {
         let mut st = orig_settings.unwrap_or_else(|| concat!(
@@ -3833,6 +3889,9 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
                     esc(edit)
                 ));
             }
+        }
+        if even_odd_now {
+            st = super::write_hf::settings_with_even_odd(&st);
         }
         zip.start_file("word/settings.xml", opts).map_err(|e| e.to_string())?;
         zip.write_all(st.as_bytes()).map_err(|e| e.to_string())?;
