@@ -188,6 +188,10 @@ pub struct Itta {
     /// **The run states all of its look itself** and the styles under it are not asked (an odt's
     /// paragraph mark, or a run on a style that the file does not define). Not written to a file
     pub whole: bool,
+    /// **The run is measured in the East Asian slot whatever its text is** (the mark of a
+    /// paragraph that LibreOffice measures in the East Asian face): the styles' East Asian size,
+    /// weight, slant and face are put under it
+    pub asian: bool,
 }
 
 impl Itta {

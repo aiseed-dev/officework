@@ -726,6 +726,23 @@ impl W<'_> {
         } else {
             p.runs.first()?
         };
+        // A mark that says nothing over its paragraph's style has no marker: the style alone gives
+        // the line its height, as it did in the file it was read from
+        if self.doc.odf_source && !r.fmt.itta.whole {
+            let f = &r.fmt;
+            let says = r.size_pt.is_some()
+                || r.font.is_some()
+                || f.itta.nanika()
+                || f.bold
+                || f.italic
+                || f.underline
+                || f.strike
+                || f.color.is_some()
+                || f.lang.is_some();
+            if !says {
+                return None;
+            }
+        }
         let mut all = self.run_attrs_over(r, true, true, None, false);
         // A mark that is measured in the East Asian face names the East Asian language that makes
         // it so (the reader gives the mark the language, `fmt.lang`), over the style's own

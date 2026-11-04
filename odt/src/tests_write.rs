@@ -770,16 +770,18 @@ fn an_empty_paragraph_keeps_the_size_of_its_mark_and_the_style_says_it_too() {
         styles,
         "",
     );
-    let size = |d: &Document, i: usize| match &d.blocks[i] {
+    let size = |d: &Document, i: usize| match &kumihan::theme::compose(d, &kumihan::theme::default_theme()).blocks[i] {
         kumihan::Block::Para(p) => p.runs.first().and_then(|r| r.size_pt),
         _ => None,
     };
-    // The mark gives the size; with no mark of its own the paragraph style does
+    // The mark gives the size; with no mark of its own the paragraph style does (the paragraph
+    // holds nothing of it: the style is put under it)
     assert_eq!((size(&d, 0), size(&d, 1)), (Some(5.0), Some(18.0)));
+    assert!(matches!(&d.blocks[1], kumihan::Block::Para(p) if p.runs[0].size_pt.is_none()));
     let (b, bytes) = again(&d);
     assert_eq!((size(&b, 0), size(&b, 1)), (Some(5.0), Some(18.0)));
     let c = part(&bytes, "content.xml");
-    assert!(c.contains("loext:marker-style-name="), "{c}");
+    assert_eq!(c.matches("loext:marker-style-name=").count(), 1, "the paragraph with no mark gets none: {c}");
     // LibreOffice takes the height of the empty line from the paragraph's own properties:
     // the style of the paragraph has the size as well
     assert!(c.contains(r#"<style:text-properties fo:font-size="5pt""#) && c.matches(r#"fo:font-size="5pt""#).count() >= 2, "{c}");
@@ -1185,7 +1187,7 @@ fn the_empty_line_of_a_file_of_word_is_measured_in_the_east_asian_size() {
     // from a Word file; its empty lines then follow the East Asian size (checked in LibreOffice 25.2)
     let styles = r#"<office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="11pt" style:font-size-asian="18pt" style:language-asian="ja" style:country-asian="JP"/></style:default-style></office:styles>"#;
     let on = r#"<office:document-settings><office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph" config:type="boolean">true</config:config-item></config:config-item-set></office:settings></office:document-settings>"#;
-    let size = |d: &Document| match &d.blocks[0] {
+    let size = |d: &Document| match &kumihan::theme::compose(d, &kumihan::theme::default_theme()).blocks[0] {
         kumihan::Block::Para(p) => p.runs[0].size_pt,
         _ => None,
     };
@@ -1232,9 +1234,10 @@ fn a_list_item_with_no_mark_whose_level_sets_the_size_keeps_no_mark() {
     let body = r#"<text:list text:style-name="N"><text:list-item><text:p>item</text:p></text:list-item></text:list>"#;
     let auto = r#"<style:style style:name="T9" style:family="text"><style:text-properties fo:font-size="9pt"/></style:style>"#;
     let styles = |l: &str| format!(r#"<office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="9pt"/></style:default-style>{}</office:styles>"#, level(l));
-    // The level says a size: no mark. It says none: the mark is kept
+    // A mark that says nothing over the paragraph's style is not held (the style gives it), whether
+    // the level says a size or not
     assert_eq!(mark_of(&from_parts(body, auto, &styles(r#"<style:text-properties fo:font-size="10pt"/>"#), on)), None);
-    assert_eq!(mark_of(&from_parts(body, auto, &styles(""), on)), Some(9.0));
+    assert_eq!(mark_of(&from_parts(body, auto, &styles(""), on)), None);
     // A mark the file gives is kept either way
     let with = r#"<text:list text:style-name="N"><text:list-item><text:p loext:marker-style-name="T9">item</text:p></text:list-item></text:list>"#;
     assert_eq!(mark_of(&from_parts(with, auto, &styles(r#"<style:text-properties fo:font-size="10pt"/>"#), on)), Some(9.0));
@@ -1303,9 +1306,12 @@ fn an_empty_heading_of_a_style_of_the_file_is_not_written_under_heading_n() {
     let c = part(&bytes, "content.xml");
     // The headings stand on the styles the file gave them, not on Heading N of their level (the
     // height of an empty line depends on it)
-    assert_eq!(c.matches(r#"style:parent-style-name="Subtitle""#).count(), 1, "{c}");
-    assert_eq!(c.matches(r#"<text:h text:style-name="Subtitle""#).count(), 1, "{c}");
-    assert_eq!(c.matches(r#"style:parent-style-name="Heading_20_1""#).count(), 1, "{c}");
+    // (An empty heading that says nothing over its style is written as the file had it: the style
+    // alone, with no automatic style and no marker)
+    assert_eq!(c.matches(r#"style:parent-style-name="Subtitle""#).count(), 0, "{c}");
+    assert_eq!(c.matches(r#"<text:h text:style-name="Subtitle""#).count(), 2, "{c}");
+    assert!(!c.contains("marker-style-name"), "{c}");
+    assert_eq!(c.matches(r#"<text:h text:style-name="Heading_20_1""#).count(), 1, "{c}");
     assert!(!c.contains("Heading_20_2") && !c.contains(r#"style:parent-style-name="Heading""#), "{c}");
 }
 
@@ -1682,4 +1688,22 @@ fn the_language_of_a_style_reaches_its_runs_and_a_run_can_say_the_default() {
     let def = base_def(&bytes);
     assert!(def.contains(r#"fo:language="fr""#) && def.contains(r#"fo:country="FR""#) && def.contains(r#"style:language-asian="ko""#) && !def.contains("de"), "{def}");
     assert_eq!(langs(&b), now);
+}
+
+#[test]
+fn a_line_height_stated_by_the_nearer_style_replaces_the_one_of_the_farther_style() {
+    // The line height is one item of LibreOffice's: a child that says "at least" does not keep the
+    // proportional height of its parent (checked in LibreOffice 25.2: the lines of the child were
+    // single spaced under a parent of 200%)
+    let styles = r##"<style:style style:name="Parent" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:line-height="200%"/></style:style><style:style style:name="Child" style:family="paragraph" style:parent-style-name="Parent"><style:paragraph-properties style:line-height-at-least="0.5cm"/></style:style>"##;
+    let d = built(r#"<text:p text:style-name="Parent">a</text:p><text:p text:style-name="Child">b</text:p>"#, "", styles);
+    let c = kumihan::theme::compose(&d, &kumihan::theme::default_theme());
+    let ps = paras_of(&c);
+    assert_eq!((ps[0].line_spacing, ps[0].line_pt), (2.0, None));
+    assert_eq!(ps[1].line_spacing, 0.0);
+    assert!(matches!(ps[1].line_pt, Some((v, false)) if (v - 14.17).abs() < 0.01), "{:?}", ps[1].line_pt);
+    // and the file written says it as it was
+    let (b, _) = again(&d);
+    let c = kumihan::theme::compose(&b, &kumihan::theme::default_theme());
+    assert_eq!(paras_of(&c)[1].line_pt.map(|p| p.1), Some(false));
 }

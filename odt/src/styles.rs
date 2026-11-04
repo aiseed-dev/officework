@@ -285,6 +285,16 @@ impl Styles {
                     }
                 }
             }
+            // The line height is one item of LibreOffice's (proportional, at least or fixed): the
+            // nearer style that states it replaces the farther one's, whichever way it states it
+            if group == "para" {
+                if g.contains_key("fo:line-height") {
+                    out.remove("style:line-height-at-least");
+                }
+                if g.contains_key("style:line-height-at-least") {
+                    out.remove("fo:line-height");
+                }
+            }
             for (k, v) in g {
                 let v = if group == "text" && is_size(k) { relative_size(v, out.get(k)) } else { v.clone() };
                 out.insert(k.clone(), v);

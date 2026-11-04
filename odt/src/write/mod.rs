@@ -667,8 +667,10 @@ impl W<'_> {
         fn walk(n: &mut crate::xml::Node, w: &mut W) {
             for (k, v) in &mut n.attrs {
                 match k.as_str() {
-                    "style:font-name" | "style:font-name-complex" => *v = w.font(v, false),
-                    "style:font-name-asian" => *v = w.font(v, true),
+                    "style:font-name" => *v = w.font(v, false),
+                    // (The complex slot has the declaration of the East Asian one, where the file
+                    // declares a face for both)
+                    "style:font-name-asian" | "style:font-name-complex" => *v = w.font(v, true),
                     _ => {}
                 }
             }

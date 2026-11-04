@@ -641,7 +641,7 @@ mod fmt_tests {
         // 「言った」印も立ちます(2026-09-01)
         let f = CharFormat {
             bold: true, italic: true, underline: true,
-            itta: kumihan::Itta { bold: true, italic: true, underline: true, strike: false, color: false, whole: false },
+            itta: kumihan::Itta { bold: true, italic: true, underline: true, strike: false, color: false, whole: false, asian: false },
             ..Default::default()
         };
         let d = Document { hidden_sections: Default::default(), odf_compat: None, odf_source: false, odf_fonts: Vec::new(), lang_asian: None, lang_default: Default::default(), odf_default: Default::default(), ind_default: Default::default(), align: None, shapes: Vec::new(), no_html_auto_space: false, kern: None, page_start: None, wrap_trail_spaces: false, kinsoku_rules: Default::default(), balance_sbcs: false, font_latin: None, color: None, size_pt: None, theme_colors: Vec::new(), theme_line_pt: Vec::new(), space_after_pt: None, line_spacing: None, note_ids_taken: Vec::new(), template: None, attrs: Vec::new(), styles: Vec::new(), styles_new: Vec::new(),  footnote_fmt: Default::default(), endnote_fmt: Default::default(), footnotes: Vec::new(),

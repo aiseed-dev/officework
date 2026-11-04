@@ -2020,9 +2020,9 @@ impl OdfLayers {
                 para.boxed = b.top && b.bottom && b.left && b.right;
             }
         }
-        for r in para.runs.iter_mut().filter(|r| !r.fmt.itta.whole) {
+        for r in para.runs.iter_mut().chain(para.mark.as_deref_mut()).filter(|r| !r.fmt.itta.whole) {
             let ck = r.fmt.style_id.as_deref().and_then(|c| self.styles.get(c)).map(|(l, _)| l);
-            let asian = crate::font::east_asian_text(&r.text, false);
+            let asian = r.fmt.itta.asian || crate::font::east_asian_text(&r.text, false);
             // The nearest layer that states it: the character style, the paragraph style, the default
             let pick = |f: fn(&crate::doc::StyleLook) -> Option<bool>, fa: fn(&crate::doc::StyleLook) -> Option<bool>| -> bool {
                 let west = || ck.and_then(f).or(f(lk)).or(f(dl));

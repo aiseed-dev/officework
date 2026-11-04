@@ -667,10 +667,27 @@ impl Conv {
                 None => l.to_ascii_lowercase(),
             });
         }
-        let mark = Run { text: String::new(), size_pt: self.size_of(&look, asian), font: self.face(&look, asian), fmt: mark_fmt };
+        let mut mark = Run { text: String::new(), size_pt: self.size_of(&look, asian), font: self.face(&look, asian), fmt: mark_fmt };
+        // A mark that says nothing over the paragraph's named style is left to the style (and the
+        // writer writes no marker for it): the file had none, and LibreOffice measures the line by
+        // the style alone then
+        let mut mark_says = true;
+        // (A marker the file gives stays whatever it says: LibreOffice formats the label of a list
+        // item by it)
+        if let Some(named) = layer_tp.as_ref().filter(|_| marker.is_none()) {
+            let same = self.char_fmt(&look, asian) == self.char_fmt(named, asian)
+                && self.size_of(&look, asian) == self.size_of(named, asian)
+                && self.face_raw(&look, asian) == self.face_raw(named, asian)
+                && layers::lang_tag(&look, asian) == layers::lang_tag(named, asian);
+            if same {
+                mark_says = false;
+                mark = self.run_from(String::new(), &look, asian, Some(named));
+                mark.fmt.itta.asian = asian;
+            }
+        }
         if p.runs.is_empty() {
             p.runs.push(mark);
-        } else if word_mark && !(list.is_some() && marker.is_none() && level_formats) {
+        } else if mark_says && word_mark && !(list.is_some() && marker.is_none() && level_formats) {
             // The mark of a paragraph with text gives the height of its last line. A list item
             // that has no mark of its own in the file, and whose list level formats its label
             // (the size, the weight, the face or the colour), is left without one: the writer
@@ -2101,13 +2118,24 @@ impl Conv {
         fn known(name: &str) -> bool {
             name.split_once(':').map_or(true, |(p, _)| matches!(p, "xml" | "xmlns") || write::NS.contains(&format!("xmlns:{p}=")))
         }
-        fn walk(n: &mut Node, st: &Styles, left: i32) {
+        fn walk(n: &mut Node, st: &Styles, left: i32, fonts: &std::cell::RefCell<BTreeMap<(String, bool), (String, String)>>) {
             n.attrs.retain(|(k, _)| known(k));
             n.kids.retain(|k| match k {
                 Kid::Node(c) => known(&c.name),
                 Kid::Text(_) => true,
             });
             for (k, v) in &mut n.attrs {
+                // (The face of the complex slot is declared with the family type of the East Asian
+                // one when the file has two declarations of it: LibreOffice picks a stand-in by it,
+                // so the declaration is kept)
+                if k == "style:font-name-complex" {
+                    if let Some((generic, pitch)) = st.face_kinds.get(v.as_str()) {
+                        let family = st.font_family(v);
+                        if !family.is_empty() && !generic.is_empty() {
+                            fonts.borrow_mut().entry((family, true)).or_insert_with(|| (generic.clone(), pitch.clone()));
+                        }
+                    }
+                }
                 if matches!(k.as_str(), "style:font-name" | "style:font-name-asian" | "style:font-name-complex") {
                     *v = st.font_family(v);
                 }
@@ -2124,7 +2152,7 @@ impl Conv {
             }
             for k in &mut n.kids {
                 if let Kid::Node(c) = k {
-                    walk(c, st, left);
+                    walk(c, st, left, fonts);
                 }
             }
         }
@@ -2136,7 +2164,7 @@ impl Conv {
         } else {
             0
         };
-        walk(&mut n, &self.st, left);
+        walk(&mut n, &self.st, left, &self.fonts);
         n.to_xml()
     }
 }
