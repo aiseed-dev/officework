@@ -4407,6 +4407,58 @@ mod doc_shape_tests {
         });
     }
 
+    /// A picture in a cell of a table is carried into another cell, and out of the table into
+    /// the body, as a character at the place where it is let go
+    #[gpui::test]
+    fn a_picture_in_a_cell_is_dropped_into_another_cell(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let cell = |s: &str| kumihan::Cellbox {
+                paragraphs: Document::plain(s).paragraphs().cloned().collect(),
+                ..Default::default()
+            };
+            let mut d = Document::plain("body text");
+            let mut c0 = cell("alpha beta");
+            c0.paragraphs[0].images.push(kumihan::InlineImage { shape: None, bytes: std::sync::Arc::new(tiny_png()), w_mm: 20.0, h_mm: 10.0, tex: None, src: None, off: 5, fill: None, parts: Vec::new() });
+            d.blocks.push(kumihan::Block::Table(kumihan::Table { rows: vec![vec![c0, cell("gamma delta")]], ..Default::default() }));
+            this.native = false;
+            this.view_only = false;
+            this.set_doc(d);
+            this.lay();
+            let pxmm = PX_PER_MM * this.zoom;
+            let centre = |t: &Writer| {
+                let b = t.drawing_boxes.iter().find(|b| b.kind == paper::BoxKind::Inline).cloned().expect("the picture has a box");
+                let r = t.drawing_rect(&b);
+                ((r[0] + r[2] / 2.0) * pxmm + 28.0, (r[1] + r[3] / 2.0 - t.scroll_mm) * pxmm + 14.0)
+            };
+            // picked and carried to the letters of the other cell: "gamma" | " delta" (after "gamma ")
+            let (px, py) = centre(this);
+            let line = this.page.lines.iter().find(|l| l.cell == Some((0, 0, 1))).expect("the other cell's line").clone();
+            let target = &line.body_cells()[6];
+            let (tx, ty) = ((this.left_at(line.y_mm) + target.x_mm + 0.5) * pxmm + 28.0, (line.y_mm - this.scroll_mm - 1.0) * pxmm + 14.0);
+            let steps = this.undo_stack.len();
+            this.drag_for_check((px, py), (tx, ty));
+            let kumihan::Block::Table(t) = &this.doc.blocks[1] else { panic!("table") };
+            assert!(t.rows[0][0].paragraphs[0].images.is_empty(), "it left its cell");
+            let im = &t.rows[0][1].paragraphs[0].images;
+            assert_eq!(im.len(), 1);
+            assert_eq!(im[0].off, 6, "before the seventh byte of the other cell");
+            assert_eq!(this.undo_stack.len(), steps + 1, "one drag is one step");
+            assert_eq!(this.draw_sel, Some((paper::BoxKind::Inline, 0)));
+            // and out of the table, to a letter of the paragraph above it
+            let (px, py) = centre(this);
+            let line = this.page.lines.iter().find(|l| l.from_body).expect("the body line").clone();
+            let target = &line.body_cells()[3];
+            let (tx, ty) = ((this.left_at(line.y_mm) + target.x_mm + 0.5) * pxmm + 28.0, (line.y_mm - this.scroll_mm - 1.0) * pxmm + 14.0);
+            this.drag_for_check((px, py), (tx, ty));
+            assert_eq!(this.doc.inline_home(0), Some(0));
+            assert_eq!(this.doc.inline_drawings()[0].off, 3);
+            this.undo_step();
+            let kumihan::Block::Table(t) = &this.doc.blocks[1] else { panic!("table") };
+            assert_eq!(t.rows[0][1].paragraphs[0].images.len(), 1, "undone: back in the cell");
+        });
+    }
+
     /// A group of two shapes on the first paragraph, 60 x 30mm at 50mm from the left of the page
     fn with_group(this: &mut Writer) {
         let group = r#"<w:r><w:drawing><wp:anchor behindDoc="0"><wp:positionH relativeFrom="page"><wp:posOffset>1800000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="2160000" cy="1080000"/><wp:wrapNone/><wp:docPr id="1" name="g"/><a:graphic><a:graphicData><wpg:wgp><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2160000" cy="1080000"/><a:chOff x="0" y="0"/><a:chExt cx="2160000" cy="1080000"/></a:xfrm></wpg:grpSpPr><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="720000" cy="720000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></wps:spPr><wps:bodyPr/></wps:wsp><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="1080000" y="360000"/><a:ext cx="720000" cy="720000"/></a:xfrm><a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></wps:spPr><wps:bodyPr/></wps:wsp></wpg:wgp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"#;

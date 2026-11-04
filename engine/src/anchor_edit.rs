@@ -767,41 +767,117 @@ impl Document {
     /// to where it is dropped in the text). Returns its new number, or `None` when there is no
     /// such drawing or `to_block` is not a paragraph
     pub fn move_inline(&mut self, index: usize, to_block: usize, off: usize) -> Option<usize> {
-        if !matches!(self.blocks.get(to_block), Some(Block::Para(_))) {
+        self.move_inline_to(index, InlineDest::Block(to_block), off)
+    }
+
+    /// Put the `index`-th inline drawing in the text of `dest` before the byte `byte` of it: of
+    /// the paragraph a body block is, or of a cell (the paragraphs of the cell are joined by line
+    /// feeds, as the cell's text is). The drawing and the anchor that goes with it move together,
+    /// out of a paragraph of the body or of a cell. Returns the new number, or `None` when there
+    /// is no such drawing or place (the drawing then stays where it was)
+    pub fn move_inline_to(&mut self, index: usize, dest: InlineDest, byte: usize) -> Option<usize> {
+        // The place has to exist before anything is taken out
+        if !self.inline_dest_ok(&dest) {
             return None;
         }
+        let at = byte;
         let (anchor, mut im, was_new) = self.with_inline(index, |p, s| {
             let a = p.anchor_of_slot(s).map(|a| p.anchors.remove(a));
             let im = if s.0 { p.images_new.remove(s.1) } else { p.images.remove(s.1) };
             (a, im, s.0)
         })?;
-        let before: usize = self.blocks[..to_block]
-            .iter()
-            .map(|b| match b {
-                Block::Para(p) => p.inline_slots().len(),
-                Block::Table(t) => t.all_paragraphs().into_iter().map(|p| p.inline_slots().len()).sum(),
-            })
-            .sum();
-        let Some(Block::Para(p)) = self.blocks.get_mut(to_block) else { return None };
-        // A character boundary of the text
-        let text: String = p.runs.iter().map(|r| r.text.as_str()).collect();
-        let mut at = off.min(text.len());
-        while !text.is_char_boundary(at) {
-            at -= 1;
+        let target: *const Paragraph = {
+            let p = self.inline_dest_mut(&dest, byte)?.0;
+            im.off = at.min(p.runs.iter().map(|r| r.text.len()).sum());
+            // A character boundary of the text
+            let text: String = p.runs.iter().map(|r| r.text.as_str()).collect();
+            while !text.is_char_boundary(im.off) {
+                im.off -= 1;
+            }
+            if was_new {
+                p.images_new.push(im);
+            } else {
+                p.images.push(im);
+            }
+            if let Some(a) = anchor {
+                p.anchors.push(a);
+            }
+            p as *const Paragraph
+        };
+        // Its number: the paragraphs in the order of the text, each with its slots
+        let mut n = 0usize;
+        for b in &self.blocks {
+            let ps: Vec<&Paragraph> = match b {
+                Block::Para(p) => vec![p],
+                Block::Table(t) => t.all_paragraphs(),
+            };
+            for p in ps {
+                let slots = p.inline_slots();
+                if std::ptr::eq(p, target) {
+                    let last = if was_new { (true, p.images_new.len() - 1) } else { (false, p.images.len() - 1) };
+                    return Some(n + slots.iter().position(|s| *s == last)?);
+                }
+                n += slots.len();
+            }
         }
-        im.off = at;
-        if was_new {
-            p.images_new.push(im);
-        } else {
-            p.images.push(im);
-        }
-        if let Some(a) = anchor {
-            p.anchors.push(a);
-        }
-        let slots = p.inline_slots();
-        let last = if was_new { (true, p.images_new.len() - 1) } else { (false, p.images.len() - 1) };
-        Some(before + slots.iter().position(|s| *s == last)?)
+        None
     }
+
+    /// Whether a place names a paragraph
+    fn inline_dest_ok(&self, dest: &InlineDest) -> bool {
+        match *dest {
+            InlineDest::Block(bi) => matches!(self.blocks.get(bi), Some(Block::Para(_))),
+            InlineDest::Cell { table, row, col } => self
+                .blocks
+                .iter()
+                .filter_map(|b| match b {
+                    Block::Table(t) => Some(t),
+                    _ => None,
+                })
+                .nth(table)
+                .and_then(|t| t.rows.get(row)?.get(col))
+                .is_some_and(|c| !c.paragraphs.is_empty()),
+        }
+    }
+
+    /// The paragraph a place names (see [`Self::move_inline_to`]) and the byte in it
+    fn inline_dest_mut(&mut self, dest: &InlineDest, byte: usize) -> Option<(&mut Paragraph, usize)> {
+        match *dest {
+            InlineDest::Block(bi) => match self.blocks.get_mut(bi) {
+                Some(Block::Para(p)) => Some((p, byte)),
+                _ => None,
+            },
+            InlineDest::Cell { table, row, col } => {
+                let t = self.blocks.iter_mut().filter_map(|b| match b {
+                    Block::Table(t) => Some(t),
+                    _ => None,
+                }).nth(table)?;
+                let cell = t.rows.get_mut(row)?.get_mut(col)?;
+                let mut start = 0usize;
+                let last = cell.paragraphs.len().checked_sub(1)?;
+                let mut hit = last;
+                for (k, p) in cell.paragraphs.iter().enumerate() {
+                    let len: usize = p.runs.iter().map(|r| r.text.len()).sum();
+                    if byte <= start + len || k == last {
+                        hit = k;
+                        break;
+                    }
+                    start += len + 1;
+                }
+                let p = &mut cell.paragraphs[hit];
+                Some((p, byte.saturating_sub(start)))
+            }
+        }
+    }
+}
+
+/// Where an inline drawing is put: a paragraph of the body, or a cell of a table of the body
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum InlineDest {
+    /// The paragraph that is this block of the body
+    Block(usize),
+    /// A cell of the `table`-th table of the body (tables counted in the order of the body)
+    Cell { table: usize, row: usize, col: usize },
 }
 
 #[cfg(test)]

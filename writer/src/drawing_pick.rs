@@ -444,9 +444,8 @@ impl Writer {
     }
 
     /// A picture or drawing in the line is let go. A handle changes its size. Carried, it goes
-    /// to where the pointer is in the text and stands there as a character: the paragraph and the
-    /// byte come from the text under the pointer (a drop on a table or on a line of a table cell
-    /// leaves it where it was)
+    /// to where the pointer is in the text and stands there as a character: the paragraph (or the
+    /// cell) and the byte come from the text under the pointer
     fn inline_drop(&mut self, d: &DrawDrag, rect: [f32; 4]) -> bool {
         if d.grab != DrawGrab::Move {
             self.drawing_checkpoint();
@@ -461,25 +460,32 @@ impl Writer {
         let pxmm = PX_PER_MM * self.zoom;
         let (x, y) = d.now;
         let at = self.ten_at((x + self.left_at(y)) * pxmm + 28.0, (y - self.scroll_mm) * pxmm + 14.0);
-        let Some(t) = at.filter(|t| t.cell.is_none()) else {
+        let Some(t) = at else {
             self.status = ui::t!("shape_selected_drag_move").into();
             return false;
         };
-        // The paragraph of that byte of the body text, and the byte in it
-        let (_, para_block) = self.page_head_paras(&self.doc);
-        let mut starts: Vec<usize> = Vec::new();
-        let mut n = 0usize;
-        for p in self.doc.paragraphs() {
-            starts.push(n);
-            n += p.runs.iter().map(|r| r.text.len()).sum::<usize>() + 1;
-        }
-        let Some(pi) = starts.iter().rposition(|s| *s <= t.byte) else { return false };
-        let (Some(block), off) = (para_block.get(pi).copied(), t.byte - starts[pi]) else { return false };
-        if self.doc.inline_home(d.index) == Some(block) && self.doc.inline_drawings().get(d.index).is_some_and(|i| i.off == off) {
-            return false;
-        }
+        // The place: a paragraph of the body (its block and the byte in it) or a cell (the byte
+        // of the cell's text)
+        let (dest, off) = match t.cell {
+            Some((table, row, col)) => (kumihan::InlineDest::Cell { table, row, col }, t.byte),
+            None => {
+                let (_, para_block) = self.page_head_paras(&self.doc);
+                let mut starts: Vec<usize> = Vec::new();
+                let mut n = 0usize;
+                for p in self.doc.paragraphs() {
+                    starts.push(n);
+                    n += p.runs.iter().map(|r| r.text.len()).sum::<usize>() + 1;
+                }
+                let Some(pi) = starts.iter().rposition(|s| *s <= t.byte) else { return false };
+                let (Some(block), off) = (para_block.get(pi).copied(), t.byte - starts[pi]) else { return false };
+                if self.doc.inline_home(d.index) == Some(block) && self.doc.inline_drawings().get(d.index).is_some_and(|i| i.off == off) {
+                    return false;
+                }
+                (kumihan::InlineDest::Block(block), off)
+            }
+        };
         self.drawing_checkpoint();
-        match self.doc.move_inline(d.index, block, off) {
+        match self.doc.move_inline_to(d.index, dest, off) {
             Some(n) => {
                 self.draw_sel = Some((paper::BoxKind::Inline, n));
                 self.dirty = true;
