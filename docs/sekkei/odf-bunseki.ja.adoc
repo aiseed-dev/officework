@@ -1240,3 +1240,59 @@ xlsx の `gradientFill type="path"` は、PDF では 1 色でした。LibreOffic
 * `7e53ee0d` は、ページ数 2/2、行数 15/15、文字の違い 0 に戻りました(22:52 と同じ。位置の違いは 3)。
 * 前の回(168 個)と比べて変わったのは、`7e53ee0d` だけです。`odt/testdata` の 13 個は今回から入れたので、前と比べていません。そのうち `header-table`(ヘッダーに表がある odt)は、行数が 7/2 で違います。ヘッダーの表のセルが空のまま書かれ、本文の表の行が「This text」に変わっています。今回の変更の前からの違いか、確かめていません。
 * 試験:`book`、`kumihan`、`ooxml`、`odt`、`sheet`、`writer`、`paper`(`--features e`、`kaiki` を含む)は全部通りました。`calc` の失敗は、matplotlib と scipy が無い環境の 5 件だけです。
+
+==== docx と xlsx の保存の報告、セルの値、枠の中の画像、SVG(2026-11-05)
+
+===== docx と xlsx の保存で書けなかった物の報告
+
+前の回に「docx の書き出しには保存の報告が無く、知らせる所がありません」と書きました。次のように直しました。
+
+* `ooxml::write_with_report` は、`ooxml::write_with_theme` と同じに書き、`WriteReport`(`notes`)を返します。形式が分からない画像(`bin` の部品になり、Word は開けません)と、書けない種類の図形が入ります。
+* writer の保存(`save_to`)は、この報告を `notes` に足し、ステータスバーに「書けなかった物は下に並べました」と出します。Python の `doc.unsupported` と、Flet の `get_warnings` は `notes` を読むので、同じものが出ます。
+* Flet の `on_warning` には出しません。2026-11-04 の決めのとおり、`on_warning` は形式そのものが失うものだけです。
+* xlsx も同じです。`sheet::xlsx::write_with_report` が、形式が分からない画像を返し、calc の保存が `notes` とステータスバーに出します。ods は前から `left_out` で返していました。
+* 画面の文言は `docx_not_written_listed` と `xlsx_not_written_listed`(15 言語)です。
+* 試験:`ooxml` の `a_picture_of_an_unknown_format_is_reported_when_the_docx_is_written`、`sheet` の `a_picture_of_an_unknown_format_is_reported_when_the_xlsx_is_written`、`writer` の `a_docx_save_says_what_it_could_not_write`。
+* 確かめました(デバッグ版、見えない別の画面、アプリの API で操作)。形式が分からない画像がある odt(`~/odtw/appchk8/unk.odt`)を docx で保存すると、ステータスバーに「保存しました — unk.docx(docx に書けなかった物は下に並べました)」と出ます(`~/odtw/appchk8/docx_save.png`)。
+* 残っていること:モデルに持っていて docx に要素が無い物(odt だけの機能など)の一覧は、まだ作っていません。今の報告は、画像の形式と図形の形の 2 つです。
+
+===== header-table.odt(行数 7/2)の原因
+
+ヘッダーの表は、元のファイルでも空のセル 1 つでした。違いは、本文の表にありました。
+
+* 本文の表のセルは、`office:value-type="date"`、`"float"`、`office:string-value` で値を持ち、段落には「This text should not appear」のような字が入っています。LibreOffice は、段落ではなく、セルのスタイルの数値の書式で値を出します(「18/02/2012」「USD」「500 000,00」)。
+* うちの読み込みは、値を見ず、段落を出していました。
+* ただし、日付と数は、地域の書式を使わずに出すので、段落に字があるときは、その字を残します(`incorrectsum` は、通貨の値と段落の字(「2.580 €」)が合っていて、値から出すと字が違いました)。値を出すのは、段落が空のときと、文字の値(`office:string-value`)のときです。
+* 直し:`Conv::value_shown` が、日付と時刻は日付の書式の絵(`datefmt::picture_of`)で、数は `sheet::ods::parse_data_styles` の書式で出します。文字の値(`office:string-value`)と論理値も出します。このために `odt` は `sheet` に依存します(同じワークスペースの crate です)。
+* 試験:`odt` の `a_table_cell_with_a_value_shows_the_value`。
+* 残っていること:書式が `number:language` と `number:country`(この文書は fr-LU)を持ち、日付が `number:format-source="language"` のとき、LibreOffice はその地域の形(「18/02/2012」、数は空白の桁区切りとコンマ)で出します。うちは「18/2/12」「500,000.00」で、行の数は合いましたが、字は違います。地域ごとの書式は、まだ読んでいません。
+
+===== 枠の中の表のセルにある画像
+
+枠の文字は DrawingML の `w:txbxContent` で持っていて、中の画像の実体が無く、odt に書けませんでした。
+
+* 読み込みの `body_xml` は、docx の書き出しで文字にするとき、中の画像の部品を受け取ります。各画像には `rIdodt<n>` を付け直し、枠を持つ段落に、印の画像(`shape` が `<!--odt-box-picture rIdodt<n>-->`、`off` は `usize::MAX`)として持たせます。入れ子の枠の印も、外の枠の段落に集めます。
+* 印の画像は、`shape` が図形の XML と合わないので、画面にも紙にも出ず、docx の書き出しも読み飛ばします。
+* odt の書き出しは、段落の印の画像から `rIdodt<n>` と実体の対応を作り、枠の文字を読み直すとき(`parse_document_with`)に渡します。文字の中の画像は、行の中の画像として書かれます。
+* 試験:`odt` の `a_picture_in_a_cell_of_a_table_in_a_frame_is_written`(外の枠の表と、内側のテキストボックスの、2 つの画像)。
+* 残っていること:docx に書くとき、枠の中の表の画像は、これまでどおり部品が書かれません(`r:embed` の先が無い)。
+
+===== SVG を画面と PDF に描く
+
+* `paper::svg`(新しい物)が、resvg で SVG を png にします。`resvg` は、typst の描画(`typst-render`)がすでに持ち込んでいる 0.47.0 と同じ版で、ビルドも配布物も増えません(`paper/Cargo.toml` に同じ版を書き足しただけで、`Cargo.lock` は 1 行です)。
+* `paper::compose_doc`(画面と紙が通る、組みの前の支度)が、表示用の写しの SVG を、見せる大きさの 300 dpi(1 辺は最大 3000 画素)の png に替えます。本文、表、ヘッダー、フッターの画像が対象です。文書は SVG を持ったままなので、保存は SVG を書き戻します。
+* xlsx と ods の画像は、PDF では `grid.rs` の所で同じに替え、calc の画面は gpui に SVG として描かせます。
+* 字を持つ SVG は、エンジンの既定の書体(日本語)で描きます。LibreOffice は SVG 内の書体の指定に従うので、書体は違って見えます。
+* LibreOffice と比べました。円、三角、塗り、字を持つ SVG だけを画像にした odt(`~/odtw/svg/svgonly.odt`)の PDF(`~/odtw/svg/lo/svgonly-1.png`、`~/odtw/svg/ours_svgonly-1.png`)は、大きさ、位置、図形が同じです。画面(`~/odtw/appchk8/svg.png`)も同じに出ます。
+* docx と xlsx は、`a:blip` が旧い読み手用の png を指し、SVG は `asvg:svgBlip` にあります。読み込みは png の方を読むので、Word が書いた docx は、Word の png の絵が出ます。このアプリが書いた docx で、png が無い SVG は、1 画素の透明な png になるので、読み直すと空に見えます。
+* 試験:`paper` の `an_svg_is_drawn_to_the_size_of_its_box`、`the_svg_pictures_of_a_document_become_png_in_its_copy`。
+
+===== Word と Excel の確認(まだしていません)
+
+docx と xlsx に書いた SVG と EMF の画像(`asvg:svgBlip`、`image/x-emf`)を Word と Excel が開くかは、Windows の仮想マシンが止まっているので確かめていません。仮想マシンが動くときに、`~/odtw` の docx と xlsx の画像で確かめます。確かめる物:svg を 1 つ持つ docx と xlsx、emf を 1 つ持つ docx と xlsx、形式が分からない画像(開けないことの確認)。
+
+===== この回の確かめた結果(2026-11-05)
+
+* `tools/odt_write_compare.py --chunk 1` を、`from-docx`、`lo`、`tmpl`、`odt/testdata` の 182 個に掛けました。元と同じ(same)は 119 個で、前の回(`~/odtw/cmp_final.txt`)と同じ個数です。同じだったのに違いが出たものは、ありません。
+* 変わったのは `header-table` と `fdo60842` です。行数が 7/2 から 7/7 になり、文字の違いが 7 から 6 になりました(残りは地域の書式です)。
+* 試験:`book`、`ooxml`、`odt`、`sheet`、`writer`、`paper`(`--features e`、`kaiki` を含む)、`pysheet` は全部通りました。`calc` の失敗は、matplotlib と scipy が無い環境の 5 件だけです。

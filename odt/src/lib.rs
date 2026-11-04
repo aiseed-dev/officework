@@ -1897,10 +1897,16 @@ impl Conv {
         if cb.paragraphs.is_empty() {
             cb.paragraphs.push(Paragraph::default());
         }
-        // A cell that holds a value shows the value in the format of its style, whatever its
-        // paragraphs say (LibreOffice does not show the text of such a cell)
-        if let Some(shown) = self.value_shown(n) {
-            kumihan::set_paras_text(&mut cb.paragraphs, &shown);
+        // A cell that holds a value shows the value in the format of its style (LibreOffice does
+        // not show the text of such a cell when the paragraph and the value differ)
+        // (A number, a date or a time is worked out here without the locale its style names, so
+        // the paragraph of the file, which is what the program that wrote it showed, stands when
+        // it says something; a string value is shown as it is)
+        let kind = n.attr("office:value-type").unwrap_or_default();
+        if kind == "string" || kumihan::paras_text(&cb.paragraphs).trim().is_empty() {
+            if let Some(shown) = self.value_shown(n) {
+                kumihan::set_paras_text(&mut cb.paragraphs, &shown);
+            }
         }
         if let Some(c) = cp.get("fo:background-color").and_then(|v| color_of(v)) {
             cb.shade = Some(c);
