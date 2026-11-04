@@ -4297,6 +4297,47 @@ mod doc_shape_tests {
         ((r[0] + r[2] / 2.0) * pxmm + 28.0, (r[1] + r[3] / 2.0 - this.scroll_mm) * pxmm + 14.0)
     }
 
+    /// A writer with a drawing behind the text on the first paragraph (`x` from the page, `y`
+    /// from the paragraph), laid out; the px of a point of the edit area for the page point
+    /// (`ax`, `ay` from the drawing's top left, mm)
+    fn with_behind(this: &mut Writer, x: f32, y: f32, ax: f32, ay: f32) -> (f32, f32) {
+        let mut d = Document::plain("one\ntwo\nthree\nfour\nfive");
+        if let kumihan::Block::Para(p) = &mut d.blocks[0] {
+            p.anchors.push(docx_box(x, y, 30.0, 20.0).replace(r#"behindDoc="0""#, r#"behindDoc="1""#));
+        }
+        this.native = false;
+        this.view_only = false;
+        this.set_doc(d);
+        this.lay();
+        let b = this.drawing_boxes.first().cloned().expect("the drawing has a box");
+        assert!(b.behind);
+        let r = this.drawing_rect(&b);
+        let pxmm = PX_PER_MM * this.zoom;
+        ((r[0] + ax) * pxmm + 28.0, (r[1] + ay - this.scroll_mm) * pxmm + 14.0)
+    }
+
+    /// A drawing behind the text is picked when the pointer is not on a letter and nothing in
+    /// front is hit, as Euro-Office does; on a letter the press is the text's
+    #[gpui::test]
+    fn a_drawing_behind_the_text_is_picked_off_the_letters(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let left = this.pg.left_mm;
+            // the drawing stands over the first lines of text, from the left margin
+            let (px, py) = with_behind(this, left, 0.0, 25.0, 3.0);
+            this.click_at_ctrl(px, py, false, false);
+            assert_eq!(this.draw_sel, Some(0), "off the letters it is picked");
+            this.draw_drag = None;
+            this.draw_sel = None;
+            // on the letters of the first line: the text takes the press
+            let (px, py) = with_behind(this, left, 0.0, 2.0, 3.0);
+            let on_text = this.point_in_text((px - 28.0) / (PX_PER_MM * this.zoom) - this.left_at(0.0), (py - 14.0) / (PX_PER_MM * this.zoom) + this.scroll_mm);
+            assert!(on_text, "the point should be on a letter of the line");
+            this.click_at_ctrl(px, py, false, false);
+            assert_eq!(this.draw_sel, None, "on a letter the text takes it");
+        });
+    }
+
     /// A drawing that stands on a paragraph is picked by a press, carried by a drag and dropped
     /// on the paragraph it is let go on: its anchor goes there, and the new place is the offset
     /// from that paragraph. One drag is one step of undo

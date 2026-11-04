@@ -7,7 +7,6 @@
 //! (`Document::edit_drawing`, `move_drawing`, `delete_drawing`), so both writers (docx, odt)
 //! write it. One drag is one step of undo.
 //!
-//! Drawings that stand in the line (`wp:inline`) are not picked here.
 
 use crate::*;
 
@@ -115,18 +114,41 @@ impl Writer {
         ]
     }
 
-    /// The drawing under the pointer, the one drawn last first. `x_mm` is counted from the text
-    /// area and `y_mm` from the top of the roll, as `click_at_ctrl` counts them. A drawing that
-    /// stands behind the text is not picked
+    /// Whether the point is on a letter of a line (`x_mm` from the text area, `y_mm` from the top
+    /// of the roll): the box a line takes from its first to its last letter, and from the top of
+    /// its letters to the foot of them
+    pub(crate) fn point_in_text(&self, x_mm: f32, y_mm: f32) -> bool {
+        self.page.lines.iter().any(|l| {
+            let body = l.body_cells();
+            let (Some(a), Some(b)) = (body.first(), body.last()) else { return false };
+            let pt = l.cells.iter().map(|c| c.size_pt).fold(0.0f32, f32::max);
+            let em = (if pt > 0.0 { pt } else { crate::SIZE_PT }) * 25.4 / 72.0;
+            let base = l.y_mm + l.dip_mm;
+            x_mm >= a.x_mm && x_mm <= b.x_mm + b.w_mm && y_mm >= base - em * 0.85 && y_mm <= base + em * 0.25
+        })
+    }
+
+    /// The drawing under the pointer. `x_mm` is counted from the text area and `y_mm` from the
+    /// top of the roll, as `click_at_ctrl` counts them.
+    ///
+    /// Euro-Office tries the drawings in front of the text first, the one drawn last first. A
+    /// drawing that stands behind the text is picked when none of those is hit and the pointer
+    /// is not on a letter (`NullState.onMouseDown` and `CDocument.Selection_SetStart` of its
+    /// word editor): a click on the text of a line puts the cursor there, as it does over a
+    /// watermark
     pub(crate) fn drawing_at(&self, x_mm: f32, y_mm: f32) -> Option<usize> {
         let left = self.left_at(y_mm);
-        self.drawing_boxes.iter().rev().find(|b| {
-            if b.behind {
-                return false;
-            }
+        let hit = |b: &&paper::DrawingBox| {
             let [x, y, w, h] = self.drawing_rect(b);
             x_mm >= x - left && x_mm <= x - left + w && y_mm >= y && y_mm <= y + h
-        }).map(|b| b.index)
+        };
+        if let Some(b) = self.drawing_boxes.iter().rev().filter(|b| !b.behind).find(hit) {
+            return Some(b.index);
+        }
+        if self.point_in_text(x_mm, y_mm) {
+            return None;
+        }
+        self.drawing_boxes.iter().rev().filter(|b| b.behind).find(hit).map(|b| b.index)
     }
 
     /// The handle of the selected drawing under the pointer
