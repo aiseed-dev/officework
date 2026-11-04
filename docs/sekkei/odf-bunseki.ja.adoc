@@ -1077,7 +1077,7 @@ LibreOffice 25.2 の PDF を画像にして、色の変わり方を測りまし�
 * 画面:`vello_cpu` の放射状のブラシを、同じ行列で楕円にします。
 * LibreOffice 25.2 の PDF と比べました(`~/odtw/g4/pg.odt`、6 つの図形)。radial、square、rectangular(中心が真ん中のものと、25%・70% のもの)は、横・縦・斜めの 18 点で、色の差が 0.01 以内でした。ellipsoid は、縦と斜めが同じで、横の中心の近くが違います(`t` で最大 0.11)。LibreOffice は長い辺の側に色の変わらない部分を持ち、うちは縦横の比のまま楕円を大きくするためです。
 * 試験:`paper` の `a_radial_gradient_is_painted_with_a_radial_shading`(pdfw)、`a_radial_gradient_goes_out_from_its_centre`(e)、`a_linear_gradient_runs_across_the_box` に足した放射状と四角形(grid)、`a_polygon_is_cut_by_a_convex_one`、`ooxml` の `the_centre_of_a_path_gradient_goes_round`。
-* 残っていること:セルの塗り(xlsx の `gradientFill type="path"`)は、これまでどおり 1 色です。
+* 残っていたこと:セルの塗り(xlsx の `gradientFill type="path"`)は 1 色でした。次の「この回の変更」で、PDF には色の変わり方を出すようにしました。
 
 ==== odt のドロップキャップの文字スタイルと短い段落(2026-11-04)
 
@@ -1121,5 +1121,73 @@ LibreOffice で、docx から作った odt を読んで書き直した odt を�
 ** グラデーションの odt(`~/odtw/appchk4/pg.odt`)を開くと、radial、ellipsoid、square、rectangular、中心を動かした 2 つが、LibreOffice の PDF と同じ形で出ました(`~/odtw/appchk4/pg_odt.png`)。
 * 確かめられなかったこと:
 ** 実際のマウスとキーボードの入力は、外から送れないので試していません。
-** 「複数ページ」(見開き)の表示は、頁を並べる別の処理(`kumihan::fold_pages`)を使います。偶数頁用のヘッダーの文書では、2 頁目のヘッダーが 1 頁目の下に出て、本文は右の頁の上から始まります(`~/odtw/appchk4/hh2_multi.png`)。今回の変更の前からか、後からかは確かめていません。
-** odt から書いた docx(`pg.docx`)は、図形が出ませんでした(`wp:wrapTopAndBottom` の図形を docx の読み込みが置かないためと見ています。グラデーションに関わらず、単色の図形も出ません)。調べていません。
+** 「複数ページ」(見開き)の表示は、頁を並べる別の処理(`kumihan::fold_pages`)を使います。偶数頁用のヘッダーの文書では、2 頁目のヘッダーが 1 頁目の下に出て、本文は右の頁の上から始まります(`~/odtw/appchk4/hh2_multi.png`)。今回の変更の前からか、後からかは確かめていません。次の「複数ページ(見開き)のヘッダーと、頁を作る用紙」で直しました。
+** odt から書いた docx(`pg.docx`)は、図形が出ませんでした(`wp:wrapTopAndBottom` の図形を docx の読み込みが置かないためと見ていましたが、原因は別でした)。次の「odt から書いた docx の図形が出なかった原因」で直しました。
+
+==== 試験が止まったままになる原因(2026-11-04)
+
+`cargo test -q -p kumihan -p ooxml -p writer` で動かした kumihan の試験が、13 時間止まったままになりました。
+止まった試験の実行ファイルを調べると、50 のスレッドがすべて待っていました。待っている場所は、`/proc/<pid>/syscall` の待ち先のアドレスを、実行ファイルのシンボルと突き合わせて分かりました。
+
+* 19 のスレッドは、`tests.rs` の `test_font` が持つ `OnceLock`(試験で使う書体を 1 回だけ選んで読む仕組み)が終わるのを待っていました。
+* 4 つのスレッドは、`font::LANG_LOCK`(言語を入れ替える試験と、書体を見る試験が同時に動かないようにするロック)を待っていました。
+* `test_font` の初期化は、`LANG_LOCK` を取って言語を日本語にしてから書体を選んでいました。`LANG_LOCK` を持ったまま `test_font` を呼ぶ試験があるので、次の順で動くと止まります。初期化しているスレッドが `LANG_LOCK` を待ち、`LANG_LOCK` を持つ試験が初期化の終わりを待ちます。
+* 残りの 24 のスレッドは、数式の試験が作った typst の待機中のスレッドで、止まった原因ではありません。
+
+直し:`test_font` は、言語もロックも使わずに `font::default_family("ja")` で書体を選びます。`for_document(None)` で選んでいた他の試験も、同じ関数を通します(言語が日本語でない環境で、ときどき落ちていた試験が 1 つありました)。
+
+確かめました。止まる前の実行ファイルは、`LANG=C` で 24 並列に動かすと、60 回に 5 回止まりました。直した後は、`LANG=C`、`de_DE.UTF-8`、`en_US.UTF-8` で 80 回ずつ、`--test-threads` を 1 から 5 に変えた 20 回も、止まらず落ちませんでした。
+
+==== odt から書いた docx の図形が出なかった原因(2026-11-04)
+
+odt から書いた docx(`~/odtw/appchk4/pg.docx`)は、LibreOffice では図形が出て、うちでは画面にも PDF にも出ませんでした。単色の図形も出ませんでした。
+
+* 原因は `wp:wrapTopAndBottom` や位置の書き方ではありませんでした。docx の読み込みが、図形の XML が使う名前空間の接頭辞を調べるとき(`ooxml/src/read.rs` の `ns_attrs`)、タグの外の字も見ていました。odt の図形の性質は、`a:ext` の中に字として入っています(`text:anchor-type="paragraph"` のような書き方)。この字の ` text:anchor-type=` を属性と読み、`text` と `draw` という解決できない接頭辞があると判断して、図形をすべて捨てていました(読み込みの報告に「画像・図形(接頭辞が解決できず、保存で失われる)」と出ていました)。
+* 直し:接頭辞も `xmlns:` の宣言も、タグの中だけから読みます(`xml_tags`)。
+* 確かめました。`pg.docx` は、LibreOffice の PDF と同じ位置に 7 つの図形が出ます(`~/odtw/sh/ours-1.png`)。
+* 試験:`odt` の `an_odt_with_shapes_saved_as_a_docx_reads_its_shapes_back`(odt から docx、docx を読んで、図形の種類、位置、大きさが同じ)。
+
+==== odt から書く docx の画像と、ヘッダー・フッターの表(2026-11-04)
+
+odt から docx を書くと、次のものが書かれず、何も言われませんでした。
+
+* ヘッダー・フッターの表。部品を段落だけから書いていたためです。
+* 画像。odt の浮いた画像は、`r:embed` が存在しない関係(`rIdodt3`)を指し、実体はどこにも書かれませんでした。文字として置く画像は、図形の XML を持たないので、何も書かれませんでした。ヘッダーでも本文でも同じです。
+
+直し(`ooxml/src/write.rs`、`ooxml/src/write_hf.rs`):
+
+* 模型が部品の名前を持たないヘッダー・フッター(odt から読んだ、または編集で足した)で、表を持つときは、`blocks` から書きます(`hf_from_blocks`)。docx から読んだ部品は、これまでどおり段落から書き、元の部品を保ちます。
+* 段落を書くとき、`rIdodtN` を指す図形には、実体を画像の一覧に足して、関係の id を付け替えます。文字として置く画像は、行の中の位置に置く図形の XML を作ります(`odt_pictures`)。
+* ヘッダー・フッターの部品の画像は、その部品の関係のファイル(`word/_rels/johdr1.xml.rels`)と、`word/media/johdr1_img1.jpeg` に書きます。本文の画像は、これまでの `joimg` です。
+* 確かめました。ヘッダーに画像がある odt(LibreOffice の `fdo82165`)、表がある odt(`fdo60842`、`tdf103025`)、両方を持つ odt(`fdo47267-3`)を docx にして、LibreOffice で開くと、ヘッダーの画像と表が出ます(`~/odtw/hd/out/`)。
+* 試験:`odt` の `the_picture_of_an_odt_header_is_written_into_the_docx`、`the_table_of_an_odt_header_is_written_into_the_docx`、`the_pictures_of_an_odt_body_are_written_into_the_docx`(`odt/testdata/header-picture.odt`、`header-table.odt`)。
+* 残っていること:画像の形式は png と jpeg だけを書きます(ほかの形式は `bin` になり、Word は開けません)。ヘッダーの表の罫線と列の幅は、本文の表と同じ書き方で、`tdf103025` のように LibreOffice が違って見せるものがあります。
+
+==== 複数ページ(見開き)のヘッダーと、頁を作る用紙(2026-11-04)
+
+「複数ページ」で、偶数頁用のヘッダーが 1 頁目の下に出て、2 頁目の本文は右の頁の上から始まっていました(`~/odtw/appchk4/hh2_multi.png`)。原因は 2 つでした。
+
+* ヘッダーとフッターの行は、紙面に入っていない物で、頁ごとの紙の上端(`page_tops`)に足して描きます。見開きでは `page_tops` が 1 つしかなく、2 頁目からは折る前の巻物の位置(`page_offsets`)で描いていました。直し:`kumihan::fold_pages` が、折った後の各頁の角(x と y)を返します。画面は `page_tops` と、新しい `page_lefts` に入れ、ヘッダーとフッターをその頁の角に描きます。
+* 画面の頁割り(`refresh_hf`)は、ファイルの余白だけの用紙(`self.pg`)で頁を割っていました。偶数頁用のヘッダーが高いときの本文の頭は、組む所(`paper::doc_laid`)が決めた用紙(`laid_page`)にあります。頁割りの用紙の上と下、先頭頁用、偶数頁用を、`laid_page` の物に替えました。紙(PDF)と同じ用紙で割るので、偶数頁の本文は、高いヘッダーの下から始まります。
+* 確かめました(デバッグ版、見えない別の画面、アプリの API で操作)。偶数頁用のヘッダーが 8 行の docx(`~/odtw/appchk5/hh2.docx`)の「複数ページ」で、1 頁目は 1 行のヘッダーの下に 41 行、右の 2 頁目は、8 行のヘッダーが右の頁の上にあり、その下から 42 行目から 34 行が出ます(`~/odtw/appchk5/multi2.png`)。1 頁ずつの表示(`single2.png`)は変わりません。
+* 試験:`writer` の `each_page_of_the_spread_has_its_own_header_at_its_own_corner`。
+* 確かめられなかったこと:マウスとキーボードの入力は、外から送れないので試していません。見開きの注(脚注)の位置と、ヘッダーを編集するときの点線とラベルは、見開きの頁の角に合わせていません(`view.rs` の脚注と、ヘッダー編集の点線は、1 頁ずつの表示の座標のままです)。
+
+==== 番号付きの段落がつながる(2026-11-04)
+
+`6418b60a` の番号付きの見出しは、LibreOffice の PDF では「2.」「3.」と続くのに、うちが書いた odt では、どれも「1.」でした。
+
+* 原因は 2 つです。読み込みは `text:continue-numbering` だけを知っていて、LibreOffice が書く `text:continue-list`(つなぎ先の `xml:id` を名前で言う)を知りませんでした。書き出しは、つなぎ先を `text:continue-numbering="true"` だけで言っていました。LibreOffice は、表のセルの中のリストでは、これで前のリストに続けません。
+* 直し:読み込みは `text:continue-list` の先を同じリストとして読みます(`list_by_xml_id`)。書き出しは、リストごとに `xml:id` を付け、2 つ目からは `text:continue-list` で前のリストを名前で言います(`text:continue-numbering` も残します)。
+* 確かめました。`6418b60a` は、LibreOffice の PDF の番号が元と同じ(「2. 会社概要」から「7. 資金計画」まで)になり、ページ数も同じ 20 ページです。
+* 試験:`odt` の `a_list_that_continues_another_by_its_id_is_the_same_list`。
+
+==== xlsx のセルの放射状のグラデーション(2026-11-04)
+
+xlsx の `gradientFill type="path"` は、PDF では 1 色でした。LibreOffice も 1 色で出します。
+
+* 読み込みは `left`、`top`、`right`、`bottom`(セルに対する割合。書かなければ 0)の真ん中を、`Gradient::center` に入れます。書き出しは、真ん中が左上の角(0, 0)でないときに、`left`、`right`、`top`、`bottom` を書きます。焦点の四角が点でないときは、真ん中の点になります。
+* PDF(`paper/src/grid.rs` の `fill_gradient`)は、焦点から最も遠い辺までを半分の辺とする長方形の輪で塗ります。色は 2 つの軸の距離の割合の大きい方で決まるので、セルを焦点から 4 つのくさび形に切り、くさびごとに、1 つの軸の線形のグラデーションを付けます。くさびの境は、2% だけ重ねます。
+* Excel を開いていないので、Excel の見え方とは比べていません。ECMA-376 18.8.24 の書き方に従って作りました。
+* 試験:`paper` の `a_path_gradient_of_a_cell_goes_out_from_its_focus`、`sheet` の `the_focus_of_a_path_gradient_is_kept`。
+* 残っていること:画面(gpui)は、線形のグラデーションしか描けないので、`path` のセルは、画面では 2 色の線形のままです。
