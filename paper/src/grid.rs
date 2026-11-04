@@ -4816,6 +4816,31 @@ mod zukei_tests {
         assert!(hiku(123456789012345.0, 3.0).contains('#'), "入らないのに数を出した");
     }
 
+    /// **A bold `#` is wider than a regular one**, so fewer fit: the bold
+    /// 14pt `¥640,200` of the sample estimate is 6 `#` in a column of 10
+    /// digits (Excel 16.0.20527, 2026-11-04); at the regular width it was 7
+    /// in the sample file
+    #[test]
+    fn a_bold_hash_is_wider_than_a_regular_one() {
+        let hashes = |bold: bool| -> usize {
+            let basis = book::ColBasis::default().excel_print("游ゴシック", 0.5562 * 11.0);
+            let mut g = Grid { name: "見本".into(), ..Default::default() };
+            g.set_col_xlsx(0, 10.0, &basis);
+            let mut fmt = book::CellFormat::default();
+            fmt.font = Some("游ゴシック".into());
+            fmt.bold = bold;
+            fmt.size_c = Some(1400);
+            fmt.number_format = Some("¥#,##0".into());
+            g.set(book::Pos::new(0, 0), book::Cell { formula: None, value: Value::Number(640200.0), fmt });
+            let leaves = sheet_leaves(&g, Paper::default(), &PrintSetup::default()).unwrap();
+            let t: String = leaves.iter().flat_map(|l| l.pieces.iter()).map(|p| p.text.clone()).collect();
+            assert!(t.chars().all(|c| c == '#'), "{t}");
+            t.chars().count()
+        };
+        assert_eq!(hashes(true), 6);
+        assert!(hashes(false) >= hashes(true));
+    }
+
     /// **テキストボックスの字は、箱の幅で折り返す。**
     ///
     /// 改行でしか切っていなかったので、長い段落が1行のまま伸び、本文の上に

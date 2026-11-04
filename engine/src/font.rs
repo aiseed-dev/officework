@@ -1123,12 +1123,12 @@ pub fn hash_em_face(name: &str, bold: bool) -> Option<f32> {
     }
 }
 
-/// The width of `#` (em) in Yu Gothic Bold. **Not measured yet**: the regular
-/// width stands in until Excel's PDF gives it (`tools/gen_hash_probe.py`).
-/// Excel set 6 `#` of the bold 14pt `¥640,200` in a column of 10 digits where
-/// 7 are set at 0.587, so the bold `#` is wider than 0.594 em (and not wider
-/// than 0.693 em) in that cell
-const YU_GOTHIC_BOLD_HASH_EM: f32 = 0.587;
+/// The width of `#` (em) in Yu Gothic Bold: 0.622 em at 11pt and 0.625 em at
+/// 14pt in Excel 16.0.20527's PDF (2026-11-04, `tools/gen_hash_probe.py`),
+/// where the regular face reads 0.5885 and 0.583 for the 0.587 measured
+/// before. With it the bold 14pt `¥640,200` of the sample estimate is 6 `#`
+/// in a column of 10 digits, as Excel sets it
+const YU_GOTHIC_BOLD_HASH_EM: f32 = 0.623;
 
 /// The digit widths (em) of the faces Office ships, keyed by
 /// [`digit_key`]. MS Gothic and MS Mincho and their kin have half-width
@@ -1949,6 +1949,7 @@ mod tests {
         assert_eq!(hash_em_named("游ゴシック"), Some(0.587));
         assert_eq!(hash_em_named("Yu Gothic"), Some(0.587));
         assert_eq!(hash_em_named("Arial"), None);
+        assert!(hash_em_face("游ゴシック", true).unwrap() > hash_em_face("游ゴシック", false).unwrap());
     }
 
     /// A stand-in for a folder that waits on a privacy prompt: the call
