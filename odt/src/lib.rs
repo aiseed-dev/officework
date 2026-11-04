@@ -1415,7 +1415,7 @@ impl Conv {
                 let mut text = Vec::new();
                 self.blocks_in_shape(n, &mut text);
                 if !text.is_empty() {
-                    look.text = Some(self.body_xml(text));
+                    look.text = Some(self.body_xml(text, col));
                 }
                 self.next_id += 1;
                 let xml = anchor::anchor(&place, &anchor::shape(&place, &look), "shape", self.next_id);
@@ -1550,15 +1550,36 @@ impl Conv {
         if place.h_mm <= 0.0 {
             place.h_mm = t.attr("fo:min-height").and_then(len_mm).unwrap_or(10.0);
         }
-        look.text = Some(self.body_xml(b));
+        look.text = Some(self.body_xml(b, col));
         self.next_id += 1;
         col.anchors.push(anchor::anchor(&place, &anchor::shape(&place, &look), "text box", self.next_id));
     }
 
-    /// The paragraphs of a box as WordprocessingML, by the docx writer
-    fn body_xml(&self, blocks: Vec<Block>) -> String {
+    /// The paragraphs of a box as WordprocessingML, by the docx writer. The pictures in the
+    /// text (a picture in a cell of a table the box holds) are not in the text: each is kept on
+    /// the paragraph that holds the box (`col`) as a marker image, and the text names it by
+    /// `rIdodt<n>`, so that the odt writer finds it again ([`BOX_PICTURE`])
+    fn body_xml(&mut self, blocks: Vec<Block>, col: &mut Collector) -> String {
         let d = Document { blocks, ..Default::default() };
-        let x = ooxml::write_document_xml(&d);
+        let (x, media) = ooxml::write_document_parts(&d);
+        let mut x = x;
+        // The markers of boxes inside this one (their pictures are named in their own text)
+        for p in d.paragraphs().chain(d.tables().flat_map(|t| t.all_paragraphs())) {
+            for im in &p.images {
+                if im.off == usize::MAX && im.shape.as_deref().is_some_and(|s| s.starts_with(BOX_PICTURE)) {
+                    col.images.push((usize::MAX, im.clone()));
+                }
+            }
+        }
+        for (i, bytes) in media.iter().enumerate() {
+            self.next_id += 1;
+            let rid = format!("rIdodt{}", self.next_id);
+            x = x.replace(&format!(r#"r:embed="rIdJO{}""#, i + 1), &format!(r#"r:embed="{rid}""#));
+            col.images.push((usize::MAX, InlineImage {
+                bytes: bytes.clone(), shape: Some(format!("{BOX_PICTURE}{rid}-->")), w_mm: 0.0, h_mm: 0.0, tex: None, src: None,
+                off: usize::MAX, fill: None, parts: Vec::new(), valign: Default::default(),
+            }));
+        }
         let a = x.find("<w:body>").map_or(0, |i| i + "<w:body>".len());
         let b = x.find("<w:sectPr").unwrap_or(x.len());
         x[a..b.max(a)].to_string()
@@ -2394,6 +2415,10 @@ fn decode_name(name: &str) -> String {
 /// The text a variable of a type and value shows. A date or a time takes the picture of its
 /// number style; for anything else the text the file had in the element is kept when there is
 /// some (its number style is not worked out), or else the value
+/// The start of the `shape` of an image that stands for a picture inside the text of a box
+/// (see `Conv::body_xml`): the rest names the relationship the text uses for it
+pub(crate) const BOX_PICTURE: &str = "<!--odt-box-picture ";
+
 fn show_value(kind: &str, value: &str, pic: Option<&str>, cache: &str) -> String {
     match (kind, pic) {
         ("date" | "time", Some(p)) => match datefmt::time_of_iso(value) {

@@ -84,6 +84,12 @@ impl W<'_> {
     /// them in). They stand at the start of the paragraph they are anchored to
     pub(crate) fn anchored(&mut self, p: &Paragraph) -> Vec<(usize, String)> {
         let mut out = Vec::new();
+        // The pictures the text of its boxes uses
+        for im in &p.images {
+            if let Some(rid) = im.shape.as_deref().and_then(|s| s.strip_prefix(crate::BOX_PICTURE)).and_then(|s| s.strip_suffix("-->")) {
+                self.box_media.insert(rid.to_string(), im.bytes.clone());
+            }
+        }
         // The groups being written, the outer one first: the id of the group, what the file said
         // of it and the shapes (and groups) written in it so far
         let mut open: Vec<(String, Node, Vec<String>)> = Vec::new();
@@ -194,7 +200,7 @@ impl W<'_> {
             let xml = format!(
                 r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>{t}</w:body></w:document>"#
             );
-            let (d, _) = ooxml::parse_document_xml(&xml);
+            let (d, _) = ooxml::parse_document_with(&xml, &self.box_media);
             let items = super::block::items_of_blocks(&d.blocks);
             text = self.items(items, "Standard");
         }
@@ -458,7 +464,7 @@ impl W<'_> {
             let xml = format!(
                 r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>{t}</w:body></w:document>"#
             );
-            let (d, _) = ooxml::parse_document_xml(&xml);
+            let (d, _) = ooxml::parse_document_with(&xml, &self.box_media);
             let items = super::block::items_of_blocks(&d.blocks);
             self.items(items, "Standard")
         });

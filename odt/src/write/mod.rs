@@ -84,6 +84,9 @@ pub(crate) struct AutoStyles {
 /// The state while a document is written
 pub(crate) struct W<'a> {
     pub doc: &'a Document,
+    /// The pictures that the text of a box uses, by the relationship the text names them by
+    /// (`crate::BOX_PICTURE`)
+    pub(crate) box_media: BTreeMap<String, std::sync::Arc<Vec<u8>>>,
     /// Automatic styles of `content.xml` and of `styles.xml` (a header or a
     /// footer is written in `styles.xml`)
     content: AutoStyles,
@@ -140,6 +143,7 @@ impl<'a> W<'a> {
     fn new(doc: &'a Document) -> W<'a> {
         W {
             doc,
+            box_media: BTreeMap::new(),
             content: AutoStyles::default(),
             styles: AutoStyles::default(),
             in_styles: false,

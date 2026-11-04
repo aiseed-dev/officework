@@ -1263,6 +1263,38 @@ fn a_text_box_that_holds_a_table_with_a_text_box_in_it_is_written_whole() {
 }
 
 #[test]
+fn a_picture_in_a_cell_of_a_table_in_a_frame_is_written() {
+    let body = FRAME_BODY.replace(
+        "<text:p>outer cell</text:p>",
+        r#"<text:p>outer cell</text:p><text:p><draw:frame text:anchor-type="as-char" svg:width="2cm" svg:height="1cm"><draw:image xlink:href="Pictures/a.png"/></draw:frame></text:p>"#,
+    );
+    // A picture in the inner box too (the text box of a cell, which holds a picture of its own)
+    let body = body.replace(
+        "<text:p>inner box</text:p>",
+        r#"<text:p>inner box</text:p><text:p><draw:frame text:anchor-type="as-char" svg:width="1cm" svg:height="1cm"><draw:image xlink:href="Pictures/b.png"/></draw:frame></text:p>"#,
+    );
+    let content = format!(
+        r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f" xmlns:table="tb" xmlns:draw="d" xmlns:svg="sv" xmlns:xlink="x"><office:automatic-styles/><office:body><office:text>{body}</office:text></office:body></office:document-content>"##
+    );
+    let mut media = std::collections::BTreeMap::new();
+    media.insert("Pictures/a.png".to_string(), std::sync::Arc::new(b"\x89PNG\r\n\x1a\naaaa".to_vec()));
+    media.insert("Pictures/b.png".to_string(), std::sync::Arc::new(b"\x89PNG\r\n\x1a\nbbbb".to_vec()));
+    let (d, _) = super::parse_with(&content, "<office:document-styles/>", "", "", media);
+    let (bytes, _) = super::write_bytes(&d).expect("write");
+    let c = part(&bytes, "content.xml");
+    assert_eq!(c.matches("<draw:image").count(), 2, "{c}");
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut pics = 0;
+    for i in 0..z.len() {
+        let f = z.by_index(i).unwrap();
+        if f.name().starts_with("Pictures/") && f.size() > 0 {
+            pics += 1;
+        }
+    }
+    assert_eq!(pics, 2);
+}
+
+#[test]
 fn a_frame_keeps_its_own_border_and_padding_not_those_of_the_shapes() {
     let (_, bytes) = again(&frame_doc());
     let c = part(&bytes, "content.xml");
