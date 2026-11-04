@@ -743,6 +743,9 @@ impl Writer {
         if composed.inline_drawings().len() == self.doc.inline_drawings().len() {
             self.drawing_boxes.extend(paper::inline_boxes(&composed, &self.page));
         }
+        // The drawings of the header or the footer, only while it is being edited: Euro-Office
+        // takes a press on them for its own only then (the press is the text's otherwise)
+        self.refresh_hf_boxes();
         // The shapes of the groups, which a second press picks
         let anchors = composed.drawing_anchors();
         let kids = drawing_pick::child_boxes(&anchors, &self.drawing_boxes);
@@ -1283,10 +1286,25 @@ impl Writer {
         self.scroll_mm = self.scroll_mm.clamp(ue, (sita + 20.0 - view_mm).max(ue));
     }
 
+    /// The boxes of the drawings of the header or footer that is being edited (none otherwise)
+    pub(crate) fn refresh_hf_boxes(&mut self) {
+        self.drawing_boxes.retain(|b| !matches!(b.kind, paper::BoxKind::HeadFoot(..)));
+        if let Some(footer) = self.hf_edit {
+            let pages = self.page_offsets.len().max(1);
+            let boxes = paper::hf_drawing_boxes(&self.doc, self.pg, pages, footer);
+            self.drawing_boxes.extend(boxes);
+        }
+        if matches!(self.draw_sel, Some((paper::BoxKind::HeadFoot(..), _))) && !self.drawing_boxes.iter().any(|b| Some((b.kind, b.index)) == self.draw_sel) {
+            self.draw_sel = None;
+            self.draw_drag = None;
+        }
+    }
+
     /// ヘッダー・フッターの編集のパネルを開く(もう一度で閉じる)。
     pub(crate) fn open_hf(&mut self, footer: bool) {
         if self.hf_edit == Some(footer) {
             self.hf_edit = None;
+            self.refresh_hf_boxes();
             return;
         }
         let hf = if footer { &self.doc.footer } else { &self.doc.header };
@@ -1299,6 +1317,7 @@ impl Writer {
         self.find_open = false;
         self.hf_edit = Some(footer);
         self.hf_ed = Editor::new(&kumihan::paras_text(&hf.paragraphs));
+        self.refresh_hf_boxes();
         self.status = ui::tf!("editing_shared_all_pages", which).into();
     }
 

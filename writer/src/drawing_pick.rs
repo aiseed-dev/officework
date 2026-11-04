@@ -44,6 +44,15 @@ pub(crate) struct DrawDrag {
 pub(crate) const HANDLE_PX: f32 = 6.0;
 
 impl Writer {
+    /// One step of undo before a change of a drawing. The panel of a header or footer takes the
+    /// steps of its own text (`checkpoint` does nothing while it is open), but a drawing of the
+    /// header is picked with it open, so the step is always taken here
+    fn drawing_checkpoint(&mut self) {
+        let now = Snapshot { doc: self.doc.clone(), text: self.ed.text().to_string(), cursor: self.ed.cursor(), target: self.target };
+        self.push_checkpoint(now, false);
+        self.acted = false;
+    }
+
     /// The box of a drawing on the roll: x on the paper, y from the top of the roll, size (mm)
     pub(crate) fn drawing_rect(&self, b: &paper::DrawingBox) -> [f32; 4] {
         // The box of one in the line is the layout's own: x from the text area, y from the roll
@@ -109,6 +118,7 @@ impl Writer {
     fn drawing_is_picture(&self, kind: paper::BoxKind, index: usize) -> bool {
         match kind {
             paper::BoxKind::Child(_) => false,
+            paper::BoxKind::HeadFoot(footer, _) => self.doc.hf_drawings(footer).iter().any(|(i, d)| *i == index && d.kind == "picture"),
             paper::BoxKind::Anchor => self.doc.drawings().get(index).is_some_and(|d| d.kind == "picture"),
             paper::BoxKind::Inline => self.doc.inline_drawings().get(index).is_some_and(|d| d.kind == "picture"),
         }
@@ -159,7 +169,13 @@ impl Writer {
         };
         let key = |b: &paper::DrawingBox| (b.kind, b.index);
         // In front of the text, then the ones in the line, then those behind the text
-        if let Some(b) = self.drawing_boxes.iter().rev().filter(|b| b.kind == paper::BoxKind::Anchor && !b.behind).find(hit) {
+        // (A header or footer is picked only while it is being edited)
+        let plain = |b: &&paper::DrawingBox| match b.kind {
+            paper::BoxKind::Anchor => true,
+            paper::BoxKind::HeadFoot(footer, _) => self.hf_edit == Some(footer),
+            _ => false,
+        };
+        if let Some(b) = self.drawing_boxes.iter().rev().filter(|b| plain(b) && !b.behind).find(hit) {
             return Some(key(b));
         }
         if let Some(b) = self.drawing_boxes.iter().rev().filter(|b| b.kind == paper::BoxKind::Inline).find(hit) {
@@ -168,7 +184,7 @@ impl Writer {
         if self.point_in_text(x_mm, y_mm) {
             return None;
         }
-        self.drawing_boxes.iter().rev().filter(|b| b.kind == paper::BoxKind::Anchor && b.behind).find(hit).map(key)
+        self.drawing_boxes.iter().rev().filter(|b| plain(b) && b.behind).find(hit).map(key)
     }
 
     /// The shape of the selected group (or the group of the selected shape) under the pointer.
@@ -248,7 +264,10 @@ impl Writer {
         if let paper::BoxKind::Child(n) = d.kind {
             return self.child_drop(&d, n, rect);
         }
-        self.key_checkpoint(false);
+        if let paper::BoxKind::HeadFoot(footer, _) = d.kind {
+            return self.hf_drop(&d, footer, rect);
+        }
+        self.drawing_checkpoint();
         let mut index = d.index;
         // Dropped on another paragraph: the anchor goes there, and the offsets are worked out
         // against the layout the new anchor gives
@@ -288,6 +307,31 @@ impl Writer {
         true
     }
 
+    /// A drawing of the header or the footer is let go. Its offsets are counted from where it
+    /// would stand with none, on the page it was let go on; every page changes with it
+    fn hf_drop(&mut self, d: &DrawDrag, footer: bool, rect: [f32; 4]) -> bool {
+        let Some(b) = self.box_of((d.kind, d.index)).cloned() else { return false };
+        let oy = self.page_offsets.get(b.page).copied().unwrap_or(b.page as f32 * self.pg.h_mm);
+        let mut e = kumihan::DrawingEdit {
+            x_mm: Some(rect[0] - b.origin_x_mm),
+            y_mm: Some(rect[1] - (b.origin_y_mm + oy)),
+            ..Default::default()
+        };
+        if d.grab != DrawGrab::Move {
+            e.w_mm = Some(rect[2]);
+            e.h_mm = Some(rect[3]);
+        }
+        self.drawing_checkpoint();
+        if self.doc.edit_hf_drawing(footer, d.index, &e) {
+            self.dirty = true;
+            self.lay();
+            true
+        } else {
+            self.undo_stack.pop();
+            false
+        }
+    }
+
     /// A shape of a group is let go: moved or resized inside its group. The numbers are those of
     /// its group's extent, so what the pointer moved on the page is scaled by the box of the
     /// group against the extent
@@ -304,7 +348,7 @@ impl Writer {
             e.w_mm = Some(c.w_mm * rect[2] / sw.max(0.001));
             e.h_mm = Some(c.h_mm * rect[3] / sh.max(0.001));
         }
-        self.key_checkpoint(false);
+        self.drawing_checkpoint();
         if self.doc.edit_drawing_child(d.index, n, &e) {
             self.dirty = true;
             self.lay();
@@ -321,7 +365,7 @@ impl Writer {
     /// leaves it where it was)
     fn inline_drop(&mut self, d: &DrawDrag, rect: [f32; 4]) -> bool {
         if d.grab != DrawGrab::Move {
-            self.key_checkpoint(false);
+            self.drawing_checkpoint();
             if self.doc.resize_inline(d.index, rect[2], rect[3]) {
                 self.dirty = true;
                 self.lay();
@@ -350,7 +394,7 @@ impl Writer {
         if self.doc.inline_home(d.index) == Some(block) && self.doc.inline_drawings().get(d.index).is_some_and(|i| i.off == off) {
             return false;
         }
-        self.key_checkpoint(false);
+        self.drawing_checkpoint();
         match self.doc.move_inline(d.index, block, off) {
             Some(n) => {
                 self.draw_sel = Some((paper::BoxKind::Inline, n));
@@ -373,11 +417,12 @@ impl Writer {
             return true;
         }
         self.draw_drag = None;
-        self.key_checkpoint(false);
+        self.drawing_checkpoint();
         let done = match kind {
             paper::BoxKind::Anchor => self.doc.delete_drawing(i),
             paper::BoxKind::Inline => self.doc.delete_inline(i),
             paper::BoxKind::Child(n) => self.doc.delete_drawing_child(i, n),
+            paper::BoxKind::HeadFoot(footer, _) => self.doc.delete_hf_drawing(footer, i),
         };
         if done {
             self.draw_sel = None;

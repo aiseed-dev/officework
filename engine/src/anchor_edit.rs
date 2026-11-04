@@ -492,6 +492,59 @@ impl Document {
     }
 }
 
+impl Document {
+    fn hf_part(&self, footer: bool) -> &crate::HeadFoot {
+        if footer {
+            &self.footer
+        } else {
+            &self.header
+        }
+    }
+
+    /// The drawings of the header or the footer that is edited (the one every page shows): the
+    /// number in its list of anchors, and what the anchor holds. An entry that holds more than
+    /// one drawing is left out (it cannot be changed as one)
+    pub fn hf_drawings(&self, footer: bool) -> Vec<(usize, DrawingInfo)> {
+        self.hf_part(footer)
+            .anchors
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.matches("<wp:anchor").count() == 1)
+            .filter_map(|(i, a)| drawing_info(a).map(|d| (i, d)))
+            .collect()
+    }
+
+    /// Change the `at`-th anchor of the header or the footer (a number of [`Document::hf_drawings`]),
+    /// and the picture that goes with it. Every page shows it, so every page changes
+    pub fn edit_hf_drawing(&mut self, footer: bool, at: usize, e: &DrawingEdit) -> bool {
+        if !self.hf_drawings(footer).iter().any(|(i, _)| *i == at) {
+            return false;
+        }
+        let hf = if footer { &mut self.footer } else { &mut self.header };
+        let old = std::mem::replace(&mut hf.anchors[at], String::new());
+        hf.anchors[at] = edited_anchor(&old, e);
+        for im in hf.paragraphs.iter_mut().flat_map(|p| p.images.iter_mut()) {
+            if let Some(s) = im.shape.as_ref().filter(|s| old.contains(s.as_str())) {
+                im.shape = Some(edited_anchor(s, e));
+            }
+        }
+        true
+    }
+
+    /// Delete the `at`-th anchor of the header or the footer, and its picture
+    pub fn delete_hf_drawing(&mut self, footer: bool, at: usize) -> bool {
+        if !self.hf_drawings(footer).iter().any(|(i, _)| *i == at) {
+            return false;
+        }
+        let hf = if footer { &mut self.footer } else { &mut self.header };
+        let old = hf.anchors.remove(at);
+        for p in &mut hf.paragraphs {
+            p.images.retain(|im| !im.shape.as_ref().is_some_and(|s| old.contains(s.as_str())));
+        }
+        true
+    }
+}
+
 /// An image or a drawing that stands in the line of a paragraph (`wp:inline` of a docx, a picture
 /// that is anchored as a character in an odt): it is a character of the text, at a byte
 #[derive(Debug, Clone, PartialEq)]

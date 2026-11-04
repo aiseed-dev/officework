@@ -4486,6 +4486,41 @@ pub enum BoxKind {
     /// The `n`-th shape of a group (`wpg:wgp`); the number of the box is the group's. It stands
     /// on the page like its group does
     Child(usize),
+    /// A drawing of the header (`false`) or the footer (`true`) on the given page; the number
+    /// of the box is that of its anchor among the anchors of the part
+    HeadFoot(bool, usize),
+}
+
+/// The boxes of the drawings of the header or the footer that is edited, on each of the `pages`
+/// pages that show it (the first page shows its own part when the document has one). The
+/// drawings stand on every page, so there is a box on each. Only the default part of a document
+/// of one section is given: with sections, the parts of the sections are not
+pub fn hf_drawing_boxes(doc: &kumihan::Document, page: kumihan::PageSetup, pages: usize, footer: bool) -> Vec<DrawingBox> {
+    if !doc.sect_hf.is_empty() {
+        return Vec::new();
+    }
+    let y_para = if footer { page.h_mm - page.footer_mm } else { page.header_mm };
+    let mut out = Vec::new();
+    for (index, info) in doc.hf_drawings(footer) {
+        let _ = info;
+        let a = if footer { &doc.footer.anchors[index] } else { &doc.header.anchors[index] };
+        let Some(f) = ooxml::foreign_shape_with(a, &doc.theme_colors, &doc.theme_line_pt) else { continue };
+        let w_mm = anchor_size(f.w_pct.as_ref(), f.w_mm, &page, false);
+        let h_mm = anchor_size(f.h_pct.as_ref(), f.h_mm, &page, true);
+        for k in 0..pages {
+            // The first page has a part of its own, and the default part is not drawn on it
+            if k == 0 && doc.title_pg {
+                continue;
+            }
+            let migi = k % 2 == 1;
+            let x = anchor_place(&f.h_from, anchor_offset(&f.h_from, f.x_mm, f.x_pct, &page, false), f.h_align.as_deref(), w_mm, &page, false, y_para, migi);
+            let y = anchor_place(&f.v_from, anchor_offset(&f.v_from, f.y_mm, f.y_pct, &page, true), f.v_align.as_deref(), h_mm, &page, true, y_para, migi);
+            let ox = anchor_place(&f.h_from, 0.0, None, w_mm, &page, false, y_para, migi);
+            let oy = anchor_place(&f.v_from, 0.0, None, h_mm, &page, true, y_para, migi);
+            out.push(DrawingBox { kind: BoxKind::HeadFoot(footer, k), index, page: k, x_mm: x, y_mm: y, w_mm, h_mm, origin_x_mm: ox, origin_y_mm: oy, behind: behind_doc(a) });
+        }
+    }
+    out
 }
 
 /// The boxes of the inline drawings (pictures, shapes and groups that stand in the line), from

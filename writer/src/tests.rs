@@ -4466,6 +4466,43 @@ mod doc_shape_tests {
         });
     }
 
+    /// A drawing of the header is picked, carried and resized only while the header is being
+    /// edited, on the page it is on; every page shows the change
+    #[gpui::test]
+    fn a_drawing_of_the_header_is_picked_only_while_the_header_is_edited(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let mut d = Document::plain("one\ntwo\nthree");
+            d.header.anchors.push(docx_box(60.0, 5.0, 30.0, 10.0).replace(r#"relativeFrom="paragraph""#, r#"relativeFrom="page""#));
+            d.header.paragraphs = vec![kumihan::Paragraph::default()];
+            this.native = false;
+            this.view_only = false;
+            this.set_doc(d);
+            this.lay();
+            let pxmm = PX_PER_MM * this.zoom;
+            // not being edited: no box, a press is the text's
+            assert!(!this.drawing_boxes.iter().any(|b| matches!(b.kind, paper::BoxKind::HeadFoot(..))));
+            this.open_hf(false);
+            let b = this.drawing_boxes.iter().find(|b| matches!(b.kind, paper::BoxKind::HeadFoot(false, 0))).cloned().expect("a box of the header on the first page");
+            let r = this.drawing_rect(&b);
+            let (px, py) = ((r[0] + r[2] / 2.0) * pxmm + 28.0, (r[1] + r[3] / 2.0 - this.scroll_mm) * pxmm + 14.0);
+            this.click_at_ctrl(px, py, false, false);
+            assert_eq!(this.draw_sel, Some((paper::BoxKind::HeadFoot(false, 0), 0)));
+            this.draw_drag = None;
+            let before = kumihan::drawing_info(&this.doc.header.anchors[0]).expect("info");
+            let steps = this.undo_stack.len();
+            this.drag_for_check((px, py), (px + 10.0 * pxmm, py + 4.0 * pxmm));
+            let after = kumihan::drawing_info(&this.doc.header.anchors[0]).expect("info");
+            assert!((after.x_mm - before.x_mm - 10.0).abs() < 0.3 && (after.y_mm - before.y_mm - 4.0).abs() < 0.3, "{before:?} {after:?}");
+            assert_eq!(this.undo_stack.len(), steps + 1);
+            // the panel closed: the press is not the drawing's
+            this.hf_edit = None;
+            this.refresh_hf_boxes();
+            this.click_at_ctrl(px + 10.0 * pxmm, py + 4.0 * pxmm, false, false);
+            assert_eq!(this.draw_sel, None);
+        });
+    }
+
     /// A drawing that stands on a paragraph is picked by a press, carried by a drag and dropped
     /// on the paragraph it is let go on: its anchor goes there, and the new place is the offset
     /// from that paragraph. One drag is one step of undo

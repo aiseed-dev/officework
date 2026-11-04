@@ -1717,7 +1717,7 @@ impl Render for Writer {
 
         // The drawing that stands on a paragraph and is selected: a frame with handles. While
         // it is held the frame is where it would be put, and its old place stays as a thin line
-        if let Some(b) = self.draw_sel.and_then(|k| self.drawing_boxes.iter().find(|b| (b.kind, b.index) == k)) {
+        if let Some(b) = self.draw_sel.and_then(|k| self.drawing_boxes.iter().find(|b| (b.kind, b.index) == k && !matches!(b.kind, paper::BoxKind::HeadFoot(f, _) if self.hf_edit != Some(f)))) {
             let here = self.drawing_rect(b);
             let held = self.draw_drag.as_ref().filter(|d| (d.kind, d.index) == (b.kind, b.index));
             let rect = held.map_or(here, |d| self.drawing_drag_rect(d));

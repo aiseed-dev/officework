@@ -578,6 +578,7 @@ fn kind_name(k: paper::BoxKind) -> String {
         paper::BoxKind::Anchor => "anchor".into(),
         paper::BoxKind::Inline => "inline".into(),
         paper::BoxKind::Child(n) => format!("child:{n}"),
+        paper::BoxKind::HeadFoot(footer, _) => (if footer { "footer" } else { "header" }).into(),
     }
 }
 
