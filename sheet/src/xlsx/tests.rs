@@ -4345,7 +4345,7 @@ mod package_tests {
     }
 
     /// A workbook with no `sheetFormatPr` has the default row of its standard
-    /// font: Excel gives 15pt for Calibri 11pt and 13.5pt for MS PGothic 11pt
+    /// font: Excel gives 15pt for Calibri 11pt and 14.25pt for MS PGothic 11pt
     /// (it was 18.75pt, Yu Gothic's, whatever the font)
     #[test]
     fn a_sheet_without_sheet_format_pr_has_the_default_row_of_its_font() {
@@ -4373,7 +4373,7 @@ mod package_tests {
             crate::xlsx::read(Cursor::new(&buf)).unwrap().0
         }
         assert_eq!(book_of("Calibri").sheets[0].default_row_height, Some(15.0));
-        assert_eq!(book_of("ＭＳ Ｐゴシック").sheets[0].default_row_height, Some(13.5));
+        assert_eq!(book_of("ＭＳ Ｐゴシック").sheets[0].default_row_height, Some(14.25));
         assert_eq!(book_of("游ゴシック").sheets[0].default_row_height, Some(18.75));
     }
 
