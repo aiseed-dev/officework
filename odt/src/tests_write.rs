@@ -1094,6 +1094,34 @@ fn a_list_that_continues_the_numbering_is_the_same_list() {
     assert_ne!(ids[0], ids[3], "{ids:?}");
 }
 
+/// A list that goes on from another by `text:continue-list` is the same list, and the writer
+/// names the list it goes on from (6418b60a: the numbered headings, which stand in table cells
+/// between other lists, were numbered from 1 again each time)
+#[test]
+fn a_list_that_continues_another_by_its_id_is_the_same_list() {
+    let styles = r#"<text:list-style style:name="N"><text:list-level-style-number text:level="1" style:num-format="1" style:num-suffix="."/></text:list-style><text:list-style style:name="M"><text:list-level-style-number text:level="1" style:num-format="a"/></text:list-style>"#;
+    let item = |t: &str| format!("<text:list-item><text:p>{t}</text:p></text:list-item>");
+    let body = format!(
+        r#"<text:list xml:id="a1" text:style-name="N">{}</text:list><text:list xml:id="b1" text:style-name="M">{}</text:list><text:list xml:id="a2" text:continue-list="a1" text:style-name="N">{}</text:list><text:list xml:id="b2" text:continue-list="b1" text:style-name="M">{}</text:list><text:list text:continue-list="a2" text:style-name="N">{}</text:list><text:list text:style-name="N">{}</text:list>"#,
+        item("one"), item("x"), item("two"), item("y"), item("three"), item("again")
+    );
+    let d = from_parts(&body, "", &format!("<office:styles>{styles}</office:styles>"), "");
+    let ids: Vec<Option<u32>> = d.blocks.iter().filter_map(|b| if let kumihan::Block::Para(p) = b { Some(p.list_id) } else { None }).collect();
+    assert_eq!(ids[0], ids[2], "{ids:?}");
+    assert_eq!(ids[0], ids[4], "{ids:?}");
+    assert_eq!(ids[1], ids[3], "{ids:?}");
+    assert_ne!(ids[0], ids[1], "{ids:?}");
+    assert_ne!(ids[0], ids[5], "{ids:?}");
+    // Written again, each list goes on from the one before it in the same style
+    let (back, bytes) = again(&d);
+    let content = part(&bytes, "content.xml");
+    assert_eq!(content.matches("text:continue-list=").count(), 3, "{content}");
+    let ids2: Vec<Option<u32>> = back.blocks.iter().filter_map(|b| if let kumihan::Block::Para(p) = b { Some(p.list_id) } else { None }).collect();
+    assert_eq!(ids2[0], ids2[2], "{ids2:?}");
+    assert_eq!(ids2[0], ids2[4], "{ids2:?}");
+    assert_ne!(ids2[0], ids2[5], "{ids2:?}");
+}
+
 #[test]
 fn the_format_of_the_page_numbers_comes_back() {
     let styles = r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" style:num-format="i" fo:margin-top="1cm" fo:margin-bottom="1cm" fo:margin-left="2cm" fo:margin-right="2cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"/></office:master-styles></office:document-styles>"##;

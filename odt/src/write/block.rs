@@ -76,6 +76,8 @@ struct ListStyle {
     levels: BTreeMap<u32, Level>,
     /// The list has been written once
     started: bool,
+    /// The `xml:id` of the list written last, which the next one goes on from
+    last_id: Option<String>,
 }
 
 #[derive(Default)]
@@ -301,7 +303,7 @@ impl W<'_> {
             return i;
         }
         let name = self.fresh("L");
-        self.lists.styles.push(ListStyle { name, in_styles, key: key.clone(), levels: BTreeMap::new(), started: false });
+        self.lists.styles.push(ListStyle { name, in_styles, key: key.clone(), levels: BTreeMap::new(), started: false, last_id: None });
         self.lists.styles.len() - 1
     }
 }
@@ -420,10 +422,22 @@ impl W<'_> {
                     }
                     while st.depth < level {
                         if st.depth == 0 {
+                            // A list that goes on from an earlier one names it
+                            // (`text:continue-list`, ODF 1.3 19.874.1), which LibreOffice follows
+                            // across tables and other lists; `text:continue-numbering` goes on
+                            // from the last list of the style, which LibreOffice does not do
+                            // for a list in a table cell (6418b60a printed "1." for every
+                            // numbered heading)
+                            let id = self.fresh("list");
                             let s = &mut self.lists.styles[si];
-                            let cont = if s.started { r#" text:continue-numbering="true""# } else { "" };
+                            let cont = match (&s.last_id, s.started) {
+                                (Some(prev), _) => format!(r#" text:continue-list="{prev}" text:continue-numbering="true""#),
+                                (None, true) => r#" text:continue-numbering="true""#.to_string(),
+                                (None, false) => String::new(),
+                            };
                             s.started = true;
-                            let _ = write!(out, r#"<text:list text:style-name="{}"{cont}>"#, s.name);
+                            s.last_id = Some(id.clone());
+                            let _ = write!(out, r#"<text:list xml:id="{id}" text:style-name="{}"{cont}>"#, s.name);
                         } else {
                             out.push_str("<text:list>");
                         }

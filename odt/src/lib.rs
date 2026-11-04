@@ -285,6 +285,8 @@ struct Conv {
     /// with `text:continue-numbering` carries on the numbers of the one before it
     list_next: u32,
     list_by_style: BTreeMap<String, u32>,
+    /// The list each `xml:id` of a list names, for `text:continue-list`
+    list_by_xml_id: BTreeMap<String, u32>,
     /// The `draw:gradient` and `draw:opacity` of `styles.xml`, by element name and `draw:name`
     draw_res: BTreeMap<(String, String), Node>,
     /// The anchor type and the graphic properties of the group whose shapes are being read
@@ -357,6 +359,7 @@ impl Conv {
             list_seq: 0,
             list_next: 0,
             list_by_style: BTreeMap::new(),
+            list_by_xml_id: BTreeMap::new(),
             draw_res: BTreeMap::new(),
             group: None,
             group_note: Vec::new(),
@@ -579,12 +582,18 @@ impl Conv {
         let level = inner.lists.last().map_or(0, |l| l.1) + 1;
         if inner.lists.is_empty() {
             let key = n.attr("text:style-name").unwrap_or_default().to_string();
+            // `text:continue-list` names the list this one goes on from (ODF 1.3 19.874.1);
+            // `text:continue-numbering` goes on from the last list of the same style
+            let from = n.attr("text:continue-list").and_then(|x| self.list_by_xml_id.get(x).copied());
             let carry = n.attr("text:continue-numbering") == Some("true");
-            let id = carry.then(|| self.list_by_style.get(&key).copied()).flatten().unwrap_or_else(|| {
+            let id = from.or_else(|| carry.then(|| self.list_by_style.get(&key).copied()).flatten()).unwrap_or_else(|| {
                 self.list_next += 1;
                 self.list_next
             });
             self.list_by_style.insert(key, id);
+            if let Some(x) = n.attr("xml:id") {
+                self.list_by_xml_id.insert(x.to_string(), id);
+            }
             self.list_seq = id;
         }
         inner.lists.push((style, level));
