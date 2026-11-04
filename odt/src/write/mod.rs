@@ -721,7 +721,15 @@ impl W<'_> {
             Some((l, c)) => (l, Some(c)),
             None => (asian, None),
         };
-        let _ = write!(t, r#" fo:language="en" fo:country="US" style:language-asian="{}""#, esc(al));
+        // (An odt's runs hold a language only where they say it over their styles, so the one of
+        // its default style has to be in the file; American English is the writer's own)
+        let west = doc.odf_source.then(|| doc.odf_default.0.lang.clone()).flatten().unwrap_or_else(|| "en-US".to_string());
+        let (wl, wc) = west.split_once('-').map_or((west.as_str(), None), |(l, c)| (l, Some(c)));
+        let _ = write!(t, r#" fo:language="{}""#, esc(wl));
+        if let Some(c) = wc {
+            let _ = write!(t, r#" fo:country="{}""#, esc(c));
+        }
+        let _ = write!(t, r#" style:language-asian="{}""#, esc(al));
         if let Some(c) = ac {
             let _ = write!(t, r#" style:country-asian="{}""#, esc(c));
         }

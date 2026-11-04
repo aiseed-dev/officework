@@ -155,7 +155,7 @@ fn para_reset(key: &str) -> Option<(&'static str, &'static str)> {
 fn para_reset_frozen(key: &str) -> Option<(&'static str, &'static str)> {
     match key {
         "fo:text-align" | "fo:margin-left" | "fo:margin-right" | "fo:text-indent" | "fo:margin-top" | "fo:margin-bottom" | "fo:line-height"
-        | "style:line-height-at-least" => None,
+        | "style:line-height-at-least" | "style:line-break" | "style:punctuation-wrap" | "style:text-autospace" => None,
         _ => para_reset(key),
     }
 }
@@ -165,7 +165,7 @@ fn para_reset_frozen(key: &str) -> Option<(&'static str, &'static str)> {
 fn run_reset_frozen(key: &str) -> Option<(&'static str, &'static str)> {
     match key {
         "fo:font-weight" | "style:font-weight-asian" | "fo:font-style" | "style:font-style-asian" | "style:text-underline-style"
-        | "style:text-line-through-style" | "fo:color" => None,
+        | "style:text-line-through-style" | "fo:color" | "fo:language" | "fo:country" | "style:language-asian" | "style:country-asian" => None,
         _ => run_reset(key),
     }
 }
@@ -253,6 +253,51 @@ fn over(attrs: Attrs, base: &[(String, String)], reset: fn(&str) -> Option<(&'st
     out
 }
 
+/// The attributes of the borders of a paragraph and the room inside them
+pub(crate) fn border_attrs(b: &kumihan::ParaBorder) -> Attrs {
+    let mut a: Attrs = Vec::new();
+    if let Some(pens) = b.pens_to_write() {
+        for (k, side) in ["top", "left", "bottom", "right"].iter().enumerate() {
+            if let Some(v) = pens[k].as_ref().and_then(|pen| pen_border(pen, b.w_pt)) {
+                a.push((format!("fo:border-{side}"), v));
+            }
+        }
+    } else if b.aru() {
+        let line = format!("{}pt solid #000000", trim(b.w_pt.max(0.25), 2));
+        for (on, side) in [(b.top, "top"), (b.left, "left"), (b.bottom, "bottom"), (b.right, "right")] {
+            a.push((format!("fo:border-{side}"), if on { line.clone() } else { "none".into() }));
+        }
+    }
+    if b.aru() && b.space_pt > 0.0 {
+        a.push(("fo:padding".to_string(), pt(b.space_pt)));
+    }
+    a
+}
+
+/// The `style:tab-stops` element of a list of tab stops (nothing for an empty list)
+pub(crate) fn tab_stops_xml(stops: &[kumihan::TabStop]) -> String {
+    let mut tabs = String::new();
+    if !stops.is_empty() {
+        tabs.push_str("<style:tab-stops>");
+        for t in stops {
+            let _ = write!(tabs, r#"<style:tab-stop style:position="{}""#, twips(t.twips));
+            match t.kind {
+                TabKind::Left => {}
+                TabKind::Center => tabs.push_str(r#" style:type="center""#),
+                TabKind::Right => tabs.push_str(r#" style:type="right""#),
+                TabKind::Decimal => tabs.push_str(r#" style:type="char" style:char=".""#),
+            }
+            if let Some(c) = t.leader {
+                let style = if c == '.' || c == '\u{00B7}' { "dotted" } else { "solid" };
+                let _ = write!(tabs, r#" style:leader-style="{style}" style:leader-text="{}""#, esc(&c.to_string()));
+            }
+            tabs.push_str("/>");
+        }
+        tabs.push_str("</style:tab-stops>");
+    }
+    tabs
+}
+
 fn attrs_xml(a: &Attrs) -> String {
     let mut s = String::new();
     for (k, v) in a {
@@ -324,6 +369,8 @@ impl W<'_> {
         }
         if p.auto_space_de == Some(false) && p.auto_space_dn == Some(false) {
             put("style:text-autospace", "none".into());
+        } else if p.auto_space_de == Some(true) && p.auto_space_dn == Some(true) && self.doc.odf_source {
+            put("style:text-autospace", "ideograph-alpha".into());
         }
         if p.flags.word_wrap == Some(false) {
             put("fo:word-wrap", "break-word".into());
@@ -369,41 +416,10 @@ impl W<'_> {
             put("fo:background-color", hex(c));
         }
         // Borders
-        let b = &p.border;
-        if let Some(pens) = b.pens_to_write() {
-            for (k, side) in ["top", "left", "bottom", "right"].iter().enumerate() {
-                if let Some(v) = pens[k].as_ref().and_then(|pen| pen_border(pen, b.w_pt)) {
-                    put(&format!("fo:border-{side}"), v);
-                }
-            }
-        } else if b.aru() {
-            let line = format!("{}pt solid #000000", trim(b.w_pt.max(0.25), 2));
-            for (on, side) in [(b.top, "top"), (b.left, "left"), (b.bottom, "bottom"), (b.right, "right")] {
-                put(&format!("fo:border-{side}"), if on { line.clone() } else { "none".into() });
-            }
+        for (k, v) in border_attrs(&p.border) {
+            a.push((k, v));
         }
-        if b.aru() && b.space_pt > 0.0 {
-            put("fo:padding", pt(b.space_pt));
-        }
-        let mut tabs = String::new();
-        if !p.tab_stops.is_empty() {
-            tabs.push_str("<style:tab-stops>");
-            for t in &p.tab_stops {
-                let _ = write!(tabs, r#"<style:tab-stop style:position="{}""#, twips(t.twips));
-                match t.kind {
-                    TabKind::Left => {}
-                    TabKind::Center => tabs.push_str(r#" style:type="center""#),
-                    TabKind::Right => tabs.push_str(r#" style:type="right""#),
-                    TabKind::Decimal => tabs.push_str(r#" style:type="char" style:char=".""#),
-                }
-                if let Some(c) = t.leader {
-                    let style = if c == '.' || c == '\u{00B7}' { "dotted" } else { "solid" };
-                    let _ = write!(tabs, r#" style:leader-style="{style}" style:leader-text="{}""#, esc(&c.to_string()));
-                }
-                tabs.push_str("/>");
-            }
-            tabs.push_str("</style:tab-stops>");
-        }
+        let tabs = tab_stops_xml(&p.tab_stops);
         let drop = if p.dropcap { r#"<style:drop-cap style:lines="3" style:length="1" style:distance="2mm"/>"#.to_string() } else { String::new() };
         (a, tabs, drop)
     }
@@ -438,7 +454,16 @@ impl W<'_> {
         if let Some(b) = base {
             // (An indent the list level gives is neither the paragraph's to say nor the style's
             // to take back)
-            let under: Attrs = b.attrs.iter().filter(|(k, _)| !((skip.left && k == "fo:margin-left") || (skip.first && k == "fo:text-indent"))).cloned().collect();
+            // (The borders and the room inside them are the paragraph's to take back only where it
+            // states them)
+            let leave_border = b.layered && !p.border_itta;
+            let under: Attrs = b
+                .attrs
+                .iter()
+                .filter(|(k, _)| !((skip.left && k == "fo:margin-left") || (skip.first && k == "fo:text-indent")))
+                .filter(|(k, _)| !(leave_border && (k.starts_with("fo:border-") || k == "fo:padding")))
+                .cloned()
+                .collect();
             a = over(a, &under, if !b.reset { |_| None } else if b.layered { para_reset_frozen } else { para_reset }, PARA_GROUPS, b.layered.then_some(&b.current[..]));
             // The paragraphs of a list in the old mode (the mark at `text:space-before`) add
             // their own indents to the list's: the style's must not reach them
@@ -448,7 +473,9 @@ impl W<'_> {
                     a.push((key.to_string(), "0pt".to_string()));
                 }
             }
-            if tabs == b.tabs {
+            if b.layered && !p.tabs_itta {
+                tabs.clear();
+            } else if tabs == b.tabs {
                 tabs.clear();
             } else if tabs.is_empty() {
                 tabs = "<style:tab-stops/>".to_string();

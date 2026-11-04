@@ -36,6 +36,8 @@ impl Conv {
             color: tp.get("fo:color").and_then(|v| color_of(v)),
             font: self.face_raw(tp, true),
             font_latin: self.face_raw(tp, false),
+            lang: lang_tag(tp, false),
+            lang_asian: lang_tag(tp, true),
             ..Default::default()
         }
     }
@@ -65,14 +67,48 @@ impl Conv {
         } else if let Some(pt) = pp.get("style:line-height-at-least").and_then(|v| len_pt(v)) {
             l.line_pt = Some((pt, false));
         }
+        // The line breaking rules (each one is an item of its own in LibreOffice)
+        match pp.get("style:line-break").map(String::as_str) {
+            Some("strict") => l.flags.kinsoku = Some(true),
+            Some("normal") => l.flags.kinsoku = Some(false),
+            _ => {}
+        }
+        match pp.get("style:punctuation-wrap").map(String::as_str) {
+            Some("hanging") => l.flags.overflow_punct = Some(true),
+            Some("simple") => l.flags.overflow_punct = Some(false),
+            _ => {}
+        }
+        match pp.get("style:text-autospace").map(String::as_str) {
+            Some("none") => (l.auto_space_de, l.auto_space_dn) = (Some(false), Some(false)),
+            Some(_) => (l.auto_space_de, l.auto_space_dn) = (Some(true), Some(true)),
+            None => {}
+        }
+        // The borders and the room inside them are one item
+        l.border = border_of_props(pp);
         l
     }
 
     /// What a named style states, in the terms of the model
     pub(crate) fn style_looks(&self, family: &str, name: &str) -> (StyleLook, StyleParaLook) {
         let look = self.style_look_of(&self.st.own_props(family, name, "text"));
-        let para = if family == "paragraph" { self.para_look_of(&self.st.own_props(family, name, "para")) } else { StyleParaLook::default() };
+        let mut para = if family == "paragraph" { self.para_look_of(&self.st.own_props(family, name, "para")) } else { StyleParaLook::default() };
+        if family == "paragraph" {
+            para.tab_stops = self.style_tabs(name);
+        }
         (look, para)
+    }
+
+    /// The tab stops a named paragraph style gives its paragraphs, counted from the margin (as the
+    /// model counts them): the nearest style that has any, from the left indent of this style when
+    /// the file counts them from the indent
+    pub(crate) fn style_tabs(&self, name: &str) -> Vec<TabStop> {
+        let Some(t) = self.st.tabs("paragraph", name) else { return Vec::new() };
+        let left = if self.tabs_relative { self.st.props("paragraph", name, "para").get("fo:margin-left").and_then(|v| len_twips(v)).unwrap_or(0) } else { 0 };
+        let mut v = tab_stops_of(t);
+        for s in &mut v {
+            s.twips += left;
+        }
+        v
     }
 
     /// What the default style of paragraphs states
@@ -143,6 +179,38 @@ impl Conv {
                 p.line_pt = None;
             }
         }
+        // The line breaking rules: items of their own
+        if !own("style:line-break") {
+            p.flags.kinsoku = None;
+        }
+        if !own("style:punctuation-wrap") {
+            p.flags.overflow_punct = None;
+        }
+        if !own("style:text-autospace") {
+            p.auto_space_de = None;
+            p.auto_space_dn = None;
+        } else if p.auto_space_de.is_none() {
+            // (Said, and not "none": the paragraph turns the spacing on over a style that has it off)
+            p.auto_space_de = Some(true);
+            p.auto_space_dn = Some(true);
+        }
+        // The borders and the room inside them are one item: a paragraph that says one of them
+        // keeps all of them (the ones it takes from its style are in `p.border` already)
+        let border_keys: Vec<&String> = eff.keys().chain(base.keys()).filter(|k| k.starts_with("fo:border") || k.starts_with("fo:padding")).collect();
+        if border_keys.into_iter().any(|k| own(k)) {
+            p.border_itta = true;
+        } else {
+            p.border = Default::default();
+            p.boxed = false;
+            p.border_itta = false;
+        }
+        // The tab stops: one list. A paragraph that has the list of its style leaves it to the style
+        if p.tab_stops == self.style_tabs(named) {
+            p.tab_stops.clear();
+            p.tabs_itta = false;
+        } else {
+            p.tabs_itta = true;
+        }
         if !in_list && !(own("fo:margin-left") || own("fo:margin-right") || own("fo:text-indent")) {
             p.left_twips = 0;
             p.right_twips = 0;
@@ -183,6 +251,13 @@ impl Conv {
             } else {
                 fmt.itta.color = true;
             }
+            // The language: a run that says another than its styles holds it, the default's too
+            // (`en-US` over a style of another language)
+            let (mine, theirs) = (lang_tag(look, asian), lang_tag(&named, asian));
+            // (The default language over a style that states none is not stated: it is what the
+            // text has anyway)
+            let is_default = |t: &Option<String>| t.as_deref().is_some_and(|t| if asian { self.doc.lang_asian.as_deref() == Some(t) } else { t == "en-US" });
+            fmt.lang = if mine == theirs || (theirs.is_none() && is_default(&mine)) { None } else { mine.or_else(|| (!asian).then(|| "en-US".to_string())) };
             if size_pt == self.size_of(&named, asian) {
                 size_pt = None;
             }
@@ -198,4 +273,16 @@ impl Conv {
         fmt.itta.whole = layer.is_none();
         Run { text, size_pt, font, fmt }
     }
+}
+
+/// The language of text properties for Western or East Asian text, as a tag (`ja-JP`), or none
+/// when they state none (`zxx`, "no language", counts as none)
+pub(crate) fn lang_tag(tp: &Props, asian: bool) -> Option<String> {
+    let (lk, ck) = if asian { ("style:language-asian", "style:country-asian") } else { ("fo:language", "fo:country") };
+    let lang = tp.get(lk).map(|l| l.to_ascii_lowercase()).filter(|l| !l.is_empty() && l != "zxx")?;
+    let country = tp.get(ck).map(|c| c.to_ascii_uppercase()).filter(|c| !c.is_empty() && c != "NONE");
+    Some(match country {
+        Some(c) => format!("{lang}-{c}"),
+        None => lang,
+    })
 }

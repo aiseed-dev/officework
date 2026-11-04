@@ -806,6 +806,13 @@ pub struct Paragraph {
     /// 分ける。言っていればスタイルの字下げを当てない(`w:ind w:leftChars="0"` の
     /// 箇条書きが、List Paragraph の 4 字下げを受けて 48pt 右にずれていた)
     pub ind_itta: bool,
+    /// **An odt paragraph states its tab stops itself** (`tab_stops` then holds the whole list,
+    /// an empty one included, and the styles' tab stops are not put under it). `tab_stops` of a
+    /// paragraph that does not state them is filled from its styles when the page is composed
+    pub tabs_itta: bool,
+    /// **An odt paragraph states its borders and the space inside them itself** (`border` then
+    /// holds all of them, none on every side included). Otherwise the styles' are put under it
+    pub border_itta: bool,
     /// **行グリッドに合わせない**(docx の `w:pPr/w:snapToGrid w:val="0"`)。
     /// 既定(`None`)は合わせる。[`PageSetup::line_pitch_pt`] が 0 なら意味を持たない。
     ///
@@ -2652,6 +2659,91 @@ pub struct StyleInfo {
     pub odf: Option<OdfStyleDef>,
 }
 
+/// **A change to what a named style states**, as the app's `set_style` (the socket of the writer)
+/// and a macro's `set_style_look` make it. Only the fields that are set change; the rest of the
+/// style stays. For a style that was read from an odt the Western and the East Asian slot of the
+/// size, the weight and the slant change together (the file states them apart, and a person who
+/// changes "the size" means both)
+#[derive(Debug, Clone, Default)]
+pub struct StyleEdit {
+    pub align: Option<Align>,
+    pub space_before_pt: Option<f32>,
+    pub space_after_pt: Option<f32>,
+    pub size_pt: Option<f32>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    pub strike: Option<bool>,
+    /// RRGGBB
+    pub color: Option<String>,
+    pub font: Option<String>,
+    /// The tab stops of the style, counted from the margin (an empty list takes them away)
+    pub tab_stops: Option<Vec<TabStop>>,
+    /// The borders of the style and the room inside them (`Some(None)` takes the style's away)
+    pub border: Option<Option<ParaBorder>>,
+    /// The rules for the characters that may not begin or end a line
+    pub kinsoku: Option<bool>,
+}
+
+impl StyleInfo {
+    /// Make the change `e` in what the style states. The paragraphs and runs that stand on the
+    /// style follow when the page is composed, and the file saved has the new definition
+    pub fn apply_edit(&mut self, e: &StyleEdit) {
+        let odf = self.odf.is_some();
+        if let Some(a) = e.align {
+            self.para.align = Some(a);
+        }
+        if let Some(v) = e.space_before_pt {
+            self.para.space_before_pt = Some(v);
+        }
+        if let Some(v) = e.space_after_pt {
+            self.para.space_after_pt = Some(v);
+        }
+        if let Some(v) = e.size_pt {
+            self.look.size_pt = Some(v);
+            if odf {
+                self.look.size_asian_pt = Some(v);
+            }
+        }
+        if let Some(b) = e.bold {
+            self.look.bold = Some(b);
+            if odf {
+                self.look.bold_asian = Some(b);
+            }
+        }
+        if let Some(b) = e.italic {
+            self.look.italic = Some(b);
+            if odf {
+                self.look.italic_asian = Some(b);
+            }
+        }
+        if e.underline.is_some() {
+            self.look.underline = e.underline;
+        }
+        if e.strike.is_some() {
+            self.look.strike = e.strike;
+        }
+        if let Some(c) = &e.color {
+            self.look.color = Some(c.trim_start_matches('#').to_uppercase());
+        }
+        if let Some(f) = &e.font {
+            self.look.font = Some(f.clone());
+            if odf {
+                self.look.font_latin = Some(f.clone());
+            }
+        }
+        if let Some(t) = &e.tab_stops {
+            self.para.tab_stops = t.clone();
+        }
+        if let Some(b) = e.border {
+            self.para.border = b;
+        }
+        if let Some(k) = e.kinsoku {
+            self.para.flags.kinsoku = Some(k);
+        }
+    }
+}
+
 /// A style of an odt as the file defines it (ODF 1.3, 16: `style:style` of the family paragraph
 /// or text, `text:list-style`). The xml is the whole element, with the face names of the file
 /// replaced by the families, the tab stops counted from the margin and the page-break
@@ -2942,6 +3034,9 @@ pub struct StyleLook {
     pub size_asian_pt: Option<f32>,
     pub bold_asian: Option<bool>,
     pub italic_asian: Option<bool>,
+    /// The language of East Asian text (`style:language-asian` and `style:country-asian`), as a
+    /// tag such as `ja-JP`; `lang` is that of the other text
+    pub lang_asian: Option<String>,
 }
 
 impl StyleLook {
@@ -4119,6 +4214,7 @@ impl Document {
             lk.spacing_pt = lk.spacing_pt.or(s.look.spacing_pt);
             lk.kern = lk.kern.or(s.look.kern);
             lk.lang = lk.lang.clone().or_else(|| s.look.lang.clone());
+            lk.lang_asian = lk.lang_asian.clone().or_else(|| s.look.lang_asian.clone());
             lk.size_asian_pt = lk.size_asian_pt.or(s.look.size_asian_pt);
             lk.bold_asian = lk.bold_asian.or(s.look.bold_asian);
             lk.italic_asian = lk.italic_asian.or(s.look.italic_asian);

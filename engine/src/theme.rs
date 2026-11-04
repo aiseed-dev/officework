@@ -1898,6 +1898,9 @@ fn hyou_style_wo_ateru(
 struct OdfLayers {
     styles: std::collections::BTreeMap<String, (crate::doc::StyleLook, crate::doc::StyleParaLook)>,
     default: (crate::doc::StyleLook, crate::doc::StyleParaLook),
+    /// The language of East Asian text that the document's default style gives; a run does not
+    /// hold it (nor American English for the other text)
+    lang_asian: Option<String>,
 }
 
 impl OdfLayers {
@@ -1908,7 +1911,7 @@ impl OdfLayers {
             .filter(|s| s.odf.is_some() && matches!(s.kind.as_str(), "paragraph" | "character"))
             .filter_map(|s| doc.style_chain(&s.id).map(|m| (s.id.clone(), m)))
             .collect();
-        OdfLayers { styles, default: doc.odf_default.clone() }
+        OdfLayers { styles, default: doc.odf_default.clone(), lang_asian: doc.lang_asian.clone() }
     }
 
     /// Put the styles under every paragraph of the document (the body, the tables, the headers
@@ -1998,6 +2001,25 @@ impl OdfLayers {
             para.right_twips = pl.right_twips.or(dp.right_twips).unwrap_or(0);
             para.first_line_twips = pl.first_line_twips.or(dp.first_line_twips).unwrap_or(0);
         }
+        // The tab stops are one list; the line breaking rules are items of their own
+        if !para.tabs_itta {
+            para.tab_stops = if pl.tab_stops.is_empty() { dp.tab_stops.clone() } else { pl.tab_stops.clone() };
+        }
+        para.flags = para.flags.or(pl.flags).or(dp.flags);
+        if para.auto_space_de.is_none() && para.auto_space_dn.is_none() {
+            para.auto_space_de = pl.auto_space_de.or(dp.auto_space_de);
+            para.auto_space_dn = pl.auto_space_dn.or(dp.auto_space_dn);
+        }
+        // (The spacing is on when nothing says otherwise: the page does not need the "on")
+        para.auto_space_de = para.auto_space_de.filter(|v| !*v);
+        para.auto_space_dn = para.auto_space_dn.filter(|v| !*v);
+        // The borders and the room inside them are one item
+        if !para.border_itta {
+            if let Some(b) = pl.border.or(dp.border) {
+                para.border = b;
+                para.boxed = b.top && b.bottom && b.left && b.right;
+            }
+        }
         for r in para.runs.iter_mut().filter(|r| !r.fmt.itta.whole) {
             let ck = r.fmt.style_id.as_deref().and_then(|c| self.styles.get(c)).map(|(l, _)| l);
             let asian = crate::font::east_asian_text(&r.text, false);
@@ -2040,6 +2062,16 @@ impl OdfLayers {
             // (A face that names no family says no face)
             if r.font.as_deref() == Some("") {
                 r.font = None;
+            }
+            // The language of the text in the run's script; a run holds the default's too only
+            // where it says it over a style
+            if r.fmt.lang.is_none() {
+                let tag = if asian {
+                    ck.and_then(|l| l.lang_asian.clone()).or_else(|| lk.lang_asian.clone()).or_else(|| dl.lang_asian.clone()).filter(|t| self.lang_asian.as_deref() != Some(t.as_str()))
+                } else {
+                    ck.and_then(|l| l.lang.clone()).or_else(|| lk.lang.clone()).or_else(|| dl.lang.clone()).filter(|t| t != "en-US" && t != "en")
+                };
+                r.fmt.lang = tag;
             }
         }
     }

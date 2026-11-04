@@ -1562,3 +1562,124 @@ fn a_named_style_that_is_edited_changes_its_paragraphs_on_the_page_and_in_the_sa
     let h = |d: &Document| d.styles.iter().find(|s| s.id == "Heading_20_1").and_then(|s| s.odf.as_ref().map(|o| o.xml.clone()));
     assert_eq!(h(&d), h(&b));
 }
+
+// ---- the groups that a style states and a paragraph states over it ---------------------------
+
+/// A body of two paragraphs on the style `Base`, and a third that states `own` over it
+fn grouped(style_props: &str, own: &str) -> Document {
+    let styles = format!(r##"<style:style style:name="Base" style:family="paragraph" style:parent-style-name="Standard">{style_props}</style:style>"##);
+    let auto = format!(r##"<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Base">{own}</style:style>"##);
+    built(r#"<text:p text:style-name="Base">a</text:p><text:p text:style-name="Base">b</text:p><text:p text:style-name="P1">c</text:p>"#, &auto, &styles)
+}
+
+fn base_def(bytes: &[u8]) -> String {
+    let st = part(bytes, "styles.xml");
+    let def = &st[st.find(r#"style:name="Base""#).expect("Base")..];
+    def[..def.find("</style:style>").expect("end")].to_string()
+}
+
+#[test]
+fn the_tab_stops_of_a_style_reach_its_paragraphs_and_the_paragraph_that_lists_its_own_keeps_them() {
+    let mut d = grouped(
+        r#"<style:paragraph-properties><style:tab-stops><style:tab-stop style:position="5cm"/></style:tab-stops></style:paragraph-properties>"#,
+        r#"<style:paragraph-properties><style:tab-stops><style:tab-stop style:position="8cm" style:type="right"/></style:tab-stops></style:paragraph-properties>"#,
+    );
+    // The paragraphs on the style hold no list; the one that lists its own holds all of it
+    let ps = paras_of(&d);
+    assert!(ps[0].tab_stops.is_empty() && !ps[0].tabs_itta);
+    assert!(ps[2].tabs_itta && ps[2].tab_stops.len() == 1 && ps[2].tab_stops[0].kind == kumihan::TabKind::Right);
+    let on_page = |d: &Document| -> Vec<Vec<(i32, kumihan::TabKind)>> {
+        let c = kumihan::theme::compose(d, &kumihan::theme::default_theme());
+        paras_of(&c).iter().map(|p| p.tab_stops.iter().map(|t| (t.twips, t.kind)).collect()).collect()
+    };
+    assert_eq!(on_page(&d)[0], vec![(2835, kumihan::TabKind::Left)]);
+    assert_eq!(on_page(&d)[2][0].0, 4535);
+    // Edited: the stop moves for the two, the third keeps its own
+    d.styles.iter_mut().find(|s| s.id == "Base").unwrap().para.tab_stops = vec![kumihan::TabStop { twips: 3000, kind: kumihan::TabKind::Center, leader: Some('.') }];
+    let now = on_page(&d);
+    assert_eq!(now[0], vec![(3000, kumihan::TabKind::Center)]);
+    assert_eq!(now[1], now[0]);
+    assert_eq!(now[2][0].0, 4535);
+    let (b, bytes) = again(&d);
+    let def = base_def(&bytes);
+    assert!(def.contains(r#"style:position="150pt""#) && def.contains(r#"style:type="center""#) && !def.contains("5cm"), "{def}");
+    let c = part(&bytes, "content.xml");
+    assert_eq!(c.matches("style:tab-stop ").count(), 1, "only the paragraph that lists its own writes them: {c}");
+    assert_eq!(on_page(&b), now);
+}
+
+#[test]
+fn the_line_breaking_rules_of_a_style_reach_its_paragraphs_and_a_paragraph_can_say_otherwise() {
+    let mut d = grouped(
+        r#"<style:paragraph-properties style:line-break="normal" style:punctuation-wrap="simple" style:text-autospace="none"/>"#,
+        r#"<style:paragraph-properties style:line-break="strict" style:text-autospace="ideograph-alpha"/>"#,
+    );
+    let flags = |d: &Document| -> Vec<(Option<bool>, Option<bool>, Option<bool>)> {
+        let c = kumihan::theme::compose(d, &kumihan::theme::default_theme());
+        paras_of(&c).iter().map(|p| (p.flags.kinsoku, p.flags.overflow_punct, p.auto_space_de)).collect()
+    };
+    assert_eq!(paras_of(&d)[0].flags.kinsoku, None);
+    assert_eq!(flags(&d), vec![(Some(false), Some(false), Some(false)), (Some(false), Some(false), Some(false)), (Some(true), Some(false), None)]);
+    d.styles.iter_mut().find(|s| s.id == "Base").unwrap().para.flags.kinsoku = Some(true);
+    d.styles.iter_mut().find(|s| s.id == "Base").unwrap().para.flags.overflow_punct = None;
+    let now = flags(&d);
+    assert_eq!(now[0].0, Some(true));
+    assert_eq!(now[1], now[0]);
+    let (b, bytes) = again(&d);
+    let def = base_def(&bytes);
+    assert!(def.contains(r#"style:line-break="strict""#) && !def.contains("punctuation-wrap") && def.contains(r#"style:text-autospace="none""#), "{def}");
+    assert_eq!(flags(&b), now);
+}
+
+#[test]
+fn the_borders_of_a_style_reach_its_paragraphs_and_a_paragraph_that_says_none_keeps_none() {
+    let mut d = grouped(
+        r##"<style:paragraph-properties fo:border-bottom="1pt solid #000000" fo:padding="2pt"/>"##,
+        r#"<style:paragraph-properties fo:border="none"/>"#,
+    );
+    let on_page = |d: &Document| -> Vec<(bool, bool, f32)> {
+        let c = kumihan::theme::compose(d, &kumihan::theme::default_theme());
+        paras_of(&c).iter().map(|p| (p.border.bottom, p.border.top, p.border.space_pt)).collect()
+    };
+    assert!(!paras_of(&d)[0].border.aru() && !paras_of(&d)[0].border_itta);
+    assert!(paras_of(&d)[2].border_itta);
+    assert_eq!(on_page(&d), vec![(true, false, 2.0), (true, false, 2.0), (false, false, 0.0)]);
+    // Edited: all four sides, 3pt inside; the paragraph that says none still says none
+    let b4 = kumihan::ParaBorder { top: true, bottom: true, left: true, right: true, w_pt: 2.0, space_pt: 3.0, ..Default::default() };
+    d.styles.iter_mut().find(|s| s.id == "Base").unwrap().para.border = Some(b4);
+    let now = on_page(&d);
+    assert_eq!(now, vec![(true, true, 3.0), (true, true, 3.0), (false, false, 0.0)]);
+    let (b, bytes) = again(&d);
+    let def = base_def(&bytes);
+    assert!(def.contains(r#"fo:border-top="2pt solid #000000""#) && def.contains(r#"fo:padding="3pt""#) && def.contains("fo:border-left"), "{def}");
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"fo:border-top="none""#), "the paragraph takes the border back: {c}");
+    assert_eq!(on_page(&b), now);
+}
+
+#[test]
+fn the_language_of_a_style_reaches_its_runs_and_a_run_can_say_the_default() {
+    let styles = r##"<style:style style:name="Base" style:family="paragraph" style:parent-style-name="Standard"><style:text-properties fo:language="de" fo:country="DE" style:language-asian="zh" style:country-asian="CN"/></style:style>"##;
+    let auto = r##"<style:style style:name="T1" style:family="text"><style:text-properties fo:language="en" fo:country="US"/></style:style>"##;
+    let mut d = built(r#"<text:p text:style-name="Base">a<text:span text:style-name="T1">b</text:span>字</text:p>"#, auto, styles);
+    let langs = |d: &Document| -> Vec<Option<String>> {
+        let c = kumihan::theme::compose(d, &kumihan::theme::default_theme());
+        paras_of(&c)[0].runs.iter().map(|r| r.fmt.lang.clone()).collect()
+    };
+    // The first run takes the style's; the second says American English over it (the default is held
+    // when it is said over a style); the East Asian one takes the style's
+    let held: Vec<Option<String>> = paras_of(&d)[0].runs.iter().map(|r| r.fmt.lang.clone()).collect();
+    assert_eq!(held, vec![None, Some("en-US".to_string()), None]);
+    assert_eq!(langs(&d), vec![Some("de-DE".to_string()), Some("en-US".to_string()), Some("zh-CN".to_string())]);
+    {
+        let l = &mut d.styles.iter_mut().find(|s| s.id == "Base").unwrap().look;
+        l.lang = Some("fr-FR".into());
+        l.lang_asian = Some("ko-KR".into());
+    }
+    let now = langs(&d);
+    assert_eq!(now, vec![Some("fr-FR".to_string()), Some("en-US".to_string()), Some("ko-KR".to_string())]);
+    let (b, bytes) = again(&d);
+    let def = base_def(&bytes);
+    assert!(def.contains(r#"fo:language="fr""#) && def.contains(r#"fo:country="FR""#) && def.contains(r#"style:language-asian="ko""#) && !def.contains("de"), "{def}");
+    assert_eq!(langs(&b), now);
+}

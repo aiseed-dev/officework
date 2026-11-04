@@ -694,6 +694,8 @@ impl Conv {
             p.after_itta = true;
             p.line_itta = true;
             p.ind_itta = true;
+            p.tabs_itta = true;
+            p.border_itta = true;
         }
         if let Some(nm) = &layer_named {
             self.unlayer_para(&mut p, &sname, nm, list.is_some(), line_fixed);
@@ -852,39 +854,12 @@ impl Conv {
         if let Some(c) = pp.get("fo:background-color").and_then(|v| color_of(v)) {
             p.shade = Some(c);
         }
-        // Borders: each side, one width and the room between text and line
-        let side = |k: &str| pp.get(&format!("fo:border-{k}")).or_else(|| pp.get("fo:border")).map(|v| border_of(v));
-        let mut bd = kumihan::ParaBorder::default();
-        for (k, flag) in [("top", 0), ("bottom", 1), ("left", 2), ("right", 3)] {
-            if let Some((on, w, _)) = side(k) {
-                if on {
-                    match flag {
-                        0 => bd.top = true,
-                        1 => bd.bottom = true,
-                        2 => bd.left = true,
-                        _ => bd.right = true,
-                    }
-                    bd.w_pt = bd.w_pt.max(w);
-                }
-            }
-        }
-        if bd.aru() {
-            bd.space_pt = pp.get("fo:padding").or_else(|| pp.get("fo:padding-top")).and_then(|v| len_pt(v)).unwrap_or(0.0);
+        if let Some(bd) = border_of_props(pp).filter(|b| b.aru()) {
             p.border = bd;
             p.boxed = bd.top && bd.bottom && bd.left && bd.right;
         }
         if let Some(t) = self.st.tabs("paragraph", style) {
-            for s in t.nodes().filter(|n| n.name == "style:tab-stop") {
-                let Some(pos) = s.attr("style:position").and_then(len_twips) else { continue };
-                let kind = match s.attr("style:type") {
-                    Some("center") => TabKind::Center,
-                    Some("right") => TabKind::Right,
-                    Some("char") => TabKind::Decimal,
-                    _ => TabKind::Left,
-                };
-                let leader = s.attr("style:leader-text").and_then(|t| t.chars().next()).filter(|c| *c != ' ');
-                p.tab_stops.push(TabStop { twips: pos, kind, leader });
-            }
+            p.tab_stops = tab_stops_of(t);
         }
     }
 
@@ -1975,6 +1950,52 @@ impl Conv {
         let mm = |k: &str| l.and_then(|l| l.props.get(k)).and_then(|v| len_mm(v));
         (mm("fo:page-width").unwrap_or(210.0) - mm("fo:margin-left").unwrap_or(20.0) - mm("fo:margin-right").unwrap_or(20.0)).max(10.0)
     }
+}
+
+/// The borders and the room inside them that a set of paragraph properties states: each side,
+/// one width and the room between text and line. `None` when it states none of them (a style
+/// that states `fo:border="none"` states a border of no side)
+pub(crate) fn border_of_props(pp: &Props) -> Option<kumihan::ParaBorder> {
+    let stated = pp.keys().any(|k| k == "fo:border" || k == "fo:padding" || k.starts_with("fo:border-") && !k.contains("width") || k.starts_with("fo:padding-"));
+    if !stated {
+        return None;
+    }
+    let side = |k: &str| pp.get(&format!("fo:border-{k}")).or_else(|| pp.get("fo:border")).map(|v| border_of(v));
+    let mut bd = kumihan::ParaBorder::default();
+    for (k, flag) in [("top", 0), ("bottom", 1), ("left", 2), ("right", 3)] {
+        if let Some((on, w, _)) = side(k) {
+            if on {
+                match flag {
+                    0 => bd.top = true,
+                    1 => bd.bottom = true,
+                    2 => bd.left = true,
+                    _ => bd.right = true,
+                }
+                bd.w_pt = bd.w_pt.max(w);
+            }
+        }
+    }
+    if bd.aru() {
+        bd.space_pt = pp.get("fo:padding").or_else(|| pp.get("fo:padding-top")).and_then(|v| len_pt(v)).unwrap_or(0.0);
+    }
+    Some(bd)
+}
+
+/// The tab stops of a `style:tab-stops` element, as the file has them
+pub(crate) fn tab_stops_of(t: &Node) -> Vec<TabStop> {
+    let mut out = Vec::new();
+    for s in t.nodes().filter(|n| n.name == "style:tab-stop") {
+        let Some(pos) = s.attr("style:position").and_then(len_twips) else { continue };
+        let kind = match s.attr("style:type") {
+            Some("center") => TabKind::Center,
+            Some("right") => TabKind::Right,
+            Some("char") => TabKind::Decimal,
+            _ => TabKind::Left,
+        };
+        let leader = s.attr("style:leader-text").and_then(|t| t.chars().next()).filter(|c| *c != ' ');
+        out.push(TabStop { twips: pos, kind, leader });
+    }
+    out
 }
 
 /// The key a ruby's text goes by on the properties of its base text

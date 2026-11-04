@@ -100,6 +100,47 @@ fn para_edit(n: &mut Node, was: &StyleParaLook, now: &StyleParaLook) {
             (None, None) => {}
         }
     }
+    // The line breaking rules (items of their own)
+    for (a, b, key, yes, no) in [
+        (was.flags.kinsoku, now.flags.kinsoku, "style:line-break", "strict", "normal"),
+        (was.flags.overflow_punct, now.flags.overflow_punct, "style:punctuation-wrap", "hanging", "simple"),
+    ] {
+        if a != b {
+            drop_keys(n, &[key]);
+            if let Some(v) = b {
+                put(n, key, if v { yes } else { no }.to_string());
+            }
+        }
+    }
+    if (was.auto_space_de, was.auto_space_dn) != (now.auto_space_de, now.auto_space_dn) {
+        drop_keys(n, &["style:text-autospace"]);
+        match (now.auto_space_de, now.auto_space_dn) {
+            (Some(false), Some(false)) => put(n, "style:text-autospace", "none".into()),
+            (Some(_), Some(_)) => put(n, "style:text-autospace", "ideograph-alpha".into()),
+            _ => {}
+        }
+    }
+    // The borders and the room inside them are one item: all of it is written again
+    if was.border != now.border {
+        n.attrs.retain(|(k, _)| !(k.starts_with("fo:border") || k.starts_with("fo:padding") || k.starts_with("style:border-line-width") || k.starts_with("style:shadow")));
+        if let Some(b) = &now.border {
+            let a = super::text::border_attrs(b);
+            if a.is_empty() {
+                put(n, "fo:border", "none".into());
+            }
+            for (k, v) in a {
+                put(n, &k, v);
+            }
+        }
+    }
+    // The tab stops are a list in an element of their own
+    if was.tab_stops != now.tab_stops {
+        n.kids.retain(|k| !matches!(k, Kid::Node(c) if c.name == "style:tab-stops"));
+        let xml_tabs = super::text::tab_stops_xml(&now.tab_stops);
+        if let Some(t) = xml::parse(&xml_tabs).nodes().next() {
+            n.kids.push(Kid::Node(t.clone()));
+        }
+    }
     for (a, b, key) in [
         (was.left_twips, now.left_twips, "fo:margin-left"),
         (was.right_twips, now.right_twips, "fo:margin-right"),
@@ -166,6 +207,21 @@ fn look_edit(n: &mut Node, was: &StyleLook, now: &StyleLook) {
         drop_keys(n, &["fo:color"]);
         if let Some(c) = &now.color {
             put(n, "fo:color", hex(c));
+        }
+    }
+    // The language of Western and of East Asian text: a tag and the country
+    for (a, b, lk, ck) in [(&was.lang, &now.lang, "fo:language", "fo:country"), (&was.lang_asian, &now.lang_asian, "style:language-asian", "style:country-asian")] {
+        if a != b {
+            drop_keys(n, &[lk, ck]);
+            if let Some(tag) = b {
+                match tag.split_once('-') {
+                    Some((l, c)) => {
+                        put(n, lk, l.to_string());
+                        put(n, ck, c.to_string());
+                    }
+                    None => put(n, lk, tag.clone()),
+                }
+            }
         }
     }
     // The faces are written as families here; the writer declares them when the style goes out

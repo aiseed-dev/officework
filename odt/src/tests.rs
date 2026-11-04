@@ -126,7 +126,10 @@ fn the_default_style_can_state_the_line_break() {
     let content = r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s"><office:body><office:text><text:p>x</text:p></office:text></office:body></office:document-content>"##;
     let styles = r##"<office:document-styles><office:styles><style:default-style style:family="paragraph"><style:paragraph-properties style:punctuation-wrap="simple" style:line-break="normal"/></style:default-style></office:styles></office:document-styles>"##;
     let d = super::parse(content, styles, "").0;
-    let p = first_para(&d);
+    // (The paragraph holds only what it states over its styles; the default style is put under it)
+    assert_eq!((first_para(&d).flags.kinsoku, first_para(&d).flags.overflow_punct), (None, None));
+    let flat = kumihan::theme::flatten_odf(&d);
+    let p = first_para(&flat);
     assert_eq!((p.flags.kinsoku, p.flags.overflow_punct), (Some(false), Some(false)));
 }
 

@@ -5234,7 +5234,7 @@ pub(super) fn parse_document_rels_num(
                                 auto_space_de: auto_space_de.take(),
                                 auto_space_dn: auto_space_dn.take(),
                                 flags: std::mem::take(&mut pflags),
-                                ind_itta,
+                                ind_itta, tabs_itta: false, border_itta: false,
                                 space_before_pt,
                                 space_after_pt,
                                 auto_before: std::mem::take(&mut auto_before),
