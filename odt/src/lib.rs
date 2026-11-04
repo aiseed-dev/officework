@@ -22,12 +22,13 @@ mod datefmt;
 mod layers;
 mod pool;
 mod styles;
+mod tblcalc;
 mod write;
 mod xml;
 
 pub use write::{write, write_bytes, write_bytes_with, write_with, Options as WriteOptions, WriteReport};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek};
 use std::sync::Arc;
 
@@ -350,6 +351,9 @@ struct Conv {
     var_now: BTreeMap<String, Var>,
     /// The table just read starts a page (`fo:break-before="page"` of its style)
     table_breaks: bool,
+    /// The number a formula cell of a table gives, by the address of its node (see
+    /// [`Conv::table_formulas`])
+    formula_vals: HashMap<usize, tblcalc::Out>,
     /// The built-in paragraph styles of LibreOffice's (`pool.rs`) that paragraphs stand on
     pool_used: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// The paragraphs being read go into WordprocessingML (the text of a box or a shape), which
@@ -406,6 +410,7 @@ impl Conv {
             var_first: BTreeMap::new(),
             var_now: BTreeMap::new(),
             table_breaks: false,
+            formula_vals: HashMap::new(),
             pool_used: Default::default(),
             frozen: false,
         }
@@ -1801,6 +1806,7 @@ impl Conv {
         for w in t.col_mm.iter_mut().filter(|w| **w <= 0.0) {
             *w = ((table_w - fixed).max(10.0) * (-*w) / shares).max(1.0);
         }
+        self.table_formulas(&rows_src);
         // Rows. A cell that a row span covers is a continuing cell
         let ncols = t.col_mm.len();
         let mut open: Vec<usize> = vec![0; ncols.max(1)];
@@ -1886,6 +1892,88 @@ impl Conv {
         Some(t)
     }
 
+    /// Works out the formulas of the cells of a table (`table:formula`, see [`tblcalc`]) and keeps
+    /// the numbers by the address of the cell's node, for [`Conv::cell`] to show. LibreOffice
+    /// works them out again when it lays the document out, so the value the file stored does not
+    /// show
+    fn table_formulas(&mut self, rows_src: &[(&Node, bool)]) {
+        fn cells_of(r: &Node) -> impl Iterator<Item = &Node> {
+            r.nodes().filter(|c| c.name == "table:table-cell" || c.name == "table:covered-table-cell")
+        }
+        if !rows_src.iter().any(|(r, _)| cells_of(r).any(|c| c.attr("table:formula").is_some())) {
+            return;
+        }
+        let mut grid: Vec<Vec<tblcalc::TBox>> = Vec::new();
+        let mut owners: HashMap<(usize, usize), usize> = HashMap::new();
+        // The columns that a row span from above still covers, and the covered cells of a
+        // column span (they have no name)
+        let mut open: Vec<usize> = Vec::new();
+        for (r, _) in rows_src {
+            let reprow = r.attr("table:number-rows-repeated").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).clamp(1, 128);
+            let mut row: Vec<tblcalc::TBox> = Vec::new();
+            let mut col = 0usize;
+            let mut covered_by_span = 0usize;
+            // Whether the last cell was the covered cell below a row span (a run of them is one)
+            let mut below = false;
+            for c in cells_of(r) {
+                let rep = c.attr("table:number-columns-repeated").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).clamp(1, 64);
+                for _ in 0..rep {
+                    if open.len() <= col {
+                        open.resize(col + 1, 0);
+                    }
+                    if c.name == "table:covered-table-cell" {
+                        if covered_by_span > 0 {
+                            covered_by_span -= 1;
+                            col += 1;
+                            continue;
+                        }
+                        if open[col] > 0 {
+                            open[col] -= 1;
+                            if !below {
+                                row.push(tblcalc::TBox { covered: true, ..Default::default() });
+                            }
+                            below = true;
+                        }
+                        col += 1;
+                        continue;
+                    }
+                    below = false;
+                    let span = c.attr("table:number-columns-spanned").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1);
+                    let rs = c.attr("table:number-rows-spanned").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1);
+                    if rs > 1 {
+                        if open.len() < col + span {
+                            open.resize(col + span, 0);
+                        }
+                        for k in col..col + span {
+                            open[k] = rs - 1;
+                        }
+                    }
+                    let kind = c.attr("office:value-type").unwrap_or_default();
+                    let value = if matches!(kind, "float" | "percentage" | "currency") {
+                        c.attr("office:value").and_then(|v| v.parse::<f64>().ok())
+                    } else {
+                        tblcalc::parse_number(&plain_text(c))
+                    };
+                    let formula = c.attr("table:formula").map(str::to_string);
+                    if formula.is_some() {
+                        owners.insert((grid.len(), row.len()), c as *const Node as usize);
+                    }
+                    row.push(tblcalc::TBox { value, formula, covered: false });
+                    col += span;
+                    covered_by_span = span - 1;
+                }
+            }
+            for _ in 0..reprow {
+                grid.push(row.clone());
+            }
+        }
+        for (at, v) in tblcalc::solve(&grid) {
+            if let Some(&node) = owners.get(&at) {
+                self.formula_vals.insert(node, v);
+            }
+        }
+    }
+
     /// The text a cell with a value shows: the value in the format of the number style of the
     /// cell. `None` when the cell holds no value, or the format is not one that can be worked out
     /// (the paragraphs then stand)
@@ -1913,16 +2001,23 @@ impl Conv {
             }
             "float" | "percentage" | "currency" => {
                 let v: f64 = n.attr("office:value")?.parse().ok()?;
-                let code = data.and_then(|d| self.data_codes.get(d)).map(String::as_str);
-                let text = book::format_value_plain(&book::Value::Number(v), code, false);
-                // The separators of the locale the style names (`number:language`, `number:country`),
-                // else those of the system
-                Some(match data.and_then(|d| self.st.data.get(d)).and_then(style_locale).or_else(book::locale_fmt::system_locale) {
-                    Some(l) => book::locale_fmt::localize_number(&text, &l),
-                    None => text,
-                })
+                Some(self.number_shown(n, v))
             }
             _ => None,
+        }
+    }
+
+    /// The number `v` as the cell `n` shows it: in the format of the number style of the cell
+    fn number_shown(&self, n: &Node, v: f64) -> String {
+        let style = n.attr("table:style-name").and_then(|s| self.st.find("table-cell", s, |st| st.data_style.clone()));
+        let data = style.as_deref();
+        let code = data.and_then(|d| self.data_codes.get(d)).map(String::as_str);
+        let text = book::format_value_plain(&book::Value::Number(v), code, false);
+        // The separators of the locale the style names (`number:language`, `number:country`),
+        // else those of the system
+        match data.and_then(|d| self.st.data.get(d)).and_then(style_locale).or_else(book::locale_fmt::system_locale) {
+            Some(l) => book::locale_fmt::localize_number(&text, &l),
+            None => text,
         }
     }
 
@@ -1947,8 +2042,16 @@ impl Conv {
         // the paragraph of the file, which is what the program that wrote it showed, stands when
         // it says something; a string value is shown as it is)
         let kind = n.attr("office:value-type").unwrap_or_default();
-        if matches!(kind, "string" | "float" | "percentage" | "currency" | "date" | "time") || kumihan::paras_text(&cb.paragraphs).trim().is_empty() {
-            if let Some(shown) = self.value_shown(n) {
+        // A formula cell shows what its formula gives now, not the value the file stored
+        // (LibreOffice works the formulas of a table out again when it lays it out). A cell
+        // with no number format shows at most two decimals
+        let worked = self.formula_vals.get(&(n as *const Node as usize)).map(|&o| match o {
+            tblcalc::Out::Faulty => "** Expression is faulty **".to_string(),
+            tblcalc::Out::Number(v) if n.attr("table:style-name").and_then(|s| self.st.find("table-cell", s, |st| st.data_style.clone())).is_some() => self.number_shown(n, v),
+            tblcalc::Out::Number(v) => self.number_shown(n, (v * 100.0).round() / 100.0),
+        });
+        if worked.is_some() || matches!(kind, "string" | "float" | "percentage" | "currency" | "date" | "time") || kumihan::paras_text(&cb.paragraphs).trim().is_empty() {
+            if let Some(shown) = worked.or_else(|| self.value_shown(n)) {
                 kumihan::set_paras_text(&mut cb.paragraphs, &shown);
                 // The text of a value takes the character properties of the cell style where the
                 // run states none (the size and the weight of a table that came from a spreadsheet)

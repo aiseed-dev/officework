@@ -918,3 +918,38 @@ fn a_data_style_with_a_locale_shows_its_separators_and_date_order() {
         assert_eq!(&shown[i * 3..i * 3 + 3], w, "{:?}: {shown:?}", locales[i]);
     }
 }
+
+/// A formula cell of a table (`table:formula`) shows what the formula gives now and not the value
+/// the file stored: LibreOffice works the formulas out again when it lays the document out
+/// (`incorrectsum.odt` stores 0 € for what is 1,278 €). A box is named by its place in its row,
+/// so the cell after a column span is `C2`; a division by zero and a box that is not there are
+/// faulty
+#[test]
+fn a_formula_cell_of_a_table_shows_the_value_of_its_formula() {
+    let styles = r##"<number:currency-style style:name="n1"><number:number number:min-integer-digits="1" number:grouping="true" number:decimal-places="0"/><number:text> </number:text><number:currency-symbol>€</number:currency-symbol></number:currency-style><style:style style:name="c1" style:family="table-cell" style:data-style-name="n1"/>"##;
+    let n = |v: &str| format!(r#"<table:table-cell table:style-name="c1" office:value-type="currency" office:value="{v}"><text:p>{v}</text:p></table:table-cell>"#);
+    let f = |f: &str| format!(r#"<table:table-cell table:style-name="c1" table:formula="ooow:{f}" office:value-type="currency" office:value="0"><text:p>0 €</text:p></table:table-cell>"#);
+    let plain = |f: &str| format!(r#"<table:table-cell table:formula="ooow:{f}" office:value-type="float" office:value="0"><text:p>0</text:p></table:table-cell>"#);
+    let content = format!(
+        r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f" xmlns:table="tb" xmlns:number="n"><office:automatic-styles>{styles}</office:automatic-styles><office:body><office:text><table:table table:name="T"><table:table-column/><table:table-column/><table:table-column/><table:table-column/>
+<table:table-row><table:table-cell office:value-type="string"><text:p>a</text:p></table:table-cell><table:table-cell table:number-columns-spanned="2" office:value-type="string"><text:p>b</text:p></table:table-cell><table:covered-table-cell/>{}</table:table-row>
+<table:table-row>{}</table:table-row>
+<table:table-row>{}{}{}{}</table:table-row>
+</table:table></office:text></office:body></office:document-content>"##,
+        n("2580"),
+        n("-1302"),
+        f("sum(&lt;C1&gt;|&lt;A2&gt;)"),
+        plain("&lt;A2&gt; / 3"),
+        plain("&lt;A1&gt;/0"),
+        plain("&lt;D1&gt;"),
+    );
+    let (d, _) = super::parse(&content, "<office:document-styles/>", "");
+    let Some(Block::Table(t)) = d.blocks.first() else { panic!("a table") };
+    let shown = |r: usize, c: usize| kumihan::paras_text(&t.rows[r][c].paragraphs);
+    // the sum of the boxes C1 and A2 (2580 - 1302); C1 is the cell after the column span
+    assert_eq!(shown(2, 0), "1,278 €");
+    // no number format: at most two decimals
+    assert_eq!(shown(2, 1), "-434");
+    assert_eq!(shown(2, 2), "** Expression is faulty **");
+    assert_eq!(shown(2, 3), "** Expression is faulty **");
+}
