@@ -3359,6 +3359,9 @@ pub fn fold_print(
     tops
 }
 
+/// Returns where each page's top left corner stands after the fold: `(x, y)` of the paper, in
+/// mm. Whatever is drawn per page and not stored in the sheet (the header and the footer of
+/// each page, which are laid out from the page's own part) goes to the corner of its page.
 pub fn fold_pages(
     sheet: &mut Sheet,
     pg: &PageSetup,
@@ -3366,11 +3369,15 @@ pub fn fold_pages(
     starts: &[f32],
     n: usize,
     gap: f32,
-) {
-    if n <= 1 || offsets.len() <= 1 {
-        return;
-    }
+) -> Vec<(f32, f32)> {
     let step = pg.w_mm + gap;
+    let n_eff = n.max(1);
+    let corners: Vec<(f32, f32)> = (0..offsets.len().max(1))
+        .map(|k| if n <= 1 { (0.0, offsets.get(k).copied().unwrap_or(0.0)) } else { ((k % n_eff) as f32 * step, (k / n_eff) as f32 * pg.h_mm) })
+        .collect();
+    if n <= 1 || offsets.len() <= 1 {
+        return corners;
+    }
     // 巻物の y → (ページ番号, ページ内の y)
     let page_of = |y: f32| -> (usize, f32) {
         let mut k = 0usize;
@@ -3428,6 +3435,7 @@ pub fn fold_pages(
         at[1] = ny;
     }
     sheet.breaks.clear();
+    corners
 }
 
 pub fn fold_columns(sheet: &mut Sheet, pg: &PageSetup, y0_mm: f32) {

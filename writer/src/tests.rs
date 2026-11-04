@@ -4807,6 +4807,56 @@ mod doc_shape_tests {
         });
     }
 
+    /// In the spread (two pages side by side) each page has the header of its own part at its own
+    /// corner, and the body of an even page starts under the taller even header
+    /// (2026-11-04: the even header stood under page 1 and the body of page 2 started at the top)
+    #[gpui::test]
+    fn each_page_of_the_spread_has_its_own_header_at_its_own_corner(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            let hf = |lines: usize, t: &str| {
+                let paragraphs = (0..lines)
+                    .map(|i| {
+                        let mut p = kumihan::Paragraph::default();
+                        p.runs.push(kumihan::Run { text: format!("{t}{i}"), size_pt: None, font: None, fmt: Default::default() });
+                        p
+                    })
+                    .collect();
+                kumihan::HeadFoot { paragraphs, ..Default::default() }
+            };
+            let mut d = Document::plain(&vec!["行"; 140].join("\n"));
+            d.header = hf(1, "odd");
+            d.even_odd = true;
+            d.even_header = Some(hf(8, "even"));
+            this.native = false;
+            this.view_only = false;
+            this.set_doc(d);
+            this.lay();
+            this.run_cmd("multipage", cx);
+            assert!(this.multipage);
+            assert!(this.page_offsets.len() >= 3);
+            // The two pages stand side by side: page 2 is at the right, at the top
+            assert_eq!(this.page_tops[0], 0.0);
+            assert_eq!(this.page_tops[1], 0.0);
+            assert!(this.page_lefts[1] > this.pg.w_mm, "{:?}", this.page_lefts);
+            assert!((this.page_tops[2] - this.pg.h_mm).abs() < 0.01 && this.page_lefts[2] == 0.0);
+            // The header of page 2 is the even one, and the body of page 2 starts under it
+            assert!(this.header_lines[1].len() >= 8, "{}", this.header_lines[1].len());
+            let right = this.page_lefts[1];
+            let first_of = |on_right: bool| {
+                this.page
+                    .lines
+                    .iter()
+                    .filter(|l| l.cells.first().is_some_and(|c| (c.x_mm >= right) == on_right))
+                    .map(|l| l.y_mm)
+                    .fold(f32::MAX, f32::min)
+            };
+            // (The body of page 1 starts under a header of one line, that of page 2 under eight)
+            let (left_top, right_top) = (first_of(false), first_of(true));
+            assert!(right_top - left_top > 20.0, "page 2 starts at {right_top}, page 1 at {left_top}");
+        });
+    }
+
     /// The label of the header or footer while it is edited says which one it is, as Euro-Office
     /// words it: the first page's, the odd and even pages', and the number of the section when
     /// there are several

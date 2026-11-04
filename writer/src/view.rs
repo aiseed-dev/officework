@@ -1528,6 +1528,8 @@ impl Render for Writer {
                         .or_else(|| self.page_offsets.get(k))
                         .copied()
                         .unwrap_or(0.0);
+                    // The left edge of the page: the right page of a spread stands to the right
+                    let dx = self.page_lefts.get(k).copied().unwrap_or(0.0);
                     for line in lines.iter() {
                         // **A line is drawn in pieces, as the body is.** One
                         // string from the first cell's x lost everything a tab
@@ -1557,7 +1559,7 @@ impl Render for Writer {
                                 j += 1;
                             }
                             let sz = c0.size_pt * 96.0 / 72.0 * self.zoom;
-                            let x0 = self.left_at(dy) + c0.x_mm;
+                            let x0 = dx + self.left_at(dy) + c0.x_mm;
                             let top = (line.y_mm + line.dip_mm + dy) * pxmm - sz * 0.88;
                             let (kazoku, omosa) =
                                 self.screen_face(c0.font.as_deref(), c0.fmt.bold, c0.fmt.italic);

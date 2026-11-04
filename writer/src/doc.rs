@@ -288,6 +288,7 @@ impl Writer {
             page_starts: vec![f32::NEG_INFINITY],
             page_notes: vec![Vec::new()],
             page_tops: vec![0.0],
+            page_lefts: Vec::new(),
             para_deco: Vec::new(),
             page_papers: Vec::new(),
             dress_hf: Default::default(),
@@ -1227,11 +1228,26 @@ impl Writer {
             self.page_notes.clear();
             self.page_papers.clear();
             self.page_tops.clear();
+            self.page_lefts.clear();
             return;
         }
         // **紙と同じ折り方を、同じ関数から受け取る。** 脚注はその頁の
         // 本文の底を上げるので、別に数えると画面と PDF がずれる
-        let pn = paper::paginate_full(&self.page, paper::Paper::from_page(&self.pg));
+        // The paper the pages are made on is the one the layout was made for: the top and the
+        // bottom are pushed by the header and the footer, and the first page's and the even
+        // pages' own are set when the parts are taller (`paper::doc_laid`). `self.pg` holds
+        // the margins of the file alone, so the body of the even pages stood under the header
+        // of the even pages in the spread (2026-11-04)
+        let pushed = kumihan::PageSetup {
+            top_mm: self.laid_page.top_mm,
+            bottom_mm: self.laid_page.bottom_mm,
+            first_top_mm: self.laid_page.first_top_mm,
+            first_bottom_mm: self.laid_page.first_bottom_mm,
+            even_top_mm: self.laid_page.even_top_mm,
+            even_bottom_mm: self.laid_page.even_bottom_mm,
+            ..self.pg
+        };
+        let pn = paper::paginate_full(&self.page, paper::Paper::from_page(&pushed));
         // **頁ごとのヘッダー・フッターは、紙と同じ関数から受け取ります。**
         // 折る前の紙面で引きます(折った後は頁の数え方が変わるため)
         let hf: Vec<(Vec<kumihan::Line>, Vec<kumihan::Line>)> = {
@@ -1271,10 +1287,17 @@ impl Writer {
         };
         // 複数ページ(見開き)。**画面だけ**の折り方 — PDF は 1ページずつ
         // (save_pdf は組み直してから写す)。縦書きとは併せない
+        //
+        // The header and the footer of each page are not in the sheet: they are drawn from
+        // `header_lines` at the corner of their own page, which the fold tells (`page_tops` and
+        // `page_lefts`), the same way the stacked pages tell theirs
+        self.page_lefts.clear();
         if self.multipage && !self.page.vertical {
             let offs = self.page_offsets.clone();
             let sts = self.page_starts.clone();
-            kumihan::fold_pages(&mut self.page, &self.pg, &offs, &sts, 2, PAGE_GAP_MM);
+            let corners = kumihan::fold_pages(&mut self.page, &self.pg, &offs, &sts, 2, PAGE_GAP_MM);
+            self.page_tops = corners.iter().map(|c| c.1).collect();
+            self.page_lefts = corners.iter().map(|c| c.0).collect();
         }
         self.header_lines = hf.iter().map(|(h, _)| h.clone()).collect();
         self.footer_lines = hf.into_iter().map(|(_, f)| f).collect();
@@ -1446,7 +1469,8 @@ impl Writer {
             Some(l) => {
                 let x = l.x_at(cur.saturating_sub(l.byte0).min(l.byte_end().saturating_sub(l.byte0)));
                 let pt = l.cells.iter().map(|c| c.size_pt).fold(0.0f32, f32::max);
-                Some((x, top + l.y_mm + l.dip_mm, if pt > 0.0 { pt } else { base }))
+                let dx = self.page_lefts.get(k).copied().unwrap_or(0.0);
+                Some((dx + x, top + l.y_mm + l.dip_mm, if pt > 0.0 { pt } else { base }))
             }
             None => {
                 let y = if footer { self.pg.h_mm - self.pg.footer_mm } else { self.pg.header_mm + base * 25.4 / 72.0 };

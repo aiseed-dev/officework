@@ -575,6 +575,8 @@ pub struct Writer {
     multipage: bool,
     /// 印刷モードの、頁ごとの上端(折った後の mm)。紙の絵をここへ置く
     page_tops: Vec<f32>,
+    /// The left edge of each page when two pages stand side by side (the spread); empty otherwise
+    page_lefts: Vec<f32>,
     /// **合成後の段落の背景色と囲み**(本文のバイト範囲, 背景色, 囲み)。
     /// 画面の帯はこれで描く。前は合成前の `self.doc` から拾っていたので、
     /// テンプレートが決めた背景(註記の帯・コードの塊)が画面に出なかった
