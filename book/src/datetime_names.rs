@@ -251,6 +251,7 @@ pub const LCID_LANG: &[(u32, &str)] = &[
     (0x404, "zh-tw"),
     (0x407, "de"),
     (0x409, "en-us"),
+    (0x40a, "es"),
     (0x40c, "fr"),
     (0x410, "it"),
     (0x411, "ja"),

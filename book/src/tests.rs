@@ -1507,3 +1507,35 @@ mod telling_formulas_from_text {
     }
 }
 
+
+/// The locale of an ods number style (`[LOC=…]`) sets the separators; the locale code of an xlsx
+/// (`[$-407]`) does not; and a currency sign stands where its code writes it
+#[cfg(test)]
+mod number_locale_tests {
+    use crate::{format_value, Value};
+
+    fn n(x: f64, code: &str) -> String {
+        format_value(&Value::Number(x), Some(code), false)
+    }
+
+    #[test]
+    fn the_locale_of_an_ods_style_sets_the_separators_and_that_of_an_xlsx_code_does_not() {
+        assert_eq!(n(1234567.891, "[LOC=407]#,##0.00"), "1.234.567,89");
+        assert_eq!(n(1234567.891, "[LOC=407]#,##0.00;[LOC=407]-#,##0.00"), "1.234.567,89");
+        assert_eq!(n(-1234.5, "[LOC=407]#,##0.00;[LOC=407]-#,##0.00"), "-1.234,50");
+        assert_eq!(n(1234567.891, "[$-407]#,##0.00"), "1,234,567.89");
+        assert_eq!(n(1234567.891, "[$-40C]#,##0.00"), "1,234,567.89");
+        // A date is left alone by the locale of an ods number style
+        assert_eq!(n(40957.0, "[LOC=407]yyyy.mm.dd"), "2012.02.18");
+    }
+
+    #[test]
+    fn a_currency_sign_stands_where_the_code_writes_it() {
+        assert_eq!(n(2580.0, "[$€-407]#,##0"), "€2,580");
+        assert_eq!(n(2580.0, "#,##0 [$€-407]"), "2,580 €");
+        assert_eq!(n(2580.5, "#,##0.00[$¥-411]"), "2,580.50¥");
+        // Both signs of two sections are not added up
+        assert_eq!(n(-2580.0, "[$€-407]#,##0;[Red]-[$€-407]#,##0"), "-€2,580");
+        assert_eq!(n(0.0, "[$€-407]#,##0;-[$€-407]#,##0;[$€-407]\"-\""), "€-");
+    }
+}

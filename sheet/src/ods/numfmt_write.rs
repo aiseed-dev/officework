@@ -294,6 +294,11 @@ const LO_PALETTE: [&str; 56] = [
 
 /// What one `[...]` tag in a section means
 fn bracket(inner: &str, sec: &mut Sec) -> Option<()> {
+    // `[LOC=40C]`: the locale of a number style that the ods reader found (book::NUMBER_LOCALE_TAG)
+    if let Some(hex) = inner.strip_prefix(book::NUMBER_LOCALE_TAG) {
+        sec.locale = u32::from_str_radix(hex, 16).ok().filter(|i| lang_of(*i).is_some()).or(sec.locale);
+        return Some(());
+    }
     if let Some(rest) = inner.strip_prefix('$') {
         let (sym, id) = match rest.split_once('-') {
             Some((s, i)) => (s, u32::from_str_radix(i, 16).ok()),
@@ -478,7 +483,7 @@ fn plan(secs: &[Sec]) -> Option<Plan<'_>> {
 
 /// Windows locale ids of the languages and countries LibreOffice and Excel
 /// both know, as `numfmt` reads them
-const LOCALES: [(u32, &str, Option<&str>); 60] = [
+const LOCALES: [(u32, &str, Option<&str>); 61] = [
     (0x1, "ar", None),
     (0x411, "ja", Some("JP")),
     (0x409, "en", Some("US")),
@@ -496,6 +501,7 @@ const LOCALES: [(u32, &str, Option<&str>); 60] = [
     (0x80C, "fr", Some("BE")),
     (0xC0C, "fr", Some("CA")),
     (0x100C, "fr", Some("CH")),
+    (0x140C, "fr", Some("LU")),
     (0x40A, "es", Some("ES")),
     (0x80A, "es", Some("MX")),
     (0x240A, "es", Some("CO")),
@@ -1785,5 +1791,18 @@ mod tests {
             r#"<number:number-style style:name="S"><number:text>a&lt;b&amp;c</number:text></number:number-style>"#
         );
         assert!(data_style("A\"B", "0").unwrap().contains(r#"style:name="A&quot;B""#));
+    }
+
+    /// The locale of a number style (`[LOC=…]`, from the reader) goes back as its language
+    #[test]
+    fn the_locale_of_a_number_style_is_written_as_its_language() {
+        let x = data_style("N1", "[LOC=407]#,##0.00").unwrap();
+        assert!(x.contains(r#"number:language="de" number:country="DE""#), "{x}");
+        let x = data_style("N1", "[LOC=140C]#,##0.00").unwrap();
+        assert!(x.contains(r#"number:language="fr" number:country="LU""#), "{x}");
+        // Read again, it shows the same
+        let doc = format!("<office:document-content>{x}</office:document-content>");
+        let code = super::super::numfmt::parse_data_styles(&doc).get("N1").cloned().unwrap();
+        assert_eq!(book::format_value(&book::Value::Number(1234567.891), Some(&code), false), "1\u{a0}234\u{a0}567,89");
     }
 }

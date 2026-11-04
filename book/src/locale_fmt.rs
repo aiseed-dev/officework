@@ -52,6 +52,72 @@ const TABLE: &[(&str, &str, Locale)] = &[
     ("pl", "PL", l(',', NB, "yy-M-d")),
 ];
 
+/// The Windows locale ids (the low 16 bits of the language info of `[$-409]`) of the table
+const LCIDS: &[(u32, &str, &str)] = &[
+    (0x409, "en", "US"),
+    (0x809, "en", "GB"),
+    (0x4009, "en", "IN"),
+    (0x411, "ja", "JP"),
+    (0x804, "zh", "CN"),
+    (0x412, "ko", "KR"),
+    (0x40C, "fr", "FR"),
+    (0x140C, "fr", "LU"),
+    (0x80C, "fr", "BE"),
+    (0x100C, "fr", "CH"),
+    (0x407, "de", "DE"),
+    (0xC07, "de", "AT"),
+    (0x807, "de", "CH"),
+    (0x40A, "es", "ES"),
+    (0xC0A, "es", "ES"),
+    (0x410, "it", "IT"),
+    (0x416, "pt", "BR"),
+    (0x419, "ru", "RU"),
+    (0x41D, "sv", "SE"),
+    (0x413, "nl", "NL"),
+    (0x415, "pl", "PL"),
+];
+
+/// The locale of a Windows locale id; an id that is not in the table takes the first country of
+/// its language when the language is (the id of another country of French, say)
+pub fn locale_of_lcid(lcid: u32) -> Option<Locale> {
+    let id = lcid & 0xFFFF;
+    if let Some((_, l, c)) = LCIDS.iter().find(|(k, _, _)| *k == id) {
+        return locale(l, c);
+    }
+    // The primary language is the low 10 bits
+    LCIDS.iter().find(|(k, _, _)| k & 0x3FF == id & 0x3FF).and_then(|(_, l, _)| locale(l, ""))
+}
+
+static SYSTEM: std::sync::RwLock<Option<Locale>> = std::sync::RwLock::new(None);
+
+/// **The locale of the system**, whose separators every number shows in when its format names no
+/// locale of its own (Excel shows `#,##0.00` in the separators of the regional settings; so does
+/// LibreOffice for a format that has no language). None until the application sets it: English
+/// and Japanese write numbers alike, and a library that read the environment by itself would
+/// make the same file show differently on each machine in a test
+pub fn set_system_locale(tag: &str) {
+    let tag = tag.split(['.', '@']).next().unwrap_or("");
+    let mut parts = tag.split(['_', '-']);
+    let language = parts.next().unwrap_or("");
+    let country = parts.next().unwrap_or("");
+    let loc = if language.is_empty() || language.eq_ignore_ascii_case("c") || language.eq_ignore_ascii_case("posix") { None } else { locale(language, country) };
+    *SYSTEM.write().unwrap() = loc;
+}
+
+/// [`set_system_locale`] with the regional setting of the environment: `LC_ALL`, else
+/// `LC_NUMERIC`, else `LANG`. The applications call it once at the start
+pub fn set_system_locale_from_env() {
+    let tag = ["LC_ALL", "LC_NUMERIC", "LANG"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty());
+    if let Some(tag) = tag {
+        set_system_locale(&tag);
+    }
+}
+
+/// The locale set by [`set_system_locale`]
+pub fn system_locale() -> Option<Locale> {
+    *SYSTEM.read().unwrap()
+}
+
 /// The locale of a language and a country (`fr`, `LU`); the country may be empty
 pub fn locale(language: &str, country: &str) -> Option<Locale> {
     let language = language.to_ascii_lowercase();

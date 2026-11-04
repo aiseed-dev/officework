@@ -169,6 +169,10 @@ def lcid_rows() -> list[tuple[int, str]]:
             out.append((lcid, lang))
     if len(out) < 20:
         sys.exit(f"::error::LCID の対応が取れていません({len(out)} 件)")
+    # The table of the source has es-ES only as the modern sort order (0xC0A); 0x40A, which
+    # Excel and LibreOffice write for Spanish (Spain), is the same language
+    if not any(k == 0x40A for k, _ in out):
+        out.append((0x40A, "es"))
     return sorted(out)
 
 

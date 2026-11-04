@@ -925,6 +925,8 @@ fn mac_menus(cx: &mut App) {
 mod flet;
 
 fn main() {
+    // Numbers show in the separators of the regional setting (the formats name none)
+    book::locale_fmt::set_system_locale_from_env();
     // Started by a Flet program as its client (`officework <url> <pid file>`):
     // the window is the page's, not a folder's (docs/sekkei/flet-client.ja.adoc)
     let argv: Vec<String> = std::env::args().collect();

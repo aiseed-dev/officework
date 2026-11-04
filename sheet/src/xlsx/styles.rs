@@ -770,7 +770,7 @@ pub fn build(
             s.push_str(&format!(
                 "<numFmt numFmtId=\"{}\" formatCode=\"{}\"/>",
                 164 + i,
-                esc(c)
+                esc(&xlsx_code(c))
             ));
         }
         s.push_str("</numFmts>");
@@ -1190,7 +1190,7 @@ pub fn append_to(
                 format!(
                     "<numFmt numFmtId=\"{}\" formatCode=\"{}\"/>",
                     numfmt_base + i,
-                    esc(c)
+                    esc(&xlsx_code(c))
                 )
             })
             .collect();
@@ -1309,6 +1309,14 @@ mod build_tests {
 
     fn ruled() -> CellFormat {
         CellFormat { borders: Borders::ALL, bold: true, ..Default::default() }
+    }
+
+    #[test]
+    fn the_locale_of_an_ods_number_style_is_written_as_a_locale_code() {
+        let f = CellFormat { number_format: Some("[LOC=407]#,##0.00".into()), ..Default::default() };
+        let (xml, _) = build(&[f], &[], None);
+        assert!(xml.contains(r#"formatCode="[$-407]#,##0.00""#), "{xml}");
+        assert!(!xml.contains("LOC="), "{xml}");
     }
 
     #[test]
@@ -1606,4 +1614,15 @@ mod xml_wellformed_tests {
         }
         assert!(bad.is_empty(), "属性の区切りが抜けている: {bad:?}");
     }
+}
+
+/// A format code as an xlsx writes it: the locale of a number style of an ods (`[LOC=40C]`, see
+/// [`book::NUMBER_LOCALE_TAG`]) becomes the locale code `[$-40C]`, which is how LibreOffice
+/// writes the language of a number format. Excel shows the separators of the system for it
+fn xlsx_code(code: &str) -> String {
+    let tag = format!("[{}", book::NUMBER_LOCALE_TAG);
+    if !code.contains(&tag) {
+        return code.to_string();
+    }
+    code.replace(&tag, "[$-")
 }

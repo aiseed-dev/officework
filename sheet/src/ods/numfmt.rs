@@ -635,6 +635,7 @@ fn lcid(lang: &str, country: Option<&str>) -> Option<u32> {
         ("fr", Some("BE")) => 0x80C,
         ("fr", Some("CA")) => 0xC0C,
         ("fr", Some("CH")) => 0x100C,
+        ("fr", Some("LU")) => 0x140C,
         ("es", Some("ES")) => 0x40A,
         ("es", Some("MX")) => 0x80A,
         ("es", Some("CO")) => 0x240A,
@@ -756,6 +757,17 @@ fn body_of(s: &Style) -> Option<String> {
         if let Some(lang) = s.a.get("number:language") {
             if let Some(id) = lcid(lang, s.a.get("number:country")) {
                 out.push_str(&format!("[$-{id:X}]"));
+            }
+        }
+    }
+    // A number, a percentage or a currency with a language whose separators differ from the
+    // English ones shows them as LibreOffice does (checked on 20 locales on 2026-11-05)
+    if matches!(s.kind, Kind::Number | Kind::Percentage | Kind::Currency) {
+        if let Some(lang) = s.a.get("number:language") {
+            let id = lcid(lang, s.a.get("number:country"));
+            let differs = id.and_then(book::locale_fmt::locale_of_lcid).is_some_and(|l| l.decimal != '.' || l.group != ',' || l.indian);
+            if let (Some(id), true) = (id, differs) {
+                out.push_str(&format!("[{}{id:X}]", book::NUMBER_LOCALE_TAG));
             }
         }
     }
@@ -1034,4 +1046,67 @@ mod tests {
         let x = r#"<number:number-style style:name="S"><number:number number:decimal-places="0"/><style:map style:condition="value()&gt;=0" style:apply-style-name="X"/></number:number-style>"#;
         assert_eq!(code(x, "S"), "<none>");
     }
+    /// A number style with a language shows the separators of that language, as LibreOffice does
+    /// (20 locales: `book::locale_fmt`); the style's code carries the locale, and the ods writer
+    /// gives the language back. English and Japanese write numbers alike and carry nothing
+    #[test]
+    fn a_number_style_with_a_language_shows_its_separators() {
+        let style = |lang: &str, country: &str| {
+            format!(
+                r#"<number:number-style style:name="S" number:language="{lang}" number:country="{country}"><number:number number:decimal-places="2" number:min-decimal-places="2" number:min-integer-digits="1" number:grouping="true"/></number:number-style>"#
+            )
+        };
+        let shows = |lang: &str, country: &str| {
+            let c = code(&style(lang, country), "S");
+            book::format_value(&book::Value::Number(1234567.891), Some(&c), false)
+        };
+        let nb = '\u{a0}';
+        assert_eq!(shows("fr", "FR"), format!("1{nb}234{nb}567,89"));
+        assert_eq!(shows("fr", "LU"), format!("1{nb}234{nb}567,89"));
+        assert_eq!(shows("fr", "BE"), "1.234.567,89");
+        assert_eq!(shows("fr", "CH"), "1'234'567.89");
+        assert_eq!(shows("de", "DE"), "1.234.567,89");
+        assert_eq!(shows("de", "AT"), "1.234.567,89");
+        assert_eq!(shows("de", "CH"), "1'234'567.89");
+        assert_eq!(shows("es", "ES"), "1.234.567,89");
+        assert_eq!(shows("it", "IT"), "1.234.567,89");
+        assert_eq!(shows("pt", "BR"), "1.234.567,89");
+        assert_eq!(shows("ru", "RU"), format!("1{nb}234{nb}567,89"));
+        assert_eq!(shows("sv", "SE"), format!("1{nb}234{nb}567,89"));
+        assert_eq!(shows("nl", "NL"), "1.234.567,89");
+        assert_eq!(shows("pl", "PL"), format!("1{nb}234{nb}567,89"));
+        assert_eq!(shows("en", "IN"), "12,34,567.89");
+        for (lang, country) in [("en", "US"), ("en", "GB"), ("ja", "JP"), ("zh", "CN"), ("ko", "KR")] {
+            assert_eq!(shows(lang, country), "1,234,567.89", "{lang}-{country}");
+            assert!(!code(&style(lang, country), "S").contains(book::NUMBER_LOCALE_TAG));
+        }
+        // A percentage and a currency take them too
+        let x = r#"<number:percentage-style style:name="S" number:language="de" number:country="DE"><number:number number:decimal-places="1" number:min-decimal-places="1" number:min-integer-digits="1"/><number:text>%</number:text></number:percentage-style>"#;
+        assert_eq!(book::format_value(&book::Value::Number(0.1234), Some(&code(x, "S")), false), "12,3%");
+        let x = r#"<number:currency-style style:name="S" number:language="de" number:country="DE"><number:number number:decimal-places="2" number:min-decimal-places="2" number:min-integer-digits="1" number:grouping="true"/><number:text> </number:text><number:currency-symbol number:language="de" number:country="DE">€</number:currency-symbol></number:currency-style>"#;
+        assert_eq!(book::format_value(&book::Value::Number(1234.5), Some(&code(x, "S")), false), "1.234,50 €");
+    }
+
+    /// The month and weekday names of a date style follow its language (the tag `[$-LCID]`)
+    #[test]
+    fn a_date_style_names_the_months_and_days_of_its_language() {
+        let style = |lang: &str, country: &str| {
+            format!(
+                r#"<number:date-style style:name="S" number:language="{lang}" number:country="{country}"><number:day-of-week number:style="long"/><number:text> </number:text><number:day/><number:text> </number:text><number:month number:style="long" number:textual="true"/></number:date-style>"#
+            )
+        };
+        // 2012-02-18, a Saturday
+        let serial = 40957.0;
+        let shows = |lang: &str, country: &str| { let c = code(&style(lang, country), "S"); book::format_value(&book::Value::Number(serial), Some(&c), false) };
+        assert_eq!(shows("en", "US"), "Saturday 18 February");
+        assert_eq!(shows("fr", "FR"), "samedi 18 février");
+        assert_eq!(shows("fr", "LU"), "samedi 18 février");
+        assert_eq!(shows("de", "DE"), "Samstag 18 Februar");
+        assert_eq!(shows("de", "CH"), "Samstag 18 Februar");
+        assert_eq!(shows("es", "ES"), "sábado 18 febrero");
+        assert_eq!(shows("it", "IT"), "sabato 18 febbraio");
+        assert_eq!(shows("pt", "BR"), "sábado 18 fevereiro");
+        assert_eq!(shows("ja", "JP"), "土曜日 18 2月");
+    }
+
 }

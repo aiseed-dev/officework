@@ -29,11 +29,12 @@ use super::types::*;
 /// 地域の番号は取り出すが**まだ使っていない** — 月名を言語で出すには
 /// 描き手に月名の表を繋ぐ必要がある(`datetime_names` に材料はある)。
 /// 取り出しておくのは、繋ぐときにここを触らずに済むようにするため。
-pub(super) fn take_brackets(code: &str) -> (String, String, Option<char>, Option<u32>) {
+pub(super) fn take_brackets(code: &str) -> (String, String, Option<char>, Option<u32>, Option<u32>) {
     let mut out = String::new();
     let mut sym = String::new();
     let mut elapsed = None;
     let mut lcid = None;
+    let mut loc = None;
     let mut it = code.chars().peekable();
     let mut quoted = false;
     while let Some(c) = it.next() {
@@ -54,10 +55,20 @@ pub(super) fn take_brackets(code: &str) -> (String, String, Option<char>, Option
             inner.push(q);
         }
         let low = inner.to_ascii_lowercase();
-        if let Some(rest) = inner.strip_prefix('$') {
+        if let Some(hex) = inner.strip_prefix(NUMBER_LOCALE_TAG) {
+            // The locale a number style of an ods names (`[LOC=407]`): its separators
+            loc = u32::from_str_radix(hex, 16).ok();
+        } else if let Some(rest) = inner.strip_prefix('$') {
             // [$記号-地域] / [$-地域]。記号は字として出し、地域は覚える
             let mut parts = rest.splitn(2, '-');
-            sym.push_str(parts.next().unwrap_or(""));
+            // The sign stands where the code writes the tag (`#,##0.00 [$€-407]` puts it after
+            // the number), as a quoted text
+            let name = parts.next().unwrap_or("");
+            if !name.is_empty() {
+                out.push('"');
+                out.push_str(&name.replace('"', ""));
+                out.push('"');
+            }
             // 地域は16進。`[$-411]` のほか `[$-F800]` のような形もあるが、
             // 読めないものは黙って無視する(言語が分からないだけ)
             if let Some(hex) = parts.next() {
@@ -70,10 +81,39 @@ pub(super) fn take_brackets(code: &str) -> (String, String, Option<char>, Option
         }
         // 色([Red]・[赤]・[Color3])と条件([>100])は字を作らない — 落とす
     }
-    (out, sym, elapsed, lcid)
+    (out, sym, elapsed, lcid, loc)
 }
 
+/// The tag that carries the locale of a number style of an ods in a format code, `[LOC=407]` (the
+/// hexadecimal Windows locale id). LibreOffice shows the separators of the language of the
+/// style; Excel ignores the locale of `[$-407]` for them (ECMA-376 18.8.31 gives the language,
+/// the calendar and the number system), so the two are told apart. An xlsx is written with
+/// `[$-407]`, which is how LibreOffice writes the language of a number format
+pub const NUMBER_LOCALE_TAG: &str = "LOC=";
+
 pub fn format_value(v: &Value, code: Option<&str>, date1904: bool) -> String {
+    let shown = format_value_plain(v, code, date1904);
+    let Value::Number(_) = v else { return shown };
+    // The separators of the locale of the format, else those of the system
+    let loc = code
+        .and_then(|c| take_brackets(c).4)
+        .and_then(crate::locale_fmt::locale_of_lcid)
+        .or_else(crate::locale_fmt::system_locale);
+    let Some(loc) = loc else { return shown };
+    if let Some(code) = code {
+        let (stripped, _, elapsed, lcid, _) = take_brackets(code);
+        let general = stripped.trim().eq_ignore_ascii_case("general");
+        if !general && (stripped.trim() == "@" || format_date(1.0, &stripped, elapsed, lcid, 0).is_some()) {
+            return shown;
+        }
+    }
+    crate::locale_fmt::localize_number(&shown, &loc)
+}
+
+/// [`format_value`] with the separators of the code (`,` and `.`), whatever locale the code or
+/// the system names. A caller that works the separators out itself (the data styles of an odt)
+/// uses it
+pub fn format_value_plain(v: &Value, code: Option<&str>, date1904: bool) -> String {
     // 起点(1899-12-30 か、1904 ブックの 1904-01-01)。日付の描きはこれを通す
     let ep = crate::calc::excel_epoch(date1904);
     // A moment with a zone: a number format is applied to the clock time in
@@ -89,7 +129,7 @@ pub fn format_value(v: &Value, code: Option<&str>, date1904: bool) -> String {
     let Value::Number(n) = v else { return v.display() };
     let Some(code) = code else { return v.display() };
     // 角かっこを先に読み分ける。**残すと画面にそのまま出る**
-    let (stripped, bracket_sym, elapsed, lcid) = take_brackets(code);
+    let (stripped, bracket_sym, elapsed, lcid, _) = take_brackets(code);
     let code: &str = &stripped;
 
     // テキスト形式(@)は素のまま(新しく打つ分を文字として扱うのは Excel の話。

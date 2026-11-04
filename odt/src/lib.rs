@@ -1914,9 +1914,10 @@ impl Conv {
             "float" | "percentage" | "currency" => {
                 let v: f64 = n.attr("office:value")?.parse().ok()?;
                 let code = data.and_then(|d| self.data_codes.get(d)).map(String::as_str);
-                let text = book::format_value(&book::Value::Number(v), code, false);
-                // The separators of the locale the style names (`number:language`, `number:country`)
-                Some(match data.and_then(|d| self.st.data.get(d)).and_then(style_locale) {
+                let text = book::format_value_plain(&book::Value::Number(v), code, false);
+                // The separators of the locale the style names (`number:language`, `number:country`),
+                // else those of the system
+                Some(match data.and_then(|d| self.st.data.get(d)).and_then(style_locale).or_else(book::locale_fmt::system_locale) {
                     Some(l) => book::locale_fmt::localize_number(&text, &l),
                     None => text,
                 })
