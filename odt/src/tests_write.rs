@@ -2161,7 +2161,7 @@ fn a_turned_and_a_flipped_page_shape_keep_their_turn_and_flip() {
 fn the_transparency_of_a_gradient_a_fill_and_a_line_is_written() {
     let mut look = look_of("ellipse");
     look.fill = Some("808080".into());
-    look.fill_grad = Some(book::Gradient {
+    look.fill_grad = Some(book::Gradient { center: None,
         degree_c: 0,
         stops: vec![(0, "FF0000".into()), (500, "00FF00".into()), (1000, "0000FF".into())],
         path: None,
@@ -2173,7 +2173,7 @@ fn the_transparency_of_a_gradient_a_fill_and_a_line_is_written() {
     let mut d = Document::plain("x");
     let sp = kumihan::DocShape { page: 0, x_mm: 1.0, y_mm: 2.0, w_mm: 30.0, h_mm: 20.0, look, z: 0 };
     let mut round = sp.clone();
-    round.look.fill_grad = Some(book::Gradient {
+    round.look.fill_grad = Some(book::Gradient { center: None,
         degree_c: 0,
         stops: vec![(0, "FFFF00".into()), (1000, "800000".into())],
         path: Some("circle".into()),
@@ -2224,7 +2224,7 @@ fn a_gradient_fill_of_a_page_shape_is_written_as_a_gradient() {
     let grad = |degree_c: i32, stops: &[(u32, &str)], path: Option<&str>| {
         let mut look = look_of("ellipse");
         look.fill = Some("808080".into());
-        look.fill_grad = Some(book::Gradient { alphas: Vec::new(),
+        look.fill_grad = Some(book::Gradient { center: None, alphas: Vec::new(),
             degree_c,
             stops: stops.iter().map(|(p, c)| (*p, c.to_string())).collect(),
             path: path.map(String::from),

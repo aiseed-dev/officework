@@ -2619,7 +2619,7 @@ fn apply_fmt(f: &mut book::CellFormat, kw: &Bound<'_, PyDict>) -> PyResult<()> {
                                     "階調には色が2つ以上要ります",
                                 ));
                             }
-                            Some(book::Gradient { alphas: Vec::new(),
+                            Some(book::Gradient { center: None, alphas: Vec::new(),
                                 degree_c: (deg * 100.0).round() as i32,
                                 stops: stops
                                     .into_iter()

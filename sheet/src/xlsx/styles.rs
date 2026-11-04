@@ -328,7 +328,7 @@ fn parse_section(xml: &str, theme: &[String], want: &[u8]) -> Vec<CellFormat> {
                     .and_then(|v| v.parse::<f64>().ok())
                     .map(|d| (d * 100.0).round() as i32)
                     .unwrap_or(0);
-                fill.grad = Some(book::Gradient { alphas: Vec::new(),
+                fill.grad = Some(book::Gradient { center: None, alphas: Vec::new(),
                     degree_c: deg,
                     stops: Vec::new(),
                     // 線形(既定)以外は型名ごと抱える
@@ -1454,7 +1454,7 @@ mod more_fmt_tests {
     #[test]
     fn gradient_round_trips() {
         let f = CellFormat {
-            fill_grad: Some(book::Gradient { alphas: Vec::new(),
+            fill_grad: Some(book::Gradient { center: None, alphas: Vec::new(),
                 degree_c: 4500, // 45度
                 stops: vec![(0, "FF0000".into()), (1000, "0000FF".into())],
                 path: None,
@@ -1508,7 +1508,7 @@ mod more_fmt_tests {
     fn unknown_gradient_type_is_kept() {
         // path 型は線形と別物。落として線形に均すと円形が横縞になる
         let f = CellFormat {
-            fill_grad: Some(book::Gradient { alphas: Vec::new(),
+            fill_grad: Some(book::Gradient { center: None, alphas: Vec::new(),
                 degree_c: 0,
                 stops: vec![(0, "FFFFFF".into()), (1000, "000000".into())],
                 path: Some("path".into()),

@@ -2352,7 +2352,17 @@ pub(super) fn hf_xml(hf: &kumihan::HeadFoot, footer: bool, base: f32) -> String 
     }
     w.write_event(Event::End(BytesEnd::new(root_name))).unwrap();
     let body = String::from_utf8(w.into_inner().into_inner()).unwrap();
-    format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{body}")
+    strip_odf_marks(format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{body}"))
+}
+
+/// The marks of the odt reader in a drawing (`odf="radial"` on `a:path`, which names the ODF
+/// gradient style that DrawingML has no name for) taken out: Word does not know the attribute
+pub(super) fn strip_odf_marks(s: String) -> String {
+    if s.contains(" odf=\"") {
+        s.replace(" odf=\"radial\"", "").replace(" odf=\"square\"", "")
+    } else {
+        s
+    }
 }
 
 /// 足した注を `footnotes.xml`(`endnotes.xml`)に織り込む。
@@ -3255,6 +3265,7 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
     };
     let even_odd_now = super::write_hf::needs_even_odd(doc);
     let (body, new_media, cmts_out) = write_document_full(doc_body);
+    let body = strip_odf_marks(body);
     SARA.with(|c| c.set(false));
     ORIG_NUM.with(|c| c.set(false));
     // 今回こちらが作り直す部品の名前(これ以外の joimg は既存画像として持ち越す)

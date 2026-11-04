@@ -1674,7 +1674,7 @@ impl Calc {
                 // いまの塗りの色から白へ。色が無ければ薄い青から白へ
                 let from = now.fill.clone().unwrap_or_else(|| "DEEAF6".into());
                 self.fmt(move |f| {
-                    f.fill_grad = Some(book::Gradient { alphas: Vec::new(),
+                    f.fill_grad = Some(book::Gradient { center: None, alphas: Vec::new(),
                         degree_c: deg,
                         stops: vec![(0, from.clone()), (1000, "FFFFFF".into())],
                         path: path.then(|| "path".to_string()),

@@ -336,7 +336,10 @@ pub fn gradient_fill(gradient: Option<&crate::xml::Node>, opacity: Option<&crate
         let pc = |k: &str| (geometry.attr(k).and_then(frac_of).unwrap_or(0.5) * 100_000.0).round() as i64;
         let (cx, cy) = (pc("draw:cx"), pc("draw:cy"));
         let path = if matches!(style, "radial" | "ellipsoid") { "circle" } else { "rect" };
-        format!(r#"<a:path path="{path}"><a:fillToRect l="{cx}" t="{cy}" r="{}" b="{}"/></a:path>"#, 100_000 - cx, 100_000 - cy)
+        // `radial` is a circle that reaches the corners and `square` a square, where DrawingML
+        // has an ellipse and a rectangle of the shape's size: `odf` names the style
+        let odf = if matches!(style, "radial" | "square") { format!(r#" odf="{style}""#) } else { String::new() };
+        format!(r#"<a:path path="{path}"{odf}><a:fillToRect l="{cx}" t="{cy}" r="{}" b="{}"/></a:path>"#, 100_000 - cx, 100_000 - cy)
     } else {
         let theta = geometry.attr("draw:angle").and_then(angle_of).unwrap_or(0.0);
         format!(r#"<a:lin ang="{}" scaled="0"/>"#, ((90.0 - theta).rem_euclid(360.0) * 60_000.0).round() as i64)

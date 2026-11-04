@@ -418,6 +418,10 @@ pub struct Gradient {
     /// `stops`. Only a shape of a document has them. Empty when no stop states
     /// one; otherwise as long as `stops`
     pub alphas: Vec<u32>,
+    /// Where a gradient that follows the shape (`path`) starts, in thousandths of the shape's
+    /// width and height from its top left corner: the centre of `a:fillToRect`
+    /// (ECMA-376 20.1.8.30), or `draw:cx` and `draw:cy` of an odt. `None` is the middle
+    pub center: Option<(u32, u32)>,
 }
 
 /// セルの書式。xlsx の `styles.xml`(xf / font / fill / border)に対応する。

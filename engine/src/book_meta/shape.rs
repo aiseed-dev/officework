@@ -448,7 +448,7 @@ mod tests {
     fn a_gradient_and_a_name_go_and_come_back() {
         let sp = SheetShape {
             kind: "rect".into(),
-            fill_grad: Some(book::Gradient { alphas: Vec::new(),
+            fill_grad: Some(book::Gradient { center: None, alphas: Vec::new(),
                 degree_c: 9000,
                 stops: vec![(0, "FF0000".into()), (455, "00FF00".into()), (1000, "4472C4".into())],
                 path: None,
@@ -466,7 +466,7 @@ mod tests {
     fn the_opacity_of_the_stops_goes_and_comes_back() {
         let sp = SheetShape {
             kind: "rect".into(),
-            fill_grad: Some(book::Gradient {
+            fill_grad: Some(book::Gradient { center: None,
                 degree_c: 0,
                 stops: vec![(0, "FF0000".into()), (500, "00FF00".into()), (1000, "4472C4".into())],
                 path: None,

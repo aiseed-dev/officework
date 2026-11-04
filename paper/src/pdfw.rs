@@ -622,6 +622,11 @@ pub fn write_pages_fonts<W: std::io::Write>(
                             if sm_ids[i].iter().any(|m| m.0 == k) {
                                 c.set_parameters(Name(format!("M{k}").as_bytes()));
                             }
+                            // A radial gradient is defined on the unit circle, and a matrix
+                            // turns the circle into the ellipse
+                            if let Some(m) = g.grad.as_ref().and_then(grad_matrix) {
+                                c.transform(m);
+                            }
                             c.shading(Name(format!("S{k}").as_bytes()));
                             c.restore_state();
                             continue;
@@ -882,11 +887,9 @@ pub fn write_pages_fonts<W: std::io::Write>(
                     .encode((0..st.len() - 1).flat_map(|_| [0.0, 1.0]));
             }
             let mut sh = pdf.function_shading(*r);
-            sh.shading_type(FunctionShadingType::Axial);
             sh.color_space().device_rgb();
             sh.function(funcs[0]);
-            sh.coords([pt(g.from.0), pt(g.from.1), pt(g.to.0), pt(g.to.1)]);
-            sh.extend([true, true]);
+            grad_coords(&mut sh, g);
             sh.finish();
         }
         for (k, form, gs, gsh, funcs) in &sm_ids[i] {
@@ -914,15 +917,20 @@ pub fn write_pages_fonts<W: std::io::Write>(
             }
             {
                 let mut sh = pdf.function_shading(*gsh);
-                sh.shading_type(FunctionShadingType::Axial);
                 sh.color_space().device_gray();
                 sh.function(funcs[0]);
-                sh.coords([pt(g.from.0), pt(g.from.1), pt(g.to.0), pt(g.to.1)]);
-                sh.extend([true, true]);
+                grad_coords(&mut sh, g);
                 sh.finish();
             }
             let mut mc = Content::new();
-            mc.shading(Name(b"Sh"));
+            if let Some(m) = grad_matrix(g) {
+                mc.save_state();
+                mc.transform(m);
+                mc.shading(Name(b"Sh"));
+                mc.restore_state();
+            } else {
+                mc.shading(Name(b"Sh"));
+            }
             let mbytes = mc.finish();
             {
                 let mut f = pdf.form_xobject(*form, &mbytes);
@@ -1213,6 +1221,7 @@ mod tests {
                     to: (30.0, 10.0),
                     stops: vec![(0.0, (1.0, 0.0, 0.0)), (0.5, (0.0, 1.0, 0.0)), (1.0, (0.0, 0.0, 1.0))],
                     alphas: Vec::new(),
+                    shape: GradShape::Linear,
                 }),
                 ..Default::default()
             }],
@@ -1229,6 +1238,38 @@ mod tests {
         assert!(raw.contains("/Bounds [0.5]"), "the middle stop is not a bound");
     }
 
+    /// A radial gradient is painted with a radial shading on the unit circle, and a matrix puts
+    /// the circle on the ellipse; the soft mask of its stops is turned the same way
+    #[test]
+    fn a_radial_gradient_is_painted_with_a_radial_shading() {
+        let mk = |alphas: Vec<f32>| Leaf {
+            polys: vec![Poly {
+                points: vec![(10.0, 10.0), (50.0, 10.0), (50.0, 30.0), (10.0, 30.0)],
+                rgb: (0.5, 0.5, 0.5),
+                grad: Some(Grad {
+                    from: (30.0, 20.0),
+                    to: (30.0, 20.0),
+                    stops: vec![(0.0, (1.0, 0.0, 0.0)), (1.0, (0.0, 0.0, 1.0))],
+                    alphas,
+                    shape: GradShape::Radial { ax: (28.0, 0.0), ay: (0.0, 14.0) },
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut out = Vec::new();
+        write_pages(&[mk(Vec::new())], 210.0, 297.0, &font(), &mut out).expect("PDF not written");
+        let raw = String::from_utf8_lossy(&out);
+        assert!(raw.contains("/ShadingType 3"), "no radial shading");
+        assert!(raw.contains("/Coords [0 0 0 0 0 1]"), "not on the unit circle");
+        let body = unpack(&out);
+        // 28mm and 14mm in pt, and the centre (30mm, 20mm)
+        assert!(body.contains("79.37008 0 0 39.68504 85.03937 56.692913 cm\n/S0 sh"), "the matrix is missing:\n{body}");
+        let mut out = Vec::new();
+        write_pages(&[mk(vec![1.0, 0.2])], 210.0, 297.0, &font(), &mut out).expect("PDF not written");
+        assert_eq!(String::from_utf8_lossy(&out).matches("/ShadingType 3").count(), 2, "the soft mask is not radial");
+    }
+
     /// The opacity of a gradient's stops is a soft mask: a gray shading along
     /// the same line, set before the colour shading is painted. A gradient
     /// whose stops are all opaque has none
@@ -1243,6 +1284,7 @@ mod tests {
                     to: (30.0, 10.0),
                     stops: vec![(0.0, (1.0, 0.0, 0.0)), (1.0, (0.0, 0.0, 1.0))],
                     alphas,
+                    shape: GradShape::Linear,
                 }),
                 ..Default::default()
             }],
@@ -2193,6 +2235,32 @@ impl Default for Poly {
     }
 }
 
+/// The type and the coordinates of the shading of a gradient: axial along the line for a
+/// linear one, radial on the unit circle (the matrix of [`grad_matrix`] makes it the ellipse) for
+/// a radial one. The colours go on past both ends
+fn grad_coords(sh: &mut pdf_writer::writers::FunctionShading<'_>, g: &Grad) {
+    match g.shape {
+        GradShape::Linear => {
+            sh.shading_type(FunctionShadingType::Axial);
+            sh.coords([pt(g.from.0), pt(g.from.1), pt(g.to.0), pt(g.to.1)]);
+        }
+        GradShape::Radial { .. } => {
+            sh.shading_type(FunctionShadingType::Radial);
+            sh.coords([0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+        }
+    }
+    sh.extend([true, true]);
+}
+
+/// The matrix (in pt, PDF space) that puts a radial gradient's unit circle on its ellipse; none
+/// for a linear one
+fn grad_matrix(g: &Grad) -> Option<[f32; 6]> {
+    match g.shape {
+        GradShape::Linear => None,
+        GradShape::Radial { ax, ay } => Some([pt(ax.0), pt(ax.1), pt(ay.0), pt(ay.1), pt(g.from.0), pt(g.from.1)]),
+    }
+}
+
 /// The stops of a gradient from place 0 to place 1. The first colour is
 /// put at 0 and the last at 1 when the stops do not reach them, since the
 /// end colours go on beyond the stops
@@ -2226,15 +2294,31 @@ fn grad_is_see_through(g: &Grad) -> bool {
     g.alphas.iter().any(|a| *a < 0.999)
 }
 
+/// How the colour of a [`Grad`] changes
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum GradShape {
+    /// Along the line from `from` to `to` (ECMA-376 20.1.8.41 `a:lin`)
+    #[default]
+    Linear,
+    /// Out from the centre `from` in ellipses: the first stop is at the centre and the last on
+    /// the ellipse whose semi-axes are the vectors `ax` and `ay` (mm; they stand at right angles
+    /// to each other, and turn with the shape). Beyond that the last colour goes on
+    /// (`a:path path="circle"`, ECMA-376 20.1.8.46; PDF 32000 8.7.4.5.4)
+    Radial { ax: (f32, f32), ay: (f32, f32) },
+}
+
 /// A linear gradient (ECMA-376 20.1.8.41 `a:lin`). The colour changes along
 /// the line from `from` to `to` and stays the same across it. Beyond the two
 /// ends the end colours go on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Grad {
-    /// Where the first stop sits (mm from the bottom left)
+    /// Where the first stop sits (mm from the bottom left). For a radial gradient
+    /// ([`GradShape::Radial`]): the centre
     pub from: (f32, f32),
-    /// Where the last stop sits (mm from the bottom left)
+    /// Where the last stop sits (mm from the bottom left). Not used by a radial gradient
     pub to: (f32, f32),
+    /// Along a line, or out from a centre
+    pub shape: GradShape,
     /// The stops: place from 0 (`from`) to 1 (`to`), and colour (0 to 1
     /// RGB). In place order
     pub stops: Vec<(f32, (f32, f32, f32))>,

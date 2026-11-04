@@ -1294,6 +1294,135 @@ fn run_on_cell(
     None
 }
 
+/// How the colour of a gradient that follows the shape goes out from its start point
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum PathKind {
+    /// In ellipses with the semi-axes `(rx, ry)` (mm)
+    Round(f32, f32),
+    /// In rectangles with the half sides `(hx, hy)`
+    Rect(f32, f32),
+}
+
+/// The extent of a gradient that follows the shape, for a box of `w` by `h` mm. The kinds follow
+/// how LibreOffice draws its gradient styles (checked against its PDFs): `circle` an ellipse
+/// that reaches the corners (ODF `ellipsoid`), `radial` a circle through the corners (half the
+/// diagonal), `rect` the box (ODF `rectangular`), `square` a square of the longer side; `shape`
+/// (the gradient follows the outline) is taken as `rect`
+fn path_kind_of(path: &str, w: f32, h: f32) -> PathKind {
+    match path {
+        "circle" => PathKind::Round(w * std::f32::consts::FRAC_1_SQRT_2, h * std::f32::consts::FRAC_1_SQRT_2),
+        "radial" => {
+            let r = w.hypot(h) / 2.0;
+            PathKind::Round(r, r)
+        }
+        "square" => {
+            let s = w.max(h) / 2.0;
+            PathKind::Rect(s, s)
+        }
+        _ => PathKind::Rect(w / 2.0, h / 2.0),
+    }
+}
+
+/// The pieces that paint a gradient that follows the shape inside the outline `pts`, with the
+/// gradient of each. `centre` is where it starts and `ex`, `ey` the unit vectors of the shape's
+/// own axes (they turn with the shape).
+///
+/// An elliptical one is one piece with a radial gradient. A rectangular one is cut into four
+/// wedges, each with a linear gradient towards its side of the box, which is exactly what a
+/// rectangular gradient is: its colour is the larger of the distances along the two axes. As
+/// LibreOffice does for a box that is not square, the rings are rectangles of the same distance
+/// from a segment as long as the difference of the two half sides, so the colour starts to change
+/// at the ends of that segment
+fn path_gradient(
+    pts: &[(f32, f32)],
+    kind: PathKind,
+    centre: (f32, f32),
+    ex: (f32, f32),
+    ey: (f32, f32),
+    stops: &[(f32, (f32, f32, f32))],
+    alphas: &[f32],
+) -> Vec<(Vec<(f32, f32)>, pdfw::Grad)> {
+    let add = |a: (f32, f32), b: (f32, f32), k: f32| (a.0 + b.0 * k, a.1 + b.1 * k);
+    match kind {
+        PathKind::Round(rx, ry) => {
+            let grad = pdfw::Grad {
+                from: centre,
+                to: centre,
+                stops: stops.to_vec(),
+                alphas: alphas.to_vec(),
+                shape: pdfw::GradShape::Radial { ax: (ex.0 * rx, ex.1 * rx), ay: (ey.0 * ry, ey.1 * ry) },
+            };
+            vec![(pts.to_vec(), grad)]
+        }
+        PathKind::Rect(hx, hy) => {
+            // The longer half side is the axis the core lies on
+            let (um, un, m, n) = if hx >= hy { (ex, ey, hx, hy) } else { (ey, ex, hy, hx) };
+            let core = m - n;
+            let (a, b) = (add(centre, um, -core), add(centre, um, core));
+            let far = 4.0 * (hx + hy).max(1.0);
+            // Opaque wedges overlap by a hair along their edges, where the colours are the same
+            // within a fraction of a percent, so that no seam of the paper shows between them
+            let e = if alphas.is_empty() { 0.15 } else { 0.0 };
+            let dir = |s: f32, t: f32| ((um.0 * s + un.0 * t) * far, (um.1 * s + un.1 * t) * far);
+            let at = |p: (f32, f32), v: (f32, f32)| (p.0 + v.0, p.1 + v.1);
+            let (bs, as_) = (add(b, um, -e * std::f32::consts::SQRT_2), add(a, um, e * std::f32::consts::SQRT_2));
+            let (a_up, b_up) = (add(a, un, -e), add(b, un, -e));
+            let (a_dn, b_dn) = (add(a, un, e), add(b, un, e));
+            let wedges: [(Vec<(f32, f32)>, (f32, f32), (f32, f32)); 4] = [
+                (vec![bs, at(bs, dir(1.0, 1.0)), at(bs, dir(1.0, -1.0))], b, add(b, um, n)),
+                (vec![as_, at(as_, dir(-1.0, 1.0)), at(as_, dir(-1.0, -1.0))], a, add(a, um, -n)),
+                (vec![a_up, b_up, at(b_up, dir(1.0, 1.0)), at(a_up, dir(-1.0, 1.0))], centre, add(centre, un, n)),
+                (vec![a_dn, b_dn, at(b_dn, dir(1.0, -1.0)), at(a_dn, dir(-1.0, -1.0))], centre, add(centre, un, -n)),
+            ];
+            wedges
+                .into_iter()
+                .filter_map(|(wedge, from, to)| {
+                    let piece = clip_convex(pts, &wedge);
+                    (piece.len() >= 3).then(|| {
+                        (piece, pdfw::Grad { from, to, stops: stops.to_vec(), alphas: alphas.to_vec(), shape: pdfw::GradShape::Linear })
+                    })
+                })
+                .collect()
+        }
+    }
+}
+
+/// The part of the polygon `subject` that lies inside the convex polygon `clip`
+/// (Sutherland-Hodgman). The outline of a shape may be concave: the result may then hold
+/// edges that run along the clip's, which a fill does not show
+fn clip_convex(subject: &[(f32, f32)], clip: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    let area: f32 = (0..clip.len()).map(|i| {
+        let (p, q) = (clip[i], clip[(i + 1) % clip.len()]);
+        p.0 * q.1 - q.0 * p.1
+    }).sum();
+    let sign = if area >= 0.0 { 1.0 } else { -1.0 };
+    let mut out = subject.to_vec();
+    for i in 0..clip.len() {
+        let (p, q) = (clip[i], clip[(i + 1) % clip.len()]);
+        // Positive: on the inside of the edge p -> q
+        let side = |r: (f32, f32)| sign * ((q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0));
+        let input = std::mem::take(&mut out);
+        for j in 0..input.len() {
+            let (cur, prev) = (input[j], input[(j + input.len() - 1) % input.len()]);
+            let (sc, sp) = (side(cur), side(prev));
+            if sc >= 0.0 {
+                if sp < 0.0 {
+                    let t = sp / (sp - sc);
+                    out.push((prev.0 + (cur.0 - prev.0) * t, prev.1 + (cur.1 - prev.1) * t));
+                }
+                out.push(cur);
+            } else if sp >= 0.0 {
+                let t = sp / (sp - sc);
+                out.push((prev.0 + (cur.0 - prev.0) * t, prev.1 + (cur.1 - prev.1) * t));
+            }
+        }
+        if out.is_empty() {
+            break;
+        }
+    }
+    out
+}
+
 /// **A cell's gradient fill** (ECMA-376 Part 1, 18.8.24 gradientFill), over
 /// the cell or its merged area. A linear one runs along its `degree` (0 is
 /// left to right, 90 top to bottom) through every stop. A path one keeps the
@@ -1320,7 +1449,7 @@ fn fill_gradient(ink: &mut Ink<'_>, x: f32, y: f32, w: f32, h: f32, g: &book::Gr
         vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h)],
         first,
         1.0,
-        pdfw::Grad { from: (cx - dx * half, cy - dy * half), to: (cx + dx * half, cy + dy * half), stops, alphas: Vec::new() },
+        pdfw::Grad { from: (cx - dx * half, cy - dy * half), to: (cx + dx * half, cy + dy * half), stops, alphas: Vec::new(), shape: pdfw::GradShape::Linear },
     );
 }
 
@@ -1856,7 +1985,7 @@ fn draw_sheet(
                             vec![(x0, yb), (x1, yb), (x1, yt), (x0, yt)],
                             rgb,
                             1.0,
-                            pdfw::Grad { from: (x0, yb), to: (x1, yb), stops: vec![(0.0, rgb), (1.0, (1.0, 1.0, 1.0))], alphas: Vec::new() },
+                            pdfw::Grad { from: (x0, yb), to: (x1, yb), stops: vec![(0.0, rgb), (1.0, (1.0, 1.0, 1.0))], alphas: Vec::new(), shape: pdfw::GradShape::Linear },
                         );
                     }
                 }
@@ -3081,7 +3210,7 @@ fn zukei(l1: &mut Ink, sp: &book::SheetShape, x: f32, y_top: f32, scale: f32, fo
         // the last colour just touch the corners. They turn with the shape
         let mut grad_ends: Vec<(f32, f32)> = Vec::new();
         let (grad_stops, mut grad_alphas): (Vec<(f32, (f32, f32, f32))>, Vec<f32>) = match &sp.fill_grad {
-            Some(g) if g.path.is_none() => g
+            Some(g) => g
                 .stops
                 .iter()
                 .enumerate()
@@ -3090,12 +3219,24 @@ fn zukei(l1: &mut Ink, sp: &book::SheetShape, x: f32, y_top: f32, scale: f32, fo
                     Some(((*p as f32 / 1000.0, hex_rgb(c)?), a))
                 })
                 .unzip(),
-            _ => (Vec::new(), Vec::new()),
+            None => (Vec::new(), Vec::new()),
         };
         if grad_alphas.iter().all(|a| *a >= 1.0) {
             grad_alphas.clear();
         }
-        if !grad_stops.is_empty() {
+        // **A gradient that follows the shape** (`a:path`, ECMA-376 20.1.8.46) starts at a point
+        // and goes out to the box's edge: the point, and the way the colour goes out
+        // (ellipses, or rectangles), as [`path_gradient`] works them out. It turns with the shape
+        let path_kind: Option<PathKind> = match &sp.fill_grad {
+            Some(g) if !grad_stops.is_empty() => g.path.as_deref().map(|p| path_kind_of(p, w, h)),
+            _ => None,
+        };
+        let path_c = {
+            let (fx, fy) = sp.fill_grad.as_ref().and_then(|g| g.center).unwrap_or((500, 500));
+            (x + w * fx as f32 / 1000.0, y_top - h * fy as f32 / 1000.0)
+        };
+        let mut path_frame: [(f32, f32); 3] = [path_c, (path_c.0 + 1.0, path_c.1), (path_c.0, path_c.1 + 1.0)];
+        if !grad_stops.is_empty() && path_kind.is_none() {
             let th = (sp.fill_grad.as_ref().map(|g| g.degree_c).unwrap_or(0) as f32 / 100.0)
                 .to_radians();
             // Down the page is down in the file and up on paper
@@ -3107,7 +3248,7 @@ fn zukei(l1: &mut Ink, sp: &book::SheetShape, x: f32, y_top: f32, scale: f32, fo
         if (rot != 0.0 || sp.flip_h || sp.flip_v) && !poly {
             let (ccx, ccy) = (x + w / 2.0, y_top - h / 2.0);
             let (s, c) = (rot.to_radians().sin(), rot.to_radians().cos());
-            for p in subs.iter_mut().flat_map(|p| p.pts.iter_mut()).chain(grad_ends.iter_mut()) {
+            for p in subs.iter_mut().flat_map(|p| p.pts.iter_mut()).chain(grad_ends.iter_mut()).chain(path_frame.iter_mut()) {
                 let mut dx = p.0 - ccx;
                 let mut dy = ccy - p.1; // 下向き正
                 if sp.flip_h {
@@ -3158,7 +3299,7 @@ fn zukei(l1: &mut Ink, sp: &book::SheetShape, x: f32, y_top: f32, scale: f32, fo
         // way is a hole (ECMA-376 20.1.9.15 path). Filled one by one, the
         // envelope icon of Word's letterhead came out a solid block
         // (2026-09-29)
-        let together = sp.kind == "path" && subs.len() > 1 && grad_ends.is_empty();
+        let together = sp.kind == "path" && subs.len() > 1 && grad_ends.is_empty() && path_kind.is_none();
         if together {
             if let Some(c) = sp.fill.as_deref().and_then(hex_rgb) {
                 let mut suji = Vec::new();
@@ -3174,8 +3315,15 @@ fn zukei(l1: &mut Ink, sp: &book::SheetShape, x: f32, y_top: f32, scale: f32, fo
             if p.closed && p.fill && !together {
                 if let Some(c) = sp.fill.as_deref().and_then(hex_rgb) {
                     if let [from, to] = grad_ends[..] {
-                        let grad = pdfw::Grad { from, to, stops: grad_stops.clone(), alphas: grad_alphas.clone() };
+                        let grad = pdfw::Grad { from, to, stops: grad_stops.clone(), alphas: grad_alphas.clone(), shape: pdfw::GradShape::Linear };
                         l1.poly_grad(p.pts.clone(), c, usu, grad);
+                    } else if let Some(kind) = path_kind {
+                        let centre = path_frame[0];
+                        let ex = (path_frame[1].0 - centre.0, path_frame[1].1 - centre.1);
+                        let ey = (path_frame[2].0 - centre.0, path_frame[2].1 - centre.1);
+                        for (pts, grad) in path_gradient(&p.pts, kind, centre, ex, ey, &grad_stops, &grad_alphas) {
+                            l1.poly_grad(pts, c, usu, grad);
+                        }
                     } else {
                         l1.poly_a(p.pts.clone(), c, usu);
                     }
@@ -4200,7 +4348,7 @@ mod zukei_tests {
     #[test]
     fn a_linear_gradient_runs_across_the_box() {
         let mut sp = hako("rect");
-        sp.fill_grad = Some(book::Gradient { alphas: Vec::new(),
+        sp.fill_grad = Some(book::Gradient { center: None, alphas: Vec::new(),
             degree_c: 9000,
             stops: vec![(0, "FF0000".into()), (1000, "0000FF".into())],
             path: None,
@@ -4212,10 +4360,51 @@ mod zukei_tests {
         assert!(near(g.from, (20.0 + w / 2.0, 200.0)), "{g:?}");
         assert!(near(g.to, (20.0 + w / 2.0, 200.0 - h)), "{g:?}");
         assert_eq!(g.stops, vec![(0.0, (1.0, 0.0, 0.0)), (1.0, (0.0, 0.0, 1.0))]);
-        // One that follows the shape is drawn in one colour
+        // One that follows the shape is one piece with a radial gradient: an ellipse through the
+        // corners, centred on the middle of the box
         sp.fill_grad.as_mut().unwrap().path = Some("circle".into());
+        let leaf = shapes_leaf(&[(sp.clone(), 20.0, 200.0)], Paper::default());
+        assert_eq!(leaf.polys.len(), 1);
+        let g = leaf.polys[0].grad.as_ref().expect("no gradient on paper");
+        assert!(near(g.from, (20.0 + w / 2.0, 200.0 - h / 2.0)), "{g:?}");
+        let pdfw::GradShape::Radial { ax, ay } = g.shape else { panic!("not radial: {g:?}") };
+        assert!(near(ax, (w * std::f32::consts::FRAC_1_SQRT_2, 0.0)) && near(ay, (0.0, h * std::f32::consts::FRAC_1_SQRT_2)), "{ax:?} {ay:?}");
+        // A rectangular one is four wedges, each with a linear gradient towards its side. The
+        // box is wider than high, so the colour starts to change along the horizontal core
+        sp.fill_grad.as_mut().unwrap().path = Some("rect".into());
+        let leaf = shapes_leaf(&[(sp.clone(), 20.0, 200.0)], Paper::default());
+        assert_eq!(leaf.polys.len(), 4, "{:?}", leaf.polys.len());
+        for q in &leaf.polys {
+            let g = q.grad.as_ref().expect("a wedge without a gradient");
+            assert_eq!(g.shape, pdfw::GradShape::Linear);
+            // The wedges stay inside the box
+            assert!(q.points.iter().all(|p| p.0 >= 20.0 - 1e-3 && p.0 <= 20.0 + w + 1e-3 && p.1 <= 200.0 + 1e-3 && p.1 >= 200.0 - h - 1e-3), "{:?}", q.points);
+        }
+        let top = leaf.polys.iter().filter_map(|q| q.grad.as_ref()).find(|g| g.to.1 > g.from.1 && (g.to.0 - g.from.0).abs() < 1e-3).expect("no upward wedge");
+        assert!(near(top.from, (20.0 + w / 2.0, 200.0 - h / 2.0)) && (top.to.1 - top.from.1 - h / 2.0).abs() < 1e-3, "{top:?}");
+        // The centre can be off the middle (`a:fillToRect`)
+        sp.fill_grad.as_mut().unwrap().path = Some("radial".into());
+        sp.fill_grad.as_mut().unwrap().center = Some((250, 750));
         let leaf = shapes_leaf(&[(sp, 20.0, 200.0)], Paper::default());
-        assert!(leaf.polys[0].grad.is_none());
+        let g = leaf.polys[0].grad.as_ref().expect("no gradient on paper");
+        assert!(near(g.from, (20.0 + w / 4.0, 200.0 - h * 0.75)), "{g:?}");
+        let pdfw::GradShape::Radial { ax, .. } = g.shape else { panic!("not radial") };
+        assert!((ax.0 - w.hypot(h) / 2.0).abs() < 1e-3, "{ax:?}");
+    }
+
+    /// A polygon is cut by a convex one: the part inside stays
+    #[test]
+    fn a_polygon_is_cut_by_a_convex_one() {
+        let square = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+        // A triangle that covers the lower right half
+        let tri = [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)];
+        let cut = clip_convex(&square, &tri);
+        let area: f32 = (0..cut.len()).map(|i| { let (p, q) = (cut[i], cut[(i + 1) % cut.len()]); p.0 * q.1 - q.0 * p.1 }).sum::<f32>() / 2.0;
+        assert!((area.abs() - 50.0).abs() < 1e-3, "{cut:?} {area}");
+        // The same with the triangle the other way round
+        let tri2 = [(0.0, 0.0), (20.0, 20.0), (20.0, 0.0)];
+        let cut2 = clip_convex(&square, &tri2);
+        assert_eq!(cut2.len(), cut.len());
     }
 
     /// Two outlines of one free-form shape are filled together as one path
@@ -4604,7 +4793,7 @@ mod zukei_tests {
     fn a_merged_gradient_fills_the_whole_merge() {
         let mut g = Grid::default();
         let mut f = book::CellFormat::default();
-        f.fill_grad = Some(book::Gradient { alphas: Vec::new(),
+        f.fill_grad = Some(book::Gradient { center: None, alphas: Vec::new(),
             degree_c: 0,
             stops: vec![(0, "1B6E3C".into()), (1000, "63BE7B".into())],
             path: None,

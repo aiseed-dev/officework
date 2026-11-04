@@ -222,11 +222,28 @@ fn egaku_inner(
                         .into_iter()
                         .map(|(t, c, a)| (t, iro(c, p.a * a)))
                         .collect();
-                    cx.set_paint(Gradient::new_linear(ten(g.from), ten(g.to)).with_stops(&stops[..]));
+                    match g.shape {
+                        crate::pdfw::GradShape::Linear => {
+                            cx.set_paint(Gradient::new_linear(ten(g.from), ten(g.to)).with_stops(&stops[..]));
+                        }
+                        crate::pdfw::GradShape::Radial { ax, ay } => {
+                            // A unit circle at the origin, turned into the ellipse by the brush
+                            // (the paper's y goes up and the screen's down, so the y of the
+                            // vectors changes sign)
+                            let c = ten(g.from);
+                            cx.set_paint_transform(Affine::new([
+                                ax.0 as f64 * mm, -(ax.1 as f64) * mm,
+                                ay.0 as f64 * mm, -(ay.1 as f64) * mm,
+                                c.x, c.y,
+                            ]));
+                            cx.set_paint(Gradient::new_radial(Point::new(0.0, 0.0), 1.0).with_stops(&stops[..]));
+                        }
+                    }
                 } else {
                     cx.set_paint(iro(p.rgb, p.a));
                 }
                 cx.fill_path(&path);
+                cx.reset_paint_transform();
             }
             2 => michi(&mut cx, &leaf.paths[k], h_mm, mm),
             _ => e_hameru(&mut cx, &leaf.images[k], h_mm, mm),
@@ -624,6 +641,7 @@ mod tests {
                     to: (20.0, 0.0),
                     stops: vec![(0.0, (1.0, 0.0, 0.0)), (1.0, (0.0, 0.0, 1.0))],
                     alphas: Vec::new(),
+                    shape: crate::pdfw::GradShape::Linear,
                 }),
                 ..Default::default()
             }],
@@ -641,6 +659,39 @@ mod tests {
         assert!((100..160).contains(&mid.0) && (100..160).contains(&mid.2), "middle is not mixed: {mid:?}");
     }
 
+    /// A radial gradient starts at its centre and goes out in an ellipse
+    #[test]
+    fn a_radial_gradient_goes_out_from_its_centre() {
+        let leaf = Leaf {
+            bg: Some((1.0, 1.0, 1.0)),
+            polys: vec![Poly {
+                points: vec![(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (0.0, 40.0)],
+                rgb: (0.5, 0.5, 0.5),
+                grad: Some(crate::pdfw::Grad {
+                    from: (20.0, 20.0),
+                    to: (20.0, 20.0),
+                    stops: vec![(0.0, (1.0, 0.0, 0.0)), (1.0, (0.0, 0.0, 1.0))],
+                    alphas: Vec::new(),
+                    shape: crate::pdfw::GradShape::Radial { ax: (20.0, 0.0), ay: (0.0, 20.0) },
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let e = egaku(&leaf, 40.0, 40.0, 4.0);
+        let px = |x: u32, y: u32| {
+            let i = ((y * e.w + x) * 4) as usize;
+            (e.rgba[i], e.rgba[i + 1], e.rgba[i + 2])
+        };
+        let (centre, edge, corner) = (px(e.w / 2, e.h / 2), px(e.w - 2, e.h / 2), px(e.w - 2, e.h - 2));
+        assert!(centre.0 > 240 && centre.2 < 15, "the centre is not red: {centre:?}");
+        assert!(edge.2 > 240 && edge.0 < 15, "the edge is not blue: {edge:?}");
+        assert!(corner.2 > 240 && corner.0 < 15, "past the circle the last colour goes on: {corner:?}");
+        // Half way out it is mixed
+        let mid = px(e.w * 3 / 4, e.h / 2);
+        assert!((100..160).contains(&mid.0) && (100..160).contains(&mid.2), "not mixed: {mid:?}");
+    }
+
     /// The opacity of the stops: a gradient from opaque red to clear red
     /// lets the white paper show at its clear end, as the PDF's soft mask does
     #[test]
@@ -655,6 +706,7 @@ mod tests {
                     to: (20.0, 0.0),
                     stops: vec![(0.0, (1.0, 0.0, 0.0)), (1.0, (1.0, 0.0, 0.0))],
                     alphas: vec![1.0, 0.0],
+                    shape: crate::pdfw::GradShape::Linear,
                 }),
                 ..Default::default()
             }],

@@ -1053,3 +1053,28 @@ odt を docx として保存すると、節の区切り(`w:sectPr`)が書かれ�
 * これまで、節ごとのヘッダーの図形は、どの節の頁でも出ていました。今は、その節の頁だけに出ます。
 * 確かめました。LibreOffice 25.2 の PDF と並べて、既定のヘッダーが 1 行、偶数頁用が 8 行の odt(140 行の本文、3 頁、`~/odtw/t2/hh2.odt`)で、頁ごとの本文の最初と最後の行が同じでした(54 行、47 行、39 行)。2 頁目の最初の行の位置の違いは 0.1pt でした。docx にした物は、LibreOffice の docx の読み込みと同じ 41、34、41、24 行でした。
 * 試験: `paper` の `a_taller_even_header_pushes_only_the_even_pages`(開始番号が 2 の文書では最初の頁が偶数頁になることを含む)と `the_shapes_of_the_header_follow_the_printed_number`。
+
+==== 図形の放射状・四角形のグラデーション(2026-11-04)
+
+DrawingML の `a:path`(ECMA-376 20.1.8.46)と、odt の radial、ellipsoid、square、rectangular は、画面にも PDF にも、ならした 1 色で出ていました。
+
+LibreOffice 25.2 の PDF を画像にして、色の変わり方を測りました(横 4cm、縦 3cm の図形。開始色が赤、終了色が青)。
+
+* radial:中心から、四隅を通る円(半径は対角線の半分)へ、色が変わります。
+* ellipsoid:縦は、半径が高さの 0.707 倍(√2 ÷ 2)の楕円で変わります。横は、長い辺の側で、中心の近くに色の変わらない部分があります。
+* square:長い方の辺の正方形(中心から辺まで、長い辺の半分)です。
+* rectangular:図形の大きさの長方形です。長方形でないときは、色の変わらない線分が中心にあり、その線分から同じ距離で色が変わります。
+* 中心が真ん中でないとき(`draw:cx`、`draw:cy`)は、同じ形の中心を動かします。
+
+実装:
+
+* 模型:`book::Gradient` に `center`(中心。図形の幅と高さの千分率)を足しました。docx は `a:fillToRect` の真ん中から、odt は `draw:cx` と `draw:cy` から読みます(LibreOffice の読み込みと同じ決めです)。書くときは `l`、`t`、`r`、`b` を中心から作ります。odt の radial と square は、DrawingML に名前が無いので、読み込みのときだけ `a:path` に `odf="radial"` か `odf="square"` を付け、`path` に radial か square を入れます。docx に書くときは、この印を外し、circle と rect にします(Word は知らない属性を嫌うため)。
+* 組み(`paper/src/grid.rs`):`path_gradient` が、図形の外形の中を塗る部品を作ります。
+** 楕円(円は `circle` と `radial`):部品は 1 つで、放射状のグラデーション(`pdfw::GradShape::Radial`。中心と、楕円の 2 つの半径のベクトル)を持ちます。回転と反転は、中心と 2 つのベクトルを図形と同じに動かします。
+** 四角形(`rect`、`square`、`shape`):4 つのくさび形に切り、くさびごとに、その辺に向かう線形のグラデーションを付けます。四角形のグラデーションの色は、2 つの軸の距離の大きい方で決まるので、これで正確に同じになります。くさびは `clip_convex` で外形と切り合わせます。透明でないときは、くさびの境を 0.15mm 重ねて、継ぎ目に紙の白が出ないようにします。
+** `shape`(外形に沿う)は、rect と同じに扱います。LibreOffice も同じです。
+* PDF:放射状のグラデーションは ShadingType 3(Radial)で、単位円の上に定義し、行列で楕円にします。クリップをかけてから行列を掛けるので、外形はずれません。色の透明度(ソフトマスク)も同じ形の放射状のグレーで作ります。
+* 画面:`vello_cpu` の放射状のブラシを、同じ行列で楕円にします。
+* LibreOffice 25.2 の PDF と比べました(`~/odtw/g4/pg.odt`、6 つの図形)。radial、square、rectangular(中心が真ん中のものと、25%・70% のもの)は、横・縦・斜めの 18 点で、色の差が 0.01 以内でした。ellipsoid は、縦と斜めが同じで、横の中心の近くが違います(`t` で最大 0.11)。LibreOffice は長い辺の側に色の変わらない部分を持ち、うちは縦横の比のまま楕円を大きくするためです。
+* 試験:`paper` の `a_radial_gradient_is_painted_with_a_radial_shading`(pdfw)、`a_radial_gradient_goes_out_from_its_centre`(e)、`a_linear_gradient_runs_across_the_box` に足した放射状と四角形(grid)、`a_polygon_is_cut_by_a_convex_one`、`ooxml` の `the_centre_of_a_path_gradient_goes_round`。
+* 残っていること:セルの塗り(xlsx の `gradientFill type="path"`)は、これまでどおり 1 色です。

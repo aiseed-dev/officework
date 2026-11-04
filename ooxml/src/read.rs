@@ -6767,8 +6767,23 @@ pub fn gradient_fill(a: &str, palette: &[String]) -> Option<book::Gradient> {
         .find("<a:lin ")
         .map(|i| attr_str(&body[i..], "ang").parse::<i32>().unwrap_or(0) / 600)
         .unwrap_or(0);
-    let path = body.find("<a:path ").map(|i| attr_str(&body[i..], "path"));
-    Some(book::Gradient { degree_c, stops, path, alphas })
+    // `odf` is ours: an odt gradient style that DrawingML has no name for (`radial`, `square`)
+    // keeps it, so that it is drawn the way LibreOffice draws it
+    let path = body.find("<a:path ").map(|i| {
+        let odf = attr_str(&body[i..], "odf");
+        if odf.is_empty() { attr_str(&body[i..], "path") } else { odf }
+    });
+    // The point the gradient starts at: the middle of `a:fillToRect` (20.1.8.30; `l`, `t`, `r`
+    // and `b` are the insets from the sides, in 100000ths)
+    let center = body.find("<a:fillToRect").map(|i| {
+        let head = &body[i..body[i..].find('>').map_or(body.len(), |e| i + e)];
+        let v = |k: &str| attr_str(head, k).parse::<i64>().unwrap_or(0);
+        let (l, t, r, b) = (v("l"), v("t"), v("r"), v("b"));
+        let pm = |a: i64, c: i64| (((100_000 + a - c) / 2 / 100).clamp(0, 1000)) as u32;
+        (pm(l, r), pm(t, b))
+    });
+    let center = center.filter(|c| path.is_some() && *c != (500, 500));
+    Some(book::Gradient { degree_c, stops, path, alphas, center })
 }
 
 /// The gradient fill of a shape as DrawingML (`a:gradFill`, ECMA-376 20.1.8.33): the stops
@@ -6790,10 +6805,23 @@ fn gradient_fill_xml(g: &book::Gradient, alpha: &str) -> String {
     }
     s.push_str("</a:gsLst>");
     match &g.path {
-        Some(p) => s.push_str(&format!(
-            r#"<a:path path="{}"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>"#,
-            esc(p)
-        )),
+        Some(p) => {
+            // DrawingML knows `shape`, `circle` and `rect`; the odt's `radial` and `square` are
+            // a circle and a rectangle of it
+            let kind = match p.as_str() {
+                "radial" => "circle",
+                "square" => "rect",
+                other => other,
+            };
+            let (cx, cy) = g.center.unwrap_or((500, 500));
+            let (cx, cy) = ((cx.min(1000) * 100) as i64, (cy.min(1000) * 100) as i64);
+            s.push_str(&format!(
+                r#"<a:path path="{}"><a:fillToRect l="{cx}" t="{cy}" r="{}" b="{}"/></a:path>"#,
+                esc(kind),
+                100_000 - cx,
+                100_000 - cy
+            ))
+        }
         None => s.push_str(&format!(r#"<a:lin ang="{}" scaled="0"/>"#, (g.degree_c.rem_euclid(36000) as i64) * 600)),
     }
     s.push_str("</a:gradFill>");

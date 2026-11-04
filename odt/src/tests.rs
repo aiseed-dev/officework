@@ -523,7 +523,7 @@ fn a_gradient_fill_and_its_opacity_become_a_gradfill() {
     // Axial: the start colour in the middle, the end colour at both edges
     assert!(anchors[1].contains(r#"<a:gs pos="0"><a:srgbClr val="0000FF"/>"#) && anchors[1].contains(r#"<a:gs pos="50000"><a:srgbClr val="FF0000"/>"#) && anchors[1].contains(r#"<a:gs pos="100000"><a:srgbClr val="0000FF"/>"#), "{}", anchors[1]);
     // Radial: the start colour on the outside, which is the last stop of DrawingML's circle
-    assert!(anchors[2].contains(r#"<a:path path="circle">"#) && anchors[2].contains(r#"<a:gs pos="0"><a:srgbClr val="0000FF"/>"#) && anchors[2].contains(r#"<a:gs pos="100000"><a:srgbClr val="FF0000"/>"#), "{}", anchors[2]);
+    assert!(anchors[2].contains(r#"<a:path path="circle" odf="radial">"#) && anchors[2].contains(r#"<a:gs pos="0"><a:srgbClr val="0000FF"/>"#) && anchors[2].contains(r#"<a:gs pos="100000"><a:srgbClr val="FF0000"/>"#), "{}", anchors[2]);
     // A solid colour with a transparency gradient fades the one colour
     assert!(anchors[3].contains(r#"val="336699""#) && anchors[3].contains(r#"<a:alpha val="0"/>"#) && anchors[3].contains("<a:gradFill"), "{}", anchors[3]);
 }
