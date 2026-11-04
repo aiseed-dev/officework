@@ -4237,6 +4237,31 @@ mod doc_shape_tests {
             assert!(this.dirty, "動かしたのに変更の印が立っていない");
         });
     }
+
+    /// A shape that is dragged to another place is saved in an odt at the new place
+    #[gpui::test]
+    fn a_dragged_shape_is_saved_in_an_odt_where_it_was_dropped(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let dir = std::env::temp_dir().join(format!("writer-odt-drag-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&dir);
+            this.open_odt(&dir.join("contextual-off-neighbour.odt"), include_bytes!("../../odt/testdata/contextual-off-neighbour.odt").to_vec());
+            this.release_lock();
+            this.view_only = false;
+            this.native = false;
+            this.doc.shapes = vec![hako(0, 25.0, 60.0)];
+            this.shape_drag = Some((0, (30.0, 65.0), (25.0, 60.0)));
+            this.shape_move(50.0, 85.0);
+            let to = dir.join("out.odt");
+            this.save_odt(to.clone());
+            let mut z = zip::ZipArchive::new(std::fs::File::open(&to).expect("saved")).expect("zip");
+            let mut c = String::new();
+            std::io::Read::read_to_string(&mut z.by_name("content.xml").expect("content"), &mut c).expect("text");
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(c.contains("<draw:custom-shape") && c.contains(r#"svg:x="45mm""#) && c.contains(r#"svg:y="80mm""#), "{c}");
+            assert!(this.notes.is_empty(), "{:?}", this.notes);
+        });
+    }
 }
 
 /// 手引きに「できます」と書いてあった分の実装(2026-09-02)。

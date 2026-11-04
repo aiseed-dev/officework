@@ -272,7 +272,7 @@ struct Conv {
     group: Option<(String, Props)>,
     /// What the outermost group being read says about itself (see [`anchor::note_node`]), and a
     /// number that the shapes of one group share
-    group_note: Option<(u32, Node)>,
+    group_note: Vec<(u32, Node)>,
     doc: Document,
     /// A break after a paragraph or table: the next paragraph starts a page
     pending_break: bool,
@@ -339,7 +339,7 @@ impl Conv {
             list_next: 0,
             list_by_style: BTreeMap::new(),
             group: None,
-            group_note: None,
+            group_note: Vec::new(),
             doc: Document::default(),
             pending_break: false,
             media: BTreeMap::new(),
@@ -1233,7 +1233,7 @@ impl Conv {
                 let own_style = n.attr("draw:style-name").map(|s| self.st.props_without_default("graphic", s, "graphic")).unwrap_or_default();
                 let place = self.place_in_group(n, &mut g);
                 // A picture of a group stands in the group, not in the line
-                let in_line = place.anchor_type == "as-char" && self.group_note.is_none();
+                let in_line = place.anchor_type == "as-char" && self.group_note.is_empty();
                 // The images of a frame are one picture in several forms (LibreOffice writes an
                 // SVG with a PNG after it): the first form the engine can draw is the picture,
                 // and the others are not shown
@@ -1269,8 +1269,8 @@ impl Conv {
                                     self.next_id += 1;
                                     let rid = format!("rIdodt{}", self.next_id);
                                     let mut xml = anchor::anchor(&place, &anchor::picture(&place, &rid), "picture", self.next_id);
-                                    if self.group_note.is_some() {
-                                        xml = anchor::attach_note(&xml, &self.shape_note(n, &own_style).to_xml());
+                                    if !self.group_note.is_empty() {
+                                        xml = anchor::attach_shape(&xml, self.shape_note(n, &own_style));
                                     }
                                     col.anchors.push(xml.clone());
                                     col.images.push((usize::MAX, InlineImage {
@@ -1300,12 +1300,12 @@ impl Conv {
                 let saved_note = self.group_note.clone();
                 if n.name == "draw:g" {
                     let own = n.attr("draw:style-name").map(|s| self.st.props("graphic", s, "graphic")).unwrap_or_default();
-                    if self.group_note.is_none() {
+                    {
                         let own = n.attr("draw:style-name").map(|s| self.st.props_without_default("graphic", s, "graphic")).unwrap_or_default();
-                        // The shapes of the outermost group keep what the group says, so that a
-                        // save writes the group again
+                        // The shapes of a group keep what the group says, and each group it is
+                        // in (the outer one first), so that a save writes the groups again
                         self.next_id += 1;
-                        self.group_note = Some((self.next_id, anchor::note_node("grp", n, &own, self.graphic_parent(n))));
+                        self.group_note.push((self.next_id, anchor::note_node("grp", n, &own, self.graphic_parent(n))));
                     }
                     let inherited = saved.as_ref();
                     let mut props = inherited.map(|g| g.1.clone()).unwrap_or_default();
@@ -1366,7 +1366,7 @@ impl Conv {
                 let xml = anchor::anchor(&place, &anchor::shape(&place, &look), "shape", self.next_id);
                 // The shape as the file has it (its geometry, its style and its group), which the
                 // DrawingML form cannot say; a save writes the shape from it
-                col.anchors.push(anchor::attach_note(&xml, &self.shape_note(n, &own_style).to_xml()));
+                col.anchors.push(anchor::attach_shape(&xml, self.shape_note(n, &own_style)));
                 // A shape in the line makes the line as high as the shape reaches (the group it
                 // is in gives the line, the shape the place in it)
                 if place.anchor_type == "as-char" {
@@ -1389,7 +1389,7 @@ impl Conv {
     /// The note of a shape (see [`anchor::note_node`]), with its group when it has one
     fn shape_note(&self, n: &Node, own_style: &Props) -> Node {
         let mut note = anchor::note_node("shape", n, own_style, self.graphic_parent(n));
-        if let Some((id, grp)) = &self.group_note {
+        for (id, grp) in &self.group_note {
             note.kids.push(Kid::Node(Node { name: "group".into(), attrs: vec![("id".into(), id.to_string())], kids: vec![Kid::Node(grp.clone())] }));
         }
         note

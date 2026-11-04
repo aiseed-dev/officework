@@ -15,6 +15,11 @@ use crate::xml::Node;
 
 pub type Props = BTreeMap<String, String>;
 
+/// A property group can hold elements besides its attributes (the theme colours of the graphic
+/// properties, `loext:fill-complex-color`). They are held in the map as an entry named
+/// `#child:` and the element name, whose value is the element as XML
+pub const CHILD_PREFIX: &str = "#child:";
+
 /// The property groups an element name opens
 fn group_of(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -427,6 +432,11 @@ fn read_style(n: &Node) -> Style {
             let e = s.groups.entry(g).or_default();
             for (k, v) in &c.attrs {
                 e.insert(k.clone(), v.clone());
+            }
+            if g == "graphic" {
+                for k in c.nodes().filter(|k| k.name.starts_with("loext:") && k.name.ends_with("-complex-color")) {
+                    e.insert(format!("{CHILD_PREFIX}{}", k.name), k.to_xml());
+                }
             }
             if g == "para" {
                 if let Some(t) = c.child("style:tab-stops") {

@@ -4253,12 +4253,17 @@ impl Writer {
     /// own resolving of styles first, so that a heading looks as it does here.
     /// What the odt cannot hold is put on the notes and said in the status line,
     /// as for a docx.
-    fn save_odt(&mut self, p: PathBuf) {
+    pub(crate) fn save_odt(&mut self, p: PathBuf) {
         self.flush_target();
         let (tmpl, tmpl_at) = if self.native { self.template_for("docx") } else { (self.tmpl.clone(), None) };
         let mut doc_out = self.doc_for_save(if self.native { Some(&tmpl) } else { None });
         if !self.odt_source {
             doc_out = kumihan::theme::compose(&doc_out, &tmpl);
+        }
+        // The shapes that stand on a page (drawn here, or read from a docx) are put on the first
+        // paragraph of their page as anchors, the form the odt writer writes them from
+        if !doc_out.shapes.is_empty() {
+            doc_out = paper::doc_with_shapes(&doc_out);
         }
         if p.exists() {
             self.keep_version(&p);

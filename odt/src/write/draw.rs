@@ -81,8 +81,9 @@ impl W<'_> {
     /// them in). They stand at the start of the paragraph they are anchored to
     pub(crate) fn anchored(&mut self, p: &Paragraph) -> Vec<(usize, String)> {
         let mut out = Vec::new();
-        // The shapes of one group stand side by side; `open` holds the group being written
-        let mut open: Option<(String, Node, Vec<String>)> = None;
+        // The groups being written, the outer one first: the id of the group, what the file said
+        // of it and the shapes (and groups) written in it so far
+        let mut open: Vec<(String, Node, Vec<String>)> = Vec::new();
         for a in &p.anchors {
             if !a.contains("<wp:anchor") {
                 // An inline drawing is a picture in the line, written with the
@@ -92,40 +93,47 @@ impl W<'_> {
                 }
                 continue;
             }
-            let group = anchor::note_of(a).and_then(|n| {
-                let g = n.child("group")?;
-                Some((g.attr("id")?.to_string(), g.child("grp")?.clone()))
-            });
+            let chain: Vec<(String, Node)> = anchor::note_of(a)
+                .map(|n| n.nodes().filter(|k| k.name == "group").filter_map(|g| Some((g.attr("id")?.to_string(), g.child("grp")?.clone()))).collect())
+                .unwrap_or_default();
             match self.anchor_xml(a, p) {
-                Some(x) => match group {
-                    Some((id, g)) => {
-                        if open.as_ref().is_some_and(|o| o.0 != id) {
-                            let o = open.take().expect("open");
-                            out.push((0, self.group_xml(&o.1, &o.2)));
-                        }
-                        open.get_or_insert((id, g, Vec::new())).2.push(x);
+                Some(x) => {
+                    // Close the groups this shape is not in, then open the ones it is in
+                    let keep = open.iter().zip(&chain).take_while(|(o, c)| o.0 == c.0).count();
+                    self.close_groups(&mut open, keep, &mut out);
+                    for (id, g) in chain.into_iter().skip(keep) {
+                        open.push((id, g, Vec::new()));
                     }
-                    None => {
-                        if let Some(o) = open.take() {
-                            out.push((0, self.group_xml(&o.1, &o.2)));
-                        }
-                        out.push((0, x));
+                    match open.last_mut() {
+                        Some(o) => o.2.push(x),
+                        None => out.push((0, x)),
                     }
-                },
+                }
                 None => self.note("図形・枠・画像(odt に書けない種類。保存で失われる)"),
             }
         }
-        if let Some(o) = open.take() {
-            out.push((0, self.group_xml(&o.1, &o.2)));
-        }
+        self.close_groups(&mut open, 0, &mut out);
         out
     }
 
+    /// Close the innermost groups until `keep` are left open. A group goes into the group
+    /// around it, or into the paragraph
+    fn close_groups(&mut self, open: &mut Vec<(String, Node, Vec<String>)>, keep: usize, out: &mut Vec<(usize, String)>) {
+        while open.len() > keep {
+            let (_, g, shapes) = open.pop().expect("open");
+            let x = self.group_xml(&g, &shapes, !open.is_empty());
+            match open.last_mut() {
+                Some(o) => o.2.push(x),
+                None => out.push((0, x)),
+            }
+        }
+    }
+
     /// A group of shapes (`draw:g`), with the style and the attributes the file gave it
-    fn group_xml(&mut self, g: &Node, shapes: &[String]) -> String {
-        let style = self.graphic_style_for(g.child("gp"), false, g.attr("parent"));
+    fn group_xml(&mut self, g: &Node, shapes: &[String], in_group: bool) -> String {
+        let style = self.graphic_style_for(g.child("gp"), in_group, g.attr("parent"));
         let mut x = format!(r#"<draw:g draw:style-name="{style}""#);
-        for (k, v) in g.attrs.iter().filter(|(k, _)| k != "element") {
+        for (k, v) in g.attrs.iter().filter(|(k, _)| !matches!(k.as_str(), "element" | "parent")) {
             let _ = write!(x, r#" {k}="{}""#, esc(v));
         }
         x.push('>');
@@ -139,8 +147,15 @@ impl W<'_> {
     /// The automatic graphic style of the properties a note holds
     fn graphic_style_for(&mut self, gp: Option<&Node>, in_group: bool, parent: Option<&str>) -> String {
         let mut props = String::from("<style:graphic-properties");
+        // The children of the properties (the theme colours of LibreOffice, `loext:*-complex-color`)
+        // are held as attributes named `#child:` and the element, which hold the element as text
+        let mut kids = String::new();
         if let Some(gp) = gp {
             for (k, v) in &gp.attrs {
+                if k.starts_with(crate::styles::CHILD_PREFIX) {
+                    kids.push_str(v);
+                    continue;
+                }
                 if in_group && (k.starts_with("style:wrap") || k.starts_with("style:number-wrapped") || k.starts_with("style:horizontal-") || k.starts_with("style:vertical-")) {
                     continue;
                 }
@@ -152,7 +167,11 @@ impl W<'_> {
                 let _ = write!(props, r#" {k}="{}""#, esc(v));
             }
         }
-        props.push_str("/>");
+        if kids.is_empty() {
+            props.push_str("/>");
+        } else {
+            let _ = write!(props, ">{kids}</style:graphic-properties>");
+        }
         // The properties are the whole of what the file said (its named styles folded in). The
         // parent is the one the file named, or none: LibreOffice then stands the style on the
         // default style of shapes, as it did in the file (a shape on `Graphics` shows no text,
@@ -161,7 +180,8 @@ impl W<'_> {
     }
 
     /// A shape that was read from an odt, written as the file had it: the element, its
-    /// attributes, its graphic style, its geometry. Its text is the text of the model
+    /// attributes, its graphic style, its geometry. Its text, and everything that was edited
+    /// after the file was read (see [`edits`]), come from the model
     fn odf_shape(&mut self, a: &str, note: &Node) -> Option<String> {
         let mut text = String::new();
         if let Some(t) = between(a, "<w:txbxContent>", "</w:txbxContent>") {
@@ -172,25 +192,39 @@ impl W<'_> {
             let items = super::block::items_of_blocks(&d.blocks);
             text = self.items(items, "Standard");
         }
-        self.odf_element(note, &text, "")
+        self.odf_element(a, note, &text, "")
     }
 
-    /// The element of a note with its style and attributes. `body` is what stands after the
-    /// title and the description of the shape (its text, its picture), `tail` after the rest
-    fn odf_element(&mut self, note: &Node, body: &str, tail: &str) -> Option<String> {
+    /// The element of a note with its style and attributes. `a` is the anchor of the model, whose
+    /// edits win over the note. `body` is what stands after the title and the description of the
+    /// shape (its text, its picture), `tail` after the rest
+    fn odf_element(&mut self, a: &str, note: &Node, body: &str, tail: &str) -> Option<String> {
         let element = note.attr("element")?;
         // A shape in a group has no place of its own: the group is anchored, and how the text goes
         // round is the group's. What a named style gave it is not written, or LibreOffice makes
         // the text go round the shape (the page of c48edb3f got a second page)
         let in_group = note.child("group").is_some();
-        let style = self.graphic_style_for(note.child("gp"), in_group, note.attr("parent"));
+        let (attrs, gp) = edits(a, note, element);
+        let style = self.graphic_style_for(gp.as_ref(), in_group, note.attr("parent"));
         self.next_frame += 1;
         let mut x = format!("<{element} draw:style-name=\"{style}\"");
-        for (k, v) in note.attrs.iter().filter(|(k, _)| k != "element") {
+        let mut done: Vec<&str> = Vec::new();
+        for (k, v) in note.attrs.iter().filter(|(k, _)| !matches!(k.as_str(), "element" | "parent")) {
+            match attrs.iter().find(|(e, _)| e == k) {
+                Some((_, nv)) => {
+                    let _ = write!(x, r#" {k}="{}""#, esc(nv));
+                    done.push(k);
+                }
+                None => {
+                    let _ = write!(x, r#" {k}="{}""#, esc(v));
+                }
+            }
+        }
+        for (k, v) in attrs.iter().filter(|(k, _)| !done.contains(&k.as_str()) && note.attr(k).is_none()) {
             let _ = write!(x, r#" {k}="{}""#, esc(v));
         }
         x.push('>');
-        let kids: Vec<&Node> = note.nodes().filter(|c| !matches!(c.name.as_str(), "gp" | "group")).collect();
+        let kids: Vec<&Node> = note.nodes().filter(|c| !matches!(c.name.as_str(), "gp" | "group" | "orig")).collect();
         // A picture is followed by its title; a shape has the title first, then the text, then
         // the geometry
         let picture = element == "draw:frame";
@@ -216,7 +250,7 @@ impl W<'_> {
             if note.attr("element") == Some("draw:frame") {
                 let img = p.images.iter().find(|i| i.shape.as_deref() == Some(a))?;
                 let path = self.picture(&img.bytes.clone());
-                return self.odf_element(&note, &format!(r#"<draw:image xlink:href="{path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#), "");
+                return self.odf_element(a, &note, &format!(r#"<draw:image xlink:href="{path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#), "");
             }
             return self.odf_shape(a, &note);
         }
@@ -341,6 +375,117 @@ impl W<'_> {
             r#"<draw:custom-shape draw:style-name="{style}" draw:name="{name}"{pos}>{body}<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="{}"/></draw:custom-shape>"#,
             draw_type(&shape.prst)
         ))
+    }
+}
+
+/// What the model says differently from the note of a shape. The note holds the anchor as the
+/// reader made it (`orig`); a property of the anchor of the model that differs from it was edited
+/// since (moved, resized, put in front, filled again) and is written from the model. The result
+/// is the attributes of the element and the graphic properties of its style, with those changes
+fn edits(a: &str, note: &Node, element: &str) -> (Vec<(String, String)>, Option<Node>) {
+    let mut gp = note.child("gp").cloned();
+    let mut attrs: Vec<(String, String)> = Vec::new();
+    let Some(orig) = note.child("orig").and_then(|o| o.attr("xml")) else { return (attrs, gp) };
+    let (Some(cur), Some(old)) = (Anchor::of(a), Anchor::of(orig)) else { return (attrs, gp) };
+    let ne = |x: f32, y: f32| (x - y).abs() > 0.005;
+    let set = |gp: &mut Option<Node>, k: &str, v: Option<String>| {
+        let g = gp.get_or_insert_with(|| Node { name: "gp".into(), ..Default::default() });
+        g.attrs.retain(|(n, _)| n != k);
+        if let Some(v) = v {
+            g.attrs.push((k.to_string(), v));
+        }
+    };
+    let (shape_now, shape_old) = (Shape::of(a, between(a, "<wps:spPr", "</wps:spPr>").unwrap_or("")), Shape::of(orig, between(orig, "<wps:spPr", "</wps:spPr>").unwrap_or("")));
+    if element == "draw:line" {
+        if ne(cur.x_mm, old.x_mm) || ne(cur.y_mm, old.y_mm) || ne(cur.w_mm, old.w_mm) || ne(cur.h_mm, old.h_mm) || shape_now.flip_v != shape_old.flip_v {
+            let (y1, y2) = if shape_now.flip_v { (cur.y_mm + cur.h_mm, cur.y_mm) } else { (cur.y_mm, cur.y_mm + cur.h_mm) };
+            attrs.push(("svg:x1".into(), mm(cur.x_mm)));
+            attrs.push(("svg:y1".into(), mm(y1)));
+            attrs.push(("svg:x2".into(), mm(cur.x_mm + cur.w_mm)));
+            attrs.push(("svg:y2".into(), mm(y2)));
+        }
+    } else {
+        if ne(cur.x_mm, old.x_mm) {
+            attrs.push(("svg:x".into(), mm(cur.x_mm)));
+        }
+        if ne(cur.y_mm, old.y_mm) {
+            attrs.push(("svg:y".into(), mm(cur.y_mm)));
+        }
+        if ne(cur.w_mm, old.w_mm) {
+            attrs.push(("svg:width".into(), mm(cur.w_mm)));
+        }
+        if ne(cur.h_mm, old.h_mm) {
+            attrs.push(("svg:height".into(), mm(cur.h_mm)));
+        }
+    }
+    if cur.z != old.z {
+        attrs.push(("draw:z-index".into(), cur.z.to_string()));
+    }
+    // (A shape in a group states none of these: the group does)
+    for (key, now, was) in [
+        ("style:horizontal-pos", cur.hpos.as_str(), old.hpos.as_str()),
+        ("style:horizontal-rel", cur.hrel, old.hrel),
+        ("style:vertical-pos", cur.vpos.as_str(), old.vpos.as_str()),
+        ("style:vertical-rel", cur.vrel, old.vrel),
+        ("style:wrap", cur.wrap, old.wrap),
+    ] {
+        if now != was {
+            set(&mut gp, key, Some(now.to_string()));
+        }
+    }
+    if cur.behind != old.behind {
+        set(&mut gp, "style:run-through", Some(if cur.behind { "background" } else { "foreground" }.into()));
+    }
+    // The fill, the line and the room inside are those of a shape drawn by wps
+    if a.contains("<wps:wsp") && orig.contains("<wps:wsp") {
+        if shape_now.fill != shape_old.fill {
+            match &shape_now.fill {
+                Some(c) => {
+                    set(&mut gp, "draw:fill", Some("solid".into()));
+                    set(&mut gp, "draw:fill-color", Some(format!("#{c}")));
+                }
+                None => set(&mut gp, "draw:fill", Some("none".into())),
+            }
+            drop_colour_child(&mut gp, "fill-complex-color");
+        }
+        let same_line = match (&shape_now.line, &shape_old.line) {
+            (Some(x), Some(y)) => x.0 == y.0 && !ne(x.1, y.1),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same_line {
+            match &shape_now.line {
+                Some((c, w)) => {
+                    set(&mut gp, "draw:stroke", Some("solid".into()));
+                    set(&mut gp, "svg:stroke-color", Some(format!("#{c}")));
+                    set(&mut gp, "svg:stroke-width", Some(pt(*w)));
+                }
+                None => set(&mut gp, "draw:stroke", Some("none".into())),
+            }
+            drop_colour_child(&mut gp, "stroke-complex-color");
+        }
+        if shape_now.inset.iter().zip(&shape_old.inset).any(|(x, y)| ne(*x, *y)) {
+            for (side, v) in ["left", "top", "right", "bottom"].iter().zip(shape_now.inset) {
+                set(&mut gp, &format!("fo:padding-{side}"), Some(mm(v)));
+            }
+            set(&mut gp, "fo:padding", None);
+        }
+        if shape_now.anchor != shape_old.anchor {
+            let v = match shape_now.anchor.as_str() {
+                "ctr" => "middle",
+                "b" => "bottom",
+                _ => "top",
+            };
+            set(&mut gp, "draw:textarea-vertical-align", Some(v.into()));
+        }
+    }
+    (attrs, gp)
+}
+
+/// A theme colour of the style (`loext:fill-complex-color`) would win over the colour that was set
+fn drop_colour_child(gp: &mut Option<Node>, name: &str) {
+    if let Some(g) = gp {
+        g.attrs.retain(|(k, _)| !(k.starts_with(crate::styles::CHILD_PREFIX) && k.contains(name)));
     }
 }
 

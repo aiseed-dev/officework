@@ -237,6 +237,18 @@ pub fn attach_note(anchor_xml: &str, note: &str) -> String {
     )
 }
 
+/// Put the note of a shape into its anchor, together with the anchor as the reader made it
+/// (without the text). A save compares the anchor of the model with that copy: what differs was
+/// edited after the file was read and is written from the model; the rest comes from the note
+pub fn attach_shape(anchor_xml: &str, mut note: Node) -> String {
+    let mut orig = anchor_xml.to_string();
+    if let (Some(a), Some(b)) = (orig.find("<w:txbxContent>"), orig.rfind("</w:txbxContent>")) {
+        orig.replace_range(a + "<w:txbxContent>".len()..b, "");
+    }
+    note.kids.push(Kid::Node(Node { name: "orig".into(), attrs: vec![("xml".into(), orig)], kids: Vec::new() }));
+    attach_note(anchor_xml, &note.to_xml())
+}
+
 /// The note of an anchor, if it has one
 pub fn note_of(anchor_xml: &str) -> Option<Node> {
     // Only the properties of the drawing itself count: the text of a text box can hold drawings

@@ -20,6 +20,9 @@
 //! {"cmd":"open","path":"…"} / {"cmd":"save","path":"…"}
 //! {"cmd":"to_pdf","path":"…"}
 //! {"cmd":"set_style","id":"Text_20_body","space_after":20,"align":"center","size":14,"bold":true,"color":"112233","tab":300,"tab_kind":"right","border":true,"kinsoku":true} → change what a named style of the document states (the keys that are not given stay)
+//! {"cmd":"drawings"}       → the pictures, text boxes and shapes that stand on paragraphs (index, kind, place and size in mm, text)
+//! {"cmd":"edit_drawing","index":0,"x_mm":50,"y_mm":70,"w_mm":60,"h_mm":15,"text":"…"} → move, resize or change the text of one (the keys that are not given stay)
+//! {"cmd":"delete_drawing","index":0} → delete one
 //! {"cmd":"select","from":0,"to":4} → select the body text from one character to another (counted in characters) and show it
 //! ....
 //!
@@ -114,7 +117,7 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
         && matches!(
             cmd.as_str(),
             "set_text" | "fill_field" | "fill_one" | "fill_fields" | "replace_blocks" | "insert_blocks"
-                | "delete_blocks" | "macro_start" | "save"
+                | "delete_blocks" | "macro_start" | "save" | "edit_drawing" | "delete_drawing"
         )
     {
         return ops::err(w.protection_message());
@@ -124,7 +127,7 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
         && matches!(
             cmd.as_str(),
             "set_text" | "fill_field" | "fill_one" | "fill_fields" | "replace_blocks" | "insert_blocks"
-                | "delete_blocks" | "macro_start"
+                | "delete_blocks" | "macro_start" | "edit_drawing" | "delete_drawing"
         )
     {
         return ops::err(w.protection_message());
@@ -409,6 +412,41 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
             let stamps = stamps_of(&o);
             one_step(w, |w| kumihan::blocks::delete(&mut w.doc, from, to, stamps.as_deref()).map(|n| format!("\"deleted\":{n}")))
         }
+        "drawings" => {
+            let items: Vec<String> = w
+                .doc
+                .drawings()
+                .iter()
+                .enumerate()
+                .map(|(i, d)| {
+                    format!(
+                        "{{\"index\":{i},\"kind\":{},\"x_mm\":{:.3},\"y_mm\":{:.3},\"w_mm\":{:.3},\"h_mm\":{:.3},\"text\":{}}}",
+                        q(d.kind),
+                        d.x_mm,
+                        d.y_mm,
+                        d.w_mm,
+                        d.h_mm,
+                        q(&d.text)
+                    )
+                })
+                .collect();
+            ok(&format!("\"drawings\":[{}]", items.join(",")))
+        }
+        "edit_drawing" => {
+            let Some(index) = o.num("index") else { return ops::err("index がありません") };
+            let e = kumihan::DrawingEdit {
+                x_mm: o.num("x_mm").map(|v| v as f32),
+                y_mm: o.num("y_mm").map(|v| v as f32),
+                w_mm: o.num("w_mm").map(|v| v as f32),
+                h_mm: o.num("h_mm").map(|v| v as f32),
+                text: o.str("text"),
+            };
+            drawing_step(w, |w| w.doc.edit_drawing(index as usize, &e), index)
+        }
+        "delete_drawing" => {
+            let Some(index) = o.num("index") else { return ops::err("index がありません") };
+            drawing_step(w, |w| w.doc.delete_drawing(index as usize), index)
+        }
         "find" => {
             let Some(text) = o.str("text") else { return ops::err("text がありません") };
             let hits: Vec<String> = kumihan::blocks::find(&w.doc, &text)
@@ -487,6 +525,20 @@ fn one_step(w: &mut Writer, f: impl FnOnce(&mut Writer) -> Result<String, String
             w.acted = false;
             ops::err(&e)
         }
+    }
+}
+
+/// One change of a drawing, as one step that Ctrl+Z takes back
+fn drawing_step(w: &mut Writer, f: impl FnOnce(&mut Writer) -> bool, index: f64) -> String {
+    w.checkpoint(false);
+    if f(w) {
+        w.dirty = true;
+        w.lay();
+        ok("")
+    } else {
+        w.undo_stack.pop();
+        w.acted = false;
+        ops::err(&format!("{index} 番の図形がありません"))
     }
 }
 

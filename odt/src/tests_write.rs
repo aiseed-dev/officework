@@ -1766,3 +1766,154 @@ fn a_style_that_states_no_tab_stops_cancels_those_of_its_parent() {
     assert!(b.tab_stops.is_empty() && b.tabs_stated, "{b:?}");
     assert_eq!(c.tab_stops.len(), 1, "a style that says nothing keeps the parent's");
 }
+
+// ---- shapes that are edited after the file was read; nested groups; theme colours -------------
+
+const MOVABLE: &str = r##"<text:p>before</text:p><text:p>x<draw:custom-shape draw:style-name="sh" draw:name="A" text:anchor-type="paragraph" draw:z-index="3" svg:x="1cm" svg:y="2cm" svg:width="3cm" svg:height="1cm"><text:p>old words</text:p><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape><draw:line draw:style-name="sh" draw:name="L" text:anchor-type="paragraph" svg:x1="0cm" svg:y1="0cm" svg:x2="4cm" svg:y2="2cm"><text:p/></draw:line></text:p>"##;
+const MOVABLE_STYLES: &str = r##"<style:style style:name="sh" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000" draw:stroke="solid" svg:stroke-color="#0000ff" svg:stroke-width="1pt" style:wrap="run-through" style:horizontal-pos="from-left" style:horizontal-rel="paragraph" style:vertical-pos="from-top" style:vertical-rel="paragraph" loext:marker="keep"/></style:style>"##;
+
+/// The attribute of the first element of this name in the content
+fn attr_of_elem(c: &str, elem: &str, attr: &str) -> String {
+    let i = c.find(&format!("<{elem} ")).unwrap_or_else(|| panic!("no {elem} in {c}"));
+    let e = c[i..].find('>').expect("end") + i;
+    let seg = &c[i..e];
+    let k = seg.find(&format!(" {attr}=\"")).unwrap_or_else(|| panic!("no {attr} in {seg}")) + attr.len() + 3;
+    seg[k..seg[k..].find('"').expect("quote") + k].to_string()
+}
+
+#[test]
+fn a_shape_that_is_not_edited_is_written_as_the_file_had_it() {
+    let d = built(MOVABLE, MOVABLE_STYLES, "");
+    let (_, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert_eq!(attr_of_elem(&c, "draw:custom-shape", "svg:x"), "1cm", "{c}");
+    assert_eq!(attr_of_elem(&c, "draw:custom-shape", "svg:width"), "3cm");
+    assert_eq!(attr_of_elem(&c, "draw:custom-shape", "draw:z-index"), "3");
+    assert_eq!(attr_of_elem(&c, "draw:line", "svg:x2"), "4cm");
+    assert!(c.contains(r#"loext:marker="keep""#), "{c}");
+}
+
+#[test]
+fn a_shape_that_is_moved_resized_or_given_new_text_is_written_from_the_model() {
+    let mut d = built(MOVABLE, MOVABLE_STYLES, "");
+    assert_eq!(d.drawings().len(), 2);
+    let e = kumihan::DrawingEdit { x_mm: Some(50.0), y_mm: Some(70.0), w_mm: Some(60.0), h_mm: Some(15.0), text: Some("new words".into()) };
+    assert!(d.edit_drawing(0, &e));
+    let (b, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert_eq!(attr_of_elem(&c, "draw:custom-shape", "svg:x"), "50mm", "{c}");
+    assert_eq!(attr_of_elem(&c, "draw:custom-shape", "svg:y"), "70mm");
+    assert_eq!(attr_of_elem(&c, "draw:custom-shape", "svg:width"), "60mm");
+    assert_eq!(attr_of_elem(&c, "draw:custom-shape", "svg:height"), "15mm");
+    assert!(c.contains("new words") && !c.contains("old words"), "{c}");
+    // What the model does not hold stays as the file had it, and the shape not touched too
+    assert_eq!(attr_of_elem(&c, "draw:custom-shape", "draw:z-index"), "3");
+    assert!(c.contains(r#"loext:marker="keep""#) && c.contains(r#"<draw:enhanced-geometry draw:type="ooxml-rect"/>"#), "{c}");
+    assert_eq!(attr_of_elem(&c, "draw:line", "svg:x2"), "4cm");
+    // The file written reads back as the model that was edited
+    let info = b.drawings();
+    assert_eq!((info[0].x_mm, info[0].y_mm, info[0].w_mm, info[0].h_mm), (50.0, 70.0, 60.0, 15.0));
+    assert_eq!(info[0].text, "new words");
+    // and a second save writes it the same
+    let (_, bytes2) = again(&b);
+    assert_eq!(attr_of_elem(&part(&bytes2, "content.xml"), "draw:custom-shape", "svg:x"), "50mm");
+}
+
+#[test]
+fn a_line_that_is_moved_is_written_with_its_new_ends_and_a_deleted_shape_is_not_written() {
+    let mut d = built(MOVABLE, MOVABLE_STYLES, "");
+    assert!(d.edit_drawing(1, &kumihan::DrawingEdit { x_mm: Some(10.0), y_mm: Some(20.0), ..Default::default() }));
+    let (_, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert_eq!((attr_of_elem(&c, "draw:line", "svg:x1").as_str(), attr_of_elem(&c, "draw:line", "svg:x2").as_str()), ("10mm", "50mm"), "{c}");
+    assert_eq!((attr_of_elem(&c, "draw:line", "svg:y1").as_str(), attr_of_elem(&c, "draw:line", "svg:y2").as_str()), ("20mm", "40mm"));
+    assert!(d.delete_drawing(0));
+    assert!(!d.delete_drawing(1));
+    let (b, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert!(!c.contains("<draw:custom-shape") && c.contains("<draw:line"), "{c}");
+    assert_eq!(b.drawings().len(), 1);
+}
+
+#[test]
+fn the_fill_the_order_and_the_wrap_of_a_shape_come_from_the_model_when_they_were_edited() {
+    let mut d = built(MOVABLE, MOVABLE_STYLES, "");
+    for b in d.blocks.iter_mut() {
+        if let kumihan::Block::Para(p) = b {
+            for a in p.anchors.iter_mut().filter(|a| a.contains("<wps:wsp")) {
+                *a = a.replace(r#"<a:srgbClr val="FF0000"/>"#, r#"<a:srgbClr val="00FF00"/>"#).replace(r#"relativeHeight="251658243""#, r#"relativeHeight="251658250""#).replace("<wp:wrapNone/>", "<wp:wrapTopAndBottom/>");
+            }
+        }
+    }
+    let (_, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    let s = part(&bytes, "content.xml");
+    let style = attr_of_elem(&c, "draw:custom-shape", "draw:style-name");
+    let def = &s[s.find(&format!(r#"style:name="{style}""#)).expect("style")..];
+    let def = &def[..def.find("</style:style>").expect("end")];
+    assert!(def.contains(r##"draw:fill-color="#00ff00""##) && def.contains(r#"style:wrap="none""#), "{def}");
+    assert!(def.contains(r##"svg:stroke-color="#0000ff""##), "the line was not edited: {def}");
+    assert_eq!(attr_of_elem(&c, "draw:custom-shape", "draw:z-index"), "10", "{c}");
+}
+
+#[test]
+fn a_shape_of_a_group_that_is_moved_stays_in_its_group() {
+    let body = r##"<text:p><draw:g text:anchor-type="char" draw:name="G"><draw:custom-shape draw:name="a" draw:style-name="sh" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape><draw:custom-shape draw:name="b" draw:style-name="sh" svg:x="5cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></draw:g></text:p>"##;
+    let mut d = built(body, MOVABLE_STYLES, "");
+    assert!(d.edit_drawing(1, &kumihan::DrawingEdit { x_mm: Some(80.0), ..Default::default() }));
+    let (_, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    let g = &c[c.find("<draw:g ").expect("group")..c.find("</draw:g>").expect("end")];
+    assert!(g.contains(r#"svg:x="10mm""#.replace("10mm", "1cm").as_str()) && g.contains(r#"svg:x="80mm""#) && !g.contains(r#"svg:x="5cm""#), "{g}");
+}
+
+#[test]
+fn a_group_inside_a_group_is_written_inside_it_with_its_own_style() {
+    let body = r##"<text:p><draw:g text:anchor-type="char" draw:name="Outer" draw:style-name="go"><draw:custom-shape draw:name="a" draw:style-name="sh" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape><draw:g draw:name="Inner" draw:style-name="gi"><draw:custom-shape draw:name="b" draw:style-name="sh" svg:x="5cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape><draw:g draw:name="Deep"><draw:custom-shape draw:name="c" draw:style-name="sh" svg:x="9cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></draw:g></draw:g><draw:custom-shape draw:name="d" draw:style-name="sh" svg:x="13cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></draw:g></text:p>"##;
+    let auto = format!(r##"{MOVABLE_STYLES}<style:style style:name="go" style:family="graphic"><style:graphic-properties style:wrap="run-through" style:horizontal-pos="from-left" style:horizontal-rel="paragraph" style:vertical-pos="from-top" style:vertical-rel="paragraph"/></style:style><style:style style:name="gi" style:family="graphic"><style:graphic-properties draw:opacity="40%"/></style:style>"##);
+    let d = built(body, &auto, "");
+    let (b, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert_eq!(c.matches("<draw:g ").count(), 3, "{c}");
+    // Outer holds a, Inner (b, Deep (c)), d; the order of the shapes is the file's
+    let pos = |n: &str| c.find(&format!(r#"draw:name="{n}""#)).unwrap_or_else(|| panic!("{n} in {c}"));
+    assert!(pos("Outer") < pos("a") && pos("a") < pos("Inner") && pos("Inner") < pos("b") && pos("b") < pos("Deep") && pos("Deep") < pos("c") && pos("c") < pos("d"), "{c}");
+    let inner = &c[pos("Inner")..];
+    let inner = &inner[..inner.find(r#"draw:name="d""#).expect("d")];
+    assert_eq!(inner.matches("</draw:g>").count(), 2, "Deep and Inner close before d: {inner}");
+    // d is in Outer, after Inner closed: the group count at d is 1
+    let before_d = &c[..pos("d")];
+    assert_eq!(before_d.matches("<draw:g ").count() - before_d.matches("</draw:g>").count(), 1, "{c}");
+    // The inner group has its own style
+    let st = attr_of_elem(&c[pos("Inner") - 40..], "draw:g", "draw:style-name");
+    assert!(c.contains(&format!(r#"style:name="{st}""#)), "{c}");
+    assert!(c.contains(r#"draw:opacity="40%""#), "the style of the inner group is kept: {c}");
+    // and it reads back and is written the same again
+    let (_, bytes2) = again(&b);
+    assert_eq!(part(&bytes2, "content.xml").matches("<draw:g ").count(), 3);
+}
+
+#[test]
+fn the_theme_colours_of_a_graphic_style_come_back() {
+    let body = r##"<text:p><draw:custom-shape draw:name="a" draw:style-name="sh" text:anchor-type="paragraph" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></text:p>"##;
+    let auto = r##"<style:style style:name="sh" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#4472c4"><loext:fill-complex-color loext:color-type="theme" loext:theme-type="accent1"><loext:transformation loext:type="lummod" loext:value="75%"/></loext:fill-complex-color><loext:stroke-complex-color loext:color-type="theme" loext:theme-type="accent2"/></style:graphic-properties></style:style>"##;
+    let d = built(body, auto, "");
+    let (b, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"<loext:fill-complex-color loext:color-type="theme" loext:theme-type="accent1"><loext:transformation loext:type="lummod" loext:value="75%"/></loext:fill-complex-color>"#), "{c}");
+    assert!(c.contains(r#"<loext:stroke-complex-color loext:color-type="theme" loext:theme-type="accent2"/>"#), "{c}");
+    let (_, bytes2) = again(&b);
+    assert!(part(&bytes2, "content.xml").contains("loext:fill-complex-color"));
+    // A fill that is set again takes the theme colour away
+    let mut d = d;
+    for blk in d.blocks.iter_mut() {
+        if let kumihan::Block::Para(p) = blk {
+            for a in p.anchors.iter_mut() {
+                *a = a.replace(r#"val="4472C4""#, r#"val="123456""#);
+            }
+        }
+    }
+    let (_, bytes3) = again(&d);
+    let c3 = part(&bytes3, "content.xml");
+    assert!(c3.contains(r##"draw:fill-color="#123456""##) && !c3.contains("fill-complex-color") && c3.contains("stroke-complex-color"), "{c3}");
+}
