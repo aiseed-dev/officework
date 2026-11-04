@@ -752,6 +752,10 @@ impl W<'_> {
         if let Some(s) = &c.shade {
             let _ = write!(a, r#" fo:background-color="{}""#, hex(s));
         }
+        // A cell that does not wrap its text (`w:noWrap`, 17.4.30)
+        if c.no_wrap == Some(true) {
+            a.push_str(r#" fo:wrap-option="no-wrap""#);
+        }
         if c.valign_itta || c.valign != book::VAlign::Top {
             let v = match c.valign {
                 book::VAlign::Middle => "middle",

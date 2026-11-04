@@ -266,6 +266,18 @@ impl<'a> W<'a> {
         if doc.watermark.is_some() {
             self.note("透かし(odt に書いていない。保存で失われる)");
         }
+        if doc.protection.is_some() {
+            self.note("文書の保護(odt に書いていない。保存で失われる)");
+        }
+        // The text for assistive software of a table, and the diagonal lines of a cell: ODF
+        // gives neither a place that LibreOffice reads
+        let tables: Vec<&kumihan::Table> = doc.tables().collect();
+        if tables.iter().any(|t| t.alt_title.is_some() || t.alt_descr.is_some()) {
+            self.note("表の代替テキスト(odt に書いていない。保存で失われる)");
+        }
+        if tables.iter().any(|t| t.rows.iter().flatten().any(|c| c.borders.diag_down || c.borders.diag_up)) {
+            self.note("セルの斜線(odt に書いていない。保存で失われる)");
+        }
         let (mut fields, mut east, mut fit, mut rtl, mut pchange, mut tchange, mut float) =
             (false, false, false, false, false, false, false);
         for_each_para(doc, &mut |p| {
@@ -743,14 +755,15 @@ impl W<'_> {
         // The text is Japanese for the line breaking rules of LibreOffice,
         // which look at the language of the East Asian text (the lists of
         // characters in settings.xml are those of ja-JP)
-        let asian = doc.lang_asian.as_deref().unwrap_or("ja-JP");
+        let asian = doc.lang_asian.as_deref().or(if doc.odf_source { None } else { doc.lang_default.east_asia.as_deref() }).unwrap_or("ja-JP");
         let (al, ac) = match asian.split_once('-') {
             Some((l, c)) => (l, Some(c)),
             None => (asian, None),
         };
         // (An odt's runs hold a language only where they say it over their styles, so the one of
         // its default style has to be in the file; American English is the writer's own)
-        let west = doc.odf_source.then(|| doc.odf_default.0.lang.clone()).flatten().unwrap_or_else(|| "en-US".to_string());
+        // (A docx states its default language in `w:lang` of its defaults: `lang_default`)
+        let west = if doc.odf_source { doc.odf_default.0.lang.clone() } else { doc.lang_default.val.clone() }.unwrap_or_else(|| "en-US".to_string());
         let (wl, wc) = west.split_once('-').map_or((west.as_str(), None), |(l, c)| (l, Some(c)));
         let _ = write!(t, r#" fo:language="{}""#, esc(wl));
         if let Some(c) = wc {
@@ -764,6 +777,11 @@ impl W<'_> {
         // Space between East Asian text and Western letters and digits, which the
         // text here has unless a paragraph turns it off
         let mut p = String::from(r#" style:text-autospace="ideograph-alpha""#);
+        // Hyphenation of the whole document (`w:autoHyphenation`): `fo:hyphenate` of the default
+        // paragraph style, which the text of the document takes unless a style says otherwise
+        if doc.hyphenate {
+            p.push_str(r#" fo:hyphenate="true""#);
+        }
         if let Some(a) = doc.align {
             let _ = write!(p, r#" fo:text-align="{}""#, text_align(a));
         }

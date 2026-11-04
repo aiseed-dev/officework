@@ -2467,3 +2467,50 @@ fn a_cover_frame_that_holds_a_table_with_a_picture_and_a_text_box_stays_a_frame(
     assert!(c.contains("outer cell") && c.contains("inner box"), "{c}");
     assert_eq!(c.matches("<draw:text-box").count(), 2, "{c}");
 }
+
+/// What a docx states for the whole document and the odt can say is written: the language of
+/// the defaults and the hyphenation. A link keeps its tooltip, its frame and its place
+#[test]
+fn the_language_the_hyphenation_and_the_link_attributes_of_a_docx_are_written() {
+    let mut d = Document::plain("see here");
+    d.hyphenate = true;
+    d.lang_default = kumihan::DocLang { val: Some("de-DE".into()), east_asia: Some("ja-JP".into()), bidi: None };
+    if let Some(kumihan::Block::Para(p)) = d.blocks.get_mut(0) {
+        p.runs[0].fmt.link = Some("https://example.com/a".into());
+        p.runs[0].fmt.link_attrs = Some(Box::new(kumihan::LinkAttrs {
+            tooltip: Some("a tip".into()),
+            tgt_frame: Some("_blank".into()),
+            doc_location: Some("part2".into()),
+            ..Default::default()
+        }));
+    }
+    let (bytes, _) = super::write_bytes(&d).expect("write");
+    let s = part(&bytes, "styles.xml");
+    assert!(s.contains(r#"fo:hyphenate="true""#), "{s}");
+    assert!(s.contains(r#"fo:language="de" fo:country="DE""#), "{s}");
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"xlink:href="https://example.com/a#part2" office:title="a tip" office:target-frame-name="_blank""#), "{c}");
+}
+
+/// What the odt has no place for is in the notes of the write: the protection of the document, the
+/// text of a table for assistive software, and the diagonal lines of a cell
+#[test]
+fn what_the_odt_cannot_hold_is_reported_for_a_protected_document_and_a_table() {
+    let mut d = Document::plain("x");
+    d.protection = Some("readOnly".into());
+    let mut cell = kumihan::Cellbox::default();
+    cell.paragraphs.push(kumihan::Paragraph::default());
+    cell.borders.diag_down = true;
+    let mut t = kumihan::Table::default();
+    t.alt_title = Some("title".into());
+    t.rows = vec![vec![cell]];
+    t.col_mm = vec![30.0];
+    d.blocks.push(kumihan::Block::Table(t));
+    let (_, rep) = super::write_bytes(&d).expect("write");
+    for what in ["文書の保護", "表の代替テキスト", "セルの斜線"] {
+        assert!(rep.notes.iter().any(|n| n.contains(what) && n.contains("保存で失われる")), "{what}: {:?}", rep.notes);
+    }
+    let plain = Document::plain("x");
+    let (_, rep) = super::write_bytes(&plain).expect("write");
+    assert!(rep.notes.is_empty(), "{:?}", rep.notes);
+}

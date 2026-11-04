@@ -903,7 +903,7 @@ impl W<'_> {
         }
         let mut ei = 0usize;
         let mut out = String::new();
-        let mut link: Option<String> = None;
+        let mut link: Option<(String, String)> = None;
         // The span being written: adjacent pieces with one style share it
         let mut cur: Option<(Option<String>, String)> = None;
         fn flush(out: &mut String, cur: &mut Option<(Option<String>, String)>) {
@@ -943,8 +943,8 @@ impl W<'_> {
                 if link.is_some() {
                     out.push_str("</text:a>");
                 }
-                if let Some(h) = &want {
-                    let _ = write!(out, r#"<text:a xlink:type="simple" xlink:href="{}">"#, esc(h));
+                if let Some((h, extra)) = &want {
+                    let _ = write!(out, r#"<text:a xlink:type="simple" xlink:href="{}"{extra}>"#, esc(h));
                 }
                 link = want;
             }
@@ -1138,11 +1138,28 @@ impl W<'_> {
 }
 
 /// The link a run belongs to
-fn link_of(r: &Run) -> Option<String> {
-    if let Some(l) = &r.fmt.link {
-        return Some(l.clone());
+/// The target of a link, and the attributes it carries: the tooltip (`w:tooltip`, ODF
+/// `office:title`) and the frame it opens in (`w:tgtFrame`, `office:target-frame-name`). The
+/// place in the target file (`w:docLocation`) follows the target after a `#`
+fn link_of(r: &Run) -> Option<(String, String)> {
+    let attrs = r.fmt.link_attrs.as_deref();
+    let mut extra = String::new();
+    if let Some(a) = attrs {
+        if let Some(t) = a.tooltip.as_deref().filter(|t| !t.is_empty()) {
+            let _ = write!(extra, r#" office:title="{}""#, esc(t));
+        }
+        if let Some(t) = a.tgt_frame.as_deref().filter(|t| !t.is_empty()) {
+            let _ = write!(extra, r#" office:target-frame-name="{}""#, esc(t));
+        }
     }
-    r.fmt.link_attrs.as_ref().and_then(|a| a.anchor.as_ref()).map(|a| format!("#{a}"))
+    if let Some(l) = &r.fmt.link {
+        let target = match attrs.and_then(|a| a.doc_location.as_deref()).filter(|d| !d.is_empty() && !l.contains('#')) {
+            Some(d) => format!("{l}#{d}"),
+            None => l.clone(),
+        };
+        return Some((target, extra));
+    }
+    attrs.and_then(|a| a.anchor.as_ref()).map(|a| (format!("#{a}"), extra))
 }
 
 /// The text of some atoms with their tabs, line breaks and spaces
