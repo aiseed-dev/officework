@@ -14,6 +14,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("editing_table_cell_row", "Editing table cell (row {}, column {})"),
     ("contains_table_version_cant", "This {} contains a table this version can't edit (it survives saving)"),
     ("editing_shared_all_pages", "Editing {} (shared by all pages; Esc closes)"),
+    ("editing_hf_part", "Editing {} (Esc closes)"),
     ("font_missing_showing", "Font \"{}\" is missing; showing \"{}\""),
     ("cant_open", "Can't open: {}"),
     ("saving_keeps_same_password", "{} (saving keeps the same password)"),

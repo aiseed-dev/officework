@@ -48,6 +48,10 @@
     "kind": "msg"
   },
   {
+    "key": "editing_hf_part",
+    "kind": "msg"
+  },
+  {
     "key": "font_missing_showing",
     "kind": "msg"
   },

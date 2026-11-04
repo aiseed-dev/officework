@@ -2299,11 +2299,53 @@ pub struct SectionHf {
     pub first_header: Option<HeadFoot>,
     pub first_footer: Option<HeadFoot>,
     pub title_pg: bool,
+    /// **Different headers and footers on odd and even pages** (docx `w:evenAndOddHeaders`
+    /// of the settings, ECMA-376 17.15.1.35; odt: the master page has a
+    /// `style:header-left` or `style:footer-left`). When set, the even pages show
+    /// `even_header` and `even_footer` (none: empty) and the odd pages show `header` and `footer`
+    pub even_odd: bool,
+    pub even_header: Option<HeadFoot>,
+    pub even_footer: Option<HeadFoot>,
     /// **The number this section's first page carries** (docx
     /// `w:pgNumType w:start`, ECMA-376 17.6.12). `None` means the numbering
     /// runs on from the section before. The business plan e22e6b47 starts
     /// its contents section at 0, so the third sheet prints 1
     pub page_start: Option<i32>,
+}
+
+/// Which of a section's header and footer parts a page shows
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HfPart {
+    /// The part for the pages that have no part of their own (the odd pages when the odd and
+    /// even pages differ)
+    #[default]
+    Default,
+    /// The first page of a section that has a first-page header and footer (`w:titlePg`,
+    /// `style:header-first`)
+    First,
+    /// The even pages, when the odd and even pages differ (`w:evenAndOddHeaders`,
+    /// `style:header-left`)
+    Even,
+}
+
+impl Document {
+    /// The header or footer of `part` in the section whose key in [`Document::sect_hf`] is `key`
+    /// (`None`: the part the document itself holds), made when the section has none yet
+    pub fn hf_part_mut(&mut self, key: Option<usize>, part: HfPart, footer: bool) -> &mut HeadFoot {
+        let (h, f, fh, ff, eh, ef) = match key.and_then(|k| self.sect_hf.get_mut(&k)) {
+            Some(s) => (&mut s.header, &mut s.footer, &mut s.first_header, &mut s.first_footer, &mut s.even_header, &mut s.even_footer),
+            None => (&mut self.header, &mut self.footer, &mut self.first_header, &mut self.first_footer, &mut self.even_header, &mut self.even_footer),
+        };
+        let blank = || HeadFoot { paragraphs: vec![Paragraph::default()], ..Default::default() };
+        match (part, footer) {
+            (HfPart::Default, false) => h,
+            (HfPart::Default, true) => f,
+            (HfPart::First, false) => fh.get_or_insert_with(blank),
+            (HfPart::First, true) => ff.get_or_insert_with(blank),
+            (HfPart::Even, false) => eh.get_or_insert_with(blank),
+            (HfPart::Even, true) => ef.get_or_insert_with(blank),
+        }
+    }
 }
 
 /// 段の間(mm)。Word の既定(425twip ≒ 7.5mm)に合わせる
@@ -2641,6 +2683,11 @@ pub struct Document {
     pub page_start: Option<i32>,
     pub first_header: Option<HeadFoot>,
     pub first_footer: Option<HeadFoot>,
+    /// Odd and even pages have their own header and footer (see [`SectionHf::even_odd`]);
+    /// the last section's
+    pub even_odd: bool,
+    pub even_header: Option<HeadFoot>,
+    pub even_footer: Option<HeadFoot>,
     /// 文書の保護(docx の settings の documentProtection の w:edit)。
     /// Some("readOnly") なら読み取り専用。パスワード無しの保護は Word と
     /// 同じく「注意書き」— 解除のボタンで誰でも外せる(そう見せる)
@@ -4672,6 +4719,8 @@ pub struct Sheet {
     /// `sect_pages` と同じ並びで、その節のヘッダー・フッター。`None` は文書の物
     /// (最後の節)を使う
     pub sect_hfs: Vec<Option<SectionHf>>,
+    /// For each of `sect_hfs`, the key of the part in [`Document::sect_hf`] it was taken from
+    pub sect_hf_keys: Vec<Option<usize>>,
     /// **How each section numbers its pages** (`w:pgNumType`, ECMA-376
     /// 17.6.12), in the order the sections start, with the height at which
     /// each starts. Unlike `sect_pages` this holds every section, also a

@@ -80,7 +80,8 @@ fn norm(d: &Document) -> Document {
         }
     }
     let (mut fh, mut ff) = (d.first_header.take(), d.first_footer.take());
-    for h in [Some(&mut d.header), Some(&mut d.footer), fh.as_mut(), ff.as_mut()].into_iter().flatten() {
+    let (mut eh, mut ef) = (d.even_header.take(), d.even_footer.take());
+    for h in [Some(&mut d.header), Some(&mut d.footer), fh.as_mut(), ff.as_mut(), eh.as_mut(), ef.as_mut()].into_iter().flatten() {
         h.paragraphs.iter_mut().for_each(norm_para);
         for b in h.blocks.iter_mut() {
             match b {
@@ -91,6 +92,8 @@ fn norm(d: &Document) -> Document {
     }
     d.first_header = fh;
     d.first_footer = ff;
+    d.even_header = eh;
+    d.even_footer = ef;
     for f in d.footnotes.iter_mut() {
         f.paragraphs.iter_mut().for_each(norm_para);
     }
@@ -117,8 +120,8 @@ fn norm(d: &Document) -> Document {
 fn shown(d: &Document) -> String {
     let d = &norm(d);
     let s = format!(
-        "{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}",
-        d.blocks, d.header, d.footer, d.first_header, d.first_footer, d.page, d.footnotes, (&d.font, &d.font_latin, d.size_pt, &d.props.title, &d.kinsoku_rules, d.title_pg, &d.page_color)
+        "{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}\n{:#?}",
+        d.blocks, d.header, d.footer, d.first_header, d.first_footer, (d.even_odd, &d.even_header, &d.even_footer), d.page, d.footnotes, (&d.font, &d.font_latin, d.size_pt, &d.props.title, &d.kinsoku_rules, d.title_pg, &d.page_color)
     );
     s
 }
@@ -239,6 +242,19 @@ fn explore() {
             }
             Err(_) => println!("{}: PANIC", f.file_name().unwrap().to_string_lossy()),
         }
+    }
+}
+
+#[test]
+fn the_left_pages_header_and_footer_come_back_the_same() {
+    same("header-left.odt");
+    let src = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata").join("header-left.odt")).expect("test file");
+    let (a, b, _) = round(&src);
+    for d in [&a, &b] {
+        assert!(d.even_odd);
+        assert_eq!(kumihan::paras_text(&d.header.paragraphs), "Right header");
+        assert_eq!(kumihan::paras_text(&d.even_header.as_ref().expect("left header").paragraphs), "Left header (even)");
+        assert_eq!(kumihan::paras_text(&d.even_footer.as_ref().expect("left footer").paragraphs), "Left footer (even)");
     }
 }
 

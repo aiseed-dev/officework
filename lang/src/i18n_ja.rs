@@ -14,6 +14,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("editing_table_cell_row", "表のセル({}行 {}列)を編集中"),
     ("contains_table_version_cant", "この{}には表があり、この版では編集できません(保存では残ります)"),
     ("editing_shared_all_pages", "{}を編集中(全ページ共通。Esc で閉じる)"),
+    ("editing_hf_part", "{}を編集中(Esc で閉じる)"),
     ("font_missing_showing", "書体「{}」が無いので「{}」で表示"),
     ("cant_open", "開けません: {}"),
     ("saving_keeps_same_password", "{}(保存も同じパスワードで暗号化します)"),

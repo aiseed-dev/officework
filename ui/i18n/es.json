@@ -11,6 +11,7 @@
  "editing_table_cell_row": "Editando celda de tabla (fila {}, columna {})",
  "contains_table_version_cant": "Este {} contiene una tabla que esta versión no puede editar (se conserva al guardar)",
  "editing_shared_all_pages": "Editando {} (común a todas las páginas; Esc cierra)",
+ "editing_hf_part": "Editando {} (Esc cierra)",
  "font_missing_showing": "Falta la fuente \"{}\"; se muestra \"{}\"",
  "cant_open": "No se puede abrir: {}",
  "saving_keeps_same_password": "{} (al guardar se cifra con la misma contraseña)",

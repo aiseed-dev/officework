@@ -257,6 +257,9 @@ struct Seg {
     first_header: Option<HeadFoot>,
     first_footer: Option<HeadFoot>,
     title_pg: bool,
+    even_odd: bool,
+    even_header: Option<HeadFoot>,
+    even_footer: Option<HeadFoot>,
     color: Option<String>,
 }
 
@@ -1894,6 +1897,9 @@ impl Conv {
                     first_header: seg.first_header.clone(),
                     first_footer: seg.first_footer.clone(),
                     title_pg: seg.title_pg,
+                    even_odd: seg.even_odd,
+                    even_header: seg.even_header.clone(),
+                    even_footer: seg.even_footer.clone(),
                     page_start: segs[k].2,
                 },
             );
@@ -1905,6 +1911,9 @@ impl Conv {
         self.doc.first_header = seg.first_header;
         self.doc.first_footer = seg.first_footer;
         self.doc.title_pg = seg.title_pg;
+        self.doc.even_odd = seg.even_odd;
+        self.doc.even_header = seg.even_header;
+        self.doc.even_footer = seg.even_footer;
         self.doc.page_start = number;
     }
 
@@ -1965,6 +1974,7 @@ impl Conv {
         // space too, so there is none
         let gap = |p: &Props, key: &str| if p.get("style:dynamic-spacing").map(String::as_str) == Some("true") { 0.0 } else { hf(p, key) };
         let (hdr, ftr) = (m.header.clone(), m.footer.clone());
+        let (hdr_present, ftr_present) = (hdr.is_some(), ftr.is_some());
         // The first page's own header and footer
         if let Some(h) = m.header_first.clone() {
             let blocks = self.hf_blocks(&h);
@@ -1975,6 +1985,22 @@ impl Conv {
             let blocks = self.hf_blocks(&f);
             seg.first_footer = Some(HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() });
             seg.title_pg = true;
+        }
+        // The left (even) pages' own header and footer. A master page that has only one of them
+        // shares the other between the left and the right pages (ODF 1.3 16.9 `style:header-left`);
+        // a part with `style:display="false"` shows nothing on the left pages
+        if m.header_left.is_some() || m.footer_left.is_some() {
+            seg.even_odd = true;
+            let part = |this: &mut Self, n: &Option<Node>| -> Option<HeadFoot> {
+                let n = n.as_ref()?;
+                if n.attr("style:display") == Some("false") {
+                    return Some(HeadFoot { paragraphs: vec![Paragraph::default()], ..Default::default() });
+                }
+                let blocks = this.hf_blocks(n);
+                Some(HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() })
+            };
+            seg.even_header = part(self, &m.header_left);
+            seg.even_footer = part(self, &m.footer_left);
         }
         // The colour of the page
         seg.color = l.props.get("fo:background-color").and_then(|v| color_of(v));
@@ -1995,6 +2021,16 @@ impl Conv {
             seg.footer = HeadFoot { paragraphs: paras_of(&blocks), blocks, ..Default::default() };
         }
         seg.page = pg;
+        if seg.even_odd {
+            // The side that has no part of its own for the left pages uses the one of the right
+            // pages (a missing one, the master page having no header, stays missing)
+            if seg.even_header.is_none() && hdr_present {
+                seg.even_header = Some(seg.header.clone());
+            }
+            if seg.even_footer.is_none() && ftr_present {
+                seg.even_footer = Some(seg.footer.clone());
+            }
+        }
         Some(seg)
     }
 

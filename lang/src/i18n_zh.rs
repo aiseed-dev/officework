@@ -14,6 +14,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("editing_table_cell_row", "正在编辑表格单元格(第{}行 第{}列)"),
     ("contains_table_version_cant", "此{}中含有表格,本版本无法编辑(保存时会保留)"),
     ("editing_shared_all_pages", "正在编辑{}(所有页面共用。按 Esc 关闭)"),
+    ("editing_hf_part", "正在编辑{}(按 Esc 关闭)"),
     ("font_missing_showing", "缺少字体“{}”,以“{}”显示"),
     ("cant_open", "无法打开: {}"),
     ("saving_keeps_same_password", "{}(保存时也用相同密码加密)"),

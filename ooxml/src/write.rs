@@ -3261,6 +3261,50 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
         hf_xml(&doc.footer, true, doc.base_pt()),
     ));
 
+    // The parts that are not the last section's own header and footer (the first page's, the
+    // even pages', those of the earlier sections) that were edited. Each is written back to the
+    // part it came from; one that came from no part (made when it was opened) has nowhere to go
+    let mut extra: Vec<(String, String)> = Vec::new();
+    if let Some(o) = before.as_ref() {
+        let base = doc.base_pt();
+        let mut pairs: Vec<(&kumihan::HeadFoot, &kumihan::HeadFoot, bool)> = Vec::new();
+        for (a, b, f) in [
+            (&doc.first_header, &o.first_header, false),
+            (&doc.first_footer, &o.first_footer, true),
+            (&doc.even_header, &o.even_header, false),
+            (&doc.even_footer, &o.even_footer, true),
+        ] {
+            if let (Some(x), Some(y)) = (a, b) {
+                pairs.push((x, y, f));
+            }
+        }
+        for (k, h) in &doc.sect_hf {
+            let Some(oh) = o.sect_hf.get(k) else { continue };
+            pairs.push((&h.header, &oh.header, false));
+            pairs.push((&h.footer, &oh.footer, true));
+            for (a, b, f) in [
+                (&h.first_header, &oh.first_header, false),
+                (&h.first_footer, &oh.first_footer, true),
+                (&h.even_header, &oh.even_header, false),
+                (&h.even_footer, &oh.even_footer, true),
+            ] {
+                if let (Some(x), Some(y)) = (a, b) {
+                    pairs.push((x, y, f));
+                }
+            }
+        }
+        for (now, was, footer) in pairs {
+            let Some(name) = now.part.clone() else { continue };
+            if now.paragraphs.is_empty() || unchanged(was, now, footer, base) || extra.iter().any(|(n, _)| *n == name)
+                || hdr.as_ref().is_some_and(|(n, _)| *n == name)
+                || ftr.as_ref().is_some_and(|(n, _)| *n == name)
+            {
+                continue;
+            }
+            extra.push((name, hf_xml(now, footer, base)));
+        }
+    }
+
     // このアプリで足した注。**あるときだけ**部品を書き直す
     // (無ければ原本の部品がそのまま持ち越される = 今までどおり)
     let notes_add: Vec<&kumihan::Footnote> =
@@ -3393,6 +3437,7 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
                 // 作り直すヘッダー・フッターの部品も持ち越さない(後で書く)
                 if hdr.as_ref().is_some_and(|(n, _)| *n == name)
                     || ftr.as_ref().is_some_and(|(n, _)| *n == name)
+                    || extra.iter().any(|(n, _)| *n == name)
                 {
                     continue;
                 }
@@ -3729,7 +3774,7 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
         zip.write_all(m).map_err(|e| e.to_string())?;
     }
     // ヘッダー・フッターの部品
-    for (name, xml) in [&hdr, &ftr].into_iter().flatten() {
+    for (name, xml) in [&hdr, &ftr].into_iter().flatten().chain(extra.iter()) {
         zip.start_file(name.clone(), opts).map_err(|e| e.to_string())?;
         zip.write_all(xml.as_bytes()).map_err(|e| e.to_string())?;
     }

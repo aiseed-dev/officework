@@ -92,6 +92,21 @@ fn a_footnote_is_a_mark_in_the_text_and_a_note_of_the_document() {
 }
 
 #[test]
+fn a_master_page_with_a_left_header_keeps_one_for_the_even_pages() {
+    let styles = r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"><style:header><text:p>right</text:p></style:header><style:header-left><text:p>left</text:p></style:header-left><style:footer><text:p>foot</text:p></style:footer></style:master-page></office:master-styles></office:document-styles>"##;
+    let d = super::parse("<office:document-content><office:body><office:text><text:p>x</text:p></office:text></office:body></office:document-content>", styles, "").0;
+    assert!(d.even_odd);
+    assert_eq!(kumihan::paras_text(&d.header.paragraphs), "right");
+    assert_eq!(kumihan::paras_text(&d.even_header.as_ref().expect("left header").paragraphs), "left");
+    // The footer has no part of its own for the left pages: they share it
+    assert_eq!(kumihan::paras_text(&d.even_footer.as_ref().expect("shared footer").paragraphs), "foot");
+    // A master page with none of them keeps the same header for every page
+    let plain = styles.replace("<style:header-left><text:p>left</text:p></style:header-left>", "");
+    let d = super::parse("<office:document-content><office:body><office:text><text:p>x</text:p></office:text></office:body></office:document-content>", &plain, "").0;
+    assert!(!d.even_odd && d.even_header.is_none());
+}
+
+#[test]
 fn the_first_page_has_its_own_header_and_a_paragraph_its_borders() {
     let styles = r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:background-color="#ffffe0"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"><style:header><text:p>every</text:p></style:header><style:header-first><text:p>first</text:p></style:header-first></style:master-page></office:master-styles></office:document-styles>"##;
     let content = r##"<office:document-content><office:automatic-styles><style:style style:name="B" style:family="paragraph"><style:paragraph-properties fo:border-bottom="1pt solid #000000" fo:padding="2pt"/></style:style></office:automatic-styles><office:body><office:text><text:p text:style-name="B">x</text:p></office:text></office:body></office:document-content>"##;

@@ -11,6 +11,7 @@
  "editing_table_cell_row": "Modifica della cella della tabella (riga {}, colonna {})",
  "contains_table_version_cant": "Questo {} contiene una tabella che questa versione non può modificare (resta al salvataggio)",
  "editing_shared_all_pages": "Modifica di {} (comune a tutte le pagine; Esc chiude)",
+ "editing_hf_part": "Modifica di {} (Esc chiude)",
  "font_missing_showing": "Il carattere \"{}\" manca; viene mostrato \"{}\"",
  "cant_open": "Impossibile aprire: {}",
  "saving_keeps_same_password": "{} (il salvataggio mantiene la stessa password)",

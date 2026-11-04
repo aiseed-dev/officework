@@ -173,6 +173,7 @@ impl Writer {
             hf_edit: None,
             hf_ed: Editor::new(""),
             hf_page: 0,
+            hf_slot: (None, kumihan::HfPart::Default),
             pick_sel: 0,
             table_size: (3, 3),
             chosen_folder: None,
@@ -707,6 +708,9 @@ impl Writer {
             first_header: deco.first_header.clone(),
             first_footer: deco.first_footer.clone(),
             title_pg: deco.title_pg,
+            even_odd: deco.even_odd,
+            even_header: deco.even_header.clone(),
+            even_footer: deco.even_footer.clone(),
             sect_hf: deco.sect_hf.clone(),
             ..Default::default()
         };
@@ -1237,7 +1241,7 @@ impl Writer {
                 Err(_) => Vec::new(),
             }
         };
-        self.hf_kinds = paper::page_hf_kinds(&self.hf_moto, &self.page, &pn.starts);
+        self.hf_kinds = paper::page_hf_kinds(&self.hf_moto, &self.page, &pn.starts, self.pg.page_fmt);
         self.page_offsets = pn.offsets;
         self.page_starts = pn.starts;
         self.page_notes = pn.notes;
@@ -1314,21 +1318,41 @@ impl Writer {
             self.refresh_hf_boxes();
             return;
         }
-        let hf = if footer { &self.doc.footer } else { &self.doc.header };
+        // The part of the page being looked at is the one that is edited: the first page's own,
+        // the even pages', or the one of the page's section
+        let page = self.page_in_view();
+        let kind = self.hf_kinds.get(page).copied().unwrap_or_default();
+        let slot = (kind.key, kind.part);
+        let hf = self.doc.hf_part_mut(slot.0, slot.1, footer);
         let which = if footer { ui::t!("footer") } else { ui::t!("header") };
         if hf.paragraphs.is_empty() && hf.part.is_some() {
             // 読めたが持てなかった部品(表入りなど)。嘘の編集をさせない
             self.status = ui::tf!("contains_table_version_cant", which).into();
             return;
         }
+        let text = kumihan::paras_text(&hf.paragraphs);
         self.find_open = false;
         self.hf_edit = Some(footer);
-        self.hf_ed = Editor::new(&kumihan::paras_text(&hf.paragraphs));
+        self.hf_slot = slot;
+        self.hf_ed = Editor::new(&text);
         // The page being looked at holds the caret, and its header or footer is brought into view
-        self.hf_page = self.page_in_view();
+        self.hf_page = page;
         self.show_hf(self.hf_page, footer);
         self.refresh_hf_boxes();
-        self.status = ui::tf!("editing_shared_all_pages", which).into();
+        self.hf_status(footer);
+    }
+
+    /// Say in the status bar which header or footer is being edited: the label of the page that
+    /// holds the caret, and "shared by all pages" only when the document has one part for all
+    pub(crate) fn hf_status(&mut self, footer: bool) {
+        let shared = self.hf_kinds.iter().all(|k| k.part == kumihan::HfPart::Default && k.even.is_none() && k.section.is_none());
+        if shared {
+            let which = if footer { ui::t!("footer") } else { ui::t!("header") };
+            self.status = ui::tf!("editing_shared_all_pages", which).into();
+        } else {
+            let label = self.hf_label(footer, self.hf_page);
+            self.status = ui::tf!("editing_hf_part", label).into();
+        }
     }
 
     /// The page the top of the view is on (the page whose body is being looked at)
@@ -1354,9 +1378,7 @@ impl Writer {
     /// has more than one
     pub(crate) fn hf_label(&self, footer: bool, k: usize) -> String {
         let kind = self.hf_kinds.get(k).copied().unwrap_or_default();
-        // The model keeps one header for the other pages (`w:evenAndOddHeaders` is not read),
-        // so the odd and even wording is not asked for here yet
-        hf_label_text(footer, kind.first, None, kind.section)
+        hf_label_text(footer, kind.first, kind.even, kind.section)
     }
 
     /// Scroll so that the header or the footer of page `k` is in the view
@@ -1381,7 +1403,16 @@ impl Writer {
         if !(if footer { y_in > sita } else { y_in < ue }) {
             return false;
         }
+        // A page that shows another part (the first page's, the even pages', another section's)
+        // makes that part the one that is edited
+        let kind = self.hf_kinds.get(k).copied().unwrap_or_default();
+        if (kind.key, kind.part) != self.hf_slot {
+            self.hf_slot = (kind.key, kind.part);
+            let text = kumihan::paras_text(&self.doc.hf_part_mut(kind.key, kind.part, footer).paragraphs);
+            self.hf_ed = Editor::new(&text);
+        }
         self.hf_page = k;
+        self.hf_status(footer);
         let lines = if footer { &self.footer_lines } else { &self.header_lines };
         if let Some(lines) = lines.get(k) {
             let best = lines.iter().min_by(|a, b| {

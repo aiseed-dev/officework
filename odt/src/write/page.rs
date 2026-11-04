@@ -30,6 +30,9 @@ pub(super) struct Sec {
     pub first_header: Option<HeadFoot>,
     pub first_footer: Option<HeadFoot>,
     pub title_pg: bool,
+    pub even_odd: bool,
+    pub even_header: Option<HeadFoot>,
+    pub even_footer: Option<HeadFoot>,
     /// The number of the first page of the section
     pub number: Option<i32>,
 }
@@ -89,6 +92,9 @@ pub(super) fn sections(doc: &kumihan::Document) -> Vec<Sec> {
             first_header: hf.map_or_else(|| doc.first_header.clone(), |h| h.first_header.clone()),
             first_footer: hf.map_or_else(|| doc.first_footer.clone(), |h| h.first_footer.clone()),
             title_pg: hf.map_or(doc.title_pg, |h| h.title_pg),
+            even_odd: hf.map_or(doc.even_odd, |h| h.even_odd),
+            even_header: hf.map_or_else(|| doc.even_header.clone(), |h| h.even_header.clone()),
+            even_footer: hf.map_or_else(|| doc.even_footer.clone(), |h| h.even_footer.clone()),
             number: hf.and_then(|h| h.page_start),
         });
         start = e + 1;
@@ -105,6 +111,9 @@ pub(super) fn sections(doc: &kumihan::Document) -> Vec<Sec> {
         first_header: doc.first_header.clone(),
         first_footer: doc.first_footer.clone(),
         title_pg: doc.title_pg,
+        even_odd: doc.even_odd,
+        even_header: doc.even_header.clone(),
+        even_footer: doc.even_footer.clone(),
         number: doc.page_start,
     });
     out
@@ -122,8 +131,10 @@ impl W<'_> {
             let ftr = !is_empty(&sec.footer);
             let first_h = sec.title_pg.then(|| sec.first_header.clone().unwrap_or_default());
             let first_f = sec.title_pg.then(|| sec.first_footer.clone().unwrap_or_default());
-            let has_h = hdr || first_h.as_ref().is_some_and(|h| !is_empty(h));
-            let has_f = ftr || first_f.as_ref().is_some_and(|h| !is_empty(h));
+            let even_h = sec.even_odd.then(|| sec.even_header.clone().unwrap_or_default());
+            let even_f = sec.even_odd.then(|| sec.even_footer.clone().unwrap_or_default());
+            let has_h = hdr || first_h.as_ref().is_some_and(|h| !is_empty(h)) || even_h.as_ref().is_some_and(|h| !is_empty(h));
+            let has_f = ftr || first_f.as_ref().is_some_and(|h| !is_empty(h)) || even_f.as_ref().is_some_and(|h| !is_empty(h));
 
             // The page layout
             let layout = self.page_layout(&sec.page, has_h, has_f);
@@ -131,12 +142,18 @@ impl W<'_> {
             let mut m = format!(r#"<style:master-page style:name="{}" style:page-layout-name="{layout}">"#, sec.name);
             if has_h {
                 m.push_str(&self.hf("style:header", &sec.header));
+                if let Some(h) = &even_h {
+                    m.push_str(&self.hf("style:header-left", h));
+                }
                 if let Some(h) = &first_h {
                     m.push_str(&self.hf("style:header-first", h));
                 }
             }
             if has_f {
                 m.push_str(&self.hf("style:footer", &sec.footer));
+                if let Some(f) = &even_f {
+                    m.push_str(&self.hf("style:footer-left", f));
+                }
                 if let Some(f) = &first_f {
                     m.push_str(&self.hf("style:footer-first", f));
                 }

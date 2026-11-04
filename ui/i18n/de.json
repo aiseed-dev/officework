@@ -11,6 +11,7 @@
  "editing_table_cell_row": "Tabellenzelle wird bearbeitet (Zeile {}, Spalte {})",
  "contains_table_version_cant": "Dieses {} enthält eine Tabelle, die diese Version nicht bearbeiten kann (beim Speichern bleibt sie erhalten)",
  "editing_shared_all_pages": "{} wird bearbeitet (für alle Seiten gemeinsam; Esc schließt)",
+ "editing_hf_part": "{} wird bearbeitet (Esc schließt)",
  "font_missing_showing": "Schriftart „{}“ fehlt; Anzeige mit „{}“",
  "cant_open": "Kann nicht geöffnet werden: {}",
  "saving_keeps_same_password": "{} (beim Speichern wird mit demselben Passwort verschlüsselt)",

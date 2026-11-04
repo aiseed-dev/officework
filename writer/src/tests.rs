@@ -4759,6 +4759,54 @@ mod doc_shape_tests {
         });
     }
 
+    /// The header that is edited is the one of the page that holds the caret: the first page's own,
+    /// the even pages', the odd ones'. The status bar and the label name it, and the typing goes to
+    /// that part and to no other
+    #[gpui::test]
+    fn the_header_being_edited_is_the_one_of_the_page(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let hf = |t: &str| {
+                let mut p = kumihan::Paragraph::default();
+                p.runs.push(kumihan::Run { text: t.into(), size_pt: None, font: None, fmt: Default::default() });
+                kumihan::HeadFoot { paragraphs: vec![p], ..Default::default() }
+            };
+            let mut d = Document::plain(&vec!["行"; 140].join("\n"));
+            d.header = hf("odd");
+            d.title_pg = true;
+            d.first_header = Some(hf("first"));
+            d.even_odd = true;
+            d.even_header = Some(hf("even"));
+            this.native = false;
+            this.view_only = false;
+            this.set_doc(d);
+            this.lay();
+            assert!(this.page_offsets.len() >= 3);
+            let kinds = this.hf_kinds.clone();
+            assert_eq!((kinds[0].part, kinds[1].part, kinds[2].part), (kumihan::HfPart::First, kumihan::HfPart::Even, kumihan::HfPart::Default));
+            this.open_hf(false);
+            assert_eq!(this.hf_slot.1, kumihan::HfPart::First);
+            assert_eq!(this.hf_ed.text(), "first");
+            assert_eq!(this.status.to_string(), ui::tf!("editing_hf_part", this.hf_label(false, 0)));
+            // a press in the band of page 2 makes the even header the one that is edited
+            let (x, y) = (this.pg.left_mm + 1.0, this.page_tops[1] + 2.0);
+            assert!(this.hf_press(x, y));
+            assert_eq!(this.hf_slot.1, kumihan::HfPart::Even);
+            assert_eq!(this.hf_ed.text(), "even");
+            assert_eq!(this.status.to_string(), ui::tf!("editing_hf_part", this.hf_label(false, 1)));
+            assert_eq!(this.hf_label(false, 1), crate::doc::hf_label_text(false, false, Some(true), None));
+            // typing changes the even header alone
+            this.hf_ed.move_to(this.hf_ed.text().len(), false);
+            this.hf_ed.insert("!");
+            let (key, part) = this.hf_slot;
+            let text = this.hf_ed.text().to_string();
+            kumihan::set_paras_text(&mut this.doc.hf_part_mut(key, part, false).paragraphs, &text);
+            assert_eq!(kumihan::paras_text(&this.doc.even_header.as_ref().unwrap().paragraphs), "even!");
+            assert_eq!(kumihan::paras_text(&this.doc.header.paragraphs), "odd");
+            assert_eq!(kumihan::paras_text(&this.doc.first_header.as_ref().unwrap().paragraphs), "first");
+        });
+    }
+
     /// The label of the header or footer while it is edited says which one it is, as Euro-Office
     /// words it: the first page's, the odd and even pages', and the number of the section when
     /// there are several

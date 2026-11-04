@@ -11,6 +11,7 @@
  "editing_table_cell_row": "Mengedit sel tabel (baris {}, kolom {})",
  "contains_table_version_cant": "{} ini berisi tabel yang tidak bisa diedit di versi ini (tetap utuh saat disimpan)",
  "editing_shared_all_pages": "Mengedit {} (berlaku untuk semua halaman; Esc menutup)",
+ "editing_hf_part": "Mengedit {} (Esc menutup)",
  "font_missing_showing": "Font \"{}\" tidak ada; ditampilkan dengan \"{}\"",
  "cant_open": "Tidak bisa membuka: {}",
  "saving_keeps_same_password": "{} (penyimpanan tetap memakai kata sandi yang sama)",

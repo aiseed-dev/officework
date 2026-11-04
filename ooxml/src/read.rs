@@ -661,6 +661,12 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
         };
         doc.title_pg = sect.contains("<w:titlePg");
         doc.page_start = page_start_of(&sect);
+        // Different odd and even page headers are a setting of the whole document (17.15.1.35)
+        doc.even_odd = even_and_odd_headers(&sxml);
+        if doc.even_odd {
+            doc.even_header = hf_ref_of(&sect, "headerReference", "even").and_then(|r| yomu(&r, &mut rep));
+            doc.even_footer = hf_ref_of(&sect, "footerReference", "even").and_then(|r| yomu(&r, &mut rep));
+        }
         if doc.title_pg {
             doc.first_header = hf_ref_of(&sect, "headerReference", "first").and_then(|r| yomu(&r, &mut rep));
             doc.first_footer = hf_ref_of(&sect, "footerReference", "first").and_then(|r| yomu(&r, &mut rep));
@@ -690,6 +696,11 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
                 hf.first_header = hf_ref_of(&raw, "headerReference", "first").and_then(|r| yomu(&r, &mut rep));
                 hf.first_footer = hf_ref_of(&raw, "footerReference", "first").and_then(|r| yomu(&r, &mut rep));
             }
+            hf.even_odd = doc.even_odd;
+            if hf.even_odd {
+                hf.even_header = hf_ref_of(&raw, "headerReference", "even").and_then(|r| yomu(&r, &mut rep));
+                hf.even_footer = hf_ref_of(&raw, "footerReference", "even").and_then(|r| yomu(&r, &mut rep));
+            }
             doc.sect_hf.insert(j, hf);
         }
         // **A section that names no header or footer uses the one before
@@ -709,7 +720,20 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
             let mut mae_f: Option<kumihan::HeadFoot> = None;
             let mut mae_fh: Option<kumihan::HeadFoot> = None;
             let mut mae_ff: Option<kumihan::HeadFoot> = None;
+            let mut mae_eh: Option<kumihan::HeadFoot> = None;
+            let mut mae_ef: Option<kumihan::HeadFoot> = None;
             for hf in doc.sect_hf.values_mut() {
+                // The even page parts follow the same chain (17.10.5, 17.10.2)
+                match (&hf.even_header, mae_eh.clone()) {
+                    (None, Some(h)) if hf.even_odd => hf.even_header = Some(h),
+                    (Some(h), _) => mae_eh = Some(h.clone()),
+                    _ => {}
+                }
+                match (&hf.even_footer, mae_ef.clone()) {
+                    (None, Some(f)) if hf.even_odd => hf.even_footer = Some(f),
+                    (Some(f), _) => mae_ef = Some(f.clone()),
+                    _ => {}
+                }
                 match (hf.header.part.is_none(), mae_h.clone()) {
                     (true, Some(h)) => hf.header = h,
                     _ => mae_h = Some(hf.header.clone()),
@@ -737,6 +761,14 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
             if doc.footer.part.is_none() {
                 if let Some(f) = mae_f {
                     doc.footer = f;
+                }
+            }
+            if doc.even_odd {
+                if doc.even_header.is_none() {
+                    doc.even_header = mae_eh;
+                }
+                if doc.even_footer.is_none() {
+                    doc.even_footer = mae_ef;
                 }
             }
             if doc.title_pg {
@@ -2041,6 +2073,15 @@ pub(super) fn page_start_of(sect: &str) -> Option<i32> {
 }
 
 /// 種類(`default` / `first` / `even`)を指定して参照を引く
+/// Whether the settings ask for different odd and even page headers: `w:evenAndOddHeaders`
+/// (ECMA-376 17.15.1.35) that is present and not switched off with `w:val`
+pub(super) fn even_and_odd_headers(settings: &str) -> bool {
+    let Some(i) = settings.find("<w:evenAndOddHeaders") else { return false };
+    let e = settings[i..].find('>').map_or(settings.len(), |e| i + e);
+    let tag = &settings[i..e];
+    !(tag.contains("w:val=\"0\"") || tag.contains("w:val=\"false\"") || tag.contains("w:val=\"off\""))
+}
+
 pub(super) fn hf_ref_of(sect: &str, tag: &str, kind: &str) -> Option<String> {
     let needle = format!("<w:{tag}");
     let want = format!("w:type=\"{kind}\"");

@@ -11,6 +11,7 @@
  "editing_table_cell_row": "Tablo hücresi düzenleniyor ({}. satır, {}. sütun)",
  "contains_table_version_cant": "Bu {} içinde bu sürümün düzenleyemediği bir tablo var (kaydetmede korunur)",
  "editing_shared_all_pages": "{} düzenleniyor (tüm sayfalarda ortak; Esc kapatır)",
+ "editing_hf_part": "{} düzenleniyor (Esc kapatır)",
  "font_missing_showing": "\"{}\" yazı tipi yok; \"{}\" ile gösteriliyor",
  "cant_open": "Açılamıyor: {}",
  "saving_keeps_same_password": "{} (kaydetme de aynı parolayla şifrelenir)",

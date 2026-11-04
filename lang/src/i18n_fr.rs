@@ -14,6 +14,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("editing_table_cell_row", "Modification d'une cellule du tableau (ligne {}, colonne {})"),
     ("contains_table_version_cant", "Ce {} contient un tableau que cette version ne peut pas modifier (il est conservé à l'enregistrement)"),
     ("editing_shared_all_pages", "Modification de {} (commun à toutes les pages ; Esc ferme)"),
+    ("editing_hf_part", "Modification de {} (Esc ferme)"),
     ("font_missing_showing", "La police « {} » est introuvable ; affichage en « {} »"),
     ("cant_open", "Impossible d'ouvrir : {}"),
     ("saving_keeps_same_password", "{} (l'enregistrement garde le même mot de passe)"),

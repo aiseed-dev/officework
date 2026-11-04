@@ -11,6 +11,7 @@
  "editing_table_cell_row": "표 셀({}행 {}열)을 편집 중",
  "contains_table_version_cant": "이 {}에는 이 버전에서 편집할 수 없는 표가 있습니다(저장하면 유지됩니다)",
  "editing_shared_all_pages": "{}을(를) 편집 중(모든 페이지 공통. Esc로 닫기)",
+ "editing_hf_part": "{}을(를) 편집 중(Esc로 닫기)",
  "font_missing_showing": "글꼴 '{}'이(가) 없어 '{}'(으)로 표시합니다",
  "cant_open": "열 수 없습니다: {}",
  "saving_keeps_same_password": "{}(저장도 같은 암호로 암호화합니다)",

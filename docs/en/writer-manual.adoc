@@ -260,8 +260,10 @@ The status line says how many pictures were made.
 
 == Header & footer
 
-The header and the footer are edited on the page, where they stand (shared by all pages).
-Press *Header* or *Footer* in the page settings of the right panel, or *Edit header* or *Edit footer* in the ribbon: a blue dashed line is drawn at that place, a label (*Header* or *Footer*; *First Page Header* on a first page that has a header of its own, and the number of the section as in *Header -Section 2-* when the document has more than one) appears in the left margin, and the caret stands in the text.
+The header and the footer are edited on the page, where they stand.
+Press *Header* or *Footer* in the page settings of the right panel, or *Edit header* or *Edit footer* in the ribbon: a grey dashed line is drawn at that place, a label (*Header* or *Footer*; *First Page Header* on a first page that has a header of its own, *Odd Page Header* or *Even Page Header* when odd and even pages have different headers, and the number of the section as in *Header -Section 2-* when the document has more than one) appears in the left margin, and the caret stands in the text.
+A label too long for the left margin goes to the other side of the dashed line, so that it does not cover the body.
+The status bar names the header (footer) being edited in the words of the label; "shared by all pages" appears only when the document has one header for all pages. In a document with a first-page, odd-page, even-page or per-section header, the one of the page in view is edited. Click inside the dashed line of another page to move to the header (footer) of that page.
 There is no panel, and nothing is laid over the page.
 What you type goes into the header (footer) at once. Click a letter inside the dashed line to move the caret there.
 To close it, press Esc, press the pressed *Header* or *Footer* button again, or click the body.

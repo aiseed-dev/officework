@@ -1369,10 +1369,58 @@ mod tests {
         // The labels of the header while it is edited: the number of the section (there are
         // three), and "first page" for the first page of the section that has its own
         let pn = paginate_full(&s, Paper::from_page(&paper));
-        let kinds = page_hf_kinds(&d, &s, &pn.starts);
+        let kinds = page_hf_kinds(&d, &s, &pn.starts, kumihan::NoteNumFmt::Decimal);
         assert_eq!(kinds.len(), 3);
         assert_eq!(kinds.iter().map(|k| k.section).collect::<Vec<_>>(), vec![Some(1), Some(2), Some(3)]);
         assert_eq!(kinds.iter().map(|k| k.first).collect::<Vec<_>>(), vec![false, true, false]);
+    }
+
+    /// The even pages show the even header and the odd ones the default one
+    /// (ECMA-376 17.15.1.35); the first page keeps its own part under `w:titlePg` and still
+    /// counts, so page 2 is even
+    #[test]
+    fn even_pages_show_the_even_header() {
+        use kumihan::{HeadFoot, PageSetup, Paragraph, Run};
+        let (fam, _) = font::for_document(None).unwrap();
+        let data = font::load(fam).unwrap();
+        let m = Metrics::new(&data).unwrap();
+        let hf = |t: &str| HeadFoot {
+            paragraphs: vec![Paragraph {
+                runs: vec![Run { text: t.into(), size_pt: None, font: None, fmt: Default::default() }],
+                line_spacing: 1.0,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut d = Document::plain(&vec!["行"; 140].join("\n"));
+        d.header = hf("奇");
+        d.even_odd = true;
+        d.even_header = Some(hf("偶"));
+        let paper = PageSetup::default();
+        let s = layout(&d, &m, &Frame { measure_mm: 170.0, line_height_mm: 6.4, y0_mm: 24.0 });
+        let pn = paginate_full(&s, Paper::from_page(&paper));
+        assert!(pn.starts.len() >= 3, "{} pages", pn.starts.len());
+        let lines = doc_hf_lines(&d, &data, &s, paper).unwrap();
+        let text = |k: usize| -> String { lines(k).iter().map(|l| l.text()).collect::<Vec<_>>().join("|") };
+        assert_eq!((text(1), text(2), text(3)), ("奇".into(), "偶".into(), "奇".into()));
+        let kinds = page_hf_kinds(&d, &s, &pn.starts, kumihan::NoteNumFmt::Decimal);
+        assert_eq!(kinds[0].even, Some(false));
+        assert_eq!(kinds[1].even, Some(true));
+        assert_eq!(kinds[1].part, HfPart::Even);
+        // A first page of its own wins, and the pages after it go on from page 2
+        let mut d2 = d.clone();
+        d2.title_pg = true;
+        d2.first_header = Some(hf("頭"));
+        let lines = doc_hf_lines(&d2, &data, &s, paper).unwrap();
+        let text = |k: usize| -> String { lines(k).iter().map(|l| l.text()).collect::<Vec<_>>().join("|") };
+        assert_eq!((text(1), text(2), text(3)), ("頭".into(), "偶".into(), "奇".into()));
+        let kinds = page_hf_kinds(&d2, &s, &pn.starts, kumihan::NoteNumFmt::Decimal);
+        assert_eq!((kinds[0].first, kinds[0].even), (true, None));
+        // The off setting shows the default header on every page, whatever the even part holds
+        let mut d3 = d.clone();
+        d3.even_odd = false;
+        let lines = doc_hf_lines(&d3, &data, &s, paper).unwrap();
+        assert_eq!(lines(2).iter().map(|l| l.text()).collect::<Vec<_>>().join("|"), "奇");
     }
 
     #[test]
@@ -2687,20 +2735,51 @@ fn doc_hf_with<'a, T>(
         // The number is printed in the format of the section the page starts in,
         // which may be a continuous section that has no paper of its own
         pg.page_fmt = page_fmt;
-        let kara = kumihan::HeadFoot::default();
-        let (head, foot): (&kumihan::HeadFoot, &kumihan::HeadFoot) =
-            match si.and_then(|i| sect_hfs.get(i)).and_then(|h| h.as_ref()) {
-                Some(h) if atama && h.title_pg => {
-                    (h.first_header.as_ref().unwrap_or(&kara), h.first_footer.as_ref().unwrap_or(&kara))
-                }
-                Some(h) => (&h.header, &h.footer),
-                None if atama && doc.title_pg => {
-                    (doc.first_header.as_ref().unwrap_or(&kara), doc.first_footer.as_ref().unwrap_or(&kara))
-                }
-                None => (&doc.header, &doc.footer),
-            };
+        let sect = si.and_then(|i| sect_hfs.get(i)).and_then(|h| h.as_ref());
+        let (title_pg, even_odd) = match sect {
+            Some(h) => (h.title_pg, h.even_odd),
+            None => (doc.title_pg, doc.even_odd),
+        };
+        let part = hf_part_of(title_pg, even_odd, atama, k);
+        let (head, foot) = hf_of_part(doc, sect, part);
         f(head, foot, &pg, k, total, &m, base_pt)
     })
+}
+
+pub use kumihan::HfPart;
+
+/// The part a page shows. `atama` is whether the page is the first of its section and `printed`
+/// its printed number (counted from the number the section starts at, ECMA-376 17.15.1.35). The
+/// first page keeps its own part, and counts in the odd and even sequence all the same
+pub fn hf_part_of(title_pg: bool, even_odd: bool, atama: bool, printed: usize) -> HfPart {
+    if atama && title_pg {
+        HfPart::First
+    } else if even_odd && printed % 2 == 0 {
+        HfPart::Even
+    } else {
+        HfPart::Default
+    }
+}
+
+/// The header and the footer for `part` of a section (`None`: the last section, held by the
+/// document). A missing first-page or even-page part is empty
+/// (ECMA-376 17.10.5: a blank part is made when nothing is inherited)
+pub fn hf_of_part<'a>(
+    doc: &'a kumihan::Document,
+    sect: Option<&'a kumihan::SectionHf>,
+    part: HfPart,
+) -> (&'a kumihan::HeadFoot, &'a kumihan::HeadFoot) {
+    static KARA: std::sync::OnceLock<kumihan::HeadFoot> = std::sync::OnceLock::new();
+    let kara = KARA.get_or_init(kumihan::HeadFoot::default);
+    let (h, f, fh, ff, eh, ef) = match sect {
+        Some(s) => (&s.header, &s.footer, &s.first_header, &s.first_footer, &s.even_header, &s.even_footer),
+        None => (&doc.header, &doc.footer, &doc.first_header, &doc.first_footer, &doc.even_header, &doc.even_footer),
+    };
+    match part {
+        HfPart::First => (fh.as_ref().unwrap_or(kara), ff.as_ref().unwrap_or(kara)),
+        HfPart::Even => (eh.as_ref().unwrap_or(kara), ef.as_ref().unwrap_or(kara)),
+        HfPart::Default => (h, f),
+    }
 }
 
 /// **What the header and the footer of a page are**, for the label shown while they are
@@ -2713,11 +2792,19 @@ pub struct HfKind {
     pub section: Option<usize>,
     /// The first page of a section that has a first-page header and footer
     pub first: bool,
+    /// `Some(true)` on an even page and `Some(false)` on an odd page when the page's section
+    /// keeps different odd and even headers; `None` otherwise
+    pub even: Option<bool>,
+    /// Which part the page shows
+    pub part: HfPart,
+    /// The key in [`kumihan::Document::sect_hf`] of the page's section, when it has a part of its
+    /// own (`None`: the part the document itself holds)
+    pub key: Option<usize>,
 }
 
 /// The [`HfKind`] of every page. `starts` is the top of each page in the roll, as
 /// [`paginate_full`] gives it
-pub fn page_hf_kinds(doc: &kumihan::Document, sheet: &kumihan::Sheet, starts: &[f32]) -> Vec<HfKind> {
+pub fn page_hf_kinds(doc: &kumihan::Document, sheet: &kumihan::Sheet, starts: &[f32], page_fmt: kumihan::NoteNumFmt) -> Vec<HfKind> {
     let sect_ys: Vec<f32> = sheet.sect_pages.iter().map(|(at, _)| *at).collect();
     let sect_of = |k: usize| -> Option<usize> {
         let y = starts.get(k).copied().unwrap_or(f32::NEG_INFINITY);
@@ -2729,15 +2816,26 @@ pub fn page_hf_kinds(doc: &kumihan::Document, sheet: &kumihan::Sheet, starts: &[
         }
         hit
     };
-    (0..starts.len().max(1))
+    let total = starts.len().max(1);
+    let printed = page_numbers(doc, &sheet.num_sects, starts, total, page_fmt);
+    (0..total)
         .map(|k| {
             let si = sect_of(k);
             let atama = k == 0 || sect_of(k - 1) != si;
-            let title_pg = match si.and_then(|i| sheet.sect_hfs.get(i)).and_then(|h| h.as_ref()) {
-                Some(h) => h.title_pg,
-                None => doc.title_pg,
+            let sect = si.and_then(|i| sheet.sect_hfs.get(i)).and_then(|h| h.as_ref());
+            let (title_pg, even_odd) = match sect {
+                Some(h) => (h.title_pg, h.even_odd),
+                None => (doc.title_pg, doc.even_odd),
             };
-            HfKind { section: (sect_ys.len() > 1).then(|| si.unwrap_or(0) + 1), first: atama && title_pg }
+            let n = printed.get(k).map_or(k + 1, |p| p.0);
+            let part = hf_part_of(title_pg, even_odd, atama, n);
+            HfKind {
+                section: (sect_ys.len() > 1).then(|| si.unwrap_or(0) + 1),
+                first: part == HfPart::First,
+                even: (even_odd && part != HfPart::First).then_some(part == HfPart::Even),
+                part,
+                key: sect.and_then(|_| si.and_then(|i| sheet.sect_hf_keys.get(i)).copied().flatten()),
+            }
         })
         .collect()
 }
@@ -3105,9 +3203,11 @@ fn shape_faces(d: &kumihan::Document) -> Vec<(String, bool, bool)> {
     }
     let mut parts: Vec<&kumihan::HeadFoot> = vec![&d.header, &d.footer];
     parts.extend(d.first_header.iter().chain(d.first_footer.iter()));
+    parts.extend(d.even_header.iter().chain(d.even_footer.iter()));
     for h in d.sect_hf.values() {
         parts.extend([&h.header, &h.footer]);
         parts.extend(h.first_header.iter().chain(h.first_footer.iter()));
+        parts.extend(h.even_header.iter().chain(h.even_footer.iter()));
     }
     for hf in parts {
         for a in &hf.anchors {
@@ -4131,23 +4231,37 @@ fn hf_pictures(
     // of Word's business report 7e53ee0d is a `pic:pic` in that header, and
     // we drew nothing (2026-09-21). The tuple is (part, is a footer, the
     // first page only, every page but the first).
-    let mut parts: Vec<(&kumihan::HeadFoot, bool, bool, bool)> =
-        vec![(&doc.header, false, false, doc.title_pg), (&doc.footer, true, false, doc.title_pg)];
+    // The last element is the parity of the pages that show the part: `Some(true)` the even
+    // pages, `Some(false)` the odd ones (when the odd and even pages differ), `None` all.
+    let mut parts: Vec<(&kumihan::HeadFoot, bool, bool, bool, Option<bool>)> = vec![
+        (&doc.header, false, false, doc.title_pg, doc.even_odd.then_some(false)),
+        (&doc.footer, true, false, doc.title_pg, doc.even_odd.then_some(false)),
+    ];
     for (hf, footer) in [(&doc.first_header, false), (&doc.first_footer, true)] {
         if let Some(hf) = hf {
-            parts.push((hf, footer, true, false));
+            parts.push((hf, footer, true, false, None));
+        }
+    }
+    for (hf, footer) in [(&doc.even_header, false), (&doc.even_footer, true)] {
+        if let Some(hf) = hf {
+            parts.push((hf, footer, false, doc.title_pg, Some(true)));
         }
     }
     for h in doc.sect_hf.values() {
-        parts.push((&h.header, false, false, h.title_pg));
-        parts.push((&h.footer, true, false, h.title_pg));
+        parts.push((&h.header, false, false, h.title_pg, h.even_odd.then_some(false)));
+        parts.push((&h.footer, true, false, h.title_pg, h.even_odd.then_some(false)));
         for (hf, footer) in [(&h.first_header, false), (&h.first_footer, true)] {
             if let Some(hf) = hf {
-                parts.push((hf, footer, true, false));
+                parts.push((hf, footer, true, false, None));
+            }
+        }
+        for (hf, footer) in [(&h.even_header, false), (&h.even_footer, true)] {
+            if let Some(hf) = hf {
+                parts.push((hf, footer, false, h.title_pg, Some(true)));
             }
         }
     }
-    for (hf, footer, atama_dake, atama_nuki) in parts {
+    for (hf, footer, atama_dake, atama_nuki, parity) in parts {
         if hf.anchors.is_empty() {
             continue;
         }
@@ -4181,7 +4295,7 @@ fn hf_pictures(
                 let w_mm = anchor_size(f.w_pct.as_ref(), f.w_mm, &page, false);
                 let h_mm = anchor_size(f.h_pct.as_ref(), f.h_mm, &page, true);
                 for k in 0..kami_kazu {
-                    if (atama_dake && k != 0) || (atama_nuki && k == 0) {
+                    if (atama_dake && k != 0) || (atama_nuki && k == 0) || parity.is_some_and(|e| e != (k % 2 == 1)) {
                         continue;
                     }
                     let migi = k % 2 == 1;
@@ -4357,37 +4471,47 @@ pub fn foreign_shapes(
     //
     // The tuple is (anchor, the paragraph origin, the first page only,
     // every page but the first).
-    let mut hf_anchors: Vec<(&String, f32, bool, bool)> = Vec::new();
+    let mut hf_anchors: Vec<(&String, f32, bool, bool, Option<bool>)> = Vec::new();
     let head_y = page.header_mm;
     let foot_y = page.h_mm - page.footer_mm;
     for (hf, y0) in [(&doc.header, head_y), (&doc.footer, foot_y)] {
-        hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, false, doc.title_pg)));
+        hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, false, doc.title_pg, doc.even_odd.then_some(false))));
     }
     for (hf, y0) in [(&doc.first_header, head_y), (&doc.first_footer, foot_y)] {
         if let Some(hf) = hf {
-            hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, true, false)));
+            hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, true, false, None)));
+        }
+    }
+    for (hf, y0) in [(&doc.even_header, head_y), (&doc.even_footer, foot_y)] {
+        if let Some(hf) = hf {
+            hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, false, doc.title_pg, Some(true))));
         }
     }
     for h in doc.sect_hf.values() {
         for (hf, y0) in [(&h.header, head_y), (&h.footer, foot_y)] {
-            hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, false, h.title_pg)));
+            hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, false, h.title_pg, h.even_odd.then_some(false))));
         }
         for (hf, y0) in [(&h.first_header, head_y), (&h.first_footer, foot_y)] {
             if let Some(hf) = hf {
-                hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, true, false)));
+                hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, true, false, None)));
+            }
+        }
+        for (hf, y0) in [(&h.even_header, head_y), (&h.even_footer, foot_y)] {
+            if let Some(hf) = hf {
+                hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, false, h.title_pg, Some(true))));
             }
         }
     }
-    for (a, y_para, atama_dake, atama_nuki) in hf_anchors
+    for (a, y_para, atama_dake, atama_nuki, parity) in hf_anchors
         .into_iter()
-        .flat_map(|(a, y0, f, t)| split_anchors(a, &page).into_iter().map(move |s| (s, y0, f, t)))
+        .flat_map(|(a, y0, f, t, pr)| split_anchors(a, &page).into_iter().map(move |s| (s, y0, f, t, pr)))
     {
         for mut f in ooxml::foreign_shapes_in(&a, &doc.theme_colors, &doc.theme_line_pt) {
             shape_text_style(doc, &a, &mut f.look);
             let w_mm = anchor_size(f.w_pct.as_ref(), f.w_mm, &page, false);
             let h_mm = anchor_size(f.h_pct.as_ref(), f.h_mm, &page, true);
             for k in 0..kami_kazu {
-                if (atama_dake && k != 0) || (atama_nuki && k == 0) {
+                if (atama_dake && k != 0) || (atama_nuki && k == 0) || parity.is_some_and(|e| e != (k % 2 == 1)) {
                     continue;
                 }
                 let migi = k % 2 == 1;
@@ -4555,7 +4679,7 @@ pub fn hf_drawing_boxes(doc: &kumihan::Document, page: kumihan::PageSetup, pages
         let h_mm = anchor_size(f.h_pct.as_ref(), f.h_mm, &page, true);
         for k in 0..pages {
             // The first page has a part of its own, and the default part is not drawn on it
-            if k == 0 && doc.title_pg {
+            if (k == 0 && doc.title_pg) || (doc.even_odd && k % 2 == 1) {
                 continue;
             }
             let migi = k % 2 == 1;

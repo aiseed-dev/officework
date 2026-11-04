@@ -454,6 +454,9 @@ pub struct Writer {
     /// The page whose header or footer holds the caret while one is edited. The text is
     /// edited where it stands on that page, as Euro-Office does, so there is no panel
     hf_page: usize,
+    /// The part that `hf_ed` edits: the key of the section in `Document::sect_hf` (none: the
+    /// document's own) and which part of it
+    hf_slot: (Option<usize>, kumihan::HfPart),
     /// コメントのパネル(開いている間、打鍵はここに入る)と、付け先の段落番号
     /// **名乗りを打っている最中か**(詳細設定の「コメントの名乗り」)。
     /// 器は `settings.toml` の `user_name` で、表と同じ
@@ -1288,8 +1291,17 @@ impl HasEditor for Writer {
         if let Some(footer) = self.hf_edit {
             // パネルの打鍵はその場で文書のヘッダー・フッターに反映する
             let text = self.hf_ed.text().to_string();
-            let hf = if footer { &mut self.doc.footer } else { &mut self.doc.header };
+            let (key, part) = self.hf_slot;
+            let hf = self.doc.hf_part_mut(key, part, footer);
             kumihan::set_paras_text(&mut hf.paragraphs, &text);
+            // A part laid out from its blocks (a part read from a file keeps them) follows the
+            // paragraphs; a part with a table has no paragraphs and cannot be edited here
+            if !hf.blocks.is_empty() {
+                hf.blocks = hf.paragraphs.iter().cloned().map(kumihan::Block::Para).collect();
+            }
+            // The pages are laid out from the copy `lay` made of the parts, so it takes the edit too
+            let edited = hf.clone();
+            *self.hf_moto.hf_part_mut(key, part, footer) = edited;
             self.dirty = true;
             self.refresh_hf();
             return;

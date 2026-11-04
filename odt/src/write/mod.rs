@@ -378,7 +378,7 @@ fn for_each_para(doc: &Document, f: &mut dyn FnMut(&kumihan::Paragraph)) {
         }
     }
     blocks(&doc.blocks, f);
-    for h in [Some(&doc.header), Some(&doc.footer), doc.first_header.as_ref(), doc.first_footer.as_ref()].into_iter().flatten() {
+    for h in [Some(&doc.header), Some(&doc.footer), doc.first_header.as_ref(), doc.first_footer.as_ref(), doc.even_header.as_ref(), doc.even_footer.as_ref()].into_iter().flatten() {
         h.paragraphs.iter().for_each(|p| para(p, f));
         blocks(&h.blocks, f);
     }
@@ -485,9 +485,11 @@ fn variables_of(doc: &Document) -> (BTreeMap<String, String>, BTreeMap<String, (
     blocks(&doc.blocks, &mut para);
     let mut parts: Vec<&kumihan::HeadFoot> = vec![&doc.header, &doc.footer];
     parts.extend(doc.first_header.iter().chain(doc.first_footer.iter()));
+    parts.extend(doc.even_header.iter().chain(doc.even_footer.iter()));
     for h in doc.sect_hf.values() {
         parts.extend([&h.header, &h.footer]);
         parts.extend(h.first_header.iter().chain(h.first_footer.iter()));
+        parts.extend(h.even_header.iter().chain(h.even_footer.iter()));
     }
     for h in parts {
         h.paragraphs.iter().for_each(&mut para);

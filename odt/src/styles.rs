@@ -86,6 +86,10 @@ pub struct MasterPage {
     /// `style:header-first` and `style:footer-first`: the first page's own
     pub header_first: Option<Node>,
     pub footer_first: Option<Node>,
+    /// `style:header-left` and `style:footer-left`: the left (even) pages' own parts.
+    /// `style:display="false"` on one means the left pages show nothing there
+    pub header_left: Option<Node>,
+    pub footer_left: Option<Node>,
 }
 
 #[derive(Debug, Default)]
@@ -208,6 +212,8 @@ impl Styles {
                     // (LibreOffice before 7.? wrote the first page's own header as `loext:header-first`)
                     header_first: m.child("style:header-first").or_else(|| m.child("loext:header-first")).filter(|h| h.attr("style:display") != Some("false")).cloned(),
                     footer_first: m.child("style:footer-first").or_else(|| m.child("loext:footer-first")).filter(|h| h.attr("style:display") != Some("false")).cloned(),
+                    header_left: m.child("style:header-left").cloned(),
+                    footer_left: m.child("style:footer-left").cloned(),
                 });
             }
         }

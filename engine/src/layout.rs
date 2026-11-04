@@ -1691,6 +1691,18 @@ pub fn section_hf_at(doc: &Document, bi: usize) -> Option<crate::doc::SectionHf>
     None
 }
 
+/// The key in [`Document::sect_hf`] of the section that block `bi` belongs to, when it has one
+pub fn section_hf_key_at(doc: &Document, bi: usize) -> Option<usize> {
+    for (j, b) in doc.blocks.iter().enumerate().skip(bi) {
+        if let Block::Para(p) = b {
+            if p.sect.is_some() {
+                return doc.sect_hf.contains_key(&j).then_some(j);
+            }
+        }
+    }
+    None
+}
+
 pub fn section_geometry(doc: &Document) -> Vec<PageSetup> {
     if !doc.blocks.iter().any(|b| matches!(b, Block::Para(p) if p.sect.is_some())) {
         return Vec::new();
@@ -1725,6 +1737,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
         // (2026-08-10、実物の2節 docx を PDF まで通して見つけた)
         sheet.sect_pages.push((0.0, *first));
         sheet.sect_hfs.push(section_hf_at(doc, 0));
+        sheet.sect_hf_keys.push(section_hf_key_at(doc, 0));
         sheet.num_sects.push(NumSect {
             at: 0.0,
             start: section_hf_at(doc, 0).and_then(|h| h.page_start),
@@ -2478,6 +2491,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                             sheet.breaks.push(y);
                             sheet.sect_pages.push((y, next));
                             sheet.sect_hfs.push(section_hf_at(doc, bi + 1));
+                            sheet.sect_hf_keys.push(section_hf_key_at(doc, bi + 1));
                             sheet.num_sects.push(NumSect { at: y, ..num });
                         } else {
                             sheet.num_sects.push(num);

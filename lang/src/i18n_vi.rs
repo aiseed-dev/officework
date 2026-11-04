@@ -14,6 +14,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("editing_table_cell_row", "Đang sửa ô của bảng (hàng {}, cột {})"),
     ("contains_table_version_cant", "Trong {} này có bảng mà phiên bản này chưa sửa được (khi lưu vẫn giữ nguyên)"),
     ("editing_shared_all_pages", "Đang sửa {} (chung cho mọi trang; Esc để đóng)"),
+    ("editing_hf_part", "Đang sửa {} (Esc để đóng)"),
     ("font_missing_showing", "Thiếu phông \"{}\" nên hiển thị bằng \"{}\""),
     ("cant_open", "Không mở được: {}"),
     ("saving_keeps_same_password", "{} (khi lưu vẫn mã hóa bằng cùng mật khẩu này)"),

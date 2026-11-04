@@ -11,6 +11,7 @@
  "editing_table_cell_row": "正在編輯表格儲存格(第 {} 列、第 {} 欄)",
  "contains_table_version_cant": "這個{}裡有本版無法編輯的表格(儲存後仍會保留)",
  "editing_shared_all_pages": "正在編輯{}(所有頁面共用。按 Esc 關閉)",
+ "editing_hf_part": "正在編輯{}(按 Esc 關閉)",
  "font_missing_showing": "找不到字型「{}」,改以「{}」顯示",
  "cant_open": "無法開啟: {}",
  "saving_keeps_same_password": "{}(儲存時也會以同一組密碼加密)",
