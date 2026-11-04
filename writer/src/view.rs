@@ -1730,24 +1730,35 @@ impl Render for Writer {
                 let q = self.page_papers.get(k).copied().unwrap_or(paper::Paper::from_page(&self.pg));
                 let (band_top, band_bottom) = self.hf_band(k);
                 let y = (top + if footer { band_bottom } else { band_top }) * pxmm;
-                // Dashes of 6px with gaps of 3px, as Euro-Office draws the line
+                // Dashes of 6px with gaps of 3px, in the grey of the ruler's outline, as Euro-Office
+                // draws the line
                 let mut dx = 0.0f32;
                 let full = q.width_mm * pxmm;
                 while dx < full {
                     paper = paper.child(div().absolute().left(px(dx)).top(px(y))
-                        .w(px(6.0f32.min(full - dx))).h(px(1.0)).bg(blue));
+                        .w(px(6.0f32.min(full - dx))).h(px(1.0)).bg(rgb(0xCBCBCB)));
                     dx += 9.0;
                 }
-                // The label stands in the left margin, under the line of a header and over the
-                // line of a footer, so it covers none of the page
-                let sz = 9.0 * 96.0 / 72.0 * self.zoom.max(0.6);
-                let h = sz * 1.5;
-                paper = paper.child(div().absolute().left(px(2.0))
-                    .top(px(if footer { y - h - 1.0 } else { y + 1.0 }))
-                    .h(px(h)).px_1().rounded_sm().bg(rgb(0xEAF2F7))
-                    .text_size(px(sz)).text_color(blue).whitespace_nowrap()
+                // The label is drawn as Euro-Office does (`CGraphics._DrawStringASCII`): a box with a
+                // grey fill and an outline, 2mm from the page's left edge, hanging from the line of
+                // a header and standing on the line of a footer. The text is 9px in a fixed-pitch
+                // face whatever the zoom is, with 10px of room on each side and 5px above and below.
+                // Euro-Office's box covers the body when the label is longer than the margin; here
+                // such a box goes to the other side of the line (into the header's own area, which
+                // is empty at the left of its text) so that the body stays readable
+                let h = 17.0;
+                let label = self.hf_label(footer, k);
+                let w: f32 = 22.0 + label.chars().map(|c| if c.is_ascii() { 4.5 } else { 9.0 }).sum::<f32>();
+                let left = 2.0 * pxmm;
+                let covers_body = left + w > q.margin_mm * pxmm;
+                let below = footer == covers_body;
+                paper = paper.child(div().absolute().left(px(left))
+                    .top(px(if below { y } else { y - h }))
+                    .h(px(h)).px(px(10.0)).bg(rgb(0xE1E1E1)).border_1().border_color(rgb(0xCBCBCB))
+                    .font_family(crate::doc::MONO)
+                    .text_size(px(9.0)).text_color(rgb(0x000000)).whitespace_nowrap()
                     .flex().items_center()
-                    .child(SharedString::from(self.hf_label(footer, k))));
+                    .child(SharedString::from(label)));
             }
             if let Some((x, y, pt)) = self.hf_caret() {
                 let sz = pt * 96.0 / 72.0 * self.zoom;
