@@ -94,6 +94,7 @@ impl Conv {
         let mut para = if family == "paragraph" { self.para_look_of(&self.st.own_props(family, name, "para")) } else { StyleParaLook::default() };
         if family == "paragraph" {
             para.tab_stops = self.style_tabs(name);
+            para.tabs_stated = self.st.style(family, name).is_some_and(|s| s.tabs.is_some());
         }
         (look, para)
     }

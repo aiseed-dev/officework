@@ -563,8 +563,23 @@ impl Writer {
                     _ => None,
                 }
             }),
-            // 段落の囲み枠(入切)
-            "borders" => self.para(|p| p.boxed = !p.boxed),
+            // The border around a paragraph, on and off the way Euro-Office's button does it: when
+            // the four sides are drawn already, they are taken off; otherwise the four sides get a
+            // 0.5pt line. `border` is what the layout and the writers draw (an odt has no other
+            // form); `boxed` is the switch the screen reads. The paragraph then states its border,
+            // so that its style's does not come back
+            "borders" => self.para(|p| {
+                let b = p.border;
+                let on = (b.top && b.bottom && b.left && b.right) || (p.boxed && !b.aru());
+                if on {
+                    p.border = Default::default();
+                    p.boxed = false;
+                } else {
+                    p.border = kumihan::ParaBorder { w_pt: 0.5, space_pt: 0.0, ..kumihan::ParaBorder::kakomi() };
+                    p.boxed = true;
+                }
+                p.border_itta = true;
+            }),
             // **表の中のセルの操作**(リボンは1つ。表の画面のボタンが、文章の表の
             // 中では同じ意味で効く。2026-09-04)。表の外では的が無いので灰色
             "top" | "middle" | "bottom" if self.cursor_table().is_some() => {

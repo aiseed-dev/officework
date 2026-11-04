@@ -2003,7 +2003,7 @@ impl OdfLayers {
         }
         // The tab stops are one list; the line breaking rules are items of their own
         if !para.tabs_itta {
-            para.tab_stops = if pl.tab_stops.is_empty() { dp.tab_stops.clone() } else { pl.tab_stops.clone() };
+            para.tab_stops = if pl.tab_stops.is_empty() && !pl.tabs_stated { dp.tab_stops.clone() } else { pl.tab_stops.clone() };
         }
         para.flags = para.flags.or(pl.flags).or(dp.flags);
         if para.auto_space_de.is_none() && para.auto_space_dn.is_none() {

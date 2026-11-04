@@ -2557,6 +2557,7 @@ fn style_para(
         // Only the stops inside `w:tabs` count; a `w:tab` elsewhere is
         // the tab character itself
         tab_stops: tabs_of(body),
+        tabs_stated: false,
         // **箇条書き。** `w:numPr` の `w:numId` を印の表で引きます
         list: num_of(body).map(|n| {
             match shirushi.get(&(n, 0)) {

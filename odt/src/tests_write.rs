@@ -1754,3 +1754,15 @@ fn a_table_of_plain_widths_is_written_with_plain_widths() {
     assert!(c.contains("style:column-width=") && !c.contains("rel-column-width"), "{c}");
     assert!(c.contains(r#"table:align="left""#), "a table narrower than the text keeps its own width: {c}");
 }
+
+#[test]
+fn a_style_that_states_no_tab_stops_cancels_those_of_its_parent() {
+    let styles = r##"<style:style style:name="A" style:family="paragraph"><style:paragraph-properties><style:tab-stops><style:tab-stop style:position="5cm"/></style:tab-stops></style:paragraph-properties></style:style><style:style style:name="B" style:family="paragraph" style:parent-style-name="A"><style:paragraph-properties><style:tab-stops/></style:paragraph-properties></style:style><style:style style:name="C" style:family="paragraph" style:parent-style-name="A"/>"##;
+    let d = built("<text:p>x</text:p>", "", styles);
+    let a = d.style_chain("A").expect("A").1;
+    let b = d.style_chain("B").expect("B").1;
+    let c = d.style_chain("C").expect("C").1;
+    assert_eq!(a.tab_stops.len(), 1);
+    assert!(b.tab_stops.is_empty() && b.tabs_stated, "{b:?}");
+    assert_eq!(c.tab_stops.len(), 1, "a style that says nothing keeps the parent's");
+}

@@ -2860,8 +2860,13 @@ impl StyleParaLook {
         self.list_left_twips = self.list_left_twips.or(oya.list_left_twips);
         self.list_first_twips = self.list_first_twips.or(oya.list_first_twips);
         self.list_indent = self.list_indent.or(oya.list_indent);
-        if self.tab_stops.is_empty() {
-            self.tab_stops = oya.tab_stops.clone();
+        if !self.tabs_stated {
+            if oya.tabs_stated {
+                self.tab_stops = oya.tab_stops.clone();
+                self.tabs_stated = true;
+            } else if self.tab_stops.is_empty() {
+                self.tab_stops = oya.tab_stops.clone();
+            }
         }
         self.list = self.list.or(oya.list);
         self.list_no_tab = self.list_no_tab.or(oya.list_no_tab);
@@ -2937,6 +2942,10 @@ pub struct StyleParaLook {
     /// `<w:tab/>` in the body, so without this the three ran together
     /// (2026-09-21).
     pub tab_stops: Vec<TabStop>,
+    /// **The style states its tab stops** (an odt's `style:tab-stops`, empty or not). An empty
+    /// list that is stated cancels the tab stops of the styles it stands on, where an empty list
+    /// that is not stated leaves them (LibreOffice 25.2)
+    pub tabs_stated: bool,
     /// **箇条書きの種類**(docx の `w:pPr/w:numPr/w:numId` を
     /// `numbering.xml` で引いた結果)。
     ///
@@ -4258,8 +4267,15 @@ impl Document {
             pl.list_left_twips = pl.list_left_twips.or(s.para.list_left_twips);
             pl.list_first_twips = pl.list_first_twips.or(s.para.list_first_twips);
             pl.list_indent = pl.list_indent.or(s.para.list_indent);
-            if pl.tab_stops.is_empty() {
-                pl.tab_stops = s.para.tab_stops.clone();
+            // (An odt style's list is already the whole of what it has, and a style that states
+            // the list, an empty one too, is the last word)
+            if !pl.tabs_stated {
+                if s.para.tabs_stated {
+                    pl.tab_stops = s.para.tab_stops.clone();
+                    pl.tabs_stated = true;
+                } else if pl.tab_stops.is_empty() {
+                    pl.tab_stops = s.para.tab_stops.clone();
+                }
             }
             pl.list = pl.list.or(s.para.list);
             pl.list_no_tab = pl.list_no_tab.or(s.para.list_no_tab);

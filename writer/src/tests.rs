@@ -6291,6 +6291,35 @@ mod review_tests {
         });
     }
 
+    /// The borders button on a paragraph of an odt draws the four sides, the odt written from it
+    /// has them, and a second press takes them off (the way Euro-Office's button does it)
+    #[gpui::test]
+    fn the_borders_button_works_on_an_odt_paragraph(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            let dir = std::env::temp_dir().join(format!("writer-odt-borders-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&dir);
+            this.open_odt(&dir.join("contextual-off-neighbour.odt"), include_bytes!("../../odt/testdata/contextual-off-neighbour.odt").to_vec());
+            this.release_lock();
+            let _ = std::fs::remove_dir_all(&dir);
+            this.view_only = false;
+            this.native = false;
+            this.ed.move_to(0, false);
+            this.ed.move_to(1, true);
+            this.run_cmd("borders", cx);
+            let p = this.doc.paragraphs().next().unwrap();
+            assert!(p.border.top && p.border.bottom && p.border.left && p.border.right && p.border_itta);
+            let (bytes, _) = odt::write_bytes(&this.doc_for_save(None)).expect("odt");
+            let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("zip");
+            let mut c = String::new();
+            std::io::Read::read_to_string(&mut z.by_name("content.xml").expect("content"), &mut c).expect("text");
+            assert!(c.contains("fo:border-top=\"0.5pt solid"), "{c}");
+            this.run_cmd("borders", cx);
+            let p = this.doc.paragraphs().next().unwrap();
+            assert!(!p.border.top && !p.boxed);
+        });
+    }
+
     /// An odt that says recording is on opens with the Track changes switch on, also when it
     /// holds no change
     #[gpui::test]
