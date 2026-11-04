@@ -19,15 +19,20 @@ Set-Content -Encoding UTF8 $log ('start ' + (Get-Date -Format s))
 function Log($s) { Add-Content -Encoding UTF8 $log ((Get-Date -Format HH:mm:ss) + ' ' + $s) }
 
 $books = @(Get-ChildItem $in -Filter *.xlsx)
+$failed = 0
 if ($books.Count -gt 0) {
   $xl = New-Object -ComObject Excel.Application
   $xl.Visible = $false
   $xl.DisplayAlerts = $false
   Log ('Excel ' + $xl.Version + ' build ' + $xl.Build)
+  try {
   foreach ($f in $books) {
+    # Excel that cannot open three workbooks in a row will not open the rest:
+    # stop, close and quit instead of running to the timeout
+    if ($failed -ge 3) { Log 'abort: three workbooks in a row did not open'; break }
     try {
       $wb = $null
-      for ($try = 0; $try -lt 20 -and -not $wb; $try++) {
+      for ($try = 0; $try -lt 4 -and -not $wb; $try++) {
         try { $wb = $xl.Workbooks.Open([string]$f.FullName, 0, $true) } catch {
           if ($try -eq 0) { Log ('  first try: 0x{0:X8} {1}' -f $_.Exception.HResult, $_.Exception.Message) }
           Start-Sleep -Seconds 1 }
@@ -68,12 +73,19 @@ if ($books.Count -gt 0) {
       [IO.File]::WriteAllText([string](Join-Path $out ($f.BaseName + '.json')), $json, (New-Object Text.UTF8Encoding $false))
       Log ('ok   ' + $f.Name)
       $wb.Close($false)
+      $failed = 0
     } catch {
+      $failed++
       Log ('fail ' + $f.Name + ' ' + $_.Exception.Message)
+      # close whatever is open so that nothing is left behind
+      try { foreach ($b in @($xl.Workbooks)) { $b.Close($false) } } catch {}
     }
   }
-  $xl.Quit()
-  [void][Runtime.InteropServices.Marshal]::ReleaseComObject($xl)
+  } finally {
+    try { foreach ($b in @($xl.Workbooks)) { $b.Close($false) } } catch {}
+    try { $xl.Quit() } catch { Log ('quit: ' + $_.Exception.Message) }
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($xl)
+  }
 }
 Log 'end'
 Set-Content -Encoding UTF8 (Join-Path $Root 'geom_done.txt') 'done'

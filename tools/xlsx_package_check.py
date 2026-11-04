@@ -16,6 +16,8 @@ The problems it reports (ECMA-376 Part 2, Open Packaging Conventions):
 * an r:id / r:embed / r:link / r:pict attribute in an XML part that names a
   relationship the part's .rels does not have
 * an XML part that is not well-formed
+* a cell whose style index `s` is not in `cellXfs` of xl/styles.xml (Excel
+  refuses to open such a file)
 
 Usage:
     python3 tools/xlsx_package_check.py FILE.xlsx...
@@ -126,6 +128,24 @@ def problems(src):
             for a, v in el.attrib.items():
                 if a in R_ATTRS and v and v not in have:
                     out.append(f"{n}: {a.split('}')[1]}=\"{v}\" has no relationship")
+    # style indexes
+    if "xl/styles.xml" in nameset:
+        try:
+            st = ET.fromstring(zf.read("xl/styles.xml"))
+            main = st.tag.split("}")[0] + "}"
+            xfs = st.find(f"{main}cellXfs")
+            n = len(list(xfs)) if xfs is not None else 0
+            for name in names:
+                if name.startswith("xl/worksheets/sheet") and name.endswith(".xml"):
+                    sh = ET.fromstring(zf.read(name))
+                    for el in sh.iter():
+                        if el.tag.endswith("}c") or el.tag.endswith("}row"):
+                            s = el.get("s")
+                            if s is not None and s.isdigit() and int(s) >= n:
+                                out.append(f"{name}: style index {s} is not in cellXfs ({n})")
+                                break
+        except ET.ParseError:
+            pass
     return out
 
 

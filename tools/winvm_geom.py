@@ -98,6 +98,15 @@ def main():
     if bad:
         ap.error("not an xlsx file: " + ", ".join(map(str, bad)))
     a.out.mkdir(parents=True, exist_ok=True)
+    # Excel keeps running without a window when it is asked to open a file it
+    # cannot, so a file that is not a sound package is never sent
+    import xlsx_package_check as chk
+    broken = {str(f): chk.problems(str(f)) for f in a.files}
+    broken = {k: v for k, v in broken.items() if v}
+    if broken:
+        for k, v in broken.items():
+            print(f"winvm_geom: {k} is not a sound package: {v[:3]}", file=sys.stderr)
+        sys.exit(1)
     started, status = False, 2
     try:
         if not w.running():
