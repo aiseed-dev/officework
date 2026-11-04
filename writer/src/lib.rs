@@ -685,6 +685,13 @@ pub struct Writer {
     merge_op: u8,
     /// 図形をつまんでいる間(番号, つかんだ画面の位置mm, つかんだ図形の位置mm)
     shape_drag: Option<(usize, (f32, f32), (f32, f32))>,
+    /// The drawing that stands on a paragraph (a picture, a text box or a shape of a docx or an
+    /// odt) that is selected: its number in `Document::drawings`
+    draw_sel: Option<usize>,
+    /// A drawing held by the mouse (see `drawing_pick.rs`)
+    draw_drag: Option<drawing_pick::DrawDrag>,
+    /// Where each drawing that stands on a paragraph is drawn, from the last layout
+    drawing_boxes: Vec<paper::DrawingBox>,
     /// 各ページに**載る最初の行の y**(巻物の座標。1枚目は -∞)。
     ///
     /// **どの枚に属するかはこちらで決める。** `page_offsets` は「紙の上端」で、
@@ -1594,6 +1601,7 @@ mod panels;
 pub(crate) use panels::Panels;
 mod doc;
 mod keys;
+mod drawing_pick;
 pub use keys::bind_ui_scale_keys_with;
 // RPC はユニックスソケットが設計(この機械の中だけ・ネイティブファースト)。
 // Windows ではソケットを開かないが、**捌き手(`rpc::handle`)は OS を問わず

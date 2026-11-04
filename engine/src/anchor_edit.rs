@@ -210,18 +210,83 @@ impl Document {
     /// The drawings that stand on the paragraphs of the body (and of its tables), in the order of
     /// the text
     pub fn drawings(&self) -> Vec<DrawingInfo> {
+        self.drawing_anchors().iter().filter_map(|a| drawing_info(a)).collect()
+    }
+
+    /// The anchors of [`Document::drawings`] as the paragraphs hold them, in the same order
+    pub fn drawing_anchors(&self) -> Vec<String> {
         let mut out = Vec::new();
+        let mut take = |p: &Paragraph| out.extend(p.anchors.iter().filter(|a| drawing_info(a).is_some()).cloned());
         for b in &self.blocks {
             match b {
-                Block::Para(p) => out.extend(p.anchors.iter().filter_map(|a| drawing_info(a))),
-                Block::Table(t) => {
-                    for p in t.all_paragraphs() {
-                        out.extend(p.anchors.iter().filter_map(|a| drawing_info(a)));
-                    }
-                }
+                Block::Para(p) => take(p),
+                Block::Table(t) => t.all_paragraphs().into_iter().for_each(|p| take(p)),
             }
         }
         out
+    }
+
+    /// The block of the body the `index`-th drawing stands on, when that block is a paragraph
+    /// (a drawing in a table cell has none)
+    pub fn drawing_home(&self, index: usize) -> Option<usize> {
+        let mut n = 0;
+        for (bi, b) in self.blocks.iter().enumerate() {
+            let k = match b {
+                Block::Para(p) => p.anchors.iter().filter(|a| drawing_info(a).is_some()).count(),
+                Block::Table(t) => t.all_paragraphs().into_iter().map(|p| p.anchors.iter().filter(|a| drawing_info(a).is_some()).count()).sum(),
+            };
+            if index < n + k {
+                return matches!(b, Block::Para(_)).then_some(bi);
+            }
+            n += k;
+        }
+        None
+    }
+
+    /// Move the `index`-th drawing to the paragraph that is the block `to_block` of the body, as
+    /// Euro-Office moves the anchor of a drawing to the paragraph it is dropped on: the anchor
+    /// (and the picture that goes with it) leaves its paragraph and joins that one. Returns the
+    /// new number of the drawing (it stands after the other drawings of its new paragraph), or
+    /// `None` when there is no such drawing or `to_block` is not a paragraph
+    pub fn move_drawing(&mut self, index: usize, to_block: usize) -> Option<usize> {
+        if !matches!(self.blocks.get(to_block), Some(Block::Para(_))) {
+            return None;
+        }
+        // Take it out of its paragraph
+        let mut n = 0;
+        let mut taken: Option<(String, Vec<InlineImage>)> = None;
+        each_para(&mut self.blocks, &mut |p| {
+            let mut at = 0;
+            while at < p.anchors.len() {
+                if drawing_info(&p.anchors[at]).is_none() {
+                    at += 1;
+                    continue;
+                }
+                if n == index && taken.is_none() {
+                    let a = p.anchors.remove(at);
+                    let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut p.images).into_iter().partition(|i| i.shape.as_deref() == Some(a.as_str()));
+                    p.images = rest;
+                    taken = Some((a, mine));
+                } else {
+                    at += 1;
+                }
+                n += 1;
+            }
+        });
+        let (a, images) = taken?;
+        // Put it on its new paragraph, after the drawings that stand there
+        let before: usize = self.blocks[..to_block]
+            .iter()
+            .map(|b| match b {
+                Block::Para(p) => p.anchors.iter().filter(|a| drawing_info(a).is_some()).count(),
+                Block::Table(t) => t.all_paragraphs().into_iter().map(|p| p.anchors.iter().filter(|a| drawing_info(a).is_some()).count()).sum(),
+            })
+            .sum();
+        let Some(Block::Para(p)) = self.blocks.get_mut(to_block) else { return None };
+        let here = p.anchors.iter().filter(|a| drawing_info(a).is_some()).count();
+        p.anchors.push(a);
+        p.images.extend(images);
+        Some(before + here)
     }
 
     /// Change the `index`-th drawing (see [`Document::drawings`]). False when there is none
@@ -285,5 +350,55 @@ mod tests {
         assert_eq!((j.x_mm, j.y_mm, j.w_mm, j.h_mm), (20.0, 5.0, 60.0, 50.0));
         assert_eq!(j.text, "new <1>");
         assert!(b.contains(r#"<a:ext cx="2160000" cy="1800000"/>"#) && b.contains("<w:b/>"), "{b}");
+    }
+
+    fn two_paragraphs() -> Document {
+        let mut d = Document::plain("one\ntwo\nthree");
+        if let Block::Para(p) = &mut d.blocks[0] {
+            p.anchors.push(A.to_string());
+        }
+        if let Block::Para(p) = &mut d.blocks[2] {
+            p.anchors.push(A.replace(r#"cx="3600000" cy="1800000"/><wp:wrapNone"#, r#"cx="720000" cy="720000"/><wp:wrapNone"#));
+        }
+        d
+    }
+
+    #[test]
+    fn a_drawing_moves_to_another_paragraph_with_its_picture() {
+        let mut d = two_paragraphs();
+        // a picture that goes with the first anchor
+        if let Block::Para(p) = &mut d.blocks[0] {
+            let img = InlineImage { shape: Some(p.anchors[0].clone()), bytes: std::sync::Arc::new(vec![1]), w_mm: 1.0, h_mm: 1.0, tex: None, src: None, off: usize::MAX, fill: None, parts: Vec::new() };
+            p.images.push(img);
+        }
+        assert_eq!(d.drawings().len(), 2);
+        // drawing 0 goes to the second paragraph: it is the only one there, so it is drawing 1
+        // (the one of the third paragraph follows)
+        assert_eq!(d.move_drawing(0, 1), Some(0));
+        let (Block::Para(a), Block::Para(b), Block::Para(c)) = (&d.blocks[0], &d.blocks[1], &d.blocks[2]) else { panic!() };
+        assert!(a.anchors.is_empty() && a.images.is_empty());
+        assert_eq!((b.anchors.len(), b.images.len()), (1, 1));
+        assert_eq!(c.anchors.len(), 1);
+        assert_eq!(d.drawings()[0].w_mm, 100.0);
+        // and on to the third paragraph, after its own drawing
+        assert_eq!(d.move_drawing(0, 2), Some(1));
+        assert_eq!(d.drawings()[1].w_mm, 100.0);
+        assert_eq!(d.drawings()[0].w_mm, 20.0);
+        // nothing there, or not a paragraph
+        assert_eq!(d.move_drawing(5, 0), None);
+        assert_eq!(d.move_drawing(0, 9), None);
+    }
+
+    #[test]
+    fn the_home_of_a_drawing_is_its_paragraph() {
+        let d = two_paragraphs();
+        assert_eq!((d.drawing_home(0), d.drawing_home(1), d.drawing_home(2)), (Some(0), Some(2), None));
+    }
+
+    #[test]
+    fn moving_a_drawing_to_its_own_paragraph_keeps_it() {
+        let mut d = two_paragraphs();
+        assert_eq!(d.move_drawing(0, 0), Some(0));
+        assert_eq!(d.drawings().len(), 2);
     }
 }

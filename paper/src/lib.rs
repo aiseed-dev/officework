@@ -4449,6 +4449,74 @@ pub fn foreign_shapes(
     out
 }
 
+/// **Where a drawing that stands on a paragraph is drawn**: a `wp:anchor` of the body or of a
+/// table cell, a picture, a text box or a shape (the drawings of [`kumihan::Document::drawings`]).
+/// The screen picks, drags and deletes drawings by these boxes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawingBox {
+    /// The number of the drawing in [`kumihan::Document::drawings`]
+    pub index: usize,
+    /// The page it is on (from 0), and its place on that page (mm from the top left of the paper)
+    pub page: usize,
+    pub x_mm: f32,
+    pub y_mm: f32,
+    pub w_mm: f32,
+    pub h_mm: f32,
+    /// Where the box would stand with an offset of 0 and no alignment (the same page, mm): the
+    /// origin its offset counts from. A new offset that puts the box at `x` is `x - origin_x_mm`
+    pub origin_x_mm: f32,
+    pub origin_y_mm: f32,
+    /// It stands behind the text (`behindDoc`): a click on it picks the text, not the drawing
+    pub behind: bool,
+}
+
+/// The boxes of the drawings of the body, in the order of [`kumihan::Document::drawings`]. A
+/// drawing that is not drawn (its paragraph is not on a page, a shape the reader cannot size)
+/// has no box
+pub fn drawing_boxes(doc: &kumihan::Document, sheet: &kumihan::Sheet, page: kumihan::PageSetup) -> Vec<DrawingBox> {
+    let pg = paginate_full(sheet, Paper::from_page(&page));
+    let kami_kazu = pg.offsets.len().max(1);
+    let mine = doc.drawing_anchors();
+    let mut taken = vec![false; mine.len()];
+    let mut out = Vec::new();
+    for (a, x_para, y_sheet) in &sheet.anchors_at {
+        let Some(index) = (0..mine.len()).find(|&i| !taken[i] && mine[i] == *a) else { continue };
+        taken[index] = true;
+        let (kami0, soko) = anchor_page(&pg, *y_sheet);
+        let y_para = y_sheet - soko - kumihan::BASE_UP_MM;
+        let x_moto = page.left_mm + x_para;
+        let Some(f) = ooxml::foreign_shape_with(a, &doc.theme_colors, &doc.theme_line_pt) else { continue };
+        let migi = kami0 % 2 == 1;
+        let w_mm = anchor_size(f.w_pct.as_ref(), f.w_mm, &page, false);
+        let h_mm = anchor_size(f.h_pct.as_ref(), f.h_mm, &page, true);
+        let x_off = anchor_offset(&f.h_from, f.x_mm, f.x_pct, &page, false);
+        let y_off = anchor_offset(&f.v_from, f.y_mm, f.y_pct, &page, true);
+        let x = anchor_place_at(&f.h_from, x_off, f.h_align.as_deref(), w_mm, &page, false, y_para, migi, x_moto);
+        let mut y = anchor_place(&f.v_from, y_off, f.v_align.as_deref(), h_mm, &page, true, y_para, migi);
+        let ox = anchor_place_at(&f.h_from, 0.0, None, w_mm, &page, false, y_para, migi, x_moto);
+        let mut oy = anchor_place(&f.v_from, 0.0, None, h_mm, &page, true, y_para, migi);
+        // The same carrying over to the next page as the shapes get ([`foreign_shapes`])
+        let mut kami = kami0;
+        let tsukaeru = (page.h_mm - page.top_mm - page.bottom_mm).max(1.0);
+        let mut nogare = 0;
+        while y >= page.h_mm && nogare < 8 {
+            if kami + 1 >= kami_kazu {
+                let held = (page.h_mm - page.bottom_mm - h_mm).max(page.top_mm);
+                oy += held - y;
+                y = held;
+                break;
+            }
+            y -= tsukaeru;
+            oy -= tsukaeru;
+            kami += 1;
+            nogare += 1;
+        }
+        out.push(DrawingBox { index, page: kami, x_mm: x, y_mm: y, w_mm, h_mm, origin_x_mm: ox, origin_y_mm: oy, behind: behind_doc(a) });
+    }
+    out.sort_by_key(|b| b.index);
+    out
+}
+
 /// The shapes of an inline drawing (a rule under a heading, an inline
 /// group) placed in the box `[x, top, w, h]` the layout gave it, on page
 /// `kami` whose sheet y starts at `soko`
@@ -4559,4 +4627,63 @@ pub fn doc_with_shapes(doc: &kumihan::Document) -> kumihan::Document {
     // 控えへ移した分は模型から外します(二重に書かないため)
     out.shapes = nokori;
     out
+}
+
+#[cfg(test)]
+mod drawing_box_tests {
+    /// An anchor of a shape that is not one of ours (the name does not start with `joshape`), at
+    /// `x` from the page and `y` from its paragraph
+    fn anchor(x: f32, y: f32, w: f32, h: f32) -> String {
+        let sp = kumihan::DocShape {
+            page: 0,
+            x_mm: x,
+            y_mm: y,
+            w_mm: w,
+            h_mm: h,
+            look: book::SheetShape { kind: "rect".into(), fill: Some("99CCFF".into()), ..Default::default() },
+            z: 0,
+        };
+        ooxml::shape_anchor_run(&sp, 7)
+            .replace("joshape7p0", "box7")
+            .replace(r#"<wp:positionV relativeFrom="page">"#, r#"<wp:positionV relativeFrom="paragraph">"#)
+    }
+
+    fn laid(d: &kumihan::Document) -> (kumihan::Sheet, kumihan::PageSetup) {
+        let (sheet, page, _) = crate::doc_to_sheet(d, None).expect("layout");
+        (sheet, page)
+    }
+
+    #[test]
+    fn a_drawing_has_a_box_where_its_anchor_puts_it() {
+        let mut d = kumihan::Document::plain("one\ntwo\nthree");
+        for (bi, (x, y)) in [(0, (30.0, 5.0)), (2, (40.0, 8.0))] {
+            if let kumihan::Block::Para(p) = &mut d.blocks[bi] {
+                p.anchors.push(anchor(x, y, 20.0, 10.0));
+            }
+        }
+        let (sheet, page) = laid(&d);
+        let boxes = crate::drawing_boxes(&d, &sheet, page);
+        assert_eq!(boxes.len(), 2, "{boxes:?}");
+        assert_eq!((boxes[0].index, boxes[1].index), (0, 1));
+        assert!((boxes[0].x_mm - 30.0).abs() < 0.01 && (boxes[0].w_mm - 20.0).abs() < 0.01, "{:?}", boxes[0]);
+        // The vertical place counts from the paragraph: the third paragraph is lower than the first
+        assert!(boxes[1].y_mm > boxes[0].y_mm + 5.0, "{boxes:?}");
+        // The origin is where an offset of 0 puts it: the offset plus the origin is the place
+        for (b, off) in boxes.iter().zip([5.0f32, 8.0]) {
+            assert!((b.origin_y_mm + off - b.y_mm).abs() < 0.01, "{b:?}");
+        }
+        assert!((boxes[0].origin_x_mm - 0.0).abs() < 0.01, "the horizontal base is the page: {:?}", boxes[0]);
+    }
+
+    #[test]
+    fn an_aligned_drawing_has_an_origin_without_the_alignment() {
+        let mut d = kumihan::Document::plain("one");
+        if let kumihan::Block::Para(p) = &mut d.blocks[0] {
+            p.anchors.push(anchor(0.0, 0.0, 20.0, 10.0).replace("<wp:posOffset>0</wp:posOffset></wp:positionH>", "<wp:align>center</wp:align></wp:positionH>"));
+        }
+        let (sheet, page) = laid(&d);
+        let b = &crate::drawing_boxes(&d, &sheet, page)[0];
+        assert!((b.x_mm - (page.w_mm - 20.0) / 2.0).abs() < 0.01, "{b:?}");
+        assert!((b.origin_x_mm - 0.0).abs() < 0.01, "{b:?}");
+    }
 }

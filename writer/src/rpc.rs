@@ -23,6 +23,9 @@
 //! {"cmd":"drawings"}       → the pictures, text boxes and shapes that stand on paragraphs (index, kind, place and size in mm, text)
 //! {"cmd":"edit_drawing","index":0,"x_mm":50,"y_mm":70,"w_mm":60,"h_mm":15,"text":"…"} → move, resize or change the text of one (the keys that are not given stay)
 //! {"cmd":"delete_drawing","index":0} → delete one
+//! {"cmd":"drawing_boxes"}  → where each of them is drawn: the page, the place and size in mm on the page, and the middle in px of the edit area (what the mouse takes)
+//! {"cmd":"drag","from_x":0,"from_y":0,"to_x":0,"to_y":0} → press, move and let go the mouse in the edit area (px), through the code the mouse calls: a drawing under the first point is picked and carried to the second
+//! {"cmd":"delete_picked"}  → the Delete key on the picked drawing
 //! {"cmd":"select","from":0,"to":4} → select the body text from one character to another (counted in characters) and show it
 //! ....
 //!
@@ -117,7 +120,8 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
         && matches!(
             cmd.as_str(),
             "set_text" | "fill_field" | "fill_one" | "fill_fields" | "replace_blocks" | "insert_blocks"
-                | "delete_blocks" | "macro_start" | "save" | "edit_drawing" | "delete_drawing"
+                | "delete_blocks" | "macro_start" | "save" | "edit_drawing" | "delete_drawing" | "drag"
+                | "delete_picked"
         )
     {
         return ops::err(w.protection_message());
@@ -127,7 +131,8 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
         && matches!(
             cmd.as_str(),
             "set_text" | "fill_field" | "fill_one" | "fill_fields" | "replace_blocks" | "insert_blocks"
-                | "delete_blocks" | "macro_start" | "edit_drawing" | "delete_drawing"
+                | "delete_blocks" | "macro_start" | "edit_drawing" | "delete_drawing" | "drag"
+                | "delete_picked"
         )
     {
         return ops::err(w.protection_message());
@@ -442,6 +447,43 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
                 text: o.str("text"),
             };
             drawing_step(w, |w| w.doc.edit_drawing(index as usize, &e), index)
+        }
+        "drawing_boxes" => {
+            let pxmm = PX_PER_MM * w.zoom;
+            let items: Vec<String> = w
+                .drawing_boxes
+                .iter()
+                .map(|b| {
+                    let [x, y, bw, bh] = w.drawing_rect(b);
+                    format!(
+                        "{{\"index\":{},\"page\":{},\"x_mm\":{:.3},\"y_mm\":{:.3},\"w_mm\":{:.3},\"h_mm\":{:.3},\"px\":[{:.1},{:.1}],\"behind\":{}}}",
+                        b.index,
+                        b.page,
+                        b.x_mm,
+                        b.y_mm,
+                        b.w_mm,
+                        b.h_mm,
+                        (x + bw / 2.0) * pxmm + 28.0,
+                        (y + bh / 2.0 - w.scroll_mm) * pxmm + 14.0,
+                        b.behind
+                    )
+                })
+                .collect();
+            ok(&format!("\"drawing_boxes\":[{}],\"picked\":{}", items.join(","), w.draw_sel.map_or("null".to_string(), |i| i.to_string())))
+        }
+        "drag" => {
+            let (Some(fx), Some(fy), Some(tx), Some(ty)) = (o.num("from_x"), o.num("from_y"), o.num("to_x"), o.num("to_y")) else {
+                return ops::err("from_x、from_y、to_x、to_y がありません(px)");
+            };
+            w.drag_for_check((fx as f32, fy as f32), (tx as f32, ty as f32));
+            ok("")
+        }
+        "delete_picked" => {
+            if w.drawing_delete_selected() {
+                ok("")
+            } else {
+                ops::err("選んだ図形がありません")
+            }
         }
         "delete_drawing" => {
             let Some(index) = o.num("index") else { return ops::err("index がありません") };

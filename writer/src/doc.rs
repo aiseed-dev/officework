@@ -279,6 +279,9 @@ impl Writer {
             list_cat: "basic_shapes",
             merge_op: 2,
             shape_drag: None,
+            draw_sel: None,
+            draw_drag: None,
+            drawing_boxes: Vec::new(),
             page_starts: vec![f32::NEG_INFINITY],
             page_notes: vec![Vec::new()],
             page_tops: vec![0.0],
@@ -729,6 +732,17 @@ impl Writer {
         // sheet and the pictures live on that sheet
         paper::anchored_pictures(&composed, &mut self.page, self.pg);
         self.yosomono = paper::foreign_shapes(&composed, &self.page, self.pg);
+        // Where the drawings that stand on paragraphs are, for picking them. Only when the
+        // laid-out copy holds the same drawings as the document (the numbers are the same)
+        self.drawing_boxes = if composed.drawing_anchors() == self.doc.drawing_anchors() {
+            paper::drawing_boxes(&composed, &self.page, self.pg)
+        } else {
+            Vec::new()
+        };
+        if self.draw_sel.is_some_and(|i| i >= composed.drawing_anchors().len()) {
+            self.draw_sel = None;
+            self.draw_drag = None;
+        }
         self.fonts_pending = self.faces_to_add(&run_fonts);
         // What the page pictures and the PDF are made from: the same steps
         // the paper side takes after its layout, on this layout
@@ -1062,7 +1076,7 @@ impl Writer {
     /// 保存のたびに増えないように、写しに差す。
     /// **その高さ(巻物の座標、mm)に居る段落**の通し番号。
     /// 筆の線を本文のどこに結びつけるかを決めるのに使います
-    fn para_at_y(&self, y_mm: f32) -> usize {
+    pub(crate) fn para_at_y(&self, y_mm: f32) -> usize {
         let mut starts: Vec<usize> = Vec::new();
         let mut at = 0usize;
         for p in self.doc.paragraphs() {
@@ -1086,7 +1100,7 @@ impl Writer {
     /// 筆(手描きの線)はページの座標で持っているので、本文のどこに
     /// 結びつけるかを決めるのにこれが要ります。docx の図形と adoc の画像で
     /// 同じ答えを使います
-    fn page_head_paras(
+    pub(crate) fn page_head_paras(
         &self,
         doc: &Document,
     ) -> (std::collections::BTreeMap<usize, usize>, Vec<usize>) {

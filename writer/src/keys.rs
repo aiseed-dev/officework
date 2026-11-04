@@ -75,6 +75,13 @@ impl Writer {
                 self.shape_sel = None;
                 self.shape_pick.clear();
                 self.shape_drag = None;
+                // The drawings that stand on paragraphs (a picture, a text box or a shape of
+                // a docx or an odt): a press picks one, or a handle of the selected one
+                if !ctrl && self.drawing_press(x_mm, y_mm) {
+                    return;
+                }
+                self.draw_sel = None;
+                self.draw_drag = None;
             }
         }
 
@@ -536,6 +543,10 @@ impl Writer {
     }
 
     pub(crate) fn backspace(&mut self, _: &ui::Backspace, _: &mut Window, cx: &mut Context<Self>) {
+        if self.drawing_delete_selected() {
+            cx.notify();
+            return;
+        }
         // A selection across the body and a table goes as a whole (Word's way)
         if self.hirosa.is_some() {
             self.hirosa_kesu();
@@ -553,6 +564,10 @@ impl Writer {
         cx.notify();
     }
     pub(crate) fn delete(&mut self, _: &ui::Delete, _: &mut Window, cx: &mut Context<Self>) {
+        if self.drawing_delete_selected() {
+            cx.notify();
+            return;
+        }
         // A selection across the body and a table goes as a whole (Word's way)
         if self.hirosa.is_some() {
             self.hirosa_kesu();

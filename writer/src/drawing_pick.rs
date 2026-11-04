@@ -1,0 +1,253 @@
+//! **Picking, moving, resizing and deleting with the mouse the drawings that stand on
+//! paragraphs** (the pictures, text boxes and shapes of a docx or an odt: `wp:anchor`).
+//!
+//! Euro-Office does it this way: a click on a drawing selects it, a drag moves it and the anchor
+//! goes to the paragraph the drawing is dropped on, a handle of the frame changes its size, and
+//! Delete removes it. The change is made on the anchor with the engine's edit API
+//! (`Document::edit_drawing`, `move_drawing`, `delete_drawing`), so both writers (docx, odt)
+//! write it. One drag is one step of undo.
+//!
+//! Drawings that stand in the line (`wp:inline`) are not picked here.
+
+use crate::*;
+
+/// What the pointer holds
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum DrawGrab {
+    /// The drawing is carried
+    Move,
+    /// A handle of the frame: 0..8 from the top left, clockwise (corners and middles of sides)
+    Handle(u8),
+}
+
+/// A drawing held by the mouse
+#[derive(Debug, Clone)]
+pub(crate) struct DrawDrag {
+    /// The number in `Document::drawings`
+    pub index: usize,
+    pub grab: DrawGrab,
+    /// Where the pointer took it: x counted as `click_at_ctrl` counts it, y on the roll (mm)
+    pub from: (f32, f32),
+    /// The pointer now (same units)
+    pub now: (f32, f32),
+    /// The box when it was taken: x on the paper, y on the roll, size (mm)
+    pub start: [f32; 4],
+}
+
+/// The pixels each side of a handle's centre that take a press (the frame is drawn 7px wide)
+pub(crate) const HANDLE_PX: f32 = 6.0;
+
+impl Writer {
+    /// The box of a drawing on the roll: x on the paper, y from the top of the roll, size (mm)
+    pub(crate) fn drawing_rect(&self, b: &paper::DrawingBox) -> [f32; 4] {
+        let oy = self.page_offsets.get(b.page).copied().unwrap_or(b.page as f32 * self.pg.h_mm);
+        [b.x_mm, b.y_mm + oy, b.w_mm, b.h_mm]
+    }
+
+    /// The rectangle the held drawing would have where the pointer is
+    pub(crate) fn drawing_drag_rect(&self, d: &DrawDrag) -> [f32; 4] {
+        let [x, y, w, h] = d.start;
+        let (dx, dy) = (d.now.0 - d.from.0, d.now.1 - d.from.1);
+        let min = 3.0;
+        match d.grab {
+            DrawGrab::Move => [x + dx, y + dy, w, h],
+            DrawGrab::Handle(k) => {
+                // The sides the handle moves: left, top, right, bottom
+                let (l, t, r, b) = match k {
+                    0 => (true, true, false, false),
+                    1 => (false, true, false, false),
+                    2 => (false, true, true, false),
+                    3 => (false, false, true, false),
+                    4 => (false, false, true, true),
+                    5 => (false, false, false, true),
+                    6 => (true, false, false, true),
+                    _ => (true, false, false, false),
+                };
+                let (mut x0, mut y0, mut x1, mut y1) = (x, y, x + w, y + h);
+                if l {
+                    x0 = (x0 + dx).min(x1 - min);
+                }
+                if r {
+                    x1 = (x1 + dx).max(x0 + min);
+                }
+                if t {
+                    y0 = (y0 + dy).min(y1 - min);
+                }
+                if b {
+                    y1 = (y1 + dy).max(y0 + min);
+                }
+                // A picture keeps its proportions when a corner is pulled
+                if matches!(k, 0 | 2 | 4 | 6) && self.drawing_is_picture(d.index) && w > 0.0 && h > 0.0 {
+                    let k_w = (x1 - x0) / w;
+                    let (nw, nh) = (w * k_w, h * k_w);
+                    if l {
+                        x0 = x1 - nw;
+                    } else {
+                        x1 = x0 + nw;
+                    }
+                    if t {
+                        y0 = y1 - nh;
+                    } else {
+                        y1 = y0 + nh;
+                    }
+                }
+                [x0, y0, x1 - x0, y1 - y0]
+            }
+        }
+    }
+
+    fn drawing_is_picture(&self, index: usize) -> bool {
+        self.doc.drawings().get(index).is_some_and(|d| d.kind == "picture")
+    }
+
+    /// The centres of the eight handles of a frame (mm), from the top left clockwise
+    pub(crate) fn handle_points(r: [f32; 4]) -> [(f32, f32); 8] {
+        let [x, y, w, h] = r;
+        [
+            (x, y),
+            (x + w / 2.0, y),
+            (x + w, y),
+            (x + w, y + h / 2.0),
+            (x + w, y + h),
+            (x + w / 2.0, y + h),
+            (x, y + h),
+            (x, y + h / 2.0),
+        ]
+    }
+
+    /// The drawing under the pointer, the one drawn last first. `x_mm` is counted from the text
+    /// area and `y_mm` from the top of the roll, as `click_at_ctrl` counts them. A drawing that
+    /// stands behind the text is not picked
+    pub(crate) fn drawing_at(&self, x_mm: f32, y_mm: f32) -> Option<usize> {
+        let left = self.left_at(y_mm);
+        self.drawing_boxes.iter().rev().find(|b| {
+            if b.behind {
+                return false;
+            }
+            let [x, y, w, h] = self.drawing_rect(b);
+            x_mm >= x - left && x_mm <= x - left + w && y_mm >= y && y_mm <= y + h
+        }).map(|b| b.index)
+    }
+
+    /// The handle of the selected drawing under the pointer
+    fn handle_at(&self, x_mm: f32, y_mm: f32) -> Option<(usize, u8)> {
+        let i = self.draw_sel?;
+        let b = self.drawing_boxes.iter().find(|b| b.index == i)?;
+        let left = self.left_at(y_mm);
+        let r = Self::handle_points(self.drawing_rect(b));
+        let reach = HANDLE_PX / (PX_PER_MM * self.zoom);
+        r.iter().position(|(hx, hy)| (x_mm - (hx - left)).abs() <= reach && (y_mm - hy).abs() <= reach).map(|k| (i, k as u8))
+    }
+
+    /// A press at `(x_mm, y_mm)` (see [`Self::drawing_at`]). True when it took a drawing or a
+    /// handle of the selected one; the text is then left alone
+    pub(crate) fn drawing_press(&mut self, x_mm: f32, y_mm: f32) -> bool {
+        let grab = match self.handle_at(x_mm, y_mm) {
+            Some((i, k)) => Some((i, DrawGrab::Handle(k))),
+            None => self.drawing_at(x_mm, y_mm).map(|i| (i, DrawGrab::Move)),
+        };
+        let Some((index, grab)) = grab else { return false };
+        let Some(b) = self.drawing_boxes.iter().find(|b| b.index == index) else { return false };
+        let start = self.drawing_rect(b);
+        self.shape_sel = None;
+        self.shape_pick.clear();
+        self.shape_drag = None;
+        self.draw_sel = Some(index);
+        // A docx shown only: a drawing can be picked, not moved
+        self.draw_drag = if self.view_only { None } else { Some(DrawDrag { index, grab, from: (x_mm, y_mm), now: (x_mm, y_mm), start }) };
+        self.status = ui::t!("shape_selected_drag_move").into();
+        true
+    }
+
+    /// The pointer moves while a drawing is held
+    pub(crate) fn drawing_move(&mut self, x_mm: f32, y_mm: f32) {
+        if let Some(d) = self.draw_drag.as_mut() {
+            d.now = (x_mm, y_mm);
+        }
+    }
+
+    /// The button is let go: the drawing is put where the pointer is. One step of undo. Returns
+    /// whether the document changed
+    pub(crate) fn drawing_drop(&mut self) -> bool {
+        let Some(d) = self.draw_drag.take() else { return false };
+        let rect = self.drawing_drag_rect(&d);
+        let [sx, sy, sw, sh] = d.start;
+        let near = |a: f32, b: f32| (a - b).abs() < 0.3;
+        if near(rect[0], sx) && near(rect[1], sy) && near(rect[2], sw) && near(rect[3], sh) {
+            return false;
+        }
+        self.key_checkpoint(false);
+        let mut index = d.index;
+        // Dropped on another paragraph: the anchor goes there, and the offsets are worked out
+        // against the layout the new anchor gives
+        if d.grab == DrawGrab::Move {
+            let (_, para_block) = self.page_head_paras(&self.doc);
+            // The paragraph at the top of the drawing, as Word anchors a drawing to the paragraph
+            // nearest its top
+            let target = para_block.get(self.para_at_y(rect[1])).copied();
+            if let (Some(to), Some(home)) = (target, self.doc.drawing_home(index)) {
+                if to != home {
+                    if let Some(n) = self.doc.move_drawing(index, to) {
+                        index = n;
+                        self.lay();
+                    }
+                }
+            }
+        }
+        let Some(b) = self.drawing_boxes.iter().find(|b| b.index == index).cloned() else {
+            self.dirty = true;
+            self.lay();
+            return true;
+        };
+        let oy = self.page_offsets.get(b.page).copied().unwrap_or(b.page as f32 * self.pg.h_mm);
+        let mut e = kumihan::DrawingEdit {
+            x_mm: Some(rect[0] - b.origin_x_mm),
+            y_mm: Some(rect[1] - (b.origin_y_mm + oy)),
+            ..Default::default()
+        };
+        if d.grab != DrawGrab::Move {
+            e.w_mm = Some(rect[2]);
+            e.h_mm = Some(rect[3]);
+        }
+        self.doc.edit_drawing(index, &e);
+        self.draw_sel = Some(index);
+        self.dirty = true;
+        self.lay();
+        true
+    }
+
+    /// Delete the selected drawing (the Delete and Backspace keys). True when there was one
+    pub(crate) fn drawing_delete_selected(&mut self) -> bool {
+        let Some(i) = self.draw_sel else { return false };
+        if self.view_only {
+            self.status = self.protection_message().into();
+            return true;
+        }
+        self.draw_drag = None;
+        self.key_checkpoint(false);
+        if self.doc.delete_drawing(i) {
+            self.draw_sel = None;
+            self.dirty = true;
+            self.lay();
+        } else {
+            self.undo_stack.pop();
+            self.draw_sel = None;
+        }
+        true
+    }
+
+    /// The mouse for the socket's `drag` verb, through the code the real mouse calls: press at
+    /// `from`, move to `to`, let go (positions in px of the edit area, as the mouse handlers get
+    /// them)
+    pub(crate) fn drag_for_check(&mut self, from: (f32, f32), to: (f32, f32)) {
+        let pxmm = PX_PER_MM * self.zoom;
+        let at = |w: &Self, p: (f32, f32)| {
+            let y = (p.1 - 14.0) / pxmm + w.scroll_mm;
+            ((p.0 - 28.0) / pxmm - w.left_at(y), y)
+        };
+        self.click_at_ctrl(from.0, from.1, false, false);
+        let (x, y) = at(self, to);
+        self.drawing_move(x, y);
+        self.drawing_drop();
+    }
+}

@@ -1715,6 +1715,42 @@ impl Render for Writer {
             }
         }
 
+        // The drawing that stands on a paragraph and is selected: a frame with handles. While
+        // it is held the frame is where it would be put, and its old place stays as a thin line
+        if let Some(b) = self.draw_sel.and_then(|i| self.drawing_boxes.iter().find(|b| b.index == i)) {
+            let here = self.drawing_rect(b);
+            let held = self.draw_drag.as_ref().filter(|d| d.index == b.index);
+            let rect = held.map_or(here, |d| self.drawing_drag_rect(d));
+            let edge = |r: [f32; 4], wide: bool| {
+                let f = div()
+                    .absolute()
+                    .left(px(r[0] * pxmm - 2.0))
+                    .top(px(r[1] * pxmm - 2.0))
+                    .w(px(r[2] * pxmm + 4.0))
+                    .h(px(r[3] * pxmm + 4.0))
+                    .border_color(rgb(0x1B6E3C));
+                if wide { f.border_2() } else { f.border_1() }
+            };
+            if held.is_some() {
+                paper = paper.child(edge(here, false));
+            }
+            paper = paper.child(edge(rect, true));
+            for (hx, hy) in Self::handle_points(rect) {
+                let half = drawing_pick::HANDLE_PX / 2.0 + 1.0;
+                paper = paper.child(
+                    div()
+                        .absolute()
+                        .left(px(hx * pxmm - half))
+                        .top(px(hy * pxmm - half))
+                        .w(px(half * 2.0))
+                        .h(px(half * 2.0))
+                        .bg(rgb(0xFFFFFF))
+                        .border_1()
+                        .border_color(rgb(0x1B6E3C)),
+                );
+            }
+        }
+
         // 手描きの線。gpui の Path は「塗り」なので、折れ線を
         // 幅のある四角形の連なりとして塗る(画面も紙も同じ座標)
         {
@@ -2357,6 +2393,15 @@ impl gpui::Element for InputSink {
                     cx.notify();
                     return;
                 }
+                // A drawing that stands on a paragraph follows the pointer
+                if w.draw_drag.is_some() {
+                    let pxmm = PX_PER_MM * w.zoom;
+                    let y = (f32::from(rel.y) - 14.0) / pxmm + w.scroll_mm;
+                    let x = (f32::from(rel.x) - 28.0) / pxmm - w.left_at(y);
+                    w.drawing_move(x, y);
+                    cx.notify();
+                    return;
+                }
                 if w.drag_select {
                     // A drag that leaves the text it started in selects across
                     // texts; back in that text it extends the plain selection
@@ -2390,6 +2435,11 @@ impl gpui::Element for InputSink {
                 // and the PDF are made again from its new place
                 if w.shape_drag.take().is_some() {
                     w.lay();
+                    cx.notify();
+                }
+                // A drawing that stands on a paragraph is put where it was let go
+                if w.draw_drag.is_some() {
+                    w.drawing_drop();
                     cx.notify();
                 }
             });

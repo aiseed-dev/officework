@@ -4263,6 +4263,165 @@ mod doc_shape_tests {
         });
     }
 
+    /// An anchor of a shape of a docx (not one of ours: the name does not start with `joshape`),
+    /// `x` from the page and `y` from its paragraph
+    fn docx_box(x: f32, y: f32, w: f32, h: f32) -> String {
+        let sp = kumihan::DocShape {
+            page: 0,
+            x_mm: x,
+            y_mm: y,
+            w_mm: w,
+            h_mm: h,
+            look: book::SheetShape { kind: "rect".into(), fill: Some("99CCFF".into()), line: Some("0000FF".into()), ..Default::default() },
+            z: 0,
+        };
+        ooxml::shape_anchor_run(&sp, 7)
+            .replace("joshape7p0", "box7")
+            .replace(r#"<wp:positionV relativeFrom="page">"#, r#"<wp:positionV relativeFrom="paragraph">"#)
+    }
+
+    /// A writer with three paragraphs and a drawing on the first, laid out
+    fn with_drawing(this: &mut Writer) -> (f32, f32) {
+        let mut d = Document::plain("one\ntwo\nthree\nfour\nfive");
+        if let kumihan::Block::Para(p) = &mut d.blocks[0] {
+            p.anchors.push(docx_box(60.0, 5.0, 30.0, 20.0));
+        }
+        this.native = false;
+        this.view_only = false;
+        this.set_doc(d);
+        this.lay();
+        let b = this.drawing_boxes.first().cloned().expect("the drawing has a box");
+        let r = this.drawing_rect(&b);
+        // the middle of it, in px of the edit area
+        let pxmm = PX_PER_MM * this.zoom;
+        ((r[0] + r[2] / 2.0) * pxmm + 28.0, (r[1] + r[3] / 2.0 - this.scroll_mm) * pxmm + 14.0)
+    }
+
+    /// A drawing that stands on a paragraph is picked by a press, carried by a drag and dropped
+    /// on the paragraph it is let go on: its anchor goes there, and the new place is the offset
+    /// from that paragraph. One drag is one step of undo
+    #[gpui::test]
+    fn a_drawing_on_a_paragraph_is_picked_and_dragged(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let (px, py) = with_drawing(this);
+            let before = this.doc.drawings()[0].clone();
+            let steps = this.undo_stack.len();
+            // press: it is picked, and the text is left alone
+            this.click_at_ctrl(px, py, false, false);
+            assert_eq!(this.draw_sel, Some(0));
+            assert!(this.draw_drag.is_some());
+            this.draw_drag = None;
+            // a drag 20mm to the right and 3mm up, so that its top stays on the first paragraph
+            let pxmm = PX_PER_MM * this.zoom;
+            let box0 = this.drawing_boxes[0].clone();
+            this.drag_for_check((px, py), (px + 20.0 * pxmm, py - 3.0 * pxmm));
+            let after = this.doc.drawings()[0].clone();
+            assert_eq!(this.doc.drawing_home(0), Some(0));
+            assert!((after.x_mm - before.x_mm - 20.0).abs() < 0.2, "{before:?} {after:?}");
+            assert!((after.y_mm - before.y_mm + 3.0).abs() < 0.2, "{before:?} {after:?}");
+            let box1 = this.drawing_boxes[0].clone();
+            assert!((box1.x_mm - box0.x_mm - 20.0).abs() < 0.2 && (box1.y_mm - box0.y_mm + 3.0).abs() < 0.2, "{box0:?} {box1:?}");
+            assert!(this.dirty);
+            assert_eq!(this.undo_stack.len(), steps + 1, "one drag is one step");
+            // undo gives the old place back
+            this.undo_step();
+            assert_eq!(this.doc.drawings()[0], before);
+        });
+    }
+
+    #[gpui::test]
+    fn a_drawing_dropped_on_another_paragraph_is_anchored_there(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let (px, py) = with_drawing(this);
+            let pxmm = PX_PER_MM * this.zoom;
+            let before = this.drawing_boxes[0].clone();
+            assert_eq!(this.doc.drawing_home(0), Some(0));
+            // let go 40mm lower: on a later paragraph
+            this.drag_for_check((px, py), (px, py + 40.0 * pxmm));
+            let home = this.doc.drawing_home(0).expect("still on a paragraph");
+            assert!(home > 0, "it should be anchored on a later paragraph, not {home}");
+            // and it is where it was let go, wherever the anchor is
+            let after = this.drawing_boxes[0].clone();
+            assert!((after.x_mm - before.x_mm).abs() < 0.2, "{before:?} {after:?}");
+            assert!((after.y_mm - before.y_mm - 40.0).abs() < 0.5, "{before:?} {after:?}");
+        });
+    }
+
+    #[gpui::test]
+    fn a_handle_of_a_picked_drawing_changes_its_size(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let (px, py) = with_drawing(this);
+            let pxmm = PX_PER_MM * this.zoom;
+            this.click_at_ctrl(px, py, false, false);
+            this.draw_drag = None;
+            let r = this.drawing_rect(&this.drawing_boxes[0].clone());
+            // the bottom right handle
+            let hx = (r[0] + r[2]) * pxmm + 28.0;
+            let hy = (r[1] + r[3] - this.scroll_mm) * pxmm + 14.0;
+            let before = this.doc.drawings()[0].clone();
+            this.drag_for_check((hx, hy), (hx + 10.0 * pxmm, hy + 5.0 * pxmm));
+            let after = this.doc.drawings()[0].clone();
+            assert!((after.w_mm - before.w_mm - 10.0).abs() < 0.2 && (after.h_mm - before.h_mm - 5.0).abs() < 0.2, "{before:?} {after:?}");
+            // the top left corner stays
+            assert!((after.x_mm - before.x_mm).abs() < 0.2 && (after.y_mm - before.y_mm).abs() < 0.2, "{before:?} {after:?}");
+        });
+    }
+
+    #[gpui::test]
+    fn the_delete_key_deletes_a_picked_drawing_and_undo_brings_it_back(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let (px, py) = with_drawing(this);
+            // nothing picked: the key is for the text
+            assert!(!this.drawing_delete_selected());
+            this.click_at_ctrl(px, py, false, false);
+            this.draw_drag = None;
+            assert!(this.drawing_delete_selected());
+            assert!(this.doc.drawings().is_empty() && this.draw_sel.is_none());
+            this.undo_step();
+            assert_eq!(this.doc.drawings().len(), 1);
+            // a click away from it lets it go
+            this.click_at_ctrl(px, py, false, false);
+            this.draw_drag = None;
+            assert!(this.draw_sel.is_some());
+            this.click_at_ctrl(px + 100.0 * PX_PER_MM * this.zoom, py, false, false);
+            assert!(this.draw_sel.is_none());
+        });
+    }
+
+    /// A dragged drawing is saved where it was dropped, in a docx and in an odt
+    #[gpui::test]
+    fn a_dragged_drawing_is_saved_where_it_was_dropped(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let (px, py) = with_drawing(this);
+            let pxmm = PX_PER_MM * this.zoom;
+            this.drag_for_check((px, py), (px + 20.0 * pxmm, py));
+            let want = this.doc.drawings()[0].x_mm;
+            assert!((want - 80.0).abs() < 0.2, "{want}");
+            let dir = std::env::temp_dir().join(format!("writer-drawing-drag-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&dir);
+            let part = |f: &std::path::Path, name: &str| -> String {
+                let mut z = zip::ZipArchive::new(std::fs::File::open(f).expect("saved")).expect("zip");
+                let mut c = String::new();
+                std::io::Read::read_to_string(&mut z.by_name(name).expect(name), &mut c).expect("text");
+                c
+            };
+            let odt = dir.join("d.odt");
+            this.save_odt(odt.clone());
+            let c = part(&odt, "content.xml");
+            assert!(c.contains(r#"svg:x="80mm""#), "{c}");
+            let docx = dir.join("d.docx");
+            this.save_to(docx.clone());
+            let c = part(&docx, "word/document.xml");
+            assert!(c.contains("<wp:posOffset>2880000</wp:posOffset>"), "{c}");
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
     /// A hidden section of an odt stays between the same paragraphs while the user edits the
     /// paragraphs before it (Enter, and joining two paragraphs again)
     #[gpui::test]
