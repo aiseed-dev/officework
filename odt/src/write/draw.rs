@@ -287,7 +287,8 @@ impl W<'_> {
         // A rectangle with text is a text box, a frame: LibreOffice gives a frame its fill as
         // `fo:background-color` and its line as `fo:border`; any other shape has `draw:fill`
         // and `draw:stroke`
-        let is_box = a.contains("<wps:txbx>") && shape.prst == "rect";
+        let turned = shape.rot != 0.0 || shape.flip_h || shape.flip_v;
+        let is_box = a.contains("<wps:txbx>") && shape.prst == "rect" && shape.custom.is_none() && !turned;
         if bytes.is_none() {
             if is_box {
                 if let Some(c) = &shape.fill {
@@ -312,6 +313,9 @@ impl W<'_> {
                     }
                     None => gp.push_str(r#" draw:stroke="none""#),
                 }
+                // The box keeps the size the file gave it, whatever text it holds (LibreOffice
+                // shrinks a shape to its text otherwise)
+                gp.push_str(r#" draw:auto-grow-height="false" draw:auto-grow-width="false""#);
             }
             let [l, t, r, b] = shape.inset;
             let _ = write!(
@@ -361,12 +365,20 @@ impl W<'_> {
                 mm(g.h_mm)
             ));
         }
-        if shape.prst == "line" {
-            let (x2, y2) = (g.x_mm + g.w_mm, if shape.flip_v { g.y_mm } else { g.y_mm + g.h_mm });
-            let y1 = if shape.flip_v { g.y_mm + g.h_mm } else { g.y_mm };
+        if shape.prst == "line" && shape.custom.is_none() {
+            // The ends of the line, turned about the middle of its box
+            let (cx, cy) = (g.x_mm + g.w_mm / 2.0, g.y_mm + g.h_mm / 2.0);
+            let (hw, hh) = (g.w_mm / 2.0, g.h_mm / 2.0);
+            let (fx, fy) = (if shape.flip_h { -1.0 } else { 1.0 }, if shape.flip_v { -1.0 } else { 1.0 });
+            let (s_, c_) = shape.rot.to_radians().sin_cos();
+            let end = |sx: f32, sy: f32| {
+                let (dx, dy) = (sx * fx * hw, sy * fy * hh);
+                (cx + dx * c_ - dy * s_, cy + dx * s_ + dy * c_)
+            };
+            let ((x1, y1), (x2, y2)) = (end(-1.0, -1.0), end(1.0, 1.0));
             return Some(format!(
                 r#"<draw:line draw:style-name="{style}" draw:name="{name}" text:anchor-type="paragraph" svg:x1="{}" svg:y1="{}" svg:x2="{}" svg:y2="{}" draw:z-index="{}"><text:p/></draw:line>"#,
-                mm(g.x_mm),
+                mm(x1),
                 mm(y1),
                 mm(x2),
                 mm(y2),
@@ -374,11 +386,166 @@ impl W<'_> {
             ));
         }
         let body = text.unwrap_or_default();
+        // The geometry: a free form as its own path; a preset that has an ODF type of its own
+        // (and no adjust value) by that type; any other preset as the outlines of its definition
+        let geometry = match &shape.custom {
+            Some(c) => {
+                if c.path.is_empty() {
+                    return None;
+                }
+                format!(r#"svg:viewBox="0 0 {} {}" draw:type="non-primitive" draw:enhanced-path="{}""#, c.w, c.h, c.path)
+            }
+            None => match draw_type(&shape.prst).filter(|_| shape.adj.is_empty()) {
+                Some(t) => format!(r#"svg:viewBox="0 0 21600 21600" draw:type="{t}""#),
+                None => {
+                    let (w, h) = ((g.w_mm * 100.0).round().max(1.0), (g.h_mm * 100.0).round().max(1.0));
+                    let polys = book::spec_polys(&shape.prst, 0.0, 0.0, w, h, &shape.adj)?;
+                    format!(r#"svg:viewBox="0 0 {w} {h}" draw:type="non-primitive" draw:enhanced-path="{}""#, polys_path(&polys))
+                }
+            },
+        };
+        let mirror = format!(
+            "{}{}",
+            if shape.flip_h { r#" draw:mirror-horizontal="true""# } else { "" },
+            if shape.flip_v { r#" draw:mirror-vertical="true""# } else { "" }
+        );
+        // A turned shape has no place of its own: `draw:transform` says where the corner of its
+        // box goes to after the turn (the box turns about its middle), which is what LibreOffice
+        // writes. The angle is counter-clockwise
+        // (A shape that is mirrored once turns the other way in LibreOffice's model: the file's
+        // 330 degrees with a flip is stored as 30)
+        let rot = if shape.flip_h != shape.flip_v { (360.0 - shape.rot).rem_euclid(360.0) } else { shape.rot };
+        let pos = if rot != 0.0 {
+            let (s_, c_) = rot.to_radians().sin_cos();
+            let (hw, hh) = (g.w_mm / 2.0, g.h_mm / 2.0);
+            let (cx, cy) = (g.x_mm + hw, g.y_mm + hh);
+            let (tx, ty) = (cx + (-hw) * c_ - (-hh) * s_, cy + (-hw) * s_ + (-hh) * c_);
+            format!(
+                r#" text:anchor-type="paragraph" draw:transform="rotate ({:.6}) translate ({} {})" svg:width="{}" svg:height="{}" draw:z-index="{}""#,
+                -rot.to_radians(),
+                mm(tx),
+                mm(ty),
+                mm(g.w_mm),
+                mm(g.h_mm),
+                g.z
+            )
+        } else {
+            pos
+        };
         Some(format!(
-            r#"<draw:custom-shape draw:style-name="{style}" draw:name="{name}"{pos}>{body}<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="{}"/></draw:custom-shape>"#,
-            draw_type(&shape.prst)
+            r#"<draw:custom-shape draw:style-name="{style}" draw:name="{name}"{pos}>{body}<draw:enhanced-geometry {geometry}{mirror}/></draw:custom-shape>"#
         ))
     }
+}
+
+/// The path of a free form, as the commands of `draw:enhanced-path` (ODF 1.3, 19.164) say it
+struct CustomPath {
+    path: String,
+    w: i64,
+    h: i64,
+}
+
+impl CustomPath {
+    /// Empty `path` when the form cannot be said (an arc, or a guide in place of a number)
+    fn of(sp: &str) -> CustomPath {
+        let none = CustomPath { path: String::new(), w: 1, h: 1 };
+        let Some(from) = sp.find("<a:pathLst") else { return none };
+        let to = sp[from..].find("</a:pathLst>").map_or(sp.len(), |e| from + e);
+        let (mut path, mut size): (String, Option<(f32, f32)>) = (String::new(), None);
+        let (mut sx, mut sy) = (1.0f32, 1.0f32);
+        let mut open_paths = 0;
+        let mut at = from;
+        while let Some(i) = sp[at..to].find('<') {
+            let s = at + i;
+            let e = sp[s..to].find('>').map_or(to, |e| s + e + 1);
+            let tag = &sp[s..e];
+            at = e;
+            let name = tag[1..].split([' ', '/', '>']).next().unwrap_or("");
+            match name {
+                "a:path" => {
+                    let num = |k: &str| attr_of(tag, "<a:path", k).and_then(|v| v.parse::<f32>().ok()).filter(|v| *v > 0.0);
+                    let (w, h) = (num("w"), num("h"));
+                    let (w, h) = (
+                        w.unwrap_or_else(|| attr_of(sp, "<a:ext", "cx").and_then(|v| v.parse().ok()).unwrap_or(1.0)),
+                        h.unwrap_or_else(|| attr_of(sp, "<a:ext", "cy").and_then(|v| v.parse().ok()).unwrap_or(1.0)),
+                    );
+                    // Every path is drawn in the space of the first
+                    let (w0, h0) = *size.get_or_insert((w, h));
+                    (sx, sy) = (w0 / w, h0 / h);
+                    if open_paths > 0 {
+                        path.push_str("N ");
+                    }
+                    open_paths += 1;
+                    if attr_of(tag, "<a:path", "fill").as_deref() == Some("none") {
+                        path.push_str("F ");
+                    }
+                    if matches!(attr_of(tag, "<a:path", "stroke").as_deref(), Some("0") | Some("false")) {
+                        path.push_str("S ");
+                    }
+                }
+                "a:moveTo" | "a:lnTo" | "a:cubicBezTo" | "a:quadBezTo" => {
+                    let close = format!("</{name}>");
+                    let end = sp[at..to].find(&close).map_or(to, |e| at + e);
+                    let mut nums: Vec<i64> = Vec::new();
+                    let mut k = at;
+                    while let Some(j) = sp[k..end].find("<a:pt ") {
+                        let seg = &sp[k + j..end];
+                        let (Some(x), Some(y)) = (
+                            attr_of(seg, "<a:pt", "x").and_then(|v| v.parse::<f32>().ok()),
+                            attr_of(seg, "<a:pt", "y").and_then(|v| v.parse::<f32>().ok()),
+                        ) else {
+                            return none;
+                        };
+                        nums.push((x * sx).round() as i64);
+                        nums.push((y * sy).round() as i64);
+                        k += j + 5;
+                    }
+                    let cmd = match name {
+                        "a:moveTo" => "M",
+                        "a:lnTo" => "L",
+                        "a:cubicBezTo" => "C",
+                        _ => "Q",
+                    };
+                    let want = match name {
+                        "a:moveTo" | "a:lnTo" => 2,
+                        "a:cubicBezTo" => 6,
+                        _ => 4,
+                    };
+                    if nums.len() != want {
+                        return none;
+                    }
+                    let _ = write!(path, "{cmd} {} ", nums.iter().map(i64::to_string).collect::<Vec<_>>().join(" "));
+                }
+                "a:close" => path.push_str("Z "),
+                "a:arcTo" => return none,
+                _ => {}
+            }
+        }
+        let (w, h) = size.unwrap_or((1.0, 1.0));
+        CustomPath { path: path.trim_end().to_string(), w: w.round().max(1.0) as i64, h: h.round().max(1.0) as i64 }
+    }
+}
+
+/// The outlines of a preset geometry as `draw:enhanced-path` commands. A line that is not
+/// filled (or not drawn) says so before its first point
+fn polys_path(polys: &[book::Poly]) -> String {
+    let mut out = String::new();
+    for p in polys {
+        if !p.fill {
+            out.push_str("F ");
+        }
+        if !p.stroke {
+            out.push_str("S ");
+        }
+        for (i, (x, y)) in p.pts.iter().enumerate() {
+            let _ = write!(out, "{} {} {} ", if i == 0 { "M" } else { "L" }, x.round() as i64, y.round() as i64);
+        }
+        if p.closed {
+            out.push_str("Z ");
+        }
+        out.push_str("N ");
+    }
+    out.trim_end().to_string()
 }
 
 /// The height in pt a paragraph gets from the shapes that stand in its line (`as-char`): the
@@ -506,6 +673,11 @@ fn drop_colour_child(gp: &mut Option<Node>, name: &str) {
     }
 }
 
+/// Where the line properties of a shape start (`a:ln`, not the `a:lnTo` of a path)
+fn ln_at(sp: &str) -> Option<usize> {
+    [sp.find("<a:ln "), sp.find("<a:ln>")].into_iter().flatten().min()
+}
+
 /// The text between two markers. A pair inside the first one (a text box in a cell of the table
 /// that fills a text box) belongs to the first one, so the closing marker is the one that
 /// balances the opening marker
@@ -628,6 +800,14 @@ impl Anchor {
 /// The geometry, fill and line of a `wps:wsp`
 struct Shape {
     prst: String,
+    /// The adjust values the file gives the preset geometry (`a:avLst`)
+    adj: Vec<(String, f32)>,
+    /// A free form (`a:custGeom`): the path of its commands as ODF says them, and the size of
+    /// the coordinate space it is drawn in
+    custom: Option<CustomPath>,
+    /// Clockwise degrees, and the flips (`a:xfrm`)
+    rot: f32,
+    flip_h: bool,
     fill: Option<String>,
     line: Option<(String, f32)>,
     inset: [f32; 4],
@@ -639,11 +819,11 @@ impl Shape {
     fn of(a: &str, sp: &str) -> Shape {
         let prst = attr_of(sp, "<a:prstGeom", "prst").unwrap_or_else(|| "rect".into());
         // The fill is what stands before the line
-        let before_ln = sp.split("<a:ln").next().unwrap_or("");
+        let before_ln = ln_at(sp).map_or(sp, |i| &sp[..i]);
         let fill = between(before_ln, "<a:solidFill>", "</a:solidFill>")
             .and_then(|f| attr_of(f, "<a:srgbClr", "val"))
             .map(|c| c.to_ascii_lowercase());
-        let line = sp.find("<a:ln").and_then(|i| {
+        let line = ln_at(sp).and_then(|i| {
             let seg = &sp[i..];
             let seg = &seg[..seg.find("</a:ln>").unwrap_or(seg.len())];
             if seg.contains("<a:noFill") {
@@ -660,8 +840,24 @@ impl Shape {
             None => a,
         };
         let ins = |n: &str| attr_of(a, "<wps:bodyPr", n).map_or(0.0, |v| emu_mm(&v));
+        let adj_xml = between(sp, "<a:avLst", "</a:avLst>").unwrap_or("");
+        let mut adj: Vec<(String, f32)> = Vec::new();
+        let mut at = 0;
+        while let Some(i) = adj_xml[at..].find("<a:gd ") {
+            let seg = &adj_xml[at + i..];
+            if let (Some(n), Some(f)) = (attr_of(seg, "<a:gd", "name"), attr_of(seg, "<a:gd", "fmla")) {
+                if let Some(v) = f.strip_prefix("val ").and_then(|v| v.trim().parse::<f32>().ok()) {
+                    adj.push((n, v));
+                }
+            }
+            at += i + 5;
+        }
         Shape {
             prst,
+            adj,
+            custom: if sp.contains("<a:custGeom") { Some(CustomPath::of(sp)) } else { None },
+            rot: attr_of(sp, "<a:xfrm", "rot").and_then(|v| v.parse::<f32>().ok()).map_or(0.0, |v| v / 60000.0).rem_euclid(360.0),
+            flip_h: attr_of(sp, "<a:xfrm", "flipH").as_deref() == Some("1"),
             fill,
             line,
             inset: [ins("lIns"), ins("tIns"), ins("rIns"), ins("bIns")],
@@ -672,29 +868,30 @@ impl Shape {
 }
 
 /// The ODF type of a DrawingML preset geometry
-fn draw_type(prst: &str) -> &'static str {
+fn draw_type(prst: &str) -> Option<&'static str> {
     match prst {
-        "ellipse" => "ellipse",
-        "roundRect" => "round-rectangle",
-        "diamond" => "diamond",
-        "triangle" => "isosceles-triangle",
-        "rtTriangle" => "right-triangle",
-        "parallelogram" => "parallelogram",
-        "trapezoid" => "trapezoid",
-        "hexagon" => "hexagon",
-        "octagon" => "octagon",
-        "pentagon" => "pentagon",
-        "star4" => "star4",
-        "star5" => "star5",
-        "heart" => "heart",
-        "cloud" => "cloud",
-        "can" => "can",
-        "cube" => "cube",
-        "rightArrow" => "right-arrow",
-        "leftArrow" => "left-arrow",
-        "upArrow" => "up-arrow",
-        "downArrow" => "down-arrow",
-        "chevron" => "chevron",
-        _ => "rectangle",
+        "ellipse" => Some("ellipse"),
+        "roundRect" => Some("round-rectangle"),
+        "diamond" => Some("diamond"),
+        "triangle" => Some("isosceles-triangle"),
+        "rtTriangle" => Some("right-triangle"),
+        "parallelogram" => Some("parallelogram"),
+        "trapezoid" => Some("trapezoid"),
+        "hexagon" => Some("hexagon"),
+        "octagon" => Some("octagon"),
+        "pentagon" => Some("pentagon"),
+        "star4" => Some("star4"),
+        "star5" => Some("star5"),
+        "heart" => Some("heart"),
+        "cloud" => Some("cloud"),
+        "can" => Some("can"),
+        "cube" => Some("cube"),
+        "rightArrow" => Some("right-arrow"),
+        "leftArrow" => Some("left-arrow"),
+        "upArrow" => Some("up-arrow"),
+        "downArrow" => Some("down-arrow"),
+        "chevron" => Some("chevron"),
+        "rect" => Some("rectangle"),
+        _ => None,
     }
 }

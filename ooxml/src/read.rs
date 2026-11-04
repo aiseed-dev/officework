@@ -5564,31 +5564,63 @@ pub fn shape_anchor_xml(sp: &kumihan::DocShape, id: usize) -> String {
     let (cx, cy) = (emu(w), emu(h));
     let look = &sp.look;
 
-    // 形。点を持つ物は custGeom、それ以外は prstGeom の名前をそのまま
+    // The shape. A shape with points is a free form (`a:custGeom`, with curves as
+    // `a:cubicBezTo` and one `a:moveTo` for each outline); any other is the preset
+    // geometry of its own name with its adjust values, so that no kind is turned into
+    // a rectangle on the way out
     let geom = if look.points.is_empty() {
-        let prst = match look.kind.as_str() {
-            "roundRect" | "ellipse" | "rightArrow" | "diamond" | "line" => look.kind.as_str(),
-            _ => "rect",
-        };
-        format!(r#"<a:prstGeom prst="{prst}"><a:avLst/></a:prstGeom>"#)
+        let prst = if doc_shape_preset(&look.kind) { look.kind.as_str() } else { "rect" };
+        let mut av = String::new();
+        for (k, v) in &look.adj {
+            av.push_str(&format!(r#"<a:gd name="{}" fmla="val {}"/>"#, esc(k), *v as i64));
+        }
+        format!(r#"<a:prstGeom prst="{prst}"><a:avLst>{av}</a:avLst></a:prstGeom>"#)
     } else {
         let mut path = String::new();
+        let g = |p: (f32, f32)| ((p.0 * cx as f32) as i64, (p.1 * cy as f32) as i64);
+        let pt = |tag: &str, p: (f32, f32)| {
+            let (x, y) = g(p);
+            format!(r#"<a:{tag}><a:pt x="{x}" y="{y}"/></a:{tag}>"#)
+        };
+        // An outline that ends where it began is closed
+        let closes = |from: usize, to: usize| to > from + 1 && look.points[from].at == look.points[to].at;
+        let mut first = 0usize;
         for (i, p) in look.points.iter().enumerate() {
-            let tag = if i == 0 || p.start { "moveTo" } else { "lnTo" };
-            path.push_str(&format!(
-                r#"<a:{tag}><a:pt x="{}" y="{}"/></a:{tag}>"#,
-                (p.at.0.clamp(0.0, 1.0) * cx as f32) as i64,
-                (p.at.1.clamp(0.0, 1.0) * cy as f32) as i64,
-            ));
+            if i == 0 || p.start {
+                if i > 0 && closes(first, i - 1) {
+                    path.push_str("<a:close/>");
+                }
+                first = i;
+                path.push_str(&pt("moveTo", p.at));
+                continue;
+            }
+            let prev = &look.points[i - 1];
+            match (prev.c_out, p.c_in) {
+                (None, None) => path.push_str(&pt("lnTo", p.at)),
+                (co, ci) => {
+                    let (c1, c2) = (g(co.unwrap_or(prev.at)), g(ci.unwrap_or(p.at)));
+                    let e = g(p.at);
+                    path.push_str(&format!(
+                        r#"<a:cubicBezTo><a:pt x="{}" y="{}"/><a:pt x="{}" y="{}"/><a:pt x="{}" y="{}"/></a:cubicBezTo>"#,
+                        c1.0, c1.1, c2.0, c2.1, e.0, e.1
+                    ));
+                }
+            }
         }
+        if closes(first, look.points.len() - 1) {
+            path.push_str("<a:close/>");
+        }
+        // A line made of points (a pen stroke) is not filled
+        let nofill = if matches!(look.kind.as_str(), "ink" | "marker" | "spark") { r#" fill="none""# } else { "" };
         format!(
             concat!(
                 r#"<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>"#,
                 r#"<a:rect l="0" t="0" r="{cx}" b="{cy}"/>"#,
-                r#"<a:pathLst><a:path w="{cx}" h="{cy}">{path}</a:path></a:pathLst></a:custGeom>"#
+                r#"<a:pathLst><a:path w="{cx}" h="{cy}"{nofill}>{path}</a:path></a:pathLst></a:custGeom>"#
             ),
             cx = cx,
             cy = cy,
+            nofill = nofill,
             path = path
         )
     };
@@ -5608,9 +5640,13 @@ pub fn shape_anchor_xml(sp: &kumihan::DocShape, id: usize) -> String {
     };
     let line = match look.line.as_deref() {
         Some(c) => format!(
-            r#"<a:ln w="{}"><a:solidFill><a:srgbClr val="{}">{usu}</a:srgbClr></a:solidFill></a:ln>"#,
+            r#"<a:ln w="{}"><a:solidFill><a:srgbClr val="{}">{usu}</a:srgbClr></a:solidFill>{}</a:ln>"#,
             (look.line_w.max(0.1) * 12_700.0) as i64,
-            c.trim_start_matches('#')
+            c.trim_start_matches('#'),
+            match look.dash.as_deref() {
+                Some(d) if d != "solid" => format!(r#"<a:prstDash val="{}"/>"#, esc(d)),
+                _ => String::new(),
+            }
         ),
         None => String::new(),
     };
@@ -5675,6 +5711,21 @@ pub fn shape_anchor_xml(sp: &kumihan::DocShape, id: usize) -> String {
         kage = kage,
         body = body
     )
+}
+
+/// Whether a kind is a preset geometry of DrawingML (ECMA-376 20.1.9.18) that
+/// [`shape_anchor_xml`] writes under its own name
+fn doc_shape_preset(kind: &str) -> bool {
+    kind == "line" || book::spec_has(kind)
+}
+
+/// **Whether a page shape of this look cannot be written under its own geometry.**
+///
+/// A shape with points is written as a free form and a shape of a preset kind
+/// under its own name; the kind of anything else would be lost in the file
+/// (it comes back as a rectangle), so the app says so in the notes on saving.
+pub fn doc_shape_kind_lost(look: &book::SheetShape) -> bool {
+    look.points.is_empty() && !look.kind.is_empty() && look.kind != "rect" && !doc_shape_preset(&look.kind)
 }
 
 /// [`shape_anchor_xml`] を、段落の控え(anchors)にそのまま置ける形で返す

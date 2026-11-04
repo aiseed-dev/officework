@@ -4248,6 +4248,17 @@ impl Writer {
     }
 
 
+    /// A page shape whose kind no file can hold is said in the notes before saving (it would
+    /// come back as a rectangle). Every kind the app draws or reads is written as itself
+    fn note_lost_shape_kinds(&mut self) {
+        if self.doc.shapes.iter().any(|s| ooxml::doc_shape_kind_lost(&s.look)) {
+            let n = SharedString::from("図形の形(書けない種類。保存で失われる)");
+            if !self.notes.contains(&n) {
+                self.notes.push(n);
+            }
+        }
+    }
+
     /// Save as an odt. A document that was read from an odt is written as it
     /// stands; any other (a docx, an .adoc, a new one) goes through the layout's
     /// own resolving of styles first, so that a heading looks as it does here.
@@ -4262,6 +4273,7 @@ impl Writer {
         }
         // The shapes that stand on a page (drawn here, or read from a docx) are put on the first
         // paragraph of their page as anchors, the form the odt writer writes them from
+        self.note_lost_shape_kinds();
         if !doc_out.shapes.is_empty() {
             doc_out = paper::doc_with_shapes(&doc_out);
         }
@@ -4435,7 +4447,13 @@ impl Writer {
         } else {
             (None, None)
         };
-        let doc_out = self.doc_for_save(docx_tmpl.as_ref());
+        let mut doc_out = self.doc_for_save(docx_tmpl.as_ref());
+        // The shapes that stand on a page are put on the first paragraph of their page as
+        // anchors, the form a docx holds them in. Without this they were not written at all
+        self.note_lost_shape_kinds();
+        if !doc_out.shapes.is_empty() {
+            doc_out = paper::doc_with_shapes(&doc_out);
+        }
         // バージョン履歴: 上書きの前に、いままでの中身を控えとして残す
         if p.exists() {
             self.keep_version(&p);

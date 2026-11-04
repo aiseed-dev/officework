@@ -4830,3 +4830,78 @@ mod field_tests {
         assert_eq!(instrs(&out).len(), 1);
     }
 }
+
+/// A page shape written as DrawingML keeps its kind (nothing is turned into a rectangle)
+#[cfg(test)]
+mod doc_shape_kind_tests {
+    fn sp(kind: &str, f: impl Fn(&mut book::SheetShape)) -> kumihan::DocShape {
+        let mut look = book::SheetShape { kind: kind.into(), fill: Some("99CCFF".into()), line: Some("0000FF".into()), ..Default::default() };
+        f(&mut look);
+        kumihan::DocShape { page: 0, x_mm: 20.0, y_mm: 30.0, w_mm: 40.0, h_mm: 20.0, look, z: 0 }
+    }
+
+    /// The shape as a docx holds it, read back by the reader
+    fn through_docx(d: &kumihan::DocShape) -> kumihan::DocShape {
+        let mut doc = kumihan::Document::plain("x");
+        if let Some(kumihan::Block::Para(p)) = doc.blocks.get_mut(0) {
+            p.anchors.push(crate::shape_anchor_run(d, 1));
+        }
+        let mut buf = std::io::Cursor::new(Vec::new());
+        crate::write(&doc, &mut buf).expect("write");
+        let (back, _) = crate::read(std::io::Cursor::new(buf.into_inner())).expect("read");
+        assert_eq!(back.shapes.len(), 1, "{:?}", back.shapes);
+        back.shapes[0].clone()
+    }
+
+    #[test]
+    fn each_preset_kind_is_written_under_its_own_name() {
+        for kind in ["rect", "ellipse", "roundRect", "diamond", "rightArrow", "line", "triangle", "star5", "wave", "bentArrow", "flowChartDelay"] {
+            let d = sp(kind, |_| {});
+            let x = crate::shape_anchor_xml(&d, 1);
+            assert!(x.contains(&format!(r#"<a:prstGeom prst="{kind}">"#)), "{kind}: {x}");
+            // and it is read as that kind
+            let back = through_docx(&d);
+            assert_eq!(back.look.kind, kind);
+        }
+    }
+
+    #[test]
+    fn the_adjust_values_and_the_dash_are_written() {
+        let d = sp("roundRect", |l| { l.adj = vec![("adj".into(), 50000.0)]; l.dash = Some("dash".into()) });
+        let x = crate::shape_anchor_xml(&d, 1);
+        assert!(x.contains(r#"<a:gd name="adj" fmla="val 50000"/>"#) && x.contains(r#"<a:prstDash val="dash"/>"#), "{x}");
+        let back = through_docx(&d);
+        assert_eq!(back.look.adj, vec![("adj".to_string(), 50000.0)]);
+        assert_eq!(back.look.dash.as_deref(), Some("dash"));
+    }
+
+    #[test]
+    fn a_curve_and_two_outlines_of_a_free_form_are_written_and_read_back() {
+        let mut p0 = book::PathPoint::at(0.0, 1.0);
+        p0.c_out = Some((0.0, 0.0));
+        let mut p1 = book::PathPoint::at(1.0, 1.0);
+        p1.c_in = Some((1.0, 0.0));
+        let mut hole = vec![book::PathPoint::start_at(0.25, 0.25), book::PathPoint::at(0.5, 0.25), book::PathPoint::at(0.5, 0.5), book::PathPoint::at(0.25, 0.25)];
+        let mut pts = vec![p0, p1, book::PathPoint::at(0.0, 1.0)];
+        pts.append(&mut hole);
+        let d = sp("path", |l| l.points = pts.clone());
+        let x = crate::shape_anchor_xml(&d, 1);
+        assert!(x.contains("<a:cubicBezTo>") && x.matches("<a:moveTo>").count() == 2 && x.matches("<a:close/>").count() == 2, "{x}");
+        let back = through_docx(&d);
+        assert_eq!(back.look.kind, "path");
+        let got = &back.look.points;
+        assert_eq!(got.len(), pts.len());
+        assert!(got[0].c_out.is_some() && got[1].c_in.is_some(), "{got:?}");
+        assert!(got[3].start);
+        for (a, b) in got.iter().zip(&pts) {
+            assert!((a.at.0 - b.at.0).abs() < 1e-3 && (a.at.1 - b.at.1).abs() < 1e-3, "{a:?} {b:?}");
+        }
+    }
+
+    #[test]
+    fn a_kind_that_cannot_be_written_is_known() {
+        assert!(!crate::doc_shape_kind_lost(&sp("star5", |_| {}).look));
+        assert!(!crate::doc_shape_kind_lost(&sp("", |_| {}).look));
+        assert!(crate::doc_shape_kind_lost(&sp("noSuchKind", |_| {}).look));
+    }
+}

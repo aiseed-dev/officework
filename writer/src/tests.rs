@@ -4262,6 +4262,80 @@ mod doc_shape_tests {
             assert!(this.notes.is_empty(), "{:?}", this.notes);
         });
     }
+
+    /// Every kind of page shape is saved as itself, in an odt and in a docx: nothing turns into
+    /// a rectangle, and a kind that no file holds is said in the notes
+    #[gpui::test]
+    fn every_kind_of_page_shape_is_saved_as_itself(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let dir = std::env::temp_dir().join(format!("writer-kind-save-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&dir);
+            this.open_odt(&dir.join("contextual-off-neighbour.odt"), include_bytes!("../../odt/testdata/contextual-off-neighbour.odt").to_vec());
+            this.release_lock();
+            this.view_only = false;
+            this.native = false;
+            let part = |f: &std::path::Path, name: &str| -> String {
+                let mut z = zip::ZipArchive::new(std::fs::File::open(f).expect("saved")).expect("zip");
+                let mut c = String::new();
+                std::io::Read::read_to_string(&mut z.by_name(name).expect(name), &mut c).expect("text");
+                c
+            };
+            // (the kind the app has, what the odt says, what the docx says)
+            let mut curve = hako(0, 25.0, 60.0);
+            curve.look.kind = "path".into();
+            let mut p0 = book::PathPoint::at(0.0, 1.0);
+            p0.c_out = Some((0.0, 0.0));
+            let mut p1 = book::PathPoint::at(1.0, 1.0);
+            p1.c_in = Some((1.0, 0.0));
+            curve.look.points = vec![p0, p1, book::PathPoint::at(0.0, 1.0)];
+            let mut shapes: Vec<(kumihan::DocShape, &str, &str)> = [
+                ("rect", r#"draw:type="rectangle""#, r#"prst="rect""#),
+                ("ellipse", r#"draw:type="ellipse""#, r#"prst="ellipse""#),
+                ("roundRect", r#"draw:type="round-rectangle""#, r#"prst="roundRect""#),
+                ("diamond", r#"draw:type="diamond""#, r#"prst="diamond""#),
+                ("rightArrow", r#"draw:type="right-arrow""#, r#"prst="rightArrow""#),
+                ("triangle", r#"draw:type="isosceles-triangle""#, r#"prst="triangle""#),
+                ("wave", "draw:enhanced-path=", r#"prst="wave""#),
+            ]
+            .iter()
+            .map(|(k, odf, docx)| {
+                let mut s = hako(0, 25.0, 60.0);
+                s.look.kind = k.to_string();
+                (s, *odf, *docx)
+            })
+            .collect();
+            shapes.push((curve, " C ", "<a:cubicBezTo>"));
+            let mut line = hako(0, 25.0, 60.0);
+            line.look.kind = "line".into();
+            shapes.push((line, "<draw:line ", r#"prst="line""#));
+            for (sp, odf, docx) in shapes {
+                let kind = sp.look.kind.clone();
+                this.notes.clear();
+                this.doc.shapes = vec![sp];
+                let to = dir.join("out.odt");
+                this.save_odt(to.clone());
+                let c = part(&to, "content.xml");
+                assert!(c.contains(odf) && !(kind != "rect" && c.contains(r#"draw:type="rectangle""#)), "{kind}: {c}");
+                assert!(this.notes.is_empty(), "{kind}: {:?}", this.notes);
+                let to = dir.join("out.docx");
+                this.save_to(to.clone());
+                let c = part(&to, "word/document.xml");
+                assert!(c.contains(docx), "{kind}: {c}");
+                assert!(this.notes.is_empty(), "{kind}: {:?}", this.notes);
+            }
+            // A kind that no file holds is said in both
+            let mut odd = hako(0, 25.0, 60.0);
+            odd.look.kind = "noSuchKind".into();
+            this.doc.shapes = vec![odd];
+            this.save_odt(dir.join("odd.odt"));
+            assert!(this.notes.iter().any(|n| n.contains("保存で失われる")), "{:?}", this.notes);
+            this.notes.clear();
+            this.save_to(dir.join("odd.docx"));
+            assert!(this.notes.iter().any(|n| n.contains("保存で失われる")), "{:?}", this.notes);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
 }
 
 /// 手引きに「できます」と書いてあった分の実装(2026-09-02)。

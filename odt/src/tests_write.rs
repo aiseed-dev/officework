@@ -1930,3 +1930,133 @@ fn the_height_a_shape_in_the_line_gives_the_paragraph_is_not_written_as_a_line_h
     let (_, bytes) = again(&d);
     assert!(!part(&bytes, "content.xml").contains("line-height-at-least"));
 }
+
+/// A document whose first paragraph carries the page shape of this look, written as an odt:
+/// the content, and what the writer says it could not write
+fn page_shape_odt(look: book::SheetShape, x: f32, y: f32, w: f32, h: f32) -> (String, Vec<String>) {
+    let mut d = Document::plain("x");
+    let sp = kumihan::DocShape { page: 0, x_mm: x, y_mm: y, w_mm: w, h_mm: h, look, z: 0 };
+    if let Some(kumihan::Block::Para(p)) = d.blocks.get_mut(0) {
+        p.anchors.push(ooxml::shape_anchor_run(&sp, 9000));
+    }
+    let (bytes, rep) = super::write_bytes(&d).expect("write");
+    (part(&bytes, "content.xml"), rep.notes)
+}
+
+fn look_of(kind: &str) -> book::SheetShape {
+    book::SheetShape { kind: kind.into(), fill: Some("99CCFF".into()), line: Some("0000FF".into()), ..Default::default() }
+}
+
+#[test]
+fn a_page_shape_of_each_preset_kind_is_written_as_that_shape() {
+    // The kinds ODF has a type for
+    for (kind, odf) in [
+        ("rect", "rectangle"),
+        ("ellipse", "ellipse"),
+        ("roundRect", "round-rectangle"),
+        ("diamond", "diamond"),
+        ("rightArrow", "right-arrow"),
+        ("triangle", "isosceles-triangle"),
+        ("star5", "star5"),
+    ] {
+        let (c, notes) = page_shape_odt(look_of(kind), 20.0, 30.0, 40.0, 20.0);
+        assert!(c.contains("<draw:custom-shape") && c.contains(&format!(r#"draw:type="{odf}""#)), "{kind}: {c}");
+        assert!(notes.is_empty(), "{kind}: {notes:?}");
+    }
+    // A kind ODF has no type for is written as the outlines of its definition, never as a rectangle
+    for kind in ["wave", "mathPlus", "flowChartDelay", "bentArrow"] {
+        let (c, notes) = page_shape_odt(look_of(kind), 20.0, 30.0, 40.0, 20.0);
+        assert!(c.contains(r#"draw:type="non-primitive""#) && c.contains("draw:enhanced-path="), "{kind}: {c}");
+        assert!(!c.contains(r#"draw:type="rectangle""#), "{kind}: {c}");
+        assert!(notes.is_empty(), "{kind}: {notes:?}");
+    }
+    // A line is a line, with its ends
+    let (c, _) = page_shape_odt(look_of("line"), 10.0, 20.0, 40.0, 20.0);
+    assert_eq!((attr_of_elem(&c, "draw:line", "svg:x1").as_str(), attr_of_elem(&c, "draw:line", "svg:y2").as_str()), ("10mm", "40mm"), "{c}");
+}
+
+#[test]
+fn a_page_shape_with_adjust_values_keeps_its_form() {
+    let mut look = look_of("roundRect");
+    look.adj = vec![("adj".into(), 50000.0)];
+    let (c, notes) = page_shape_odt(look, 20.0, 30.0, 40.0, 20.0);
+    assert!(c.contains("draw:enhanced-path=") && !c.contains(r#"draw:type="round-rectangle""#), "{c}");
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+#[test]
+fn a_curved_free_form_page_shape_is_written_with_its_curves() {
+    let mut look = look_of("path");
+    let mut p0 = book::PathPoint::at(0.0, 1.0);
+    p0.c_out = Some((0.0, 0.0));
+    let mut p1 = book::PathPoint::at(1.0, 1.0);
+    p1.c_in = Some((1.0, 0.0));
+    look.points = vec![p0, p1, book::PathPoint::at(0.0, 1.0)];
+    let (c, notes) = page_shape_odt(look, 20.0, 30.0, 40.0, 20.0);
+    assert!(c.contains(r#"draw:type="non-primitive""#), "{c}");
+    let path = attr_of_elem(&c, "draw:enhanced-geometry", "draw:enhanced-path");
+    assert!(path.starts_with("M ") && path.contains(" C ") && path.ends_with(" Z"), "{path}");
+    assert!(notes.is_empty(), "{notes:?}");
+    // And it is not a rectangle
+    assert!(!c.contains(r#"draw:type="rectangle""#), "{c}");
+}
+
+#[test]
+fn a_free_form_page_shape_of_two_outlines_keeps_both() {
+    let mut look = look_of("path");
+    let sq = |x: f32, y: f32, s: f32| -> Vec<book::PathPoint> {
+        vec![
+            book::PathPoint::start_at(x, y),
+            book::PathPoint::at(x + s, y),
+            book::PathPoint::at(x + s, y + s),
+            book::PathPoint::at(x, y + s),
+            book::PathPoint::at(x, y),
+        ]
+    };
+    let mut pts = sq(0.0, 0.0, 1.0);
+    pts.extend(sq(0.25, 0.25, 0.5));
+    pts[0].start = false;
+    look.points = pts;
+    let (c, _) = page_shape_odt(look, 20.0, 30.0, 40.0, 40.0);
+    let path = attr_of_elem(&c, "draw:enhanced-geometry", "draw:enhanced-path");
+    assert_eq!(path.matches('M').count(), 2, "{path}");
+    assert_eq!(path.matches('Z').count(), 2, "{path}");
+}
+
+#[test]
+fn a_turned_and_a_flipped_page_shape_keep_their_turn_and_flip() {
+    let mut look = look_of("rightArrow");
+    look.rot = 30.0;
+    let (c, _) = page_shape_odt(look, 80.0, 90.0, 40.0, 20.0);
+    let t = attr_of_elem(&c, "draw:custom-shape", "draw:transform");
+    // Clockwise 30 degrees is -0.5236 rad in ODF; the corner of the box goes to
+    // (100 - 20 cos30 + 10 sin30, 100 - 20 sin30 - 10 cos30) = (87.68, 81.34)
+    assert!(t.starts_with("rotate (-0.523599) translate (87.67"), "{t}");
+    assert!(t.contains("81.33"), "{t}");
+    // A mirrored shape turns the other way in LibreOffice's model: 30 degrees with a flip is
+    // stored as 330
+    let mut look = look_of("rightArrow");
+    look.rot = 30.0;
+    look.flip_h = true;
+    let (c, _) = page_shape_odt(look, 80.0, 90.0, 40.0, 20.0);
+    assert!(attr_of_elem(&c, "draw:custom-shape", "draw:transform").starts_with("rotate (-5.759586)"), "{c}");
+    assert!(c.contains(r#"draw:mirror-horizontal="true""#), "{c}");
+    // A text box that is turned is a shape that holds its text, not a frame
+    let mut look = look_of("rect");
+    look.rot = 10.0;
+    look.text = Some("hello".into());
+    let (c, _) = page_shape_odt(look, 20.0, 30.0, 40.0, 20.0);
+    assert!(c.contains("<draw:custom-shape") && !c.contains("<draw:frame") && c.contains("hello"), "{c}");
+}
+
+#[test]
+fn a_shape_of_a_geometry_that_odt_cannot_hold_is_said_in_the_notes() {
+    let mut d = Document::plain("x");
+    let sp = kumihan::DocShape { page: 0, x_mm: 20.0, y_mm: 30.0, w_mm: 40.0, h_mm: 20.0, look: look_of("rect"), z: 0 };
+    if let Some(kumihan::Block::Para(p)) = d.blocks.get_mut(0) {
+        p.anchors.push(ooxml::shape_anchor_run(&sp, 9000).replace(r#"prst="rect""#, r#"prst="noSuchKind""#));
+    }
+    let (bytes, rep) = super::write_bytes(&d).expect("write");
+    assert!(!part(&bytes, "content.xml").contains("<draw:custom-shape"));
+    assert!(rep.notes.iter().any(|n| n.contains("保存で失われる")), "{:?}", rep.notes);
+}
