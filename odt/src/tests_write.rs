@@ -2369,3 +2369,24 @@ fn the_mark_of_a_list_level_is_a_named_character_style() {
         assert_eq!(p.list_font.as_deref(), bullet.then_some("Symbol"));
     }
 }
+
+#[test]
+fn a_cover_frame_that_holds_a_table_with_a_picture_and_a_text_box_stays_a_frame() {
+    // The text of the frame is kept as DrawingML text, and the picture of a cell stands in it as a
+    // drawing: that is not a picture of the frame (the cover of 7e53ee0d lost the whole frame)
+    let body = FRAME_BODY.replace(
+        "<text:p>outer cell</text:p>",
+        r#"<text:p>outer cell</text:p><text:p><draw:frame text:anchor-type="as-char" svg:width="2cm" svg:height="1cm"><draw:image xlink:href="Pictures/a.png"/></draw:frame></text:p>"#,
+    );
+    let content = format!(
+        r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f" xmlns:table="tb" xmlns:draw="d" xmlns:svg="sv" xmlns:xlink="x"><office:automatic-styles/><office:body><office:text>{body}</office:text></office:body></office:document-content>"##
+    );
+    let mut media = std::collections::BTreeMap::new();
+    media.insert("Pictures/a.png".to_string(), std::sync::Arc::new(b"\x89PNG\r\n\x1a\nxxxx".to_vec()));
+    let (d, _) = super::parse_with(&content, "<office:document-styles/>", "", "", media);
+    let (bytes, notes) = super::write_bytes(&d).expect("write");
+    assert!(!notes.notes.iter().any(|n| n.contains("odt に書けない")), "{:?}", notes.notes);
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains("outer cell") && c.contains("inner box"), "{c}");
+    assert_eq!(c.matches("<draw:text-box").count(), 2, "{c}");
+}

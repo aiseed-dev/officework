@@ -351,7 +351,13 @@ impl W<'_> {
         }
         let g = Anchor::of(a)?;
         // What it holds
-        let bytes = if a.contains("<pic:pic") {
+        // (A picture inside the text of a text box, such as one in a cell of a table the box holds,
+        // is not the picture of the shape: the box stays a box)
+        let outside = match (a.find("<w:txbxContent>"), a.rfind("</w:txbxContent>")) {
+            (Some(i), Some(j)) if j > i => format!("{}{}", &a[..i], &a[j..]),
+            _ => a.to_string(),
+        };
+        let bytes = if outside.contains("<pic:pic") {
             let img = p.images.iter().find(|i| i.shape.as_deref() == Some(a)).or_else(|| p.images.iter().find(|i| i.off == usize::MAX && !i.bytes.is_empty()))?;
             Some(img.bytes.clone())
         } else {
