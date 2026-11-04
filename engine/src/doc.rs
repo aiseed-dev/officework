@@ -2214,6 +2214,16 @@ pub struct FontDecl {
     pub pitch: String,
 }
 
+/// A drawing resource of an odt (`draw:gradient`, `draw:hatch`, `draw:fill-image`, `draw:marker`,
+/// `draw:stroke-dash`, `draw:opacity`), which graphic styles name (see [`Document::odf_draw_defs`])
+#[derive(Debug, Clone, Default)]
+pub struct OdfDrawDef {
+    /// The element as XML. The picture of a fill image stands as `{PIC}` in `xlink:href`
+    pub xml: String,
+    /// The picture of a `draw:fill-image`
+    pub picture: Option<std::sync::Arc<Vec<u8>>>,
+}
+
 /// A section of an odt that is not shown (see [`Document::hidden_sections`])
 #[derive(Debug, Clone, Default)]
 pub struct HiddenSection {
@@ -2402,6 +2412,11 @@ pub struct Document {
     /// 裁判所の訴状はフッターが 2 行で、この差が本文の最後の行を次の頁へ
     /// 押していた(2026-09-09)
     pub font_latin: Option<String>,
+    /// **The document names its East Asian default face itself** (`w:eastAsia` or
+    /// `w:eastAsiaTheme` of `w:docDefaults`). The face may be the same as the Western one;
+    /// LibreOffice then has it as the East Asian face too, and its line heights for Japanese text
+    /// are those of that face, where an odt that names none gets the Asian face of LibreOffice
+    pub font_east_stated: bool,
     /// 文書の既定の字の大きさ(docx の `w:docDefaults` の `w:sz`)。
     /// run が `None` のときに効く。これも `None` なら [`DEFAULT_PT`]
     pub size_pt: Option<f32>,
@@ -2549,6 +2564,10 @@ pub struct Document {
     /// **The faces an odt declares** (`style:font-face`), for the slots the text uses them in.
     /// Saving an odt writes them back; a face that is not here is declared by its name only
     pub odf_fonts: Vec<FontDecl>,
+    /// **The drawing resources an odt defines** in its styles (gradients, hatches, fill images,
+    /// line ends, dashes), which the graphic styles of its shapes name. Saving an odt writes
+    /// them back, so that a shape keeps its fill and its line
+    pub odf_draw_defs: Vec<OdfDrawDef>,
     /// **The language of East Asian text by default** (`style:language-asian` and
     /// `style:country-asian` of an odt's default style), as `ja-JP`. LibreOffice picks the lists
     /// of characters that may not begin or end a line by this language, so an odt that says

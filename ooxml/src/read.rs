@@ -925,9 +925,13 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
                     let s = j + key.len();
                     if let Some(e) = tag[s..].find('"') {
                         doc.font = Some(tag[s..s + e].to_string());
+                        doc.font_east_stated = key.starts_with("w:eastAsia");
                         break;
                     }
                 }
+            }
+            if tag.contains("w:eastAsiaTheme=\"") {
+                doc.font_east_stated = true;
             }
             // 欧文の既定(`w:ascii`)は別に持つ
             if let Some(j) = tag.find("w:ascii=\"") {

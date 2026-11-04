@@ -9,6 +9,7 @@
 //! does it when it saves a docx.
 
 use crate::styles::{len_mm, Props};
+use crate::xml::{Kid, Node};
 
 /// What a frame or a shape says about where it stands
 #[derive(Debug, Default, Clone)]
@@ -198,6 +199,59 @@ pub fn shape(p: &Place, l: &Look) -> String {
         b = emu(l.inset[3]),
         anchor = if l.anchor.is_empty() { "t" } else { l.anchor },
     )
+}
+
+/// The attributes of an ODF element that name a style of the file; a save names its own styles
+const STYLE_REFS: [&str; 4] = ["draw:style-name", "draw:text-style-name", "draw:class-names", "presentation:style-name"];
+
+/// What an ODF shape (or group) says that DrawingML does not: its element, its attributes, the
+/// properties of its own graphic style (`gp`) and the children that are not text (the geometry,
+/// the title) and the parent of its style. A save writes the shape back from it
+pub fn note_node(name: &str, n: &Node, own_style: &Props, parent: Option<String>) -> Node {
+    let mut attrs = vec![("element".to_string(), n.name.clone())];
+    attrs.extend(parent.map(|p| ("parent".to_string(), p)));
+    attrs.extend(n.attrs.iter().filter(|(k, _)| !STYLE_REFS.contains(&k.as_str())).cloned());
+    let mut kids = vec![Kid::Node(Node { name: "gp".into(), attrs: own_style.iter().map(|(k, v)| (k.clone(), v.clone())).collect(), kids: Vec::new() })];
+    if name != "grp" {
+        for c in n.nodes() {
+            if !matches!(c.name.as_str(), "text:p" | "text:h" | "text:list" | "draw:text-box" | "draw:image") {
+                kids.push(Kid::Node(c.clone()));
+            }
+        }
+    }
+    Node { name: name.into(), attrs, kids }
+}
+
+const NOTE_URI: &str = "urn:officework:odf";
+
+/// Put a note (as XML text) into the extension list of the drawing's properties
+/// (`wp:docPr`, ECMA-376 20.4.2.5), where a reader that does not know it passes it on
+pub fn attach_note(anchor_xml: &str, note: &str) -> String {
+    let text = note.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    anchor_xml.replacen(
+        "/><wp:cNvGraphicFramePr/>",
+        &format!(
+            r#"><a:extLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:ext uri="{NOTE_URI}"><ow:odf xmlns:ow="{NOTE_URI}">{text}</ow:odf></a:ext></a:extLst></wp:docPr><wp:cNvGraphicFramePr/>"#
+        ),
+        1,
+    )
+}
+
+/// The note of an anchor, if it has one
+pub fn note_of(anchor_xml: &str) -> Option<Node> {
+    // Only the properties of the drawing itself count: the text of a text box can hold drawings
+    let d = anchor_xml.find("<wp:docPr")?;
+    let tag_end = anchor_xml[d..].find('>')? + d;
+    if anchor_xml[..tag_end].ends_with('/') {
+        return None;
+    }
+    let d_end = anchor_xml[d..].find("</wp:docPr>")? + d;
+    let anchor_xml = &anchor_xml[..d_end];
+    let i = anchor_xml[d..].find("<ow:odf")? + d;
+    let from = anchor_xml[i..].find('>')? + i + 1;
+    let to = anchor_xml[from..].find("</ow:odf>")? + from;
+    let xml = anchor_xml[from..to].replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+    crate::xml::parse(&xml).nodes().next().cloned()
 }
 
 fn escape(s: &str) -> String {

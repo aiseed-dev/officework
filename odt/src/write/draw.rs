@@ -5,6 +5,9 @@ use std::sync::Arc;
 
 use kumihan::{InlineImage, Paragraph};
 
+use crate::anchor;
+use crate::xml::Node;
+
 use super::{esc, mm, pt, W};
 
 /// The media type of a picture, from its first bytes
@@ -78,6 +81,8 @@ impl W<'_> {
     /// them in). They stand at the start of the paragraph they are anchored to
     pub(crate) fn anchored(&mut self, p: &Paragraph) -> Vec<(usize, String)> {
         let mut out = Vec::new();
+        // The shapes of one group stand side by side; `open` holds the group being written
+        let mut open: Option<(String, Node, Vec<String>)> = None;
         for a in &p.anchors {
             if !a.contains("<wp:anchor") {
                 // An inline drawing is a picture in the line, written with the
@@ -87,15 +92,134 @@ impl W<'_> {
                 }
                 continue;
             }
+            let group = anchor::note_of(a).and_then(|n| {
+                let g = n.child("group")?;
+                Some((g.attr("id")?.to_string(), g.child("grp")?.clone()))
+            });
             match self.anchor_xml(a, p) {
-                Some(x) => out.push((0, x)),
+                Some(x) => match group {
+                    Some((id, g)) => {
+                        if open.as_ref().is_some_and(|o| o.0 != id) {
+                            let o = open.take().expect("open");
+                            out.push((0, self.group_xml(&o.1, &o.2)));
+                        }
+                        open.get_or_insert((id, g, Vec::new())).2.push(x);
+                    }
+                    None => {
+                        if let Some(o) = open.take() {
+                            out.push((0, self.group_xml(&o.1, &o.2)));
+                        }
+                        out.push((0, x));
+                    }
+                },
                 None => self.note("図形・枠・画像(odt に書けない種類。保存で失われる)"),
             }
+        }
+        if let Some(o) = open.take() {
+            out.push((0, self.group_xml(&o.1, &o.2)));
         }
         out
     }
 
+    /// A group of shapes (`draw:g`), with the style and the attributes the file gave it
+    fn group_xml(&mut self, g: &Node, shapes: &[String]) -> String {
+        let style = self.graphic_style_for(g.child("gp"), false, g.attr("parent"));
+        let mut x = format!(r#"<draw:g draw:style-name="{style}""#);
+        for (k, v) in g.attrs.iter().filter(|(k, _)| k != "element") {
+            let _ = write!(x, r#" {k}="{}""#, esc(v));
+        }
+        x.push('>');
+        for s in shapes {
+            x.push_str(s);
+        }
+        x.push_str("</draw:g>");
+        x
+    }
+
+    /// The automatic graphic style of the properties a note holds
+    fn graphic_style_for(&mut self, gp: Option<&Node>, in_group: bool, parent: Option<&str>) -> String {
+        let mut props = String::from("<style:graphic-properties");
+        if let Some(gp) = gp {
+            for (k, v) in &gp.attrs {
+                if in_group && (k.starts_with("style:wrap") || k.starts_with("style:number-wrapped") || k.starts_with("style:horizontal-") || k.starts_with("style:vertical-")) {
+                    continue;
+                }
+                // The default style of the file gives every style a place and an anchor, which
+                // the element says for itself
+                if matches!(k.as_str(), "svg:x" | "svg:y" | "text:anchor-type") {
+                    continue;
+                }
+                let _ = write!(props, r#" {k}="{}""#, esc(v));
+            }
+        }
+        props.push_str("/>");
+        // The properties are the whole of what the file said (its named styles folded in). The
+        // parent is the one the file named, or none: LibreOffice then stands the style on the
+        // default style of shapes, as it did in the file (a shape on `Graphics` shows no text,
+        // checked with LibreOffice 25.2)
+        self.auto_style("graphic", "gr", parent, "", &props)
+    }
+
+    /// A shape that was read from an odt, written as the file had it: the element, its
+    /// attributes, its graphic style, its geometry. Its text is the text of the model
+    fn odf_shape(&mut self, a: &str, note: &Node) -> Option<String> {
+        let mut text = String::new();
+        if let Some(t) = between(a, "<w:txbxContent>", "</w:txbxContent>") {
+            let xml = format!(
+                r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>{t}</w:body></w:document>"#
+            );
+            let (d, _) = ooxml::parse_document_xml(&xml);
+            let items = super::block::items_of_blocks(&d.blocks);
+            text = self.items(items, "Standard");
+        }
+        self.odf_element(note, &text, "")
+    }
+
+    /// The element of a note with its style and attributes. `body` is what stands after the
+    /// title and the description of the shape (its text, its picture), `tail` after the rest
+    fn odf_element(&mut self, note: &Node, body: &str, tail: &str) -> Option<String> {
+        let element = note.attr("element")?;
+        // A shape in a group has no place of its own: the group is anchored, and how the text goes
+        // round is the group's. What a named style gave it is not written, or LibreOffice makes
+        // the text go round the shape (the page of c48edb3f got a second page)
+        let in_group = note.child("group").is_some();
+        let style = self.graphic_style_for(note.child("gp"), in_group, note.attr("parent"));
+        self.next_frame += 1;
+        let mut x = format!("<{element} draw:style-name=\"{style}\"");
+        for (k, v) in note.attrs.iter().filter(|(k, _)| k != "element") {
+            let _ = write!(x, r#" {k}="{}""#, esc(v));
+        }
+        x.push('>');
+        let kids: Vec<&Node> = note.nodes().filter(|c| !matches!(c.name.as_str(), "gp" | "group")).collect();
+        // A picture is followed by its title; a shape has the title first, then the text, then
+        // the geometry
+        let picture = element == "draw:frame";
+        if picture {
+            x.push_str(body);
+        }
+        for c in kids.iter().filter(|c| matches!(c.name.as_str(), "svg:title" | "svg:desc")) {
+            x.push_str(&c.to_xml());
+        }
+        if !picture {
+            x.push_str(body);
+        }
+        for c in kids.iter().filter(|c| !matches!(c.name.as_str(), "svg:title" | "svg:desc")) {
+            x.push_str(&c.to_xml());
+        }
+        x.push_str(tail);
+        let _ = write!(x, "</{element}>");
+        Some(x)
+    }
+
     fn anchor_xml(&mut self, a: &str, p: &Paragraph) -> Option<String> {
+        if let Some(note) = anchor::note_of(a).filter(|n| n.name == "shape") {
+            if note.attr("element") == Some("draw:frame") {
+                let img = p.images.iter().find(|i| i.shape.as_deref() == Some(a))?;
+                let path = self.picture(&img.bytes.clone());
+                return self.odf_element(&note, &format!(r#"<draw:image xlink:href="{path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#), "");
+            }
+            return self.odf_shape(a, &note);
+        }
         let g = Anchor::of(a)?;
         // What it holds
         let bytes = if a.contains("<pic:pic") {

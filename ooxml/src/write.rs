@@ -1461,7 +1461,8 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             || !p.rev.mark.is_empty()
             || p.rev.mark_rpr_change.is_some()
             || p.rev.ppr_change.is_some()
-            || !p.rev.num.is_empty();
+            || !p.rev.num.is_empty()
+            || (p.runs.iter().all(|r| r.text.is_empty()) && p.runs.first().is_some_and(|r| r.font.is_some() || r.size_pt.is_some()));
         if has_ppr {
             w.write_event(Event::Start(BS::new("w:pPr"))).unwrap();
             // 段落のスタイル(pPr の先頭に置く — スキーマの並び)。
@@ -1842,6 +1843,23 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             // The state of the paragraph mark (`w:pPr/w:rPr`, CT_ParaRPr 17.13.5.16:
             // `w:ins`, `w:del`, `w:moveFrom`, `w:moveTo`, then `w:rPrChange`).
             // After `w:outlineLvl` and before `w:sectPr` (CT_PPr)
+            // The mark of an empty paragraph gives its line its height (17.3.1.29): the face and
+            // the size of its empty run stand there, where a reader looks for them
+            let empty_run = p.runs.iter().all(|r| r.text.is_empty()).then(|| p.runs.first()).flatten();
+            if let (Some(r), true, true) = (empty_run, p.rev.mark.is_empty(), p.rev.mark_rpr_change.is_none()) {
+                if r.font.is_some() || r.size_pt.is_some() {
+                    let mut x = String::from("<w:rPr>");
+                    if let Some(f) = &r.font {
+                        x.push_str(&format!(r#"<w:rFonts w:ascii="{f}" w:hAnsi="{f}" w:eastAsia="{f}" w:cs="{f}"/>"#, f = esc(f)));
+                    }
+                    if let Some(sz) = r.size_pt {
+                        let half = (sz * 2.0).round() as i32;
+                        x.push_str(&format!(r#"<w:sz w:val="{half}"/><w:szCs w:val="{half}"/>"#));
+                    }
+                    x.push_str("</w:rPr>");
+                    let _ = w.get_mut().write_all(x.as_bytes());
+                }
+            }
             if !p.rev.mark.is_empty() || p.rev.mark_rpr_change.is_some() {
                 let mut x = String::from("<w:rPr>");
                 for r in p.rev.mark.iter().chain(p.rev.mark_rpr_change.iter()) {

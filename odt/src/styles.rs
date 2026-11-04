@@ -269,8 +269,28 @@ impl Styles {
 
     /// The effective properties of a group of a style
     pub fn props(&self, family: &str, name: &str, group: &str) -> Props {
+        self.props_of(self.chain(family, name), group, false)
+    }
+
+    /// The same without what the default style of the family gives: what the named styles and
+    /// the style itself say (a shape that is written again leaves the default style to the file)
+    pub fn props_without_default(&self, family: &str, name: &str, group: &str) -> Props {
+        let mut chain = self.chain(family, name);
+        if let Some(d) = self.defaults.get(family) {
+            if chain.first().is_some_and(|f| std::ptr::eq(*f, d)) {
+                chain.remove(0);
+            }
+        }
+        self.props_of(chain, group, true)
+    }
+
+    /// `own`: the properties of a shape that is written again. The place of a shape, how the text
+    /// goes round it and its spacing are left out when a named style gave them: LibreOffice does
+    /// not apply them to a shape that inherits them from a frame style, and does when the shape
+    /// states them itself
+    fn props_of(&self, chain: Vec<&Style>, group: &str, own: bool) -> Props {
         let mut out = Props::new();
-        for s in self.chain(family, name) {
+        for s in chain {
             let Some(g) = s.groups.get(group) else { continue };
             // A shorthand (`fo:padding`, `fo:border`) in this style sets all four sides, over the
             // sides a parent style gave one by one (the default graphic style gives a text frame
@@ -296,6 +316,9 @@ impl Styles {
                 }
             }
             for (k, v) in g {
+                if own && !s.auto && (k.starts_with("fo:margin") || k.starts_with("style:wrap") || k.starts_with("style:number-wrapped") || k.starts_with("style:horizontal-") || k.starts_with("style:vertical-")) {
+                    continue;
+                }
                 let v = if group == "text" && is_size(k) { relative_size(v, out.get(k)) } else { v.clone() };
                 out.insert(k.clone(), v);
             }

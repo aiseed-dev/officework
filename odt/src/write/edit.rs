@@ -96,7 +96,7 @@ fn para_edit(n: &mut Node, was: &StyleParaLook, now: &StyleParaLook) {
         match (now.line_pt, now.line_spacing) {
             (Some((v, true)), _) => put(n, "fo:line-height", pt(v)),
             (Some((v, false)), _) => put(n, "style:line-height-at-least", pt(v)),
-            (None, Some(s)) => put(n, "fo:line-height", format!("{}%", super::trim(s * 100.0, 1))),
+            (None, Some(s)) => put(n, "fo:line-height", format!("{}%", (s * 100.0).round())),
             (None, None) => {}
         }
     }

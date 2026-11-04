@@ -1707,3 +1707,50 @@ fn a_line_height_stated_by_the_nearer_style_replaces_the_one_of_the_farther_styl
     let c = kumihan::theme::compose(&b, &kumihan::theme::default_theme());
     assert_eq!(paras_of(&c)[1].line_pt.map(|p| p.1), Some(false));
 }
+
+#[test]
+fn a_group_of_shapes_is_written_as_a_group_of_custom_shapes_with_their_geometry() {
+    let body = r##"<text:p><draw:g text:anchor-type="char" draw:z-index="0" draw:name="G1" draw:style-name="grp"><draw:custom-shape draw:name="bar" draw:style-name="sh" draw:text-style-name="ts" svg:width="0.024cm" svg:height="29.7cm" svg:x="-1.4cm" svg:y="0cm"><text:p/><draw:enhanced-geometry draw:type="ooxml-non-primitive" svg:viewBox="0 0 0 0" draw:enhanced-path="M 0 0 L 6235 0 6235 6858000 0 6858000 Z N"><draw:equation draw:name="f0" draw:formula="0*logwidth/6234"/></draw:enhanced-geometry></draw:custom-shape><draw:custom-shape draw:name="bar2" draw:style-name="sh" svg:width="1cm" svg:height="1cm" svg:x="3cm" svg:y="0cm"><svg:desc>d</svg:desc><text:p/><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></draw:g></text:p>"##;
+    let auto = r##"<style:style style:name="grp" style:family="graphic"><style:graphic-properties style:wrap="run-through" style:run-through="background" style:horizontal-pos="from-left" style:horizontal-rel="page-content" style:vertical-pos="top" style:vertical-rel="page"/></style:style><style:style style:name="sh" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000" draw:stroke="none"/></style:style>"##;
+    let d = built(body, auto, "");
+    let (b, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert_eq!(c.matches("<draw:g ").count(), 1, "{c}");
+    assert!(c.contains(r#"text:anchor-type="char""#) && c.contains(r#"draw:name="G1""#), "{c}");
+    assert_eq!(c.matches("<draw:custom-shape ").count(), 2, "{c}");
+    assert!(!c.contains("<draw:frame"), "{c}");
+    assert!(c.contains(r#"draw:enhanced-path="M 0 0 L 6235 0 6235 6858000 0 6858000 Z N""#) && c.contains(r#"<draw:equation draw:name="f0""#), "{c}");
+    assert!(c.contains(r##"draw:fill-color="#ff0000""##) && c.contains("<svg:desc>d</svg:desc>"), "{c}");
+    // The shapes are in the group, and a second save writes the same
+    let g = &c[c.find("<draw:g ").expect("group")..c.find("</draw:g>").expect("end")];
+    assert_eq!(g.matches("<draw:custom-shape ").count(), 2, "{g}");
+    let (_, bytes2) = again(&b);
+    assert_eq!(part(&bytes2, "content.xml").matches("<draw:g ").count(), 1);
+}
+
+#[test]
+fn the_drawing_resources_of_the_styles_come_back() {
+    let styles = r##"<draw:gradient draw:name="Grad" draw:style="linear" draw:start-color="#000000" draw:end-color="#ffffff"/><draw:stroke-dash draw:name="Dash" draw:style="rect" draw:dots1="1" draw:dots1-length="0.2cm" draw:distance="0.1cm"/>"##;
+    let d = built("<text:p>x</text:p>", "", styles);
+    let (_, bytes) = again(&d);
+    let s = part(&bytes, "styles.xml");
+    assert!(s.contains(r#"<draw:gradient draw:name="Grad""#) && s.contains(r#"<draw:stroke-dash draw:name="Dash""#), "{s}");
+}
+
+#[test]
+fn a_table_of_plain_widths_is_written_with_plain_widths() {
+    // Shares of the columns make LibreOffice lay the columns out a little differently from the
+    // widths of the file (f71d060c wrapped the lines of its columns), so a table that was read
+    // with plain widths is written with plain widths, and one that fills the text keeps both
+    let table = |w: &str| {
+        format!(
+            r#"<table:table table:style-name="T"><table:table-column table:style-name="C1"/><table:table-column table:style-name="C2"/><table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell><text:p>b</text:p></table:table-cell></table:table-row></table:table>{w}"#
+        )
+    };
+    let auto = r#"<style:style style:name="T" style:family="table"><style:table-properties style:width="10cm" table:align="left"/></style:style><style:style style:name="C1" style:family="table-column"><style:table-column-properties style:column-width="4cm"/></style:style><style:style style:name="C2" style:family="table-column"><style:table-column-properties style:column-width="6cm"/></style:style>"#;
+    let d = built(&table(""), auto, "");
+    let (_, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains("style:column-width=") && !c.contains("rel-column-width"), "{c}");
+    assert!(c.contains(r#"table:align="left""#), "a table narrower than the text keeps its own width: {c}");
+}

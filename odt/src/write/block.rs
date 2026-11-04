@@ -501,7 +501,9 @@ impl W<'_> {
         match t.align {
             Some(Align::Center) => ta.push_str(r#" table:align="center""#),
             Some(Align::Right) => ta.push_str(r#" table:align="right""#),
-            _ if t.indent_mm.abs() < 0.01 && (total - avail).abs() < 0.5 => ta.push_str(r#" table:align="margins""#),
+            // (`margins` stretches the table to the width of the text, and LibreOffice scales its
+            // columns to it; a table that is a little narrower keeps its own width)
+            _ if t.indent_mm.abs() < 0.01 && (total - avail).abs() < if doc.odf_source { 0.02 } else { 0.5 } => ta.push_str(r#" table:align="margins""#),
             _ => {
                 let _ = write!(ta, r#" table:align="left" fo:margin-left="{}""#, mm(t.indent_mm));
             }
@@ -521,14 +523,19 @@ impl W<'_> {
         }
         let tstyle = self.auto_style("table", "Tbl", None, &tattrs, &format!("<style:table-properties{ta}/>"));
         let mut x = format!(r#"<table:table table:name="{name}" table:style-name="{tstyle}">"#);
+        // The shares of the columns go only where the table is given as a percentage of the text.
+        // With them LibreOffice lays the columns out a little differently from the widths (the
+        // lines of f71d060c wrapped, and kiteihinagata from a docx got 39 pages instead of 37)
+        let shares = ta.contains("style:rel-width");
         for w in &cols {
             let rel = (w / 25.4 * 1440.0).round().max(1.0) as u32;
+            let attrs = if shares { format!(r#" style:rel-column-width="{rel}*""#) } else { String::new() };
             let cs = self.auto_style(
                 "table-column",
                 "Tc",
                 None,
                 "",
-                &format!(r#"<style:table-column-properties style:column-width="{}" style:rel-column-width="{rel}*"/>"#, mm(*w)),
+                &format!(r#"<style:table-column-properties style:column-width="{}"{attrs}/>"#, mm(*w)),
             );
             let _ = write!(x, r#"<table:table-column table:style-name="{cs}"/>"#);
         }

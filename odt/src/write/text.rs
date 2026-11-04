@@ -350,7 +350,7 @@ impl W<'_> {
             Some((v, false)) => put("style:line-height-at-least", pt(v)),
             None => {
                 if p.line_spacing > 0.0 && (p.line_spacing - 1.0).abs() > 0.001 {
-                    put("fo:line-height", format!("{}%", trim(p.line_spacing * 100.0, 1)));
+                    put("fo:line-height", format!("{}%", (p.line_spacing * 100.0).round()));
                 } else if p.line_itta {
                     put("fo:line-height", "100%".into());
                 }

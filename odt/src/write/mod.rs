@@ -70,6 +70,7 @@ pub(crate) const NS: &str = concat!(
     r#"xmlns:oooc="http://openoffice.org/2004/calc" "#,
     r#"xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" "#,
     r#"xmlns:xhtml="http://www.w3.org/1999/xhtml" "#,
+    r#"xmlns:drawooo="http://openoffice.org/2010/draw" "#,
     r#"office:version="1.3""#
 );
 
@@ -586,6 +587,15 @@ impl W<'_> {
         s.push_str(&default);
         s.push_str(&defs);
         s.push_str(&notes_configuration(doc, (doc.footnotes.iter().any(|f| !f.endnote), doc.footnotes.iter().any(|f| f.endnote)), &self.doc.styles));
+        for d in &doc.odf_draw_defs {
+            match &d.picture {
+                Some(b) => {
+                    let path = self.picture(b);
+                    s.push_str(&d.xml.replace("{PIC}", &path));
+                }
+                None => s.push_str(&d.xml),
+            }
+        }
         s.push_str("</office:styles><office:automatic-styles>");
         for x in &self.styles.xml {
             s.push_str(x);
@@ -708,7 +718,7 @@ impl W<'_> {
         // (An odt that declares the East Asian face on its own does say it: the declaration has
         // another family type than the Western one)
         let own_decl = |f: &String| doc.odf_fonts.iter().any(|d| d.asian && &d.family == f);
-        if let Some(f) = doc.font.as_ref().filter(|f| doc.font != doc.font_latin || doc.font_latin.is_none() || own_decl(f)).filter(|f| !f.is_empty()) {
+        if let Some(f) = doc.font.as_ref().filter(|f| doc.font != doc.font_latin || doc.font_latin.is_none() || own_decl(f) || doc.font_east_stated).filter(|f| !f.is_empty()) {
             let f = self.font(f, true);
             let _ = write!(t, r#" style:font-name-asian="{}""#, esc(&f));
         }
@@ -747,7 +757,7 @@ impl W<'_> {
         }
         if let Some(l) = doc.line_spacing {
             if (l - 1.0).abs() > 0.001 {
-                let _ = write!(p, r#" fo:line-height="{}%""#, trim(l * 100.0, 1));
+                let _ = write!(p, r#" fo:line-height="{}%""#, (l * 100.0).round());
             }
         }
         // What the default style of an odt gave (the paragraphs and runs hold only what they say
@@ -769,7 +779,7 @@ impl W<'_> {
             match (dp.line_pt, dp.line_spacing) {
                 (Some((v, true)), _) => put("fo:line-height", pt(v)),
                 (Some((v, false)), _) => put("style:line-height-at-least", pt(v)),
-                (None, Some(l)) => put("fo:line-height", format!("{}%", trim(l * 100.0, 1))),
+                (None, Some(l)) => put("fo:line-height", format!("{}%", (l * 100.0).round())),
                 _ => {}
             }
             for (v, k) in [(dp.left_twips, "fo:margin-left"), (dp.right_twips, "fo:margin-right"), (dp.first_line_twips, "fo:text-indent")] {
