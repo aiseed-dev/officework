@@ -253,12 +253,18 @@ impl W<'_> {
     /// counter-clockwise from top to bottom); a gradient that follows the shape starts from the
     /// outside in ODF and from the middle in DrawingML, so its stops run the other way. Every
     /// stop is written as LibreOffice writes them, so that more than two colours survive
-    fn gradient(&mut self, g: &book::Gradient) -> String {
+    ///
+    /// The transparency of the stops (`a:alpha`) is a second definition, `draw:opacity`, with the
+    /// same shape and the same stops, as LibreOffice writes a gradient with transparent stops; its
+    /// name is the second thing returned
+    fn gradient(&mut self, g: &book::Gradient) -> (String, Option<String>) {
         let hex = |c: &str| format!("#{}", c.trim_start_matches('#').to_ascii_lowercase());
         let path = g.path.is_some();
         let mut stops: Vec<(f32, &str)> = g.stops.iter().map(|(p, c)| (*p as f32 / 1000.0, c.as_str())).collect();
+        let mut alphas: Vec<f32> = (0..stops.len()).map(|k| g.alphas.get(k).map_or(1.0, |a| *a as f32 / 100_000.0)).collect();
         if path {
             stops = stops.into_iter().rev().map(|(p, c)| (1.0 - p, c)).collect();
+            alphas.reverse();
         }
         let (first, last) = (stops[0].1, stops[stops.len() - 1].1);
         let style = match g.path.as_deref() {
@@ -284,17 +290,42 @@ impl W<'_> {
             let _ = write!(inner, r#"<loext:gradient-stop svg:offset="{}" loext:color-type="rgb" loext:color-value="{}"/>"#, (p * 1000.0).round() / 1000.0, hex(c));
         }
         let key = format!("{attrs}|{inner}|{}|{}", hex(first), hex(last));
-        if let Some(i) = self.gradients.iter().position(|(k, _)| *k == key) {
-            return format!("OwGradient{}", i + 1);
+        let name = match self.gradients.iter().position(|(k, _)| *k == key) {
+            Some(i) => format!("OwGradient{}", i + 1),
+            None => {
+                let name = format!("OwGradient{}", self.gradients.iter().filter(|(k, _)| !k.starts_with("opacity|")).count() + 1);
+                let xml = format!(
+                    r#"<draw:gradient draw:name="{name}"{attrs} draw:start-color="{}" draw:end-color="{}" draw:start-intensity="100%" draw:end-intensity="100%" draw:border="0%">{inner}</draw:gradient>"#,
+                    hex(first),
+                    hex(last)
+                );
+                self.gradients.push((key, xml));
+                name
+            }
+        };
+        if alphas.iter().all(|a| (*a - 1.0).abs() < 0.0005) {
+            return (name, None);
         }
-        let name = format!("OwGradient{}", self.gradients.len() + 1);
-        let xml = format!(
-            r#"<draw:gradient draw:name="{name}"{attrs} draw:start-color="{}" draw:end-color="{}" draw:start-intensity="100%" draw:end-intensity="100%" draw:border="0%">{inner}</draw:gradient>"#,
-            hex(first),
-            hex(last)
-        );
-        self.gradients.push((key, xml));
-        name
+        let pc = |a: f32| format!("{}%", (a * 100.0).round());
+        let mut op = String::new();
+        for ((p, _), a) in stops.iter().zip(&alphas) {
+            let _ = write!(op, r#"<loext:opacity-stop svg:offset="{}" svg:stop-opacity="{}"/>"#, (p * 1000.0).round() / 1000.0, (a * 1000.0).round() / 1000.0);
+        }
+        let okey = format!("opacity|{attrs}|{op}|{}|{}", pc(alphas[0]), pc(alphas[alphas.len() - 1]));
+        let oname = match self.gradients.iter().position(|(k, _)| *k == okey) {
+            Some(i) => self.gradients[i].1.split('"').nth(1).unwrap_or_default().to_string(),
+            None => {
+                let oname = format!("OwOpacity{}", self.gradients.iter().filter(|(k, _)| k.starts_with("opacity|")).count() + 1);
+                let xml = format!(
+                    r#"<draw:opacity draw:name="{oname}"{attrs} draw:start="{}" draw:end="{}" draw:border="0%">{op}</draw:opacity>"#,
+                    pc(alphas[0]),
+                    pc(alphas[alphas.len() - 1])
+                );
+                self.gradients.push((okey, xml));
+                oname
+            }
+        };
+        (name, Some(oname))
     }
 
     fn anchor_xml(&mut self, a: &str, p: &Paragraph) -> Option<String> {
@@ -343,6 +374,9 @@ impl W<'_> {
             if is_box {
                 if let Some(c) = &shape.fill {
                     let _ = write!(gp, r##" fo:background-color="#{c}""##);
+                    if let Some(a) = shape.fill_alpha {
+                        let _ = write!(gp, r#" style:background-transparency="{}%""#, (100.0 - a as f32 / 1000.0).round());
+                    }
                 }
                 match &shape.line {
                     Some((c, w)) => {
@@ -353,17 +387,26 @@ impl W<'_> {
             } else {
                 match (&shape.grad, &shape.fill) {
                     (Some(g), _) => {
-                        let name = self.gradient(g);
+                        let (name, opacity) = self.gradient(g);
                         let _ = write!(gp, r#" draw:fill="gradient" draw:fill-gradient-name="{name}""#);
+                        if let Some(o) = opacity {
+                            let _ = write!(gp, r#" draw:opacity-name="{o}""#);
+                        }
                     }
                     (_, Some(c)) => {
                         let _ = write!(gp, r##" draw:fill="solid" draw:fill-color="#{c}""##);
+                        if let Some(a) = shape.fill_alpha {
+                            let _ = write!(gp, r#" draw:opacity="{}%""#, (a as f32 / 1000.0).round());
+                        }
                     }
                     _ => gp.push_str(r#" draw:fill="none""#),
                 }
                 match &shape.line {
                     Some((c, w)) => {
                         let _ = write!(gp, r##" draw:stroke="solid" svg:stroke-color="#{c}" svg:stroke-width="{}""##, pt(*w));
+                        if let Some(a) = shape.line_alpha {
+                            let _ = write!(gp, r#" svg:stroke-opacity="{}%""#, (a as f32 / 1000.0).round());
+                        }
                     }
                     None => gp.push_str(r#" draw:stroke="none""#),
                 }
@@ -869,6 +912,10 @@ struct Shape {
     flip_v: bool,
     /// A gradient fill (`a:gradFill`), which `fill` then holds no colour of
     grad: Option<book::Gradient>,
+    /// The opacity of a solid fill (`a:alpha`, thousandths of a percent) when it is not opaque
+    fill_alpha: Option<u32>,
+    /// The opacity of the line (`a:alpha` in `a:ln`) when it is not opaque
+    line_alpha: Option<u32>,
 }
 
 impl Shape {
@@ -880,6 +927,18 @@ impl Shape {
         let fill = between(before_ln, "<a:solidFill>", "</a:solidFill>")
             .and_then(|f| attr_of(f, "<a:srgbClr", "val"))
             .map(|c| c.to_ascii_lowercase());
+        let fill_alpha = between(before_ln, "<a:solidFill>", "</a:solidFill>")
+            .and_then(|f| attr_of(f, "<a:alpha", "val"))
+            .and_then(|v| v.parse::<u32>().ok())
+            .filter(|a| *a < 100_000);
+        let line_alpha = ln_at(sp)
+            .and_then(|i| {
+                let seg = &sp[i..];
+                let seg = &seg[..seg.find("</a:ln>").unwrap_or(seg.len())];
+                attr_of(seg, "<a:alpha", "val")
+            })
+            .and_then(|v| v.parse::<u32>().ok())
+            .filter(|a| *a < 100_000);
         let line = ln_at(sp).and_then(|i| {
             let seg = &sp[i..];
             let seg = &seg[..seg.find("</a:ln>").unwrap_or(seg.len())];
@@ -921,6 +980,8 @@ impl Shape {
             anchor: attr_of(a, "<wps:bodyPr", "anchor").unwrap_or_else(|| "t".into()),
             flip_v: attr_of(sp, "<a:xfrm", "flipV").as_deref() == Some("1"),
             grad,
+            fill_alpha,
+            line_alpha,
         }
     }
 }

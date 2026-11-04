@@ -6678,7 +6678,7 @@ pub fn gradient_fill(a: &str, palette: &[String]) -> Option<book::Gradient> {
     }
     let end = pr[g..].find("</a:gradFill>").map(|e| g + e)?;
     let body = &pr[g..end];
-    let mut stops: Vec<(u32, String)> = Vec::new();
+    let mut stops: Vec<(u32, String, u32)> = Vec::new();
     let mut at = 0;
     while let Some(i) = body[at..].find("<a:gs ") {
         let s = at + i;
@@ -6686,20 +6686,28 @@ pub fn gradient_fill(a: &str, palette: &[String]) -> Option<book::Gradient> {
         let head = &body[s..body[s..].find('>').map(|x| s + x).unwrap_or(e)];
         let pos = attr_str(head, "pos").parse::<u32>().unwrap_or(0) / 100;
         if let Some(c) = crate::theme::dml_iro(&body[s..e], palette) {
-            stops.push((pos.min(1000), c));
+            // `a:alpha` of the stop's colour (20.1.2.3.1): 100000 is opaque
+            let alpha = body[s..e]
+                .find("<a:alpha ")
+                .and_then(|k| attr_str(&body[s + k..], "val").parse::<u32>().ok())
+                .map_or(100_000, |v| v.min(100_000));
+            stops.push((pos.min(1000), c, alpha));
         }
         at = e;
     }
     if stops.is_empty() {
         return None;
     }
-    stops.sort_by_key(|(p, _)| *p);
+    stops.sort_by_key(|(p, ..)| *p);
+    // Only a gradient with a transparent stop carries the opacities
+    let alphas: Vec<u32> = if stops.iter().any(|s| s.2 != 100_000) { stops.iter().map(|s| s.2).collect() } else { Vec::new() };
+    let stops: Vec<(u32, String)> = stops.into_iter().map(|(p, c, _)| (p, c)).collect();
     let degree_c = body
         .find("<a:lin ")
         .map(|i| attr_str(&body[i..], "ang").parse::<i32>().unwrap_or(0) / 600)
         .unwrap_or(0);
     let path = body.find("<a:path ").map(|i| attr_str(&body[i..], "path"));
-    Some(book::Gradient { degree_c, stops, path })
+    Some(book::Gradient { degree_c, stops, path, alphas })
 }
 
 /// The gradient fill of a shape as DrawingML (`a:gradFill`, ECMA-376 20.1.8.33): the stops
@@ -6709,11 +6717,14 @@ pub fn gradient_fill(a: &str, palette: &[String]) -> Option<book::Gradient> {
 /// transparency element of every stop colour.
 fn gradient_fill_xml(g: &book::Gradient, alpha: &str) -> String {
     let mut s = String::from(r#"<a:gradFill rotWithShape="1"><a:gsLst>"#);
-    for (pos, c) in &g.stops {
+    for (k, (pos, c)) in g.stops.iter().enumerate() {
+        // A stop that states its own opacity keeps it; the others take the shape's
+        let own = g.alphas.get(k).filter(|a| **a != 100_000).map(|a| format!(r#"<a:alpha val="{a}"/>"#));
         s.push_str(&format!(
-            r#"<a:gs pos="{}"><a:srgbClr val="{}">{alpha}</a:srgbClr></a:gs>"#,
+            r#"<a:gs pos="{}"><a:srgbClr val="{}">{}</a:srgbClr></a:gs>"#,
             (*pos).min(1000) * 100,
-            c.trim_start_matches('#')
+            c.trim_start_matches('#'),
+            own.as_deref().unwrap_or(alpha)
         ));
     }
     s.push_str("</a:gsLst>");

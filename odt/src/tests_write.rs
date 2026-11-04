@@ -2049,6 +2049,59 @@ fn a_turned_and_a_flipped_page_shape_keep_their_turn_and_flip() {
     assert!(c.contains("<draw:custom-shape") && !c.contains("<draw:frame") && c.contains("hello"), "{c}");
 }
 
+/// A stop with an opacity is written as LibreOffice writes it: a `draw:opacity` of the same shape and
+/// stops, named by `draw:opacity-name` in the shape's style. A solid fill and a line say theirs
+/// in `draw:opacity` and `svg:stroke-opacity`
+#[test]
+fn the_transparency_of_a_gradient_a_fill_and_a_line_is_written() {
+    let mut look = look_of("ellipse");
+    look.fill = Some("808080".into());
+    look.fill_grad = Some(book::Gradient {
+        degree_c: 0,
+        stops: vec![(0, "FF0000".into()), (500, "00FF00".into()), (1000, "0000FF".into())],
+        path: None,
+        alphas: vec![100_000, 50_000, 20_000],
+    });
+    let (c, notes) = page_shape_odt(look.clone(), 20.0, 30.0, 40.0, 20.0);
+    assert!(c.contains(r#"draw:opacity-name="OwOpacity1""#), "{c}");
+    assert!(notes.is_empty(), "{notes:?}");
+    let mut d = Document::plain("x");
+    let sp = kumihan::DocShape { page: 0, x_mm: 1.0, y_mm: 2.0, w_mm: 30.0, h_mm: 20.0, look, z: 0 };
+    let mut round = sp.clone();
+    round.look.fill_grad = Some(book::Gradient {
+        degree_c: 0,
+        stops: vec![(0, "FFFF00".into()), (1000, "800000".into())],
+        path: Some("circle".into()),
+        alphas: vec![100_000, 0],
+    });
+    if let Some(kumihan::Block::Para(p)) = d.blocks.get_mut(0) {
+        p.anchors.push(ooxml::shape_anchor_run(&sp, 9000));
+        p.anchors.push(ooxml::shape_anchor_run(&round, 9001));
+    }
+    let (bytes, _) = super::write_bytes(&d).expect("write");
+    let s = part(&bytes, "styles.xml");
+    assert!(s.contains(r#"<draw:opacity draw:name="OwOpacity1" draw:style="linear" draw:angle="90deg" draw:start="100%" draw:end="20%" draw:border="0%">"#), "{s}");
+    assert!(s.contains(r#"<loext:opacity-stop svg:offset="0.5" svg:stop-opacity="0.5"/>"#), "{s}");
+    // A gradient that follows the shape runs from the outside: its first stop is the last one
+    assert!(s.contains(r#"draw:style="radial" draw:cx="50%" draw:cy="50%" draw:start="0%" draw:end="100%""#), "{s}");
+    assert!(s.contains(r#"<draw:opacity draw:name="OwOpacity2""#), "{s}");
+    // The definitions are read back (the file keeps them as it keeps the gradients)
+    let (back, _) = crate::read(std::io::Cursor::new(bytes.clone())).expect("read");
+    assert!(back.odf_draw_defs.iter().any(|d| d.xml.contains("OwOpacity1")), "{:?}", back.odf_draw_defs);
+    // A solid fill and a line
+    let mut look = look_of("rect");
+    look.fill = Some("FF0000".into());
+    look.alpha = 0.25;
+    let mut doc = Document::plain("x");
+    let sp = kumihan::DocShape { page: 0, x_mm: 1.0, y_mm: 2.0, w_mm: 30.0, h_mm: 20.0, look, z: 0 };
+    if let Some(kumihan::Block::Para(p)) = doc.blocks.get_mut(0) {
+        p.anchors.push(ooxml::shape_anchor_run(&sp, 9000));
+    }
+    let (bytes, _) = super::write_bytes(&doc).expect("write");
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"draw:opacity="25%""#) && c.contains(r#"svg:stroke-opacity="25%""#), "{c}");
+}
+
 #[test]
 fn a_shape_of_a_geometry_that_odt_cannot_hold_is_said_in_the_notes() {
     let mut d = Document::plain("x");
@@ -2066,7 +2119,7 @@ fn a_gradient_fill_of_a_page_shape_is_written_as_a_gradient() {
     let grad = |degree_c: i32, stops: &[(u32, &str)], path: Option<&str>| {
         let mut look = look_of("ellipse");
         look.fill = Some("808080".into());
-        look.fill_grad = Some(book::Gradient {
+        look.fill_grad = Some(book::Gradient { alphas: Vec::new(),
             degree_c,
             stops: stops.iter().map(|(p, c)| (*p, c.to_string())).collect(),
             path: path.map(String::from),

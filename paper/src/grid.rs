@@ -4191,7 +4191,7 @@ mod zukei_tests {
     #[test]
     fn a_linear_gradient_runs_across_the_box() {
         let mut sp = hako("rect");
-        sp.fill_grad = Some(book::Gradient {
+        sp.fill_grad = Some(book::Gradient { alphas: Vec::new(),
             degree_c: 9000,
             stops: vec![(0, "FF0000".into()), (1000, "0000FF".into())],
             path: None,
@@ -4595,7 +4595,7 @@ mod zukei_tests {
     fn a_merged_gradient_fills_the_whole_merge() {
         let mut g = Grid::default();
         let mut f = book::CellFormat::default();
-        f.fill_grad = Some(book::Gradient {
+        f.fill_grad = Some(book::Gradient { alphas: Vec::new(),
             degree_c: 0,
             stops: vec![(0, "1B6E3C".into()), (1000, "63BE7B".into())],
             path: None,

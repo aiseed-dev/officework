@@ -4867,15 +4867,37 @@ mod doc_shape_kind_tests {
 
     #[test]
     fn a_gradient_fill_is_written_and_read_back() {
-        let grad = book::Gradient { degree_c: 4500, stops: vec![(0, "FF0000".into()), (250, "00FF00".into()), (1000, "0000FF".into())], path: None };
+        let grad = book::Gradient { alphas: Vec::new(), degree_c: 4500, stops: vec![(0, "FF0000".into()), (250, "00FF00".into()), (1000, "0000FF".into())], path: None };
         let d = sp("ellipse", |l| l.fill_grad = Some(grad.clone()));
         let x = crate::shape_anchor_xml(&d, 1);
         assert!(x.contains(r#"<a:gs pos="25000"><a:srgbClr val="00FF00">"#) && x.contains(r#"<a:lin ang="2700000" scaled="0"/>"#) && !x.contains("<a:solidFill><a:srgbClr val=\"99CCFF\""), "{x}");
         assert_eq!(through_docx(&d).look.fill_grad, Some(grad));
-        let round = book::Gradient { degree_c: 0, stops: vec![(0, "FFFF00".into()), (1000, "800000".into())], path: Some("circle".into()) };
+        let round = book::Gradient { alphas: Vec::new(), degree_c: 0, stops: vec![(0, "FFFF00".into()), (1000, "800000".into())], path: Some("circle".into()) };
         let d = sp("rect", |l| l.fill_grad = Some(round.clone()));
         assert!(crate::shape_anchor_xml(&d, 1).contains(r#"<a:path path="circle"><a:fillToRect"#));
         assert_eq!(through_docx(&d).look.fill_grad, Some(round));
+    }
+
+    /// The transparency of a stop (`a:alpha`, ECMA-376 20.1.2.3.1) goes round with the gradient
+    #[test]
+    fn the_transparency_of_the_stops_is_written_and_read_back() {
+        let grad = book::Gradient {
+            degree_c: 0,
+            stops: vec![(0, "FF0000".into()), (500, "00FF00".into()), (1000, "0000FF".into())],
+            path: None,
+            alphas: vec![100_000, 40_000, 0],
+        };
+        let d = sp("rect", |l| l.fill_grad = Some(grad.clone()));
+        let x = crate::shape_anchor_xml(&d, 1);
+        assert!(x.contains(r#"<a:gs pos="50000"><a:srgbClr val="00FF00"><a:alpha val="40000"/></a:srgbClr></a:gs>"#), "{x}");
+        assert!(x.contains(r#"<a:gs pos="100000"><a:srgbClr val="0000FF"><a:alpha val="0"/></a:srgbClr></a:gs>"#), "{x}");
+        // The opaque stop states nothing
+        assert!(x.contains(r#"<a:gs pos="0"><a:srgbClr val="FF0000"></a:srgbClr></a:gs>"#), "{x}");
+        assert_eq!(through_docx(&d).look.fill_grad, Some(grad));
+        // A gradient of opaque stops carries no opacities
+        let plain = book::Gradient { degree_c: 0, stops: vec![(0, "FF0000".into()), (1000, "0000FF".into())], path: None, alphas: Vec::new() };
+        let d = sp("rect", |l| l.fill_grad = Some(plain.clone()));
+        assert_eq!(through_docx(&d).look.fill_grad, Some(plain));
     }
 
     #[test]

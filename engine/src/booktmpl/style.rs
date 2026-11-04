@@ -416,7 +416,7 @@ fn read_grad(s: &str) -> Option<book::Gradient> {
             Some(((at * 1000.0).round() as u32, c.to_string()))
         })
         .collect();
-    Some(book::Gradient {
+    Some(book::Gradient { alphas: Vec::new(),
         degree_c: (degree * 60000.0).round() as i32,
         stops,
         path,

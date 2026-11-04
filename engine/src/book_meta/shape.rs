@@ -193,7 +193,13 @@ fn gradient(g: &book::Gradient) -> String {
         Some(p) => format!("path={p}"),
         None => format!("angle={}", num(g.degree_c as f32 / 100.0)),
     }];
-    out.extend(g.stops.iter().map(|(p, c)| format!("{}%={c}", num(*p as f32 / 10.0))));
+    out.extend(g.stops.iter().enumerate().map(|(k, (p, c))| {
+        // The opacity of a stop in percent, after an `@`, when it is not opaque
+        match g.alphas.get(k).filter(|a| **a != 100_000) {
+            Some(a) => format!("{}%={c}@{}", num(*p as f32 / 10.0), num(*a as f32 / 1000.0)),
+            None => format!("{}%={c}", num(*p as f32 / 10.0)),
+        }
+    }));
     out.join(" ")
 }
 
@@ -205,8 +211,16 @@ fn read_gradient(v: &str) -> Option<book::Gradient> {
         } else if let Some(p) = w.strip_prefix("path=") {
             g.path = Some(p.to_string());
         } else if let Some((p, c)) = w.split_once("%=") {
+            let (c, a) = match c.split_once('@') {
+                Some((c, a)) => (c, a.parse::<f32>().ok().map(|a| (a * 1000.0).round() as u32)),
+                None => (c, None),
+            };
             g.stops.push(((p.parse::<f32>().ok()? * 10.0).round() as u32, c.to_string()));
+            g.alphas.push(a.unwrap_or(100_000));
         }
+    }
+    if g.alphas.iter().all(|a| *a == 100_000) {
+        g.alphas.clear();
     }
     (!g.stops.is_empty()).then_some(g)
 }
@@ -434,7 +448,7 @@ mod tests {
     fn a_gradient_and_a_name_go_and_come_back() {
         let sp = SheetShape {
             kind: "rect".into(),
-            fill_grad: Some(book::Gradient {
+            fill_grad: Some(book::Gradient { alphas: Vec::new(),
                 degree_c: 9000,
                 stops: vec![(0, "FF0000".into()), (455, "00FF00".into()), (1000, "4472C4".into())],
                 path: None,
@@ -445,6 +459,24 @@ mod tests {
         let rows: Vec<(String, String)> =
             to_rows(&sp).into_iter().map(|(k, v)| (k.to_string(), v)).collect();
         assert!(rows.iter().any(|(k, v)| k == "fill-gradient" && v == "angle=90 0%=FF0000 45.5%=00FF00 100%=4472C4"), "{rows:?}");
+        assert_eq!(from_rows(&rows), sp);
+    }
+
+    #[test]
+    fn the_opacity_of_the_stops_goes_and_comes_back() {
+        let sp = SheetShape {
+            kind: "rect".into(),
+            fill_grad: Some(book::Gradient {
+                degree_c: 0,
+                stops: vec![(0, "FF0000".into()), (500, "00FF00".into()), (1000, "4472C4".into())],
+                path: None,
+                alphas: vec![100_000, 40_000, 0],
+            }),
+            ..Default::default()
+        };
+        let rows: Vec<(String, String)> =
+            to_rows(&sp).into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        assert!(rows.iter().any(|(k, v)| k == "fill-gradient" && v == "angle=0 0%=FF0000 50%=00FF00@40 100%=4472C4@0"), "{rows:?}");
         assert_eq!(from_rows(&rows), sp);
     }
 

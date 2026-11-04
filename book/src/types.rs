@@ -413,6 +413,11 @@ pub struct Gradient {
     /// 線形は None。**知らない型もそのまま抱える** — 落として線形に
     /// 均すと、円形の塗りが黙って横縞になる
     pub path: Option<String>,
+    /// **How opaque each colour is** (`a:alpha` of a stop, ECMA-376 20.1.2.3.1,
+    /// in thousandths of a percent: 100000 is opaque), in the order of
+    /// `stops`. Only a shape of a document has them. Empty when no stop states
+    /// one; otherwise as long as `stops`
+    pub alphas: Vec<u32>,
 }
 
 /// セルの書式。xlsx の `styles.xml`(xf / font / fill / border)に対応する。
