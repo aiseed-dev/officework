@@ -5,33 +5,35 @@ use super::layout::*;
 use crate::font;
 
 #[cfg(test)]
-/// **試験で使う既定の書体。**
-///
-/// 既定の書体は画面の言語で決まります。言語を替える試験(テンプレートの
-/// 各国語版)と並んで走ると、別の書体が返って字幅の試験が落ちます
-/// (2026-08-28。25 回に1回ほど落ちるのを捕まえました)。
-///
-/// ここで**言語を日本語に据えて**から取ります。錠は返る前に放すので、
-/// 言語を替える試験と噛み合いません。
+/// The Japanese default face, chosen without the process-wide language (see
+/// [`test_font`]). Same shape as `font::for_document(None)`.
+#[cfg(test)]
+pub(crate) fn test_family() -> Result<(&'static crate::font::Family, bool), String> {
+    crate::font::default_family("ja")
+        .map(|f| (f, true))
+        .ok_or_else(|| "a Japanese font is needed".to_string())
+}
+
+/// The default font for the tests: the Japanese one, chosen without looking
+/// at the process-wide language and without taking `lang_lock`, so it cannot
+/// meet the tests that change the language.
 #[cfg(test)]
 pub(crate) fn test_font() -> Vec<u8> {
-    // **1度だけ選んで、1度だけ読みます。**
+    // Choose once and read once: with 31 callers, reading the font on every
+    // call costs tens of MB each, and reading inside a lock took the suite
+    // from 2.4 seconds to 3 minutes 20 seconds (2026-08-28).
     //
-    // 呼ぶ所が 31 あるので、そのたびに読み直すと数十 MB × 31 になります。
-    // 錠の中で読むようにしたら、試験が 2.4 秒から 3分20秒 になりました
-    // (2026-08-28。測って気づきました)。
-    //
-    // 選ぶときだけ言語の錠を取ります。既定の書体は画面の言語で決まるので、
-    // 言語を替える試験(テンプレートの各国語版)と並ぶと別の書体が返り、
-    // 字幅の試験が落ちます(25 回に1回ほど)。
+    // The font is chosen for "ja" directly (`default_family`), which does not
+    // depend on the process-wide language. It must not take `lang_lock` here:
+    // a test that holds the lock and calls this function while another thread
+    // is inside this initializer waiting for the lock is a deadlock. A
+    // multi-crate `cargo test -p kumihan -p ooxml -p writer` hung that way for
+    // 13 hours (2026-11-04): 19 threads waited on this OnceLock and the
+    // initializer waited on the lock held by one of them.
     static FONT: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     FONT.get_or_init(|| {
-        let f = {
-            let _lang = crate::font::lang_lock();
-            crate::font::set_default_language("ja");
-            crate::font::for_document(None).expect("日本語フォントが要る").0
-        };
-        crate::font::load(f).expect("読めない")
+        let f = crate::font::default_family("ja").expect("a Japanese font is needed");
+        crate::font::load(f).expect("cannot read the font")
     })
     .clone()
 }
@@ -3140,7 +3142,7 @@ mod section_layout_tests {
 
     /// 試験用に組む(フォントは実体を使う)
     fn layout_for_test(d: &Document) -> Sheet {
-        let (fam, _) = font::for_document(None).unwrap();
+        let (fam, _) = crate::tests::test_family().unwrap();
         let data = font::load(fam).unwrap();
         let m = Metrics::new(&data).unwrap();
         layout(d, &m, &Frame { measure_mm: 170.0, line_height_mm: 6.4, y0_mm: 20.0})
@@ -3275,7 +3277,7 @@ mod footnote_layout_tests {
     use super::*;
 
     fn build(d: &Document) -> Sheet {
-        let (fam, _) = font::for_document(None).unwrap();
+        let (fam, _) = crate::tests::test_family().unwrap();
         let data = font::load(fam).unwrap();
         let m = Metrics::new(&data).unwrap();
         layout(d, &m, &Frame { measure_mm: 170.0, line_height_mm: 6.4, y0_mm: 20.0})
@@ -3421,7 +3423,7 @@ mod endnote_tests {
     use crate::*;
 
     fn build(d: &Document) -> Sheet {
-        let (fam, _) = font::for_document(None).unwrap();
+        let (fam, _) = crate::tests::test_family().unwrap();
         let data = font::load(fam).unwrap();
         let m = Metrics::new(&data).unwrap();
         layout(d, &m, &Frame { measure_mm: 170.0, line_height_mm: 6.4, y0_mm: 20.0})
@@ -3604,7 +3606,7 @@ mod make_footnote_tests {
     fn the_created_note_appears_at_the_bottom_of_the_page() {
         let mut d = doc("あいうえお");
         d.make_footnote(3..9, false).unwrap();
-        let (fam, _) = font::for_document(None).unwrap();
+        let (fam, _) = crate::tests::test_family().unwrap();
         let data = font::load(fam).unwrap();
         let m = Metrics::new(&data).unwrap();
         let s = layout(&d, &m, &Frame { measure_mm: 170.0, line_height_mm: 6.4, y0_mm: 20.0});
@@ -4756,7 +4758,7 @@ fn blocks_and_admonitions_are_distinguishable_on_paper_too() {
     let d = crate::adoc::parse(
         "= 題\n\nNOTE: 気をつけて。\n\n[source,python]\n----\nprint(1)\n----\n\n普通の段落。\n")
         .expect("読めない");
-    let (fam, _) = crate::font::for_document(None).expect("フォントが無い");
+    let (fam, _) = crate::tests::test_family().expect("フォントが無い");
     let data = crate::font::load(fam).expect("読めない");
     let m = crate::Metrics::new(&data).expect("読めない");
     let sheet = crate::layout(
@@ -4797,7 +4799,7 @@ fn blocks_and_admonitions_are_distinguishable_on_paper_too() {
 fn task_lists_render_as_boxes_on_paper_too() {
     let d = crate::adoc::parse("= 題\n\n* [ ] やること\n* [x] 済んだこと\n")
         .expect("読めない");
-    let (fam, _) = crate::font::for_document(None).expect("フォントが無い");
+    let (fam, _) = crate::tests::test_family().expect("フォントが無い");
     let data = crate::font::load(fam).expect("読めない");
     let m = crate::Metrics::new(&data).expect("読めない");
     let sheet = crate::layout(
@@ -5005,7 +5007,7 @@ mod atama_no_gazou_tests {
     /// ベースラインより 3mm 上に出ていました(2026-09-02、writer の画面)
     #[test]
     fn a_head_image_does_not_climb_into_the_previous_line() {
-        let Ok((fam, _)) = crate::font::for_document(None) else { return };
+        let Ok((fam, _)) = crate::tests::test_family() else { return };
         let na = fam.name.clone();
         let Ok(data) = crate::font::load(fam) else { return };
         let m = Metrics::new(&data).unwrap();
@@ -5069,7 +5071,7 @@ mod mid_image_tests {
     /// to it (ECMA-376 20.4.2.8; Word). It used to be drawn below the paragraph.
     #[test]
     fn a_picture_in_the_text_stands_in_the_line() {
-        let Ok((fam, _)) = crate::font::for_document(None) else { return };
+        let Ok((fam, _)) = crate::tests::test_family() else { return };
         let Ok(data) = crate::font::load(fam) else { return };
         let m = Metrics::new(&data).unwrap();
         let frame = Frame { measure_mm: 150.0, line_height_mm: 6.4, y0_mm: 24.0 };
@@ -5097,7 +5099,7 @@ mod mid_image_tests {
     /// after it to the next line
     #[test]
     fn a_picture_in_the_text_takes_room_in_the_line() {
-        let Ok((fam, _)) = crate::font::for_document(None) else { return };
+        let Ok((fam, _)) = crate::tests::test_family() else { return };
         let Ok(data) = crate::font::load(fam) else { return };
         let m = Metrics::new(&data).unwrap();
         let frame = Frame { measure_mm: 50.0, line_height_mm: 6.4, y0_mm: 24.0 };
@@ -5113,7 +5115,7 @@ mod mid_image_tests {
     /// Inside a table cell it stands in the line as well
     #[test]
     fn a_picture_in_the_text_of_a_cell_stands_in_the_line() {
-        let Ok((fam, _)) = crate::font::for_document(None) else { return };
+        let Ok((fam, _)) = crate::tests::test_family() else { return };
         let Ok(data) = crate::font::load(fam) else { return };
         let m = Metrics::new(&data).unwrap();
         let frame = Frame { measure_mm: 150.0, line_height_mm: 6.4, y0_mm: 24.0 };
@@ -5135,7 +5137,7 @@ mod mid_image_tests {
     }
 
     fn font() -> Option<Vec<u8>> {
-        let (fam, _) = crate::font::for_document(None).ok()?;
+        let (fam, _) = crate::tests::test_family().ok()?;
         crate::font::load(fam).ok().map(|d| d.to_vec())
     }
 
@@ -5247,7 +5249,7 @@ mod block_kind_tests {
     #[test]
     fn block_shading_reaches_the_sheet_and_comments_do_not() {
         use crate::{layout, Frame, Metrics};
-        let Ok((fam, _)) = crate::font::for_document(None) else { return };
+        let Ok((fam, _)) = crate::tests::test_family() else { return };
         let Ok(data) = crate::font::load(fam) else { return };
         let m = Metrics::new(&data).unwrap();
         let d = adoc::parse("前の段落。\n\n[source,python]\n----\nprint(1)\n----\n\n////\n見えない\n////\n\n後の段落。\n").unwrap();
