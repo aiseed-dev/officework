@@ -596,3 +596,32 @@ fn a_section_without_a_header_gets_an_empty_part_in_the_docx() {
     assert_eq!(kumihan::paras_text(&second.footer.paragraphs), "");
     assert!(!second.even_odd || kumihan::paras_text(&second.even_header.as_ref().map_or(vec![], |h| h.paragraphs.clone())) == "");
 }
+
+/// The shapes of an odt saved as a docx are read back as shapes, at the place the odt gave them.
+/// The odt's own attributes travel as escaped text inside `a:ext`; reading them as prefixes that
+/// cannot be resolved dropped every shape when the docx was opened (2026-11-04).
+#[test]
+fn an_odt_with_shapes_saved_as_a_docx_reads_its_shapes_back() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata").join("gradient-fill.odt");
+    let (d, _) = super::read(std::io::BufReader::new(std::fs::File::open(path).unwrap())).expect("odt");
+    let anchors_of = |d: &kumihan::Document| -> Vec<String> {
+        d.blocks
+            .iter()
+            .filter_map(|b| if let Block::Para(p) = b { Some(p) } else { None })
+            .flat_map(|p| p.anchors.iter().cloned())
+            .collect()
+    };
+    let places = |d: &kumihan::Document| -> Vec<(String, i32, i32, i32, i32)> {
+        anchors_of(d)
+            .iter()
+            .flat_map(|a| ooxml::foreign_shapes_in(a, &d.theme_colors, &d.theme_line_pt))
+            .map(|f| (f.look.kind.clone(), f.x_mm.round() as i32, f.y_mm.round() as i32, f.w_mm.round() as i32, f.h_mm.round() as i32))
+            .collect()
+    };
+    let before = places(&d);
+    assert!(!before.is_empty(), "the odt has shapes");
+    let mut out = std::io::Cursor::new(Vec::new());
+    ooxml::write(&d, &mut out).expect("written");
+    let (back, _) = ooxml::read(std::io::Cursor::new(out.into_inner())).expect("read back");
+    assert_eq!(places(&back), before);
+}

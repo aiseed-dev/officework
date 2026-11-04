@@ -1391,6 +1391,41 @@ pub(super) fn twip_mm(v: f32) -> f32 {
     v * 25.4 / (20.0 * 72.0)
 }
 
+/// The tags of an XML fragment, each from its `<` to its `>` (quotes in
+/// attribute values are respected). Text, comments and processing
+/// instructions are left out.
+fn xml_tags(raw: &str) -> Vec<&str> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let s = i;
+        let mut q: Option<u8> = None;
+        i += 1;
+        while i < bytes.len() {
+            match (q, bytes[i]) {
+                (None, b'"') | (None, b'\'') => q = Some(bytes[i]),
+                (Some(c), b) if c == b => q = None,
+                (None, b'>') => break,
+                _ => {}
+            }
+            i += 1;
+        }
+        let end = (i + 1).min(raw.len());
+        let t = &raw[s..end];
+        if !t.starts_with("<!") && !t.starts_with("<?") {
+            out.push(t);
+        }
+        i += 1;
+    }
+    out
+}
+
+
 /// 原文が使う接頭辞の宣言を ` xmlns:…="…"` の並びとして作る。
 /// 解決できない接頭辞があれば None(壊れた XML を書かないため)。
 ///
@@ -1421,50 +1456,67 @@ pub(super) fn ns_attrs(
         ("wpg", "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"),
         ("a14", "http://schemas.microsoft.com/office/drawing/2010/main"),
     ];
-    // 原文に出てくる接頭辞を拾う(要素名と属性名)
-    let mut prefixes: std::collections::BTreeSet<String> = Default::default();
-    let bytes = raw.as_bytes();
+    // The prefixes the fragment uses, from its element and attribute names.
+    // Only the inside of a tag counts: text and attribute values are skipped
+    // (an odt's attributes carried as escaped text in `a:ext`, such as
+    // ` text:anchor-type="paragraph"`, looked like prefixes `text` and `draw`
+    // that cannot be resolved, and the whole shape of an odt saved as a docx
+    // was dropped when the docx was read again, 2026-11-04)
     let is_name = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'-';
-    let mut i = 0;
-    while i < bytes.len() {
-        let at_elem = bytes[i] == b'<';
-        let at_attr = bytes[i] == b' ' || bytes[i] == b'\t' || bytes[i] == b'\n';
-        if at_elem || at_attr {
-            let mut j = i + 1;
-            if at_elem && j < bytes.len() && bytes[j] == b'/' {
-                j += 1;
-            }
-            let s = j;
-            while j < bytes.len() && is_name(bytes[j]) {
-                j += 1;
-            }
-            if j < bytes.len() && bytes[j] == b':' && j > s {
-                // 属性なら後ろに = が要る(値の中の URL を接頭辞と間違えない)
-                let mut k = j + 1;
-                while k < bytes.len() && is_name(bytes[k]) {
-                    k += 1;
+    let tags = xml_tags(raw);
+    let mut prefixes: std::collections::BTreeSet<String> = Default::default();
+    for t in &tags {
+        let bytes = t.as_bytes();
+        let mut i = 1;
+        // The element name, then each attribute name before its `=`
+        let mut first = true;
+        while i < bytes.len() {
+            if bytes[i] == b'"' || bytes[i] == b'\'' {
+                let q = bytes[i];
+                i += 1;
+                while i < bytes.len() && bytes[i] != q {
+                    i += 1;
                 }
-                let ok = at_elem || (k < bytes.len() && bytes[k] == b'=');
-                if ok {
-                    prefixes.insert(raw[s..j].to_string());
-                }
+                i += 1;
+                continue;
             }
-            i = j;
-        } else {
+            if is_name(bytes[i]) || bytes[i] == b'/' && first && i == 1 {
+                let mut j = i;
+                if bytes[j] == b'/' {
+                    j += 1;
+                }
+                let s = j;
+                while j < bytes.len() && (is_name(bytes[j]) || bytes[j] == b':') {
+                    j += 1;
+                }
+                let name = &t[s..j];
+                if let Some(c) = name.find(':') {
+                    let after_eq = t[j..].trim_start().starts_with('=');
+                    if first || after_eq {
+                        prefixes.insert(name[..c].to_string());
+                    }
+                }
+                first = false;
+                i = j.max(i + 1);
+                continue;
+            }
             i += 1;
         }
     }
     prefixes.remove("xmlns");
     // 原文の根の要素が自分で宣言している分は出さない(二重宣言を作らない)
-    let self_decls: std::collections::BTreeSet<String> = if skip_self {
-        let head = raw.find('>').map(|e| &raw[..e]).unwrap_or(raw);
-        head.match_indices("xmlns:")
+    let decls_in = |t: &str| -> Vec<String> {
+        t.match_indices("xmlns:")
+            .filter(|(at, _)| *at > 0 && t.as_bytes()[at - 1].is_ascii_whitespace())
             .map(|(at, _)| {
                 let s = at + "xmlns:".len();
-                let n: usize = head[s..].bytes().take_while(|c| is_name(*c)).count();
-                head[s..s + n].to_string()
+                let n: usize = t[s..].bytes().take_while(|c| is_name(*c)).count();
+                t[s..s + n].to_string()
             })
             .collect()
+    };
+    let self_decls: std::collections::BTreeSet<String> = if skip_self {
+        tags.first().map(|t| decls_in(t)).unwrap_or_default().into_iter().collect()
     } else {
         Default::default()
     };
@@ -1472,14 +1524,8 @@ pub(super) fn ns_attrs(
     // `xmlns:adec` on the decorative marker of a group) needs nothing from
     // us. Until 2026-09-19 such a fragment was dropped as unresolvable, and
     // with it the page-high band of Word's resume template
-    let naka_decls: std::collections::BTreeSet<String> = raw
-        .match_indices("xmlns:")
-        .map(|(at, _)| {
-            let s = at + "xmlns:".len();
-            let n: usize = raw[s..].bytes().take_while(|c| is_name(*c)).count();
-            raw[s..s + n].to_string()
-        })
-        .collect();
+    let naka_decls: std::collections::BTreeSet<String> =
+        tags.iter().flat_map(|t| decls_in(t)).collect();
     let mut out = String::new();
     for p in &prefixes {
         // `xml:` は XML の定めで**最初から結びついている**。宣言してはいけないし、
