@@ -2293,3 +2293,51 @@ fn the_character_style_of_a_drop_cap_comes_back() {
         assert!(d.paragraphs().filter_map(|p| p.dropcap_odf.clone()).skip(1).all(|c| c.style.is_none()));
     }
 }
+
+/// The size, the weight and the colour of the mark of a list level are written as a named
+/// character style that the level names: LibreOffice takes them from there and not from the
+/// properties inside the level (a mark of 10pt came out at the size of the paragraph). A bullet in
+/// a symbol face keeps the face on the level, with the charset that makes LibreOffice draw it
+#[test]
+fn the_mark_of_a_list_level_is_a_named_character_style() {
+    let mut d = Document::plain("one");
+    if let Some(kumihan::Block::Para(p)) = d.blocks.get_mut(0) {
+        p.list = kumihan::ListKind::Number;
+        p.list_fmt = Some(kumihan::ListNumFmt::UpperRoman);
+        p.list_size_pt = Some(10.0);
+        p.list_bold = true;
+    }
+    let mut b = Document::plain("two");
+    if let Some(kumihan::Block::Para(p)) = b.blocks.get_mut(0) {
+        p.list = kumihan::ListKind::Bullet;
+        p.list_size_pt = Some(20.0);
+        p.list_color = Some("ED377A".into());
+        p.list_font = Some("Symbol".into());
+    }
+    for (doc, bullet) in [(d, false), (b, true)] {
+        let (bytes, _) = super::write_bytes_with(&doc, &super::WriteOptions { record_changes: false }).expect("write");
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes.clone())).unwrap();
+        let mut read = |n: &str| {
+            let mut s = String::new();
+            std::io::Read::read_to_string(&mut z.by_name(n).unwrap(), &mut s).unwrap();
+            s
+        };
+        let (content, styles) = (read("content.xml"), read("styles.xml"));
+        assert!(content.contains(r#"text:style-name="OwLabel1""#), "{content}");
+        let i = styles.find(r#"<style:style style:name="OwLabel1" style:family="text">"#).expect("the named style");
+        assert!(styles[..i].contains("<office:styles>") && !styles[..i].contains("<office:automatic-styles>"), "not among the named styles");
+        let props = &styles[i..i + 200];
+        if bullet {
+            assert!(props.contains(r#"fo:font-size="20pt""#) && props.contains(r##"fo:color="#ed377a""##), "{props}");
+            assert!(content.contains(r#"fo:font-family="Symbol" style:font-charset="x-symbol""#), "{content}");
+        } else {
+            assert!(props.contains(r#"fo:font-size="10pt""#) && props.contains(r#"fo:font-weight="bold""#), "{props}");
+        }
+        // And it is read back
+        let (back, _) = super::read(std::io::Cursor::new(&bytes)).expect("read again");
+        let p = back.paragraphs().next().expect("a paragraph");
+        assert_eq!(p.list_size_pt, Some(if bullet { 20.0 } else { 10.0 }));
+        assert_eq!(p.list_bold, !bullet);
+        assert_eq!(p.list_font.as_deref(), bullet.then_some("Symbol"));
+    }
+}

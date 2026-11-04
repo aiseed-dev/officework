@@ -156,12 +156,49 @@ fn num_format(f: ListNumFmt) -> &'static str {
     }
 }
 
-fn level_xml(n: u32, l: &Level, font: Option<&str>) -> String {
+/// Whether a face is a symbol face, whose characters are those of its own code page
+fn is_symbol_face(name: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    n == "symbol" || n.starts_with("wingdings") || n == "webdings" || n == "opensymbol"
+}
+
+/// The text properties of the mark of a level (colour, size, face, weight), as the attributes of
+/// `style:text-properties`
+fn label_props(l: &Level, font: Option<&str>) -> String {
+    let mut t = String::new();
+    if let Some(c) = &l.color {
+        let _ = write!(t, r#" fo:color="{}""#, hex(c));
+    }
+    if let Some(s) = l.size_pt {
+        let _ = write!(t, r#" fo:font-size="{}""#, pt(s));
+    }
+    if let Some(f) = font {
+        let _ = write!(t, r#" style:font-name="{}""#, esc(f));
+    }
+    if l.bold {
+        t.push_str(r#" fo:font-weight="bold""#);
+    }
+    t
+}
+
+/// `style_name`: the named character style of the mark of a level. LibreOffice takes
+/// the size, the colour and the weight of a number from the character style a level names
+/// (`text:style-name`), not from the properties inside the level: a size of 10pt written there
+/// came out at the size of the paragraph (2f890747, a numbered heading)
+fn level_xml(n: u32, l: &Level, font: Option<&str>, style_name: Option<&str>) -> String {
     let mut x = String::new();
     if l.bullet {
-        let _ = write!(x, r#"<text:list-level-style-bullet text:level="{n}" text:bullet-char="{}">"#, esc(&l.mark));
+        let _ = write!(x, r#"<text:list-level-style-bullet text:level="{n}""#);
+        if let Some(name) = style_name {
+            let _ = write!(x, r#" text:style-name="{}""#, esc(name));
+        }
+        let _ = write!(x, r#" text:bullet-char="{}">"#, esc(&l.mark));
     } else {
-        let _ = write!(x, r#"<text:list-level-style-number text:level="{n}" style:num-format="{}""#, num_format(l.fmt));
+        let _ = write!(x, r#"<text:list-level-style-number text:level="{n}""#);
+        if let Some(name) = style_name {
+            let _ = write!(x, r#" text:style-name="{}""#, esc(name));
+        }
+        let _ = write!(x, r#" style:num-format="{}""#, num_format(l.fmt));
         if !l.prefix.is_empty() {
             let _ = write!(x, r#" style:num-prefix="{}""#, esc(&l.prefix));
         }
@@ -194,19 +231,22 @@ fn level_xml(n: u32, l: &Level, font: Option<&str>) -> String {
         }
         let _ = write!(x, r#" fo:text-indent="{}" fo:margin-left="{}"/></style:list-level-properties>"#, twips(l.first_twips), twips(l.left_twips));
     }
-    let mut t = String::new();
-    if let Some(c) = &l.color {
-        let _ = write!(t, r#" fo:color="{}""#, hex(c));
-    }
-    if let Some(s) = l.size_pt {
-        let _ = write!(t, r#" fo:font-size="{}""#, pt(s));
-    }
-    if let Some(f) = font {
-        let _ = write!(t, r#" style:font-name="{}""#, esc(f));
-    }
-    if l.bold {
-        t.push_str(r#" fo:font-weight="bold""#);
-    }
+    // A level that names a character style has its properties there; a bullet keeps the face of
+    // its character as well (LibreOffice writes it so)
+    let t = if style_name.is_none() {
+        label_props(l, font)
+    } else if l.bullet {
+        match (&l.font, font) {
+            // A bullet in a symbol face is a character of that face's own code page
+            // (U+F0B7 of Symbol is a dot): the charset makes LibreOffice draw it with its own
+            // symbol face, as it does for the file it wrote itself
+            (Some(fam), _) if is_symbol_face(fam) => format!(r#" fo:font-family="{}" style:font-charset="x-symbol""#, esc(fam)),
+            (_, Some(f)) => format!(r#" style:font-name="{}""#, esc(f)),
+            _ => String::new(),
+        }
+    } else {
+        String::new()
+    };
     if !t.is_empty() {
         let _ = write!(x, "<style:text-properties{t}/>");
     }
@@ -223,7 +263,27 @@ impl W<'_> {
             let mut x = format!(r#"<text:list-style style:name="{}">"#, s.name);
             for (n, l) in &s.levels {
                 let font = l.font.clone().map(|f| self.font(&f, false));
-                x.push_str(&level_xml(*n, l, font.as_deref()));
+                // The mark of a level is set by a character style of its own
+                let props = if l.bullet && l.font.as_deref().is_some_and(is_symbol_face) {
+                    label_props(l, None)
+                } else {
+                    label_props(l, font.as_deref())
+                };
+                let style_name = (!props.is_empty()).then(|| {
+                    // A named style of the styles part: LibreOffice looks the style a level names
+                    // up among the named styles, and an automatic one is not found
+                    let key = format!("label|{props}");
+                    match self.gradients.iter().position(|(k, _)| *k == key) {
+                        Some(i) => self.gradients[i].1.split('"').nth(1).unwrap_or_default().to_string(),
+                        None => {
+                            let name = format!("OwLabel{}", self.gradients.iter().filter(|(k, _)| k.starts_with("label|")).count() + 1);
+                            let xml = format!(r#"<style:style style:name="{name}" style:family="text"><style:text-properties{props}/></style:style>"#);
+                            self.gradients.push((key, xml));
+                            name
+                        }
+                    }
+                });
+                x.push_str(&level_xml(*n, l, font.as_deref(), style_name.as_deref()));
             }
             x.push_str("</text:list-style>");
             if s.in_styles {

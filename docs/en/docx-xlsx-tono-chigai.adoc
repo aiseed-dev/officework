@@ -321,7 +321,7 @@ they are fixed.
   Room of the same size is left, so the page breaks match Word, but that
   area stays blank
 * *A table with text wrapping* is placed in the flow of the body text
-* *A gradient fill on a shape* is painted in the single nearest colour
+* *A radial or rectangular gradient fill of a cell* is painted in the single nearest colour (the gradients of shapes are painted as they are: linear, radial and rectangular)
 
 The settings that are now laid out as Word lays them out are listed
 under "Printing a docx you were sent" in the

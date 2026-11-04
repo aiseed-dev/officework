@@ -1017,13 +1017,16 @@ impl Conv {
         p.ind_itta = true;
         // The mark: the text style the level names, and the level's own text properties on top
         let mut lt = lv.attrs.get("text:style-name").map(|n| self.st.props("text", n, "text")).unwrap_or_default();
+        let own: Props = lv.text.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         for (k, v) in &lv.text {
             lt.insert(k.clone(), v.clone());
         }
         if let Some(c) = lt.get("fo:color").and_then(|v| color_of(v)) {
             p.list_color = Some(c);
         }
-        p.list_font = self.face(&lt, false);
+        // The face the level itself names is the face of the mark's character (a bullet of the
+        // Symbol face); the character style's own face is the one of the label's text
+        p.list_font = self.face(&own, false).or_else(|| self.face(&lt, false));
         p.list_bold = lt.get("fo:font-weight").is_some_and(|w| w == "bold" || w.parse::<u32>().is_ok_and(|n| n >= 600));
         if let Some(sz) = lt.get("fo:font-size").filter(|v| v.ends_with("pt")).and_then(|v| len_pt(v)) {
             p.list_size_pt = Some(sz);

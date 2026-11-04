@@ -105,8 +105,10 @@ pub(crate) struct W<'a> {
     pub note_count: [usize; 2],
     pub tracked: changes::Tracked,
     pub next_frame: u32,
-    /// The gradients the shapes of the model use (`draw:gradient`, with the key they are known
-    /// by); they stand in `styles.xml` once the content is written
+    /// Styles that stand among the named ones and that the writer makes: the gradients the shapes
+    /// of the model use (`draw:gradient`) and the character styles of the marks of numbered
+    /// levels (`label|…`), each with the key it is known by. They stand in `styles.xml` once the
+    /// content is written
     pub gradients: Vec<(String, String)>,
     /// The names of the bookmarks by the id of their marks, for those that have both marks
     pub bookmarks: HashMap<String, String>,
