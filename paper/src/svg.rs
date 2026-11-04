@@ -1,0 +1,149 @@
+//! **SVG pictures, drawn.** The engine and the PDF writer draw pictures from pixels (png, jpeg,
+//! ...), so an SVG picture is turned into a png here, at the size it is shown, in the copy of the
+//! document that screen and print draw ([`crate::compose_doc`]). The document itself keeps the
+//! SVG, which a save writes back as it was.
+//!
+//! The drawing is `resvg`, the package typst's renderer already brings.
+
+use resvg::{tiny_skia, usvg};
+use std::sync::Arc;
+
+/// Pixels per millimetre of the png: 300 dpi, at most [`MAX_SIDE`] pixels on a side
+const PX_PER_MM: f32 = 300.0 / 25.4;
+const MAX_SIDE: f32 = 3000.0;
+
+/// The face the text of a picture is drawn with: the default face of the engine (the same one
+/// the layout falls back to), with the name it goes by
+fn fonts() -> Option<(Arc<usvg::fontdb::Database>, String)> {
+    static DB: std::sync::OnceLock<Option<(Arc<usvg::fontdb::Database>, String)>> = std::sync::OnceLock::new();
+    DB.get_or_init(|| {
+        let fam = kumihan::font::default_family("ja")?;
+        let bytes = kumihan::font::load(fam).ok()?;
+        let mut db = usvg::fontdb::Database::new();
+        db.load_font_data(bytes);
+        let name = db.faces().next()?.families.first()?.0.clone();
+        Some((Arc::new(db), name))
+    })
+    .clone()
+}
+
+/// A png of an SVG document, drawn to fill a box of `w_mm` by `h_mm` (a box with no size is
+/// drawn at the size the SVG gives, at 192 dpi). `None` when the SVG cannot be read
+pub fn png_of(data: &[u8], w_mm: f32, h_mm: f32) -> Option<Vec<u8>> {
+    let mut opt = usvg::Options::default();
+    // (Fonts are looked for only when the picture has text: loading them takes a while)
+    if data.windows(5).any(|w| w == b"<text") {
+        if let Some((db, name)) = fonts() {
+            opt.fontdb = db;
+            opt.font_family = name;
+        }
+    }
+    let tree = usvg::Tree::from_data(data, &opt).ok()?;
+    let size = tree.size();
+    let (sw, sh) = (size.width(), size.height());
+    if !(sw > 0.0 && sh > 0.0) {
+        return None;
+    }
+    let (mut pw, mut ph) = if w_mm > 0.0 && h_mm > 0.0 { (w_mm * PX_PER_MM, h_mm * PX_PER_MM) } else { (sw * 2.0, sh * 2.0) };
+    let over = (pw.max(ph) / MAX_SIDE).max(1.0);
+    (pw, ph) = ((pw / over).ceil().max(1.0), (ph / over).ceil().max(1.0));
+    let mut pixmap = tiny_skia::Pixmap::new(pw as u32, ph as u32)?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(pw / sw, ph / sh), &mut pixmap.as_mut());
+    // tiny-skia holds premultiplied colours; a png holds straight ones
+    let mut rgba = Vec::with_capacity(pixmap.data().len());
+    for px in pixmap.pixels() {
+        let c = px.demultiply();
+        rgba.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
+    }
+    let img = image::RgbaImage::from_raw(pw as u32, ph as u32, rgba)?;
+    let mut out = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).ok()?;
+    Some(out)
+}
+
+fn paragraph(p: &mut kumihan::Paragraph, done: &mut std::collections::HashMap<(usize, u32, u32), Option<Arc<Vec<u8>>>>) {
+    for im in p.images.iter_mut().chain(p.images_new.iter_mut()) {
+        if !book::image_format::is_svg(&im.bytes) {
+            continue;
+        }
+        // The same picture at the same size is drawn once
+        let key = (Arc::as_ptr(&im.bytes) as usize, im.w_mm.round() as u32, im.h_mm.round() as u32);
+        let png = done.entry(key).or_insert_with(|| png_of(&im.bytes, im.w_mm, im.h_mm).map(Arc::new));
+        if let Some(png) = png {
+            im.bytes = png.clone();
+        }
+    }
+}
+
+/// Turn the SVG pictures of a document (the body, the tables, the headers and the footers) into
+/// png pictures. Called on the copy the layout and the print take
+pub fn rasterize_document(d: &mut kumihan::Document) {
+    let mut done = Default::default();
+    for b in &mut d.blocks {
+        match b {
+            kumihan::Block::Para(p) => {
+                paragraph(p, &mut done);
+                if let Some(t) = p.nested.as_deref_mut() {
+                    t.for_each_paragraph_mut(&mut |p| paragraph(p, &mut done));
+                }
+            }
+            kumihan::Block::Table(t) => t.for_each_paragraph_mut(&mut |p| paragraph(p, &mut done)),
+        }
+    }
+    let part = |h: &mut kumihan::HeadFoot, done: &mut _| {
+        for p in &mut h.paragraphs {
+            paragraph(p, done);
+        }
+    };
+    part(&mut d.header, &mut done);
+    part(&mut d.footer, &mut done);
+    for h in [&mut d.first_header, &mut d.first_footer, &mut d.even_header, &mut d.even_footer].into_iter().flatten() {
+        part(h, &mut done);
+    }
+    for s in d.sect_hf.values_mut() {
+        part(&mut s.header, &mut done);
+        part(&mut s.footer, &mut done);
+        for h in [&mut s.first_header, &mut s.first_footer, &mut s.even_header, &mut s.even_footer].into_iter().flatten() {
+            part(h, &mut done);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RED: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 40 20"><rect width="40" height="20" fill="#ff0000"/></svg>"##;
+
+    #[test]
+    fn an_svg_is_drawn_to_the_size_of_its_box() {
+        let png = png_of(RED, 20.0, 10.0).expect("drawn");
+        let img = image::load_from_memory(&png).expect("a png").to_rgba8();
+        // 300 dpi
+        assert_eq!((img.width(), img.height()), (237, 119));
+        assert_eq!(img.get_pixel(10, 10).0, [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn the_svg_pictures_of_a_document_become_png_in_its_copy() {
+        let mut d = kumihan::Document::plain("x");
+        let im = |bytes: &[u8]| kumihan::InlineImage {
+            shape: None, bytes: Arc::new(bytes.to_vec()), w_mm: 20.0, h_mm: 10.0, tex: None, src: None, off: 0,
+            fill: None, parts: Vec::new(), valign: Default::default(),
+        };
+        if let kumihan::Block::Para(p) = &mut d.blocks[0] {
+            p.images.push(im(RED));
+        }
+        d.header.paragraphs.push(kumihan::Paragraph { images: vec![im(RED)], ..Default::default() });
+        let mut copy = d.clone();
+        rasterize_document(&mut copy);
+        let first = |d: &kumihan::Document| match &d.blocks[0] {
+            kumihan::Block::Para(p) => p.images[0].bytes.clone(),
+            _ => unreachable!(),
+        };
+        assert!(book::image_format(&first(&copy)) == Some(book::image_format::PNG));
+        assert!(book::image_format(&copy.header.paragraphs[0].images[0].bytes) == Some(book::image_format::PNG));
+        // The document itself keeps the SVG
+        assert!(book::image_format::is_svg(&first(&d)));
+    }
+}

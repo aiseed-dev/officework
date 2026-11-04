@@ -5650,7 +5650,9 @@ impl Render for Calc {
                                .borrow_mut()
                                .entry(key)
                                .or_insert_with(|| {
-                                   let fmt = if im.data.starts_with(&[0xFF, 0xD8]) {
+                                   let fmt = if book::image_format::is_svg(&im.data) {
+                                       gpui::ImageFormat::Svg
+                                   } else if im.data.starts_with(&[0xFF, 0xD8]) {
                                        gpui::ImageFormat::Jpeg
                                    } else if im.data.starts_with(b"GIF8") {
                                        gpui::ImageFormat::Gif

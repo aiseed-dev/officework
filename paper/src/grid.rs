@@ -2983,7 +2983,12 @@ fn draw_sheet(
                 y_mm: y_top - im.dy_px * mm * scale - h,
                 w_mm: w,
                 h_mm: h,
-                data: std::sync::Arc::new(im.data.clone()),
+                // An SVG picture is drawn as a png at the size it is shown
+                data: std::sync::Arc::new(if book::image_format::is_svg(&im.data) {
+                    crate::svg::png_of(&im.data, w, h).unwrap_or_else(|| im.data.clone())
+                } else {
+                    im.data.clone()
+                }),
                 z,
                 clip,
                 turn: Default::default(),

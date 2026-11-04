@@ -5515,6 +5515,7 @@ dependencies = [
  "pdf-writer",
  "png 0.18.1",
  "printpdf",
+ "resvg 0.47.0",
  "serde_json",
  "sheet",
  "subsetter",

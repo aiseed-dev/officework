@@ -11,6 +11,7 @@ pub mod grid;
 /// 低い層で PDF を書く(使った字だけ埋める)。**まだ並べて動かす段**
 pub mod pdfw;
 /// WMF(Windows メタファイル)の図を、紙の道に直す係
+pub mod svg;
 pub mod wmf;
 /// Text watermarks: Word's VML text path shape, placed and fitted
 pub mod watermark;
@@ -3128,6 +3129,8 @@ pub fn compose_doc(doc: &kumihan::Document, theme: Option<&kumihan::theme::Theme
             .and_then(|(f, _)| kumihan::font::load(f).ok());
         kumihan::suushiki::kumu_bunsho(&mut d, moji.as_deref());
     }
+    // **SVG pictures are drawn as pictures** (the document keeps the SVG)
+    svg::rasterize_document(&mut d);
     d
 }
 
