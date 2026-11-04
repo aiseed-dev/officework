@@ -450,6 +450,29 @@ fn without_child(a: &str, n: usize) -> String {
     }
 }
 
+/// The id of the outermost group (`draw:g`) a shape read from an odt is in, or `None` for one that
+/// is in no group or that was not read from an odt. The reader puts the groups a shape is in (the
+/// outer one first) into its note, as `<group id="…">`, and the shapes of one group carry the same
+/// id: an odt group is not one anchor, as a docx group is, but one anchor for each shape
+pub fn odf_group_id(a: &str) -> Option<String> {
+    let i = a.find("<ow:odf")?;
+    let note = &a[i..];
+    let k = note.find("&lt;group id=\"")? + "&lt;group id=\"".len();
+    let e = note[k..].find('"')? + k;
+    Some(note[k..e].to_string())
+}
+
+impl Document {
+    /// The numbers (in [`Document::drawings`]) of the shapes that stand in the same odt group as
+    /// the `index`-th drawing, the drawing itself included. A drawing that is in no group, or in a
+    /// group of its own only, gives just itself
+    pub fn drawing_group(&self, index: usize) -> Vec<usize> {
+        let anchors = self.drawing_anchors();
+        let Some(id) = anchors.get(index).and_then(|a| odf_group_id(a)) else { return vec![index] };
+        (0..anchors.len()).filter(|&i| odf_group_id(&anchors[i]).as_deref() == Some(id.as_str())).collect()
+    }
+}
+
 impl Document {
     /// Run `f` on the anchor of the `index`-th drawing
     fn with_anchor(&mut self, index: usize, f: impl FnOnce(&str) -> String) -> bool {

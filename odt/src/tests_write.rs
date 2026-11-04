@@ -1868,6 +1868,20 @@ fn a_shape_of_a_group_that_is_moved_stays_in_its_group() {
 }
 
 #[test]
+fn the_shapes_of_an_odt_group_know_each_other() {
+    let body = r##"<text:p>x<draw:g text:anchor-type="char" draw:name="G"><draw:custom-shape draw:name="a" draw:style-name="sh" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape><draw:custom-shape draw:name="b" draw:style-name="sh" svg:x="5cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></draw:g></text:p><text:p>y<draw:custom-shape draw:name="c" draw:style-name="sh" text:anchor-type="paragraph" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></text:p>"##;
+    let d = built(body, MOVABLE_STYLES, "");
+    assert_eq!(d.drawing_group(0), vec![0, 1]);
+    assert_eq!(d.drawing_group(1), vec![0, 1]);
+    // a shape in no group is alone
+    assert_eq!(d.drawing_group(2), vec![2]);
+    // and the group is still known once a shape was moved
+    let mut d = d;
+    assert!(d.edit_drawing(1, &kumihan::DrawingEdit { x_mm: Some(80.0), ..Default::default() }));
+    assert_eq!(d.drawing_group(0), vec![0, 1]);
+}
+
+#[test]
 fn a_group_inside_a_group_is_written_inside_it_with_its_own_style() {
     let body = r##"<text:p><draw:g text:anchor-type="char" draw:name="Outer" draw:style-name="go"><svg:desc>decoration</svg:desc><draw:custom-shape draw:name="a" draw:style-name="sh" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape><draw:g draw:name="Inner" draw:style-name="gi"><draw:custom-shape draw:name="b" draw:style-name="sh" svg:x="5cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape><draw:g draw:name="Deep"><draw:custom-shape draw:name="c" draw:style-name="sh" svg:x="9cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></draw:g></draw:g><draw:custom-shape draw:name="d" draw:style-name="sh" svg:x="13cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></draw:g></text:p>"##;
     let auto = format!(r##"{MOVABLE_STYLES}<style:style style:name="go" style:family="graphic"><style:graphic-properties style:wrap="run-through" style:horizontal-pos="from-left" style:horizontal-rel="paragraph" style:vertical-pos="from-top" style:vertical-rel="paragraph"/></style:style><style:style style:name="gi" style:family="graphic"><style:graphic-properties draw:opacity="40%"/></style:style>"##);

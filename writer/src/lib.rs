@@ -694,6 +694,10 @@ pub struct Writer {
     draw_sel: Option<(paper::BoxKind, usize)>,
     /// A drawing held by the mouse (see `drawing_pick.rs`)
     draw_drag: Option<drawing_pick::DrawDrag>,
+    /// The shapes of an odt group that are selected as one (their numbers in
+    /// `Document::drawings`), while the group is picked; empty when one drawing is. A press on
+    /// one of the shapes picks the group, and a second press picks that shape alone
+    draw_grp: Vec<usize>,
     /// Where each drawing that stands on a paragraph is drawn, from the last layout
     drawing_boxes: Vec<paper::DrawingBox>,
     /// 各ページに**載る最初の行の y**(巻物の座標。1枚目は -∞)。

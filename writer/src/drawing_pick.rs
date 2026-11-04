@@ -211,12 +211,30 @@ impl Writer {
         self.drawing_boxes.iter().find(|b| (b.kind, b.index) == k)
     }
 
+    /// The box the selection has: the drawing's own, or for a picked group of shapes (an odt
+    /// group, where each shape has an anchor) the box that holds all of them
+    pub(crate) fn selection_box(&self) -> Option<paper::DrawingBox> {
+        let k = self.draw_sel?;
+        if self.draw_grp.is_empty() {
+            return self.box_of(k).cloned();
+        }
+        let boxes: Vec<&paper::DrawingBox> = self.draw_grp.iter().filter_map(|i| self.box_of((paper::BoxKind::Anchor, *i))).collect();
+        let first = *boxes.first()?;
+        let oy = self.page_offsets.get(first.page).copied().unwrap_or(first.page as f32 * self.pg.h_mm);
+        let rects: Vec<[f32; 4]> = boxes.iter().map(|b| self.drawing_rect(b)).collect();
+        let x0 = rects.iter().map(|r| r[0]).fold(f32::MAX, f32::min);
+        let y0 = rects.iter().map(|r| r[1]).fold(f32::MAX, f32::min);
+        let x1 = rects.iter().map(|r| r[0] + r[2]).fold(f32::MIN, f32::max);
+        let y1 = rects.iter().map(|r| r[1] + r[3]).fold(f32::MIN, f32::max);
+        Some(paper::DrawingBox { x_mm: x0, y_mm: y0 - oy, w_mm: x1 - x0, h_mm: y1 - y0, ..first.clone() })
+    }
+
     /// The handle of the selected drawing under the pointer
     fn handle_at(&self, x_mm: f32, y_mm: f32) -> Option<((paper::BoxKind, usize), u8)> {
         let i = self.draw_sel?;
-        let b = self.box_of(i)?;
+        let b = self.selection_box()?;
         let left = self.left_at(y_mm);
-        let r = Self::handle_points(self.drawing_rect(b));
+        let r = Self::handle_points(self.drawing_rect(&b));
         let reach = HANDLE_PX / (PX_PER_MM * self.zoom);
         r.iter().position(|(hx, hy)| (x_mm - (hx - left)).abs() <= reach && (y_mm - hy).abs() <= reach).map(|k| (i, k as u8))
     }
@@ -229,8 +247,33 @@ impl Writer {
             None => self.group_child_at(x_mm, y_mm).or_else(|| self.drawing_at(x_mm, y_mm)).map(|i| (i, DrawGrab::Move)),
         };
         let Some(((kind, index), grab)) = grab else { return false };
-        let Some(b) = self.box_of((kind, index)) else { return false };
-        let start = self.drawing_rect(b);
+        // A shape of an odt group: the first press picks the group, a press on a shape while the
+        // group or one of its shapes is picked picks that shape alone (as for a docx group). A
+        // handle of the picked group keeps the group
+        let (mut kind, mut index) = (kind, index);
+        if let paper::BoxKind::Anchor = kind {
+            let mates = self.doc.drawing_group(index);
+            if mates.len() > 1 && !matches!(grab, DrawGrab::Handle(_)) {
+                let inside = self.draw_grp == mates || (self.draw_grp.is_empty() && matches!(self.draw_sel, Some((paper::BoxKind::Anchor, i)) if mates.contains(&i)));
+                if inside {
+                    self.draw_grp.clear();
+                } else {
+                    self.draw_grp = mates.clone();
+                    index = mates[0];
+                    kind = paper::BoxKind::Anchor;
+                }
+            }
+        } else {
+            self.draw_grp.clear();
+        }
+        let b = if self.draw_grp.is_empty() {
+            self.box_of((kind, index)).cloned()
+        } else {
+            self.draw_sel = Some((kind, index));
+            self.selection_box()
+        };
+        let Some(b) = b else { return false };
+        let start = self.drawing_rect(&b);
         self.shape_sel = None;
         self.shape_pick.clear();
         self.shape_drag = None;
@@ -260,6 +303,9 @@ impl Writer {
         }
         if d.kind == paper::BoxKind::Inline {
             return self.inline_drop(&d, rect);
+        }
+        if !self.draw_grp.is_empty() {
+            return self.group_drop(&d, rect);
         }
         if let paper::BoxKind::Child(n) = d.kind {
             return self.child_drop(&d, n, rect);
@@ -305,6 +351,44 @@ impl Writer {
         self.dirty = true;
         self.lay();
         true
+    }
+
+    /// A picked odt group is let go: every shape of it moves by what the pointer moved, or, with a
+    /// handle, takes the new box of the group in the same proportion (its place in the old box
+    /// stays its place in the new one). The shapes stay on their paragraphs. One step of undo
+    fn group_drop(&mut self, d: &DrawDrag, rect: [f32; 4]) -> bool {
+        let [sx, sy, sw, sh] = d.start;
+        let (kx, ky) = (rect[2] / sw.max(0.001), rect[3] / sh.max(0.001));
+        let mut edits = Vec::new();
+        for &i in &self.draw_grp {
+            let Some(b) = self.box_of((paper::BoxKind::Anchor, i)).cloned() else { continue };
+            let [mx, my, mw, mh] = self.drawing_rect(&b);
+            let oy = self.page_offsets.get(b.page).copied().unwrap_or(b.page as f32 * self.pg.h_mm);
+            let (nx, ny) = (rect[0] + (mx - sx) * kx, rect[1] + (my - sy) * ky);
+            let mut e = kumihan::DrawingEdit {
+                x_mm: Some(nx - b.origin_x_mm),
+                y_mm: Some(ny - (b.origin_y_mm + oy)),
+                ..Default::default()
+            };
+            if d.grab != DrawGrab::Move {
+                e.w_mm = Some(mw * kx);
+                e.h_mm = Some(mh * ky);
+            }
+            edits.push((i, e));
+        }
+        self.drawing_checkpoint();
+        let mut done = false;
+        for (i, e) in edits {
+            done |= self.doc.edit_drawing(i, &e);
+        }
+        if done {
+            self.dirty = true;
+            self.lay();
+            true
+        } else {
+            self.undo_stack.pop();
+            false
+        }
     }
 
     /// A drawing of the header or the footer is let go. Its offsets are counted from where it
@@ -419,11 +503,18 @@ impl Writer {
         self.draw_drag = None;
         self.drawing_checkpoint();
         let done = match kind {
+            // A picked group goes whole (the last shape first, so the numbers of the others stay)
+            paper::BoxKind::Anchor if !self.draw_grp.is_empty() => {
+                let mut members = self.draw_grp.clone();
+                members.sort_unstable_by(|a, b| b.cmp(a));
+                members.into_iter().fold(false, |any, m| self.doc.delete_drawing(m) | any)
+            }
             paper::BoxKind::Anchor => self.doc.delete_drawing(i),
             paper::BoxKind::Inline => self.doc.delete_inline(i),
             paper::BoxKind::Child(n) => self.doc.delete_drawing_child(i, n),
             paper::BoxKind::HeadFoot(footer, _) => self.doc.delete_hf_drawing(footer, i),
         };
+        self.draw_grp.clear();
         if done {
             self.draw_sel = None;
             self.dirty = true;

@@ -4508,6 +4508,68 @@ mod doc_shape_tests {
         });
     }
 
+    /// A group of an odt (one anchor for each shape): the first press picks the group, which moves
+    /// and is deleted as one; a second press on a shape picks that shape alone
+    #[gpui::test]
+    fn a_group_of_an_odt_is_picked_whole_and_then_by_its_shape(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let content = r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f" xmlns:table="tb"><office:automatic-styles><style:style style:name="sh" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000" style:wrap="run-through" style:horizontal-pos="from-left" style:horizontal-rel="paragraph" style:vertical-pos="from-top" style:vertical-rel="paragraph"/></style:style></office:automatic-styles><office:body><office:text><text:p>one</text:p><text:p>two<draw:g text:anchor-type="paragraph" draw:name="G"><draw:custom-shape draw:name="a" draw:style-name="sh" svg:x="30mm" svg:y="10mm" svg:width="20mm" svg:height="20mm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape><draw:custom-shape draw:name="b" draw:style-name="sh" svg:x="70mm" svg:y="10mm" svg:width="20mm" svg:height="20mm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></draw:g></text:p><text:p>three</text:p></office:text></office:body></office:document-content>"##;
+            let (d, _) = odt::parse(content, "<office:document-styles/>", "");
+            this.native = false;
+            this.view_only = false;
+            this.set_doc(d);
+            this.lay();
+            assert_eq!(this.doc.drawings().len(), 2);
+            let pxmm = PX_PER_MM * this.zoom;
+            let centre = |t: &Writer, i: usize| {
+                let b = t.drawing_boxes.iter().find(|b| b.kind == paper::BoxKind::Anchor && b.index == i).cloned().expect("box");
+                let r = t.drawing_rect(&b);
+                ((r[0] + r[2] / 2.0) * pxmm + 28.0, (r[1] + r[3] / 2.0 - t.scroll_mm) * pxmm + 14.0)
+            };
+            // the first press on the second shape picks the group
+            let (bx, by) = centre(this, 1);
+            this.click_at_ctrl(bx, by, false, false);
+            assert_eq!(this.draw_grp, vec![0, 1]);
+            let sel = this.selection_box().expect("selection box");
+            let (a, b) = (this.drawing_boxes[0].clone(), this.drawing_boxes[1].clone());
+            assert!((sel.x_mm - a.x_mm).abs() < 0.01 && (sel.x_mm + sel.w_mm - (b.x_mm + b.w_mm)).abs() < 0.01, "{sel:?} {a:?} {b:?}");
+            // a press and a drag in one motion moves both, in one step of undo
+            this.draw_drag = None;
+            this.draw_sel = None;
+            this.draw_grp.clear();
+            let before: Vec<_> = this.doc.drawings().to_vec();
+            let steps = this.undo_stack.len();
+            this.drag_for_check((bx, by), (bx + 10.0 * pxmm, by + 4.0 * pxmm));
+            let after: Vec<_> = this.doc.drawings().to_vec();
+            for i in 0..2 {
+                assert!((after[i].x_mm - before[i].x_mm - 10.0).abs() < 0.3 && (after[i].y_mm - before[i].y_mm - 4.0).abs() < 0.3, "{i}: {:?} {:?}", before[i], after[i]);
+            }
+            assert_eq!(this.undo_stack.len(), steps + 1);
+            assert_eq!(this.draw_grp, vec![0, 1]);
+            // a second press on a shape picks that shape alone
+            let (bx, by) = centre(this, 1);
+            this.click_at_ctrl(bx, by, false, false);
+            assert!(this.draw_grp.is_empty());
+            assert_eq!(this.draw_sel, Some((paper::BoxKind::Anchor, 1)));
+            this.draw_drag = None;
+            // moved alone: the other stays
+            let before: Vec<_> = this.doc.drawings().to_vec();
+            this.drag_for_check((bx, by), (bx - 6.0 * pxmm, by));
+            let after: Vec<_> = this.doc.drawings().to_vec();
+            assert!((after[1].x_mm - before[1].x_mm + 6.0).abs() < 0.3 && (after[0].x_mm - before[0].x_mm).abs() < 0.01, "{before:?} {after:?}");
+            // pressed off every shape and on the first again: the group; Delete takes it whole
+            this.draw_sel = None;
+            let (ax, ay) = centre(this, 0);
+            this.click_at_ctrl(ax, ay, false, false);
+            assert_eq!(this.draw_grp, vec![0, 1]);
+            this.draw_drag = None;
+            assert!(this.drawing_delete_selected());
+            assert_eq!(this.doc.drawings().len(), 0);
+            assert!(this.draw_grp.is_empty());
+        });
+    }
+
     /// The header is edited where it stands on the page (Euro-Office): no panel, a caret in the
     /// text, a dashed line under the header, a press in the band puts the caret there and a
     /// press in the body ends the editing

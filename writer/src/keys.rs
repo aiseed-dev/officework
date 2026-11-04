@@ -82,6 +82,7 @@ impl Writer {
                 }
                 self.draw_sel = None;
                 self.draw_drag = None;
+                self.draw_grp.clear();
             }
         }
 

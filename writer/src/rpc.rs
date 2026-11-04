@@ -473,7 +473,7 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
                     )
                 })
                 .collect();
-            ok(&format!("\"drawing_boxes\":[{}],\"picked\":{}", items.join(","), w.draw_sel.map_or("null".to_string(), |(k, i)| format!("{{\"kind\":\"{}\",\"index\":{i}}}", kind_name(k)))))
+            ok(&format!("\"drawing_boxes\":[{}],\"picked\":{},\"picked_group\":{:?}", items.join(","), w.draw_sel.map_or("null".to_string(), |(k, i)| format!("{{\"kind\":\"{}\",\"index\":{i}}}", kind_name(k))), w.draw_grp))
         }
         "drag" => {
             let (Some(fx), Some(fy), Some(tx), Some(ty)) = (o.num("from_x"), o.num("from_y"), o.num("to_x"), o.num("to_y")) else {

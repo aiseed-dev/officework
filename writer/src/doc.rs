@@ -282,6 +282,7 @@ impl Writer {
             shape_drag: None,
             draw_sel: None,
             draw_drag: None,
+            draw_grp: Vec::new(),
             drawing_boxes: Vec::new(),
             page_starts: vec![f32::NEG_INFINITY],
             page_notes: vec![Vec::new()],
@@ -751,9 +752,12 @@ impl Writer {
         let anchors = composed.drawing_anchors();
         let kids = drawing_pick::child_boxes(&anchors, &self.drawing_boxes);
         self.drawing_boxes.extend(kids);
-        if self.draw_sel.is_some_and(|k| !self.drawing_boxes.iter().any(|b| (b.kind, b.index) == k)) {
+        if self.draw_sel.is_some_and(|k| !self.drawing_boxes.iter().any(|b| (b.kind, b.index) == k))
+            || self.draw_grp.iter().any(|i| !self.drawing_boxes.iter().any(|b| (b.kind, b.index) == (paper::BoxKind::Anchor, *i)))
+        {
             self.draw_sel = None;
             self.draw_drag = None;
+            self.draw_grp.clear();
         }
         self.fonts_pending = self.faces_to_add(&run_fonts);
         // What the page pictures and the PDF are made from: the same steps

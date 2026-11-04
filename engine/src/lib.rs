@@ -31,7 +31,7 @@
 
 pub mod adoc;
 pub mod anchor_edit;
-pub use anchor_edit::{drawing_info, edited_anchor, group_children, edited_child, ChildEdit, ChildInfo, DrawingEdit, DrawingInfo, InlineInfo};
+pub use anchor_edit::{odf_group_id, drawing_info, edited_anchor, group_children, edited_child, ChildEdit, ChildInfo, DrawingEdit, DrawingInfo, InlineInfo};
 /// 文書をブロックの番号で読み書きする(エージェント・Python・MCP の共通の語彙)
 pub mod blocks;
 pub(crate) mod inline;
