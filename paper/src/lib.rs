@@ -1366,6 +1366,13 @@ mod tests {
         assert_eq!(text(1), "一", "1 頁目は最初の節のヘッダー: {}", text(1));
         assert_eq!(text(2), "", "titlePg の節の先頭頁は空のはず: {}", text(2));
         assert_eq!(text(3), "三", "最後の節は文書のヘッダー: {}", text(3));
+        // The labels of the header while it is edited: the number of the section (there are
+        // three), and "first page" for the first page of the section that has its own
+        let pn = paginate_full(&s, Paper::from_page(&paper));
+        let kinds = page_hf_kinds(&d, &s, &pn.starts);
+        assert_eq!(kinds.len(), 3);
+        assert_eq!(kinds.iter().map(|k| k.section).collect::<Vec<_>>(), vec![Some(1), Some(2), Some(3)]);
+        assert_eq!(kinds.iter().map(|k| k.first).collect::<Vec<_>>(), vec![false, true, false]);
     }
 
     #[test]
@@ -2694,6 +2701,45 @@ fn doc_hf_with<'a, T>(
             };
         f(head, foot, &pg, k, total, &m, base_pt)
     })
+}
+
+/// **What the header and the footer of a page are**, for the label shown while they are
+/// edited. Euro-Office (`CGraphics.DrawHeaderEdit`) names the number of the section when the
+/// document has more than one, and "First Page" when the page is the first of a section that
+/// gives its first page a header of its own (`w:titlePg`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct HfKind {
+    /// The number of the page's section, counted from 1; `None` when the document has one section
+    pub section: Option<usize>,
+    /// The first page of a section that has a first-page header and footer
+    pub first: bool,
+}
+
+/// The [`HfKind`] of every page. `starts` is the top of each page in the roll, as
+/// [`paginate_full`] gives it
+pub fn page_hf_kinds(doc: &kumihan::Document, sheet: &kumihan::Sheet, starts: &[f32]) -> Vec<HfKind> {
+    let sect_ys: Vec<f32> = sheet.sect_pages.iter().map(|(at, _)| *at).collect();
+    let sect_of = |k: usize| -> Option<usize> {
+        let y = starts.get(k).copied().unwrap_or(f32::NEG_INFINITY);
+        let mut hit = None;
+        for (i, at) in sect_ys.iter().enumerate() {
+            if *at <= y.max(0.0) {
+                hit = Some(i);
+            }
+        }
+        hit
+    };
+    (0..starts.len().max(1))
+        .map(|k| {
+            let si = sect_of(k);
+            let atama = k == 0 || sect_of(k - 1) != si;
+            let title_pg = match si.and_then(|i| sheet.sect_hfs.get(i)).and_then(|h| h.as_ref()) {
+                Some(h) => h.title_pg,
+                None => doc.title_pg,
+            };
+            HfKind { section: (sect_ys.len() > 1).then(|| si.unwrap_or(0) + 1), first: atama && title_pg }
+        })
+        .collect()
 }
 
 /// [`doc_hf_pairs`] の、頭と足を 1 本に繋いだ形。PDF の `page_decor` が

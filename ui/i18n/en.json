@@ -239,7 +239,6 @@
  "characters": "{} characters",
  "type_url_press_enter": "Type a URL and press Enter (reads without running JS; forms can be filled)",
  "not_file_yet": "Not a file yet",
- "editing_shared_all_pages_2": "Editing {} — shared by all pages",
  "jumped_bookmark": "Jumped to bookmark \"{}\"",
  "bookmark_removed": "Bookmark removed",
  "submit": "Submit ({} {})",
@@ -576,7 +575,6 @@
  "replace": "Replace",
  "replace_all": "Replace all",
  "close": "Close",
- "insert_page_number": "Insert page number",
  "close_esc": "Close (Esc)",
  "comments_paragraph_edit_via": "Comments on this paragraph (edit via Review > Comment)",
  "comment_close_empty_remove": "Comment — close empty to remove",
@@ -2424,5 +2422,14 @@
  "review_view_locked": "Editing is off in this display mode. Choose another display mode to edit",
  "review_protected": "The document is protected: tracked changes cannot be accepted or rejected",
  "odt_document": "OpenDocument Text",
- "odt_not_written_listed": " (what the odt could not hold is listed below)"
+ "odt_not_written_listed": " (what the odt could not hold is listed below)",
+ "hf_header": "Header",
+ "hf_footer": "Footer",
+ "hf_first_header": "First Page Header",
+ "hf_first_footer": "First Page Footer",
+ "hf_odd_header": "Odd Page Header",
+ "hf_odd_footer": "Odd Page Footer",
+ "hf_even_header": "Even Page Header",
+ "hf_even_footer": "Even Page Footer",
+ "hf_section": "{} -Section {}-"
 }

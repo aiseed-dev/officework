@@ -1720,7 +1720,6 @@ impl Render for Writer {
         // page, a small label at its left end in the margin, and the caret in the text. The
         // body shows no caret then, because the typing goes to the header or the footer
         if let Some(footer) = self.hf_edit {
-            let label = if footer { ui::t!("footer") } else { ui::t!("header") };
             let blue = rgb(0x165E83);
             let pages = if self.sheets() { self.page_tops.len() } else { 1 };
             for k in 0..pages {
@@ -1748,7 +1747,7 @@ impl Render for Writer {
                     .h(px(h)).px_1().rounded_sm().bg(rgb(0xEAF2F7))
                     .text_size(px(sz)).text_color(blue).whitespace_nowrap()
                     .flex().items_center()
-                    .child(SharedString::from(label.to_string())));
+                    .child(SharedString::from(self.hf_label(footer, k))));
             }
             if let Some((x, y, pt)) = self.hf_caret() {
                 let sz = pt * 96.0 / 72.0 * self.zoom;

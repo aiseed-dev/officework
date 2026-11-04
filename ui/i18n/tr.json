@@ -239,7 +239,6 @@
  "characters": "{} karakter",
  "type_url_press_enter": "Bir URL yazıp Enter'a basın (JS çalıştırmadan okur; formlar doldurulabilir)",
  "not_file_yet": "Henüz dosya değil",
- "editing_shared_all_pages_2": "{} düzenleme — tüm sayfalarda ortak",
  "jumped_bookmark": "\"{}\" yer işaretine gidildi",
  "bookmark_removed": "Yer işareti kaldırıldı",
  "submit": "Gönder ({} {})",
@@ -576,7 +575,6 @@
  "replace": "Değiştir",
  "replace_all": "Tümünü değiştir",
  "close": "Kapat",
- "insert_page_number": "Sayfa numarası ekle",
  "close_esc": "Kapat (Esc)",
  "comments_paragraph_edit_via": "Bu paragrafın açıklamaları (Gözden Geçir > Açıklama ile düzenlenir)",
  "comment_close_empty_remove": "Açıklama — boş kapatınca kalkar",
@@ -2424,5 +2422,14 @@
  "review_view_locked": "Bu görüntü modunda düzenleme kapalıdır. Düzenlemek için başka bir görüntü modu seçin",
  "review_protected": "Belge korumalı: izlenen değişiklikler kabul edilemez veya reddedilemez",
  "odt_document": "OpenDocument Metin",
- "odt_not_written_listed": " (odt’nin tutamadıkları aşağıda listelendi)"
+ "odt_not_written_listed": " (odt’nin tutamadıkları aşağıda listelendi)",
+ "hf_header": "Üstbilgi",
+ "hf_footer": "Altbilgi",
+ "hf_first_header": "İlk Sayfa Üstbilgisi",
+ "hf_first_footer": "İlk Sayfa Altbilgisi",
+ "hf_odd_header": "Tek Sayfa Üstbilgisi",
+ "hf_odd_footer": "Tek Sayfa Altbilgisi",
+ "hf_even_header": "Çift Sayfa Üstbilgisi",
+ "hf_even_footer": "Çift Sayfa Altbilgisi",
+ "hf_section": "{} -Bölüm {}-"
 }

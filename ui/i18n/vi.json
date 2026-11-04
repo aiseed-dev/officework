@@ -239,7 +239,6 @@
  "characters": "{} ký tự",
  "type_url_press_enter": "Nhập URL rồi nhấn Enter (đọc mà không chạy JS; có thể điền vào biểu mẫu)",
  "not_file_yet": "Chưa phải là tệp",
- "editing_shared_all_pages_2": "Sửa {} — chung cho mọi trang",
  "jumped_bookmark": "Đã chuyển đến dấu trang \"{}\"",
  "bookmark_removed": "Đã bỏ dấu trang",
  "submit": "Gửi ({} {})",
@@ -576,7 +575,6 @@
  "replace": "Thay thế",
  "replace_all": "Thay thế tất cả",
  "close": "Đóng",
- "insert_page_number": "Chèn số trang",
  "close_esc": "Đóng (Esc)",
  "comments_paragraph_edit_via": "Nhận xét của đoạn văn này (sửa qua Xem lại > Nhận xét)",
  "comment_close_empty_remove": "Nhận xét — đóng khi trống thì bị xóa",
@@ -2424,5 +2422,14 @@
  "review_view_locked": "Chế độ hiển thị này không cho chỉnh sửa. Hãy chọn chế độ hiển thị khác để chỉnh sửa",
  "review_protected": "Tài liệu được bảo vệ: không thể chấp nhận hoặc từ chối các thay đổi được theo dõi",
  "odt_document": "Văn bản OpenDocument",
- "odt_not_written_listed": " (những gì odt không chứa được được liệt kê bên dưới)"
+ "odt_not_written_listed": " (những gì odt không chứa được được liệt kê bên dưới)",
+ "hf_header": "Đầu trang",
+ "hf_footer": "Chân trang",
+ "hf_first_header": "Đầu trang của trang đầu",
+ "hf_first_footer": "Chân trang của trang đầu",
+ "hf_odd_header": "Đầu trang của trang lẻ",
+ "hf_odd_footer": "Chân trang của trang lẻ",
+ "hf_even_header": "Đầu trang của trang chẵn",
+ "hf_even_footer": "Chân trang của trang chẵn",
+ "hf_section": "{} -Phần {}-"
 }

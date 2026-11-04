@@ -4759,6 +4759,35 @@ mod doc_shape_tests {
         });
     }
 
+    /// The label of the header or footer while it is edited says which one it is, as Euro-Office
+    /// words it: the first page's, the odd and even pages', and the number of the section when
+    /// there are several
+    #[gpui::test]
+    fn the_label_of_the_header_names_its_kind(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let t = crate::doc::hf_label_text;
+            assert_eq!(t(false, false, None, None), ui::t!("hf_header"));
+            assert_eq!(t(true, false, None, None), ui::t!("hf_footer"));
+            assert_eq!(t(false, true, None, None), ui::t!("hf_first_header"));
+            assert_eq!(t(true, true, Some(true), None), ui::t!("hf_first_footer"), "the first page wins");
+            assert_eq!(t(false, false, Some(true), None), ui::t!("hf_even_header"));
+            assert_eq!(t(true, false, Some(false), None), ui::t!("hf_odd_footer"));
+            let with = t(false, false, None, Some(2));
+            assert!(with.starts_with(ui::t!("hf_header")) && with.contains('2'), "{with}");
+            // a document of one section carries no number, and a page that is not a first page
+            // is a plain header
+            let mut d = Document::plain("one\ntwo");
+            d.title_pg = true;
+            this.native = false;
+            this.view_only = false;
+            this.set_doc(d);
+            this.lay();
+            assert_eq!(this.hf_label(false, 0), ui::t!("hf_first_header"));
+            assert_eq!(this.hf_label(true, 0), ui::t!("hf_first_footer"));
+        });
+    }
+
     /// A drawing that stands on a paragraph is picked by a press, carried by a drag and dropped
     /// on the paragraph it is let go on: its anchor goes there, and the new place is the offset
     /// from that paragraph. One drag is one step of undo

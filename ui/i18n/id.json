@@ -239,7 +239,6 @@
  "characters": "{} karakter",
  "type_url_press_enter": "Ketik URL lalu tekan Enter (membaca tanpa menjalankan JS; formulir dapat diisi)",
  "not_file_yet": "Belum menjadi file",
- "editing_shared_all_pages_2": "Mengedit {} — berlaku untuk semua halaman",
  "jumped_bookmark": "Melompat ke marka buku \"{}\"",
  "bookmark_removed": "Marka buku dihapus",
  "submit": "Kirim ({} {})",
@@ -576,7 +575,6 @@
  "replace": "Ganti",
  "replace_all": "Ganti semua",
  "close": "Tutup",
- "insert_page_number": "Sisipkan nomor halaman",
  "close_esc": "Tutup (Esc)",
  "comments_paragraph_edit_via": "Komentar pada paragraf ini (edit lewat Tinjau > Komentar)",
  "comment_close_empty_remove": "Komentar — tutup dalam keadaan kosong untuk menghapus",
@@ -2424,5 +2422,14 @@
  "review_view_locked": "Pengeditan dimatikan pada mode tampilan ini. Pilih mode tampilan lain untuk mengedit",
  "review_protected": "Dokumen dilindungi: perubahan yang dilacak tidak dapat diterima atau ditolak",
  "odt_document": "Teks OpenDocument",
- "odt_not_written_listed": " (yang tidak dapat dimuat odt tercantum di bawah)"
+ "odt_not_written_listed": " (yang tidak dapat dimuat odt tercantum di bawah)",
+ "hf_header": "Header",
+ "hf_footer": "Footer",
+ "hf_first_header": "Header Halaman Pertama",
+ "hf_first_footer": "Footer Halaman Pertama",
+ "hf_odd_header": "Header Halaman Ganjil",
+ "hf_odd_footer": "Footer Halaman Ganjil",
+ "hf_even_header": "Header Halaman Genap",
+ "hf_even_footer": "Footer Halaman Genap",
+ "hf_section": "{} -Bagian {}-"
 }

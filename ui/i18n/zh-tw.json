@@ -239,7 +239,6 @@
  "characters": "字元數 {}",
  "type_url_press_enter": "輸入網址後按 Enter(不執行 JS 即可閱讀，可填寫表單)",
  "not_file_yet": "尚未成為檔案",
- "editing_shared_all_pages_2": "編輯{} — 所有頁面共用",
  "jumped_bookmark": "已跳到書籤「{}」",
  "bookmark_removed": "已移除書籤",
  "submit": "送出({} {})",
@@ -576,7 +575,6 @@
  "replace": "取代",
  "replace_all": "全部取代",
  "close": "關閉",
- "insert_page_number": "插入頁碼",
  "close_esc": "關閉 (Esc)",
  "comments_paragraph_edit_via": "此段落的註解(在 校閱 > 註解 編輯)",
  "comment_close_empty_remove": "註解 — 留空關閉即移除",
@@ -2424,5 +2422,14 @@
  "review_view_locked": "此顯示模式下無法編輯。請選擇其他顯示模式後再編輯",
  "review_protected": "文件受到保護,無法接受或拒絕追蹤的變更",
  "odt_document": "OpenDocument 文字文件",
- "odt_not_written_listed": "(odt 無法容納的內容列在下方)"
+ "odt_not_written_listed": "(odt 無法容納的內容列在下方)",
+ "hf_header": "頁首",
+ "hf_footer": "頁尾",
+ "hf_first_header": "第一頁頁首",
+ "hf_first_footer": "第一頁頁尾",
+ "hf_odd_header": "奇數頁頁首",
+ "hf_odd_footer": "奇數頁頁尾",
+ "hf_even_header": "偶數頁頁首",
+ "hf_even_footer": "偶數頁頁尾",
+ "hf_section": "{} -第 {} 節-"
 }

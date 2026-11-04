@@ -239,7 +239,6 @@
  "characters": "{} Zeichen",
  "type_url_press_enter": "URL eingeben und Enter drücken (liest ohne JS; Formulare können ausgefüllt werden)",
  "not_file_yet": "Noch keine Datei",
- "editing_shared_all_pages_2": "{} bearbeiten — für alle Seiten gemeinsam",
  "jumped_bookmark": "Zur Textmarke „{}“ gesprungen",
  "bookmark_removed": "Textmarke entfernt",
  "submit": "Senden ({} {})",
@@ -576,7 +575,6 @@
  "replace": "Ersetzen",
  "replace_all": "Alle ersetzen",
  "close": "Schließen",
- "insert_page_number": "Seitenzahl einfügen",
  "close_esc": "Schließen (Esc)",
  "comments_paragraph_edit_via": "Kommentare zu diesem Absatz (bearbeiten über Überprüfen > Kommentar)",
  "comment_close_empty_remove": "Kommentar — leer schließen entfernt ihn",
@@ -2424,5 +2422,14 @@
  "review_view_locked": "In diesem Anzeigemodus ist das Bearbeiten ausgeschaltet. Wählen Sie zum Bearbeiten einen anderen Anzeigemodus",
  "review_protected": "Das Dokument ist geschützt: Nachverfolgte Änderungen können nicht angenommen oder abgelehnt werden",
  "odt_document": "OpenDocument-Text",
- "odt_not_written_listed": " (was die odt nicht aufnehmen konnte, steht unten)"
+ "odt_not_written_listed": " (was die odt nicht aufnehmen konnte, steht unten)",
+ "hf_header": "Kopfzeile",
+ "hf_footer": "Fußzeile",
+ "hf_first_header": "Kopfzeile der ersten Seite",
+ "hf_first_footer": "Fußzeile der ersten Seite",
+ "hf_odd_header": "Kopfzeile ungerade Seiten",
+ "hf_odd_footer": "Fußzeile ungerade Seiten",
+ "hf_even_header": "Kopfzeile gerade Seiten",
+ "hf_even_footer": "Fußzeile gerade Seiten",
+ "hf_section": "{} -Abschnitt {}-"
 }

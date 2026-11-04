@@ -239,7 +239,6 @@
  "characters": "글자 수 {}",
  "type_url_press_enter": "URL을 입력하고 Enter를 누르세요(JS를 실행하지 않고 읽으며, 입력란을 채울 수 있습니다)",
  "not_file_yet": "아직 파일이 아닙니다",
- "editing_shared_all_pages_2": "{} 편집 — 모든 페이지 공통",
  "jumped_bookmark": "책갈피 '{}'(으)로 이동했습니다",
  "bookmark_removed": "책갈피를 제거했습니다",
  "submit": "제출({} {})",
@@ -576,7 +575,6 @@
  "replace": "바꾸기",
  "replace_all": "모두 바꾸기",
  "close": "닫기",
- "insert_page_number": "페이지 번호 삽입",
  "close_esc": "닫기(Esc)",
  "comments_paragraph_edit_via": "이 단락의 메모(검토 > 메모에서 편집)",
  "comment_close_empty_remove": "메모 — 비운 채 닫으면 제거됩니다",
@@ -2424,5 +2422,14 @@
  "review_view_locked": "이 디스플레이 모드에서는 편집할 수 없습니다. 편집하려면 다른 디스플레이 모드를 선택하세요",
  "review_protected": "문서가 보호되어 있어 추적된 변경 내용을 수락하거나 거부할 수 없습니다",
  "odt_document": "OpenDocument 텍스트",
- "odt_not_written_listed": "(odt에 담지 못한 것은 아래에 표시했습니다)"
+ "odt_not_written_listed": "(odt에 담지 못한 것은 아래에 표시했습니다)",
+ "hf_header": "머리글",
+ "hf_footer": "바닥글",
+ "hf_first_header": "첫 페이지 머리글",
+ "hf_first_footer": "첫 페이지 바닥글",
+ "hf_odd_header": "홀수 페이지 머리글",
+ "hf_odd_footer": "홀수 페이지 바닥글",
+ "hf_even_header": "짝수 페이지 머리글",
+ "hf_even_footer": "짝수 페이지 바닥글",
+ "hf_section": "{} -구역 {}-"
 }

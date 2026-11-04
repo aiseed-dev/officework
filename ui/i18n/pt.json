@@ -239,7 +239,6 @@
  "characters": "{} caracteres",
  "type_url_press_enter": "Escreva um URL e prima Enter (lê sem executar JS; os formulários podem ser preenchidos)",
  "not_file_yet": "Ainda não é um ficheiro",
- "editing_shared_all_pages_2": "Edição de {} — comum a todas as páginas",
  "jumped_bookmark": "Foi para o marcador \"{}\"",
  "bookmark_removed": "Marcador retirado",
  "submit": "Enviar ({} {})",
@@ -576,7 +575,6 @@
  "replace": "Substituir",
  "replace_all": "Substituir tudo",
  "close": "Fechar",
- "insert_page_number": "Inserir número de página",
  "close_esc": "Fechar (Esc)",
  "comments_paragraph_edit_via": "Comentários deste parágrafo (edite em Rever > Comentário)",
  "comment_close_empty_remove": "Comentário — se fechar vazio, é retirado",
@@ -2424,5 +2422,14 @@
  "review_view_locked": "A edição está desativada neste modo de exibição. Escolha outro modo de exibição para editar",
  "review_protected": "O documento está protegido: as alterações controladas não podem ser aceites nem rejeitadas",
  "odt_document": "Texto OpenDocument",
- "odt_not_written_listed": " (o que o odt não pôde conter está listado abaixo)"
+ "odt_not_written_listed": " (o que o odt não pôde conter está listado abaixo)",
+ "hf_header": "Cabeçalho",
+ "hf_footer": "Rodapé",
+ "hf_first_header": "Cabeçalho da primeira página",
+ "hf_first_footer": "Rodapé da primeira página",
+ "hf_odd_header": "Cabeçalho de página ímpar",
+ "hf_odd_footer": "Rodapé de página ímpar",
+ "hf_even_header": "Cabeçalho de página par",
+ "hf_even_footer": "Rodapé de página par",
+ "hf_section": "{} -Secção {}-"
 }

@@ -239,7 +239,6 @@
  "characters": "{} caractères",
  "type_url_press_enter": "Saisissez une URL et appuyez sur Entrée (lecture sans JS ; les formulaires sont remplissables)",
  "not_file_yet": "Pas encore de fichier",
- "editing_shared_all_pages_2": "Modification de {} — commun à toutes les pages",
  "jumped_bookmark": "Signet « {} » atteint",
  "bookmark_removed": "Signet retiré",
  "submit": "Envoyer ({} {})",
@@ -576,7 +575,6 @@
  "replace": "Remplacer",
  "replace_all": "Remplacer tout",
  "close": "Fermer",
- "insert_page_number": "Insérer un numéro de page",
  "close_esc": "Fermer (Esc)",
  "comments_paragraph_edit_via": "Commentaires de ce paragraphe (modifier via Révision > Commentaire)",
  "comment_close_empty_remove": "Commentaire — fermez vide pour le retirer",
@@ -2424,5 +2422,14 @@
  "review_view_locked": "La modification est désactivée dans ce mode d'affichage. Choisissez un autre mode d'affichage pour modifier",
  "review_protected": "Le document est protégé : les modifications suivies ne peuvent être ni acceptées ni rejetées",
  "odt_document": "Texte OpenDocument",
- "odt_not_written_listed": " (ce que l’odt n’a pas pu contenir est listé ci-dessous)"
+ "odt_not_written_listed": " (ce que l’odt n’a pas pu contenir est listé ci-dessous)",
+ "hf_header": "En-tête",
+ "hf_footer": "Pied de page",
+ "hf_first_header": "En-tête de la première page",
+ "hf_first_footer": "Pied de page de la première page",
+ "hf_odd_header": "En-tête de page impaire",
+ "hf_odd_footer": "Pied de page de page impaire",
+ "hf_even_header": "En-tête de page paire",
+ "hf_even_footer": "Pied de page de page paire",
+ "hf_section": "{} -Section {}-"
 }

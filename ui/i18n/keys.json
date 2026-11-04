@@ -960,10 +960,6 @@
     "kind": "msg"
   },
   {
-    "key": "editing_shared_all_pages_2",
-    "kind": "msg"
-  },
-  {
     "key": "jumped_bookmark",
     "kind": "msg"
   },
@@ -2301,10 +2297,6 @@
   },
   {
     "key": "close",
-    "kind": "msg"
-  },
-  {
-    "key": "insert_page_number",
     "kind": "msg"
   },
   {
@@ -9673,6 +9665,42 @@
   },
   {
     "key": "odt_not_written_listed",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_header",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_footer",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_first_header",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_first_footer",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_odd_header",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_odd_footer",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_even_header",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_even_footer",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_section",
     "kind": "msg"
   }
 ]

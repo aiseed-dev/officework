@@ -733,6 +733,8 @@ pub struct Writer {
     /// 紙と同じ [`paper::doc_hf_pairs`] から受け取ります
     header_lines: Vec<Vec<kumihan::Line>>,
     footer_lines: Vec<Vec<kumihan::Line>>,
+    /// What each page's header and footer are (section number, first page), for their labels
+    hf_kinds: Vec<paper::HfKind>,
     /// 校正の指摘(レビュー > 校正)。英語は辞書、日本語はモデル
     proof: Vec<ui::check::Finding>,
     proof_msg: SharedString,

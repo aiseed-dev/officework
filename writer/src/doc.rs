@@ -293,6 +293,7 @@ impl Writer {
             hf_moto: Default::default(),
             dress_page: (None, None),
             header_lines: Vec::new(),
+            hf_kinds: Vec::new(),
             footer_lines: Vec::new(),
             font_name: kumihan::font::for_document(None)
                 .map(|(f, _)| SharedString::from(f.name.clone()))
@@ -1236,6 +1237,7 @@ impl Writer {
                 Err(_) => Vec::new(),
             }
         };
+        self.hf_kinds = paper::page_hf_kinds(&self.hf_moto, &self.page, &pn.starts);
         self.page_offsets = pn.offsets;
         self.page_starts = pn.starts;
         self.page_notes = pn.notes;
@@ -1345,6 +1347,16 @@ impl Writer {
         let bottom = self.footer_lines.get(k).into_iter().flatten()
             .map(|l| l.y_mm - 4.5).fold(h - self.pg.bottom_mm, f32::min);
         (top, bottom)
+    }
+
+    /// The label of the header or the footer of page `k` while it is edited, as Euro-Office
+    /// words it: "Header", "First Page Header", and the number of the section when the document
+    /// has more than one
+    pub(crate) fn hf_label(&self, footer: bool, k: usize) -> String {
+        let kind = self.hf_kinds.get(k).copied().unwrap_or_default();
+        // The model keeps one header for the other pages (`w:evenAndOddHeaders` is not read),
+        // so the odd and even wording is not asked for here yet
+        hf_label_text(footer, kind.first, None, kind.section)
     }
 
     /// Scroll so that the header or the footer of page `k` is in the view
@@ -4734,5 +4746,27 @@ pub(crate) fn apply_recorded(doc: &mut Document, base: &[String]) {
         p.push_deleted(0, rev(RevKind::Del), &base[bi], &look);
         p.rev.mark.push(rev(RevKind::Del));
         doc.insert_block(pos, kumihan::Block::Para(p));
+    }
+}
+
+/// The words of a header or footer label (Euro-Office's `DrawHeaderEdit` and `DrawFooterEdit`):
+/// `first` is the first page of a section that gives it a header of its own, `even` is
+/// `Some(true)` on an even page and `Some(false)` on an odd one when the document keeps different
+/// odd and even headers, and `section` is the number of the section (from 1) when there are
+/// several. The first page wins over the odd and even wording
+pub(crate) fn hf_label_text(footer: bool, first: bool, even: Option<bool>, section: Option<usize>) -> String {
+    let base = match (footer, first, even) {
+        (false, true, _) => ui::t!("hf_first_header"),
+        (true, true, _) => ui::t!("hf_first_footer"),
+        (false, false, Some(true)) => ui::t!("hf_even_header"),
+        (true, false, Some(true)) => ui::t!("hf_even_footer"),
+        (false, false, Some(false)) => ui::t!("hf_odd_header"),
+        (true, false, Some(false)) => ui::t!("hf_odd_footer"),
+        (false, false, None) => ui::t!("hf_header"),
+        (true, false, None) => ui::t!("hf_footer"),
+    };
+    match section {
+        Some(n) => ui::tf!("hf_section", base, n),
+        None => base.to_string(),
     }
 }
