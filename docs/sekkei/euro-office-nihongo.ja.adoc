@@ -155,6 +155,60 @@ AGPL-3.0 の LICENSE と NOTICE を入れました。手を入れた実行ファ
 * 画面で、元が ONLYOFFICE であること、手を入れた版であること、ライセンスを確かめられるようにします。
 * 名前とロゴを使う権利は与えられていません(ONLYOFFICE の商標の方針に従います)。
 
+=== Euro-Office 9.3.6 の版(2026-10-31、2026-11-01)
+
+作業は ja-office-fixes のセッションがしました(2026-10-31 発注者「ja-office-fixes の方でやらせたほうがいい」)。
+
+* `python3 build.py all --target euro-office` で、Euro-Office 9.3.6 を取ってきて、パッチを当てて組み立て、
+  アプリに入れます(ja-office-fixes の fb6f0bc)。置き場所は `work/euro-office/` です。
+* 組み立ての元は、DesktopEditors の v9.3.6 が指す sdkjs、web-apps、sdkjs-forms の版です。
+* 9.3.6 の sdkjs と web-apps は、webpack で組み立てます。grunt ではありません。
+  web-apps は、文書エディターの画面だけを組み立てます。
+* 公式の文書エディターには、フォームの部品(sdkjs-forms)が入っています。組み立てにも入れます。
+* 訳のファイルは、公式の物に、パッチの訳の 2 項目を足します。置き換えると、公式に入っている共通の訳 27 項目が消えるためです。
+* パッチは、ONLYOFFICE と Euro-Office で 1 組です(2026-11-01、発注者「パッチを一つにできますか」)。
+  Euro-Office の sdkjs では、変える所の近くのコメントがロシア語のことがあります。
+  そこで `git am -C1` で当てます。当てた結果は、前に Euro-Office 用に作った写しと同じでした。
+  写し(`patches/euro-office/sdkjs/`)は消しました。
+* Mac 版と Windows 版も組めるようにしました(2026-11-01、発注者「動かない物を動かすようにすること」)。
+** Mac は Apple シリコンだけです。Euro-Office に Intel の Mac 版はありません。
+   公式のディスクイメージ(`Euro-Office-DesktopEditors-9.3.6-0-macos-arm64.dmg`、約 970MB)から、
+   アプリを `~/Applications/Office (Euro-Office).app` に写します。扱いは ONLYOFFICE の Mac 版と同じです。
+   アプリの識別子は `asc.euro-office.Euro-Office` です(desktop-apps の Xcode の設定)。
+** Windows は x64 と arm64 です。公式の zip(`Euro-Office-DesktopEditors-9.3.6-0-windows-x64.zip`、約 1GB)を
+   `work/euro-office/desktop/Euro-Office/` に展開し、エディターを入れ替えます。メニューは、スタートメニューのショートカットです。
+** Windows の zip のエディターのファイルは、Linux 版と同じ大きさでした。どの版のエディターも、Linux で 1 度に組み立てるためです。
+   zip は全体を取らず、中の一覧(3.3MB)だけを読んで確かめました。
+** Windows は、発注者が立ち上げた Windows 11 の仮想マシン(x64、日本語)で確かめました(2026-11-01)。
+   Node.js 24 を入れ、`build.py all --target euro-office` を実行すると、取得から組み立て、入れ替え、スタートメニューまで通りました(約 6 分)。
+   パッチを当てたアプリで、禁則、日本語と英数字の間、表計算の関数が直っていることを画面で見ました。
+   Git for Windows は取り出すときに改行を CR LF に変えるので、パッチは `.gitattributes` で変えないようにしました。
+** Mac では、まだ動かしていません。
+* パッチを当てた Euro-Office を、ダウンロードできるようにしました(2026-11-01、発注者「Euro-Office のパッチ版をダウンロードできるようにできませんか」)。
+** Euro-Office は、追加の条件の無い AGPL-3.0 です。ONLYOFFICE の追加の条件(ロゴを残す、名前を使う権利は無い)は、Euro-Office の配る版にはありません。
+   そこで、変えた所と元のコードの場所を書いた `JA-OFFICE-FIXES.txt` を入れて配ります。ONLYOFFICE の版は、今までどおり配りません。
+** `build.py package --target euro-office` が、Linux は tar.xz、Windows と Mac は zip にまとめます。Linux の物は、展開して起動できることを確かめました。
+** GitHub Actions(`.github/workflows/euro-office-release.yml`)が、`euro-office-` で始まるタグで、Linux・Windows・Mac の版を作り、
+   下書きのリリースに載せます。タグを push して公開するのは発注者です。
+   タグ `euro-office-9.3.6-ja.1`(2026-11-01)では、5 つの版がすべてできました。
+** Linux には、.deb と .flatpak も足しました(2026-11-01、11-03)。
+*** .deb は、公式の .deb のファイルのうち、パッチで変わる物だけを差し替えた物です。
+    パッケージの名前は `ja-office-fixes-euro-office` で、公式の版と入れ替わります。必要なライブラリは apt が入れます。
+*** .flatpak は、Flathub ではなく Releases で配ります(発注者「公式のFlathubでなくて、インストールしやすいようにFlatpackで」)。
+    設定は ja-office-fixes の `flatpak/io.github.aiseed_dev.JaOfficeFixes.yml` です。土台は org.freedesktop.Platform 26.08 です。
+    土台には、Qt が使う libgssapi_krb5 が無いので、krb5 1.22.2 を組んで入れます。公式の Euro-Office と並べて入れられます。
+*** 手元で入れて、パッチの効いた関数が出ること、fcitx5 に入力の窓口ができることを確かめました。日本語を実際に打つ試験は、発注者に頼んでいます。
+*** タグ `euro-office-9.3.6-ja.2`(2026-11-04)では、Linux のジョブが Flatpak を組む段で止まりました。
+    GitHub の機械に D-Bus が無いためです。Ubuntu の flatpak-builder を使うように直しました(ja-office-fixes の 4379f31)。
+* Euro-Office への提出の準備をしました(2026-11-03)。パッチを Euro-Office の最新の main に当て、1 つの問題ごとのブランチにしました。
+  手引きは ja-office-fixes の `work/upstream/SUBMIT.ja.md` です。
+  Euro-Office の AI の方針では、Issue と PR は人が自分の言葉で書いて出し、Signed-off-by も人が付けます。
+  提出は急ぎません(2026-11-04 発注者「あせらない」)。
+* ja-office-fixes は当面の処置で、sdkjs と web-apps だけを直します。ルビ、ページ全体の縦書き、ふりがなの保存は、
+  core を組む必要があるので officework で扱います(2026-11-04 発注者「ルビとページ全体の縦書きは、officeworkでやった方がいい。今回は当面の処置」)。
+* Linux 版で、直す前と後の画面を撮って比べました。折り返し、禁則、縦書き、和暦、日本語の関数、日本語と英数字の間は、
+  直した後の形になりました。node の試験の結果は、ONLYOFFICE と同じです。
+
 == 3. 縦書き
 
 * 縦書きの節は、上の 1 のとおり横書きになります。
@@ -340,8 +394,21 @@ Mac の Excel 16.113.4 に印刷させて確かめました(`~/Documents/officew
 * 確かめたこと:sdkjs の文字列の関数の試験(46 件)に日本語の試験を足しました。直す前は落ち、直した後は通ります。
   「TEXT」の 1 件は、直す前から node では落ちます。ONLYOFFICE と Euro-Office の両方で同じ結果です。
   `09-functions.xlsx` を直した x2t で印刷し、ASC・JIS・LENB・LEFTB・VALUE が正しく出ることを見ました。
-* 直していないもの:PHONETIC はふりがなを持つ所が無いので直せません。NUMBERSTRING・DATESTRING・YEN は
-  ECMA-376 に無い関数なので、入れるかどうかは発注者が決めます。
+* NUMBERSTRING・DATESTRING・PHONETIC は、ja-office-fixes の 0013 で入れました
+  (2026-11-01、発注者「動かない物を動かすようにすること」)。前は `#NAME?` でした。
+  答えは、Windows の仮想マシンの Excel(日本語)に計算させて確かめました。
+** NUMBERSTRING は、数を整数に丸めて漢数字にします。1 は「千二百三十四」、2 は「壱阡弐百参拾四」、3 は「一二三四」です。
+   表示形式の `[DBNum1]` と `[DBNum2]` と同じ字です。負の数と、1〜3 でない種類は `#NUM!` です。
+** DATESTRING は、日付を「令和08年10月06日」の形にします。
+** PHONETIC は、セルの文字列を返します。平仮名と半角の片仮名は、全角の片仮名にします。Excel も、ふりがなの無いセルではこうします。
+   ふりがなは変換器(core)で消えるので、Excel で付けたふりがなは返せません。
+** YEN は、DOLLAR の日本語の名前です。文書の中では DOLLAR です。ONLYOFFICE の日本語の関数名にも、もともとありました。
+   0013 では、日本語のときの DOLLAR を Excel に合わせました。小数は既定で 0 桁、負の数は「¥-1,235」です。
+* JIS は、文書の中では DBCS という名前です(ja-office-fixes の 0014 と web-apps の 0002、2026-11-01)。
+  Excel は DBCS と保存し、画面でだけ JIS と見せます。ONLYOFFICE は JIS の名前で保存していたので、Excel では `#NAME?` でした。
+  Excel の文書の DBCS も、ONLYOFFICE では `#NAME?` でした。今は、関数の名前を DBCS にし、日本語の関数名の表で JIS と見せます。
+* `09-functions.xlsx` は、YEN、JIS、UNICODE を、Excel が文書に書く名前(DOLLAR、DBCS、`_xlfn.UNICODE`)に直しました。
+  直した文書は、Excel でも、パッチを当てた Euro-Office でも、すべてのセルに値が出ます。
 
 == 5. 書体
 
