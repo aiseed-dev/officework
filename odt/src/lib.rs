@@ -1947,9 +1947,41 @@ impl Conv {
         // the paragraph of the file, which is what the program that wrote it showed, stands when
         // it says something; a string value is shown as it is)
         let kind = n.attr("office:value-type").unwrap_or_default();
-        if kind == "string" || kumihan::paras_text(&cb.paragraphs).trim().is_empty() {
+        if matches!(kind, "string" | "float" | "percentage" | "currency" | "date" | "time") || kumihan::paras_text(&cb.paragraphs).trim().is_empty() {
             if let Some(shown) = self.value_shown(n) {
                 kumihan::set_paras_text(&mut cb.paragraphs, &shown);
+                // The text of a value takes the character properties of the cell style where the
+                // run states none (the size and the weight of a table that came from a spreadsheet)
+                {
+                    if let Some(tp) = n.attr("table:style-name").map(|s| self.st.props("table-cell", s, "text")).filter(|t| !t.is_empty()) {
+                        for r in cb.paragraphs.iter_mut().flat_map(|p| p.runs.iter_mut()).filter(|r| !r.text.is_empty()) {
+                            if r.size_pt.is_none() {
+                                r.size_pt = self.size_of(&tp, false);
+                            }
+                            if r.font.is_none() {
+                                r.font = self.face(&tp, false);
+                            }
+                            if r.fmt == CharFormat::default() {
+                                r.fmt = self.char_fmt(&tp, false);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // The alignment of the paragraph properties of the cell style (`ce6` of a table that
+        // came from a spreadsheet: the dates in the middle, the numbers at the end) is the
+        // alignment of the paragraphs of the cell that state none (checked against LibreOffice 25.2)
+        if let Some(align) = n.attr("table:style-name").and_then(|s| self.st.props("table-cell", s, "para").get("fo:text-align").cloned()) {
+            let align = match align.as_str() {
+                "center" => Align::Center,
+                "end" | "right" => Align::Right,
+                "justify" => Align::Justify,
+                _ => Align::Left,
+            };
+            for p in cb.paragraphs.iter_mut().filter(|p| !p.align_itta && p.nested.is_none()) {
+                p.align = align;
+                p.align_itta = true;
             }
         }
         if let Some(c) = cp.get("fo:background-color").and_then(|v| color_of(v)) {

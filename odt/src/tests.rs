@@ -858,6 +858,24 @@ fn a_table_cell_with_a_value_shows_the_value() {
     assert!(!shown.iter().any(|s| s.contains("should not appear")), "{shown:?}");
 }
 
+/// The text of a table cell with a value is the value in the format of its style (also when the
+/// paragraph of the file says something else: LibreOffice shows the value), with the alignment
+/// and the character properties of the cell style where the paragraph and the run state none
+#[test]
+fn the_value_of_a_table_cell_takes_the_format_and_the_look_of_its_cell_style() {
+    let styles = r##"<number:currency-style style:name="n1"><number:number number:min-integer-digits="1" number:grouping="true" number:decimal-places="0"/><number:text> </number:text><number:currency-symbol>€</number:currency-symbol></number:currency-style><style:style style:name="c1" style:family="table-cell" style:data-style-name="n1"><style:paragraph-properties fo:text-align="end"/><style:text-properties fo:font-size="12pt" fo:font-weight="bold"/></style:style>"##;
+    let content = format!(
+        r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f" xmlns:table="tb" xmlns:number="n"><office:automatic-styles>{styles}</office:automatic-styles><office:body><office:text><table:table table:name="T"><table:table-column/><table:table-row><table:table-cell table:style-name="c1" office:value-type="currency" office:value="2580"><text:p>2.580 €</text:p></table:table-cell></table:table-row></table:table></office:text></office:body></office:document-content>"##
+    );
+    let (d, _) = super::parse(&content, "<office:document-styles/>", "");
+    let Some(Block::Table(t)) = d.blocks.first() else { panic!("a table") };
+    let p = &t.rows[0][0].paragraphs[0];
+    assert_eq!(kumihan::paras_text(&t.rows[0][0].paragraphs), "2,580 €");
+    assert_eq!(p.align, kumihan::Align::Right);
+    assert_eq!(p.runs[0].size_pt, Some(12.0));
+    assert!(p.runs[0].fmt.bold);
+}
+
 /// A number style that names a language and a country writes the number with the separators of
 /// that locale, and a date style that takes its format and order from the language is the short
 /// date of the locale (read off LibreOffice 25.2)
