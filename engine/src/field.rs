@@ -212,6 +212,19 @@ impl Paragraph {
         mid.first().or(head.last()).or(tail.first()).and_then(|r| r.fmt.lang.clone())
     }
 
+    /// The language and the character style of the run that holds the result of a field, as
+    /// [`Paragraph::field_result_lang`] picks the run; the document works the language out
+    /// with them ([`Document::run_lang`](crate::doc::Document::run_lang))
+    pub fn field_result_lang_style(&self, sp: &FieldSpan) -> (Option<String>, Option<String>) {
+        let (head, rest) = crate::doc::split_runs(&self.runs, sp.from);
+        let (mid, tail) = crate::doc::split_runs(&rest, sp.to - sp.from);
+        mid.first()
+            .or(head.last())
+            .or(tail.first())
+            .map(|r| (r.fmt.lang.clone(), r.fmt.style_id.clone()))
+            .unwrap_or_default()
+    }
+
     /// The text of the runs from `from` to `to` (bytes)
     pub fn text_between(&self, from: usize, to: usize) -> String {
         let all: String = self.runs.iter().map(|r| r.text.as_str()).collect();

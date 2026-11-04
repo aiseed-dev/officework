@@ -33,6 +33,34 @@ impl Report {
     }
 }
 
+/// A language of `w:lang` (ST_Lang, ECMA-376 22.9.2.6) as a tag such as `ja-JP`: the language
+/// in lower case, the country in upper case. `zxx` (no linguistic content) and an empty value
+/// say nothing. A hexadecimal language code (`0411`) is turned into the tag it stands for
+pub(crate) fn lang_tag(v: &str) -> Option<String> {
+    let v = v.trim();
+    if v.len() == 4 && v.chars().all(|c| c.is_ascii_hexdigit()) {
+        let tag = match v.to_ascii_lowercase().as_str() {
+            "0411" => "ja-JP",
+            "0409" => "en-US",
+            "0809" => "en-GB",
+            "0412" => "ko-KR",
+            "0804" => "zh-CN",
+            "0404" => "zh-TW",
+            _ => return None,
+        };
+        return Some(tag.to_string());
+    }
+    let (l, c) = match v.split_once('-') {
+        Some((l, c)) => (l.to_ascii_lowercase(), Some(c.to_ascii_uppercase())),
+        None => (v.to_ascii_lowercase(), None),
+    };
+    match (l.as_str(), c) {
+        ("" | "zxx", _) => None,
+        (l, Some(c)) => Some(format!("{l}-{c}")),
+        (l, None) => Some(l.to_string()),
+    }
+}
+
 /// `<w:b/>` は付ける、`<w:b w:val="0"/>` は付けない。
 /// 有無だけで見ると「太字を解除した文書」を太字にしてしまう。
 pub(super) fn on(e: &quick_xml::events::BytesStart) -> bool {
@@ -98,22 +126,10 @@ fn para_run_extras(e: &BytesStart, name: &[u8], flags: &mut kumihan::ParaFlags, 
     if in_rpr {
         match name {
             b"rtl" => fmt.rtl = on(e),
-            // The language of the run's Western text (`w:lang w:val`, 17.3.2.20): kept only when
-            // it is not American English, which the model takes for the default (an odt's
-            // Western text in Japanese is set in a Japanese face by LibreOffice)
+            // The language of the run's Latin text (`w:lang w:val`, 17.3.2.20). American English
+            // is kept too: it overrides the default language of the document or of a style
             b"lang" => {
-                fmt.lang = attr(e, "val").and_then(|v| {
-                    let v = v.trim().to_string();
-                    let (l, c) = match v.split_once('-') {
-                        Some((l, c)) => (l.to_ascii_lowercase(), Some(c.to_ascii_uppercase())),
-                        None => (v.to_ascii_lowercase(), None),
-                    };
-                    match (l.as_str(), c.as_deref()) {
-                        ("" | "zxx", _) | ("en", None | Some("US")) => None,
-                        (l, Some(c)) => Some(format!("{l}-{c}")),
-                        (l, None) => Some(l.to_string()),
-                    }
-                });
+                fmt.lang = attr(e, "val").and_then(|v| lang_tag(&v));
             }
             b"fitText" => {
                 // `w:val` is the width in twips; without it there is nothing to fit to
@@ -838,6 +854,16 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
                 // ECMA-376 17.3.2.19). Recent Word templates say 2 here
                 if let Some(t) = tag(rp, "<w:kern ") {
                     doc.kern = zoku(&t, "w:val").and_then(|v| v.parse::<f32>().ok()).map(|h| h / 2.0);
+                }
+                // The default languages (`w:lang`, 17.3.2.20): Latin text, East Asian text and
+                // complex script text
+                if let Some(t) = tag(rp, "<w:lang ") {
+                    let get = |k: &str| zoku(&t, k).and_then(|v| lang_tag(&v));
+                    doc.lang_default = kumihan::DocLang {
+                        val: get("w:val"),
+                        east_asia: get("w:eastAsia"),
+                        bidi: get("w:bidi"),
+                    };
                 }
             }
             // 段落の空きと行間は `w:pPrDefault` の中の `w:spacing`
@@ -2945,6 +2971,11 @@ fn style_look(body: &str) -> kumihan::StyleLook {
         .filter(|c| !c.is_empty() && c != "auto");
     l.size_pt = val_of("sz").and_then(|v| v.parse::<f32>().ok()).map(|h| h / 2.0);
     l.kern = val_of("kern").and_then(|v| v.parse::<f32>().ok()).map(|h| h / 2.0);
+    // The language of Latin text (`w:lang w:val`, 17.3.2.20)
+    l.lang = body
+        .find("<w:lang ")
+        .and_then(|i| body[i..].find('>').map(|e| &body[i..i + e + 1]))
+        .and_then(|seg| lang_tag(&attr_of(seg, "w:val")));
     // 和文は `w:eastAsia`、無ければ `w:ascii`。欧文は `w:ascii` を別に持つ
     let rfonts = body
         .find("<w:rFonts ")

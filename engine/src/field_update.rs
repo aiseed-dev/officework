@@ -416,6 +416,25 @@ impl Document {
                 }
             }
         }
+        // The language of Latin text by style (ECMA-376 17.3.2.20), worked out before the
+        // paragraphs are borrowed for writing: what a run says, its character style, its
+        // paragraph style (the default one when it has none), then `w:docDefaults`
+        let style_lang: std::collections::HashMap<String, String> = self
+            .styles
+            .iter()
+            .chain(self.styles_new.iter())
+            .filter_map(|s| self.style_lang(Some(&s.id)).map(|l| (s.id.clone(), l)))
+            .collect();
+        let doc_lang = self.lang_default.val.clone();
+        let para_default_lang = self.style_lang(None).or_else(|| doc_lang.clone());
+        let lang_of = |own: Option<&str>, rstyle: Option<&str>, pstyle: Option<&str>| -> Option<String> {
+            own.map(str::to_string)
+                .or_else(|| rstyle.and_then(|s| style_lang.get(s).cloned()))
+                .or_else(|| match pstyle {
+                    Some(s) => style_lang.get(s).cloned().or_else(|| doc_lang.clone()),
+                    None => para_default_lang.clone(),
+                })
+        };
         let mut changed = 0usize;
         // SEQ: the counter of each identifier, and the heading level that
         // resets it (`\s`)
@@ -480,7 +499,8 @@ impl Document {
                     "DATE" | "TIME" => {
                         let pic = f.arg_of("@").unwrap_or(default_picture(&f.name)).to_string();
                         // The names follow the language of the run that holds the result
-                        let lang = p.field_result_lang(&sp);
+                        let (own, rstyle) = p.field_result_lang_style(&sp);
+                        let lang = lang_of(own.as_deref(), rstyle.as_deref(), p.style_id.as_deref());
                         Some(date_picture_in(&pic, now, lang.as_deref()))
                     }
                     "SEQ" => {

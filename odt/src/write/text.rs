@@ -457,7 +457,9 @@ impl W<'_> {
         // The language of the text in the slot the run uses (the model has one for a run): both
         // slots in a run leave it to the styles. An odt's East Asian run is the only one that
         // carries the language of East Asian text
-        if let Some(l) = f.lang.as_deref().filter(|_| latin != asian && (latin || d.odf_source)) {
+        // (A docx keeps `en-US` of a run, which overrides the default language of the file; the
+        // odt written from it leaves American English to its styles, as it always did)
+        if let Some(l) = f.lang.as_deref().filter(|l| latin != asian && (latin || d.odf_source) && (d.odf_source || *l != "en-US")) {
             let (lk, ck) = if latin { ("fo:language", "fo:country") } else { ("style:language-asian", "style:country-asian") };
             match l.split_once('-') {
                 Some((l, c)) => {

@@ -2541,6 +2541,10 @@ pub struct Document {
     /// another one (`en-US`) breaks its Japanese lines differently. `None`: not stated, and
     /// saving an odt writes `ja-JP`
     pub lang_asian: Option<String>,
+    /// **The default language of a docx** (`w:docDefaults/w:rPrDefault/w:rPr/w:lang`,
+    /// ECMA-376 17.3.2.20). A run that states no language, and whose styles state none, has
+    /// this one ([`Document::run_lang`]). Nothing stated: American English
+    pub lang_default: DocLang,
     /// **先頭頁だけ別のヘッダー・フッター**(docx の `w:titlePg`)。最後の節の分。
     /// 真で `first_header` が無ければ、先頭頁のヘッダーは空
     pub title_pg: bool,
@@ -2865,6 +2869,18 @@ pub struct StyleParaLook {
     pub shade: Option<String>,
 }
 
+/// The three languages of `w:lang` (ECMA-376 17.3.2.20), each as a tag such as `ja-JP`.
+/// `None` is not stated
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DocLang {
+    /// `w:val`: the language of Latin text
+    pub val: Option<String>,
+    /// `w:eastAsia`: the language of East Asian text
+    pub east_asia: Option<String>,
+    /// `w:bidi`: the language of complex script text
+    pub bidi: Option<String>,
+}
+
 /// スタイルが持つ字の見た目(docx の `w:rPr`)。三択(入・切・言わない)です。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StyleLook {
@@ -2903,6 +2919,9 @@ pub struct StyleLook {
     pub font_theme_ea: Option<String>,
     /// Font kerning from this size up (pt; `w:kern`)
     pub kern: Option<f32>,
+    /// The language of Latin text (`w:lang w:val`, ECMA-376 17.3.2.20), as the file writes it
+    /// (`en-US` is kept: it overrides a document default of another language)
+    pub lang: Option<String>,
 }
 
 impl StyleLook {
@@ -4012,6 +4031,26 @@ impl Document {
         self.style_look(id, |l| l.font.clone())
     }
 
+    /// **The language of Latin text of a run** (`w:lang w:val`, ECMA-376 17.3.2.20), by the
+    /// order of the standard: what the run says, then its character style, its paragraph
+    /// style (each with the styles it is based on) and `w:docDefaults`. `None`: none of them
+    /// says, which is American English for the names of a date.
+    ///
+    /// `own` is [`CharFormat::lang`]. `char_style` is the run's `w:rStyle`, `para_style` the
+    /// paragraph's `w:pStyle` (`None` takes the default paragraph style).
+    pub fn run_lang(&self, own: Option<&str>, char_style: Option<&str>, para_style: Option<&str>) -> Option<String> {
+        own.map(str::to_string)
+            .or_else(|| char_style.and_then(|c| self.style_lang(Some(c))))
+            .or_else(|| self.style_lang(para_style))
+            .or_else(|| self.lang_default.val.clone())
+    }
+
+    /// The language of Latin text a style states, through the styles it is based on
+    /// (`None` takes the default paragraph style)
+    pub fn style_lang(&self, id: Option<&str>) -> Option<String> {
+        self.style_look(id, |l| l.lang.clone())
+    }
+
     /// スタイルの欧文の書体([`StyleLook::font_latin`])
     pub fn style_font_latin(&self, id: Option<&str>) -> Option<String> {
         self.style_look(id, |l| l.font_latin.clone())
@@ -4048,6 +4087,7 @@ impl Document {
             lk.caps = lk.caps.or(s.look.caps);
             lk.spacing_pt = lk.spacing_pt.or(s.look.spacing_pt);
             lk.kern = lk.kern.or(s.look.kern);
+            lk.lang = lk.lang.clone().or_else(|| s.look.lang.clone());
             pl.align = pl.align.or(s.para.align);
             pl.space_before_pt = pl.space_before_pt.or(s.para.space_before_pt);
             pl.space_after_pt = pl.space_after_pt.or(s.para.space_after_pt);

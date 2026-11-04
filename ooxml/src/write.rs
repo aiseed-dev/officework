@@ -206,7 +206,7 @@ fn latin_lang_tag(lang: &str) -> &'static str {
 /// 本文の側には見た目を焼き付けません — HTML の書き出しが本文と CSS に
 /// 分かれるのと同じ形で、docx でも本文と styles.xml に分かれます。
 /// 受け取った人は Word のスタイルの一覧から見た目を変えられます。
-fn styles_from_theme(theme: &kumihan::theme::Theme) -> String {
+fn styles_from_theme(theme: &kumihan::theme::Theme, lang_default: &kumihan::DocLang) -> String {
     let mut s = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:styles xmlns:w=\"{W_NS}\">"
     );
@@ -239,10 +239,16 @@ fn styles_from_theme(theme: &kumihan::theme::Theme) -> String {
     // カーニングと言語。**教師(Word の空)が持っている物**で、無いと
     // 日本語の組みが本家と揃いません
     let lang = kumihan::font::default_language();
+    // A document that has a default language of its own (a docx read earlier) keeps it; a
+    // new one takes the language of the screen
+    let val = lang_default.val.clone().unwrap_or_else(|| latin_lang_tag(&lang).to_string());
+    let east = lang_default.east_asia.clone().unwrap_or_else(|| doc_lang_tag(&lang));
+    let bidi = lang_default.bidi.clone().unwrap_or_else(|| "ar-SA".to_string());
     dd.push_str(&format!(
-        r#"<w:kern w:val="2"/><w:lang w:val="{}" w:eastAsia="{}" w:bidi="ar-SA"/>"#,
-        latin_lang_tag(&lang),
-        esc(&doc_lang_tag(&lang))
+        r#"<w:kern w:val="2"/><w:lang w:val="{}" w:eastAsia="{}" w:bidi="{}"/>"#,
+        esc(&val),
+        esc(&east),
+        esc(&bidi)
     ));
     if !dd.is_empty() {
         s.push_str(&format!(
@@ -2838,6 +2844,11 @@ fn style_look_xml_with(
         let half = (pt * 2.0).round() as i64;
         r.push_str(&format!(r#"<w:sz w:val="{half}"/><w:szCs w:val="{half}"/>"#));
     }
+    // The language of Latin text (17.3.2.20), after the other properties of the run as the
+    // schema orders them
+    if let Some(lang) = &l.lang {
+        r.push_str(&format!(r#"<w:lang w:val="{}"/>"#, esc(lang)));
+    }
     if !r.is_empty() {
         out.push_str(&format!("<w:rPr>{r}</w:rPr>"));
     }
@@ -3505,7 +3516,7 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
                 &fallback
             }
         };
-        let mut s = styles_from_theme(t);
+        let mut s = styles_from_theme(t, &doc.lang_default);
         let add = styles_new_xml(doc, &s);
         if let Some(pnt) = s.rfind("</w:styles>") {
             s.insert_str(pnt, &add);
