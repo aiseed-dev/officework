@@ -1320,7 +1320,7 @@ fn fill_gradient(ink: &mut Ink<'_>, x: f32, y: f32, w: f32, h: f32, g: &book::Gr
         vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h)],
         first,
         1.0,
-        pdfw::Grad { from: (cx - dx * half, cy - dy * half), to: (cx + dx * half, cy + dy * half), stops },
+        pdfw::Grad { from: (cx - dx * half, cy - dy * half), to: (cx + dx * half, cy + dy * half), stops, alphas: Vec::new() },
     );
 }
 
@@ -1856,7 +1856,7 @@ fn draw_sheet(
                             vec![(x0, yb), (x1, yb), (x1, yt), (x0, yt)],
                             rgb,
                             1.0,
-                            pdfw::Grad { from: (x0, yb), to: (x1, yb), stops: vec![(0.0, rgb), (1.0, (1.0, 1.0, 1.0))] },
+                            pdfw::Grad { from: (x0, yb), to: (x1, yb), stops: vec![(0.0, rgb), (1.0, (1.0, 1.0, 1.0))], alphas: Vec::new() },
                         );
                     }
                 }
@@ -3080,12 +3080,21 @@ fn zukei(l1: &mut Ink, sp: &book::SheetShape, x: f32, y_top: f32, scale: f32, fo
         // sit where the box's corners fall on that line, so the first and
         // the last colour just touch the corners. They turn with the shape
         let mut grad_ends: Vec<(f32, f32)> = Vec::new();
-        let grad_stops: Vec<(f32, (f32, f32, f32))> = match &sp.fill_grad {
-            Some(g) if g.path.is_none() => {
-                g.stops.iter().filter_map(|(p, c)| Some((*p as f32 / 1000.0, hex_rgb(c)?))).collect()
-            }
-            _ => Vec::new(),
+        let (grad_stops, mut grad_alphas): (Vec<(f32, (f32, f32, f32))>, Vec<f32>) = match &sp.fill_grad {
+            Some(g) if g.path.is_none() => g
+                .stops
+                .iter()
+                .enumerate()
+                .filter_map(|(k, (p, c))| {
+                    let a = g.alphas.get(k).map_or(1.0, |a| *a as f32 / 100_000.0);
+                    Some(((*p as f32 / 1000.0, hex_rgb(c)?), a))
+                })
+                .unzip(),
+            _ => (Vec::new(), Vec::new()),
         };
+        if grad_alphas.iter().all(|a| *a >= 1.0) {
+            grad_alphas.clear();
+        }
         if !grad_stops.is_empty() {
             let th = (sp.fill_grad.as_ref().map(|g| g.degree_c).unwrap_or(0) as f32 / 100.0)
                 .to_radians();
@@ -3165,7 +3174,7 @@ fn zukei(l1: &mut Ink, sp: &book::SheetShape, x: f32, y_top: f32, scale: f32, fo
             if p.closed && p.fill && !together {
                 if let Some(c) = sp.fill.as_deref().and_then(hex_rgb) {
                     if let [from, to] = grad_ends[..] {
-                        let grad = pdfw::Grad { from, to, stops: grad_stops.clone() };
+                        let grad = pdfw::Grad { from, to, stops: grad_stops.clone(), alphas: grad_alphas.clone() };
                         l1.poly_grad(p.pts.clone(), c, usu, grad);
                     } else {
                         l1.poly_a(p.pts.clone(), c, usu);

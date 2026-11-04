@@ -850,7 +850,10 @@ Word と LibreOffice は、画像を文章の中のその位置に1文字とし�
 * odt は、グラデーションと同じ形と色の位置で `draw:opacity`(`loext:opacity-stop`)を `styles.xml` に書き、図形のスタイルの `draw:opacity-name` から指します。LibreOffice が、透明な色のある docx の図形を odt にするときと同じ形です。図形に沿うグラデーションは、色と同じく並びを逆にします。
 * 同じ図形の単色の塗りの透明度は `draw:opacity`(枠の背景は `style:background-transparency`)に、線の透明度は `svg:stroke-opacity` に書きます。これまでは、odt に書かず、保存の注意にも出していませんでした。
 * 確かめました。3 つの図形(不透明な2色、2色目が 20% の不透明度、緑の3色で両端が 0% と 30%)の docx を、LibreOffice の PDF にした画面と、うちが odt に書いてから LibreOffice の PDF にした画面は、同じでした。
-* 画面と PDF の描画は、まだ透明度を見ません。不透明なグラデーションとして描きます。
+* 画面と PDF の描画は、色ごとの透明度を見ます。`pdfw::Grad` に `alphas`(0 から 1)を足しました。PDF は、色の影と同じ向きの灰色のグラデーションを、`/SMask`(`/Luminosity`)のソフトマスクとして、色のグラデーションを描く前に掛けます。画面(`paper/src/e.rs`)は、色ごとに `AlphaColor` の透明度を付けます。図形全体の透明度(`ShapeLook::alpha`)は、これに掛け合わせます。
+* docx の図形の透明度は、これまで図形の中でいちばん先の `a:alpha` を全体の透明度にしていました。グラデーションの色の透明度が全体にも掛かるので、塗りの色の `a:alpha`(塗りがグラデーションなら読まない)、塗りが無ければ線の `a:alpha` だけを読みます。
+* odt の図形の `draw:opacity`(塗り)と `svg:stroke-opacity`(線)を読みます。これまでは読まず、半透明の図形が不透明に出ていました。DrawingML の `a:srgbClr` の中の `a:alpha` にして、docx と同じ道で描きます。
+* 確かめました。docx の3つの図形(`~/odtw/grad/grad.docx`)の PDF は、LibreOffice の PDF と同じ見え方です。半透明の塗りと線の odt(`~/odtw/alpha/a.odt`)も、塗りの濃さは同じです。線は、うちは辺ごとに引くので、角で重なる所が少し濃く出ます。
 * odt から読んだ図形は、図形ごとの控えを持つので、`draw:opacity` はそのまま書き戻します。
 
 ==== ヘッダーとフッターをページの上で編集する(2026-11-04)

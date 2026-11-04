@@ -1425,6 +1425,8 @@ impl Conv {
         };
         // A text frame draws its border with `fo:border`; `draw:stroke` is the line of a shape. The
         // default graphic style gives every style a blue solid stroke, which a frame does not draw
+        look.fill_alpha = g.get("draw:opacity").and_then(|v| anchor::opacity_of(v));
+        look.line_alpha = g.get("svg:stroke-opacity").and_then(|v| anchor::opacity_of(v));
         if !frame && g.get("draw:stroke").map(String::as_str) != Some("none") {
             if let Some(c) = colour("svg:stroke-color") {
                 let w = g.get("svg:stroke-width").and_then(|v| len_pt(v)).unwrap_or(0.75).max(0.25);

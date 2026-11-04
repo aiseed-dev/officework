@@ -451,6 +451,27 @@ pub fn write_pages_fonts<W: std::io::Write>(
         })
         .collect();
 
+    // **The opacity of the stops of a gradient is a soft mask** (PDF 32000
+    // 11.6.5.2): a form with a gray shading along the same line (white is
+    // opaque, black is clear), set by an ExtGState named `M{k}` after the
+    // piece's index. Per piece: the form, the ExtGState, the gray shading and
+    // its functions
+    let sm_ids: Vec<Vec<(usize, Ref, Ref, Ref, Vec<Ref>)>> = pages
+        .iter()
+        .map(|p| {
+            p.polys
+                .iter()
+                .enumerate()
+                .filter_map(|(k, g)| {
+                    let gr = g.grad.as_ref().filter(|gr| grad_is_see_through(gr))?;
+                    let n = grad_stops(gr).len();
+                    let funcs = if n <= 2 { 1 } else { n };
+                    Some((k, id(), id(), id(), (0..funcs).map(|_| id()).collect()))
+                })
+                .collect()
+        })
+        .collect();
+
     for (i, page) in pages.iter().enumerate() {
         let (pw, ph) = page.size_mm.unwrap_or((page_w_mm, page_h_mm));
         let mut pg = pdf.page(page_ids[i]);
@@ -472,10 +493,13 @@ pub fn write_pages_fonts<W: std::io::Write>(
                 }
                 xo.finish();
             }
-            if !usu_ids[i].is_empty() {
+            if !usu_ids[i].is_empty() || !sm_ids[i].is_empty() {
                 let mut gs = res.ext_g_states();
                 for (k, r) in &usu_ids[i] {
                     gs.pair(Name(format!("A{k}").as_bytes()), *r);
+                }
+                for (k, _, r, _, _) in &sm_ids[i] {
+                    gs.pair(Name(format!("M{k}").as_bytes()), *r);
                 }
                 gs.finish();
             }
@@ -595,6 +619,9 @@ pub fn write_pages_fonts<W: std::io::Write>(
                             c.close_path();
                             c.clip_nonzero();
                             c.end_path();
+                            if sm_ids[i].iter().any(|m| m.0 == k) {
+                                c.set_parameters(Name(format!("M{k}").as_bytes()));
+                            }
                             c.shading(Name(format!("S{k}").as_bytes()));
                             c.restore_state();
                             continue;
@@ -861,6 +888,53 @@ pub fn write_pages_fonts<W: std::io::Write>(
             sh.coords([pt(g.from.0), pt(g.from.1), pt(g.to.0), pt(g.to.1)]);
             sh.extend([true, true]);
             sh.finish();
+        }
+        for (k, form, gs, gsh, funcs) in &sm_ids[i] {
+            let Some(g) = page.polys[*k].grad.as_ref() else { continue };
+            let st = grad_stops_a(g);
+            if st.len() <= 2 {
+                pdf.exponential_function(funcs[0])
+                    .domain([0.0, 1.0])
+                    .c0([st[0].2])
+                    .c1([st[st.len() - 1].2])
+                    .n(1.0);
+            } else {
+                for j in 0..st.len() - 1 {
+                    pdf.exponential_function(funcs[j + 1])
+                        .domain([0.0, 1.0])
+                        .c0([st[j].2])
+                        .c1([st[j + 1].2])
+                        .n(1.0);
+                }
+                pdf.stitching_function(funcs[0])
+                    .domain([0.0, 1.0])
+                    .functions(funcs[1..].iter().copied())
+                    .bounds(st[1..st.len() - 1].iter().map(|s| s.0))
+                    .encode((0..st.len() - 1).flat_map(|_| [0.0, 1.0]));
+            }
+            {
+                let mut sh = pdf.function_shading(*gsh);
+                sh.shading_type(FunctionShadingType::Axial);
+                sh.color_space().device_gray();
+                sh.function(funcs[0]);
+                sh.coords([pt(g.from.0), pt(g.from.1), pt(g.to.0), pt(g.to.1)]);
+                sh.extend([true, true]);
+                sh.finish();
+            }
+            let mut mc = Content::new();
+            mc.shading(Name(b"Sh"));
+            let mbytes = mc.finish();
+            {
+                let mut f = pdf.form_xobject(*form, &mbytes);
+                f.bbox(Rect::new(0.0, 0.0, pt(pw), pt(ph)));
+                f.group().transparency().isolated(true).color_space().device_gray();
+                f.resources().shadings().pair(Name(b"Sh"), *gsh);
+                f.finish();
+            }
+            pdf.ext_graphics(*gs)
+                .soft_mask()
+                .subtype(pdf_writer::types::MaskType::Luminosity)
+                .group(*form);
         }
     }
 
@@ -1138,6 +1212,7 @@ mod tests {
                     from: (30.0, 30.0),
                     to: (30.0, 10.0),
                     stops: vec![(0.0, (1.0, 0.0, 0.0)), (0.5, (0.0, 1.0, 0.0)), (1.0, (0.0, 0.0, 1.0))],
+                    alphas: Vec::new(),
                 }),
                 ..Default::default()
             }],
@@ -1152,6 +1227,39 @@ mod tests {
         assert!(raw.contains("/ShadingType 2"), "no axial shading");
         assert!(raw.contains("/FunctionType 3"), "three stops need a stitching function");
         assert!(raw.contains("/Bounds [0.5]"), "the middle stop is not a bound");
+    }
+
+    /// The opacity of a gradient's stops is a soft mask: a gray shading along
+    /// the same line, set before the colour shading is painted. A gradient
+    /// whose stops are all opaque has none
+    #[test]
+    fn the_opacity_of_the_stops_is_a_soft_mask() {
+        let mk = |alphas: Vec<f32>| Leaf {
+            polys: vec![Poly {
+                points: vec![(10.0, 10.0), (50.0, 10.0), (50.0, 30.0), (10.0, 30.0)],
+                rgb: (0.5, 0.5, 0.5),
+                grad: Some(Grad {
+                    from: (30.0, 30.0),
+                    to: (30.0, 10.0),
+                    stops: vec![(0.0, (1.0, 0.0, 0.0)), (1.0, (0.0, 0.0, 1.0))],
+                    alphas,
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut out = Vec::new();
+        write_pages(&[mk(vec![1.0, 0.2])], 210.0, 297.0, &font(), &mut out).expect("PDF not written");
+        let body = unpack(&out);
+        assert!(body.contains("/M0 gs\n/S0 sh"), "no soft mask before the shading:\n{body}");
+        let raw = String::from_utf8_lossy(&out);
+        assert!(raw.contains("/SMask"), "no soft mask");
+        assert!(raw.contains("/Luminosity"), "not a luminosity mask");
+        assert!(raw.contains("/DeviceGray"), "the mask is not gray");
+        let mut out = Vec::new();
+        write_pages(&[mk(Vec::new())], 210.0, 297.0, &font(), &mut out).expect("PDF not written");
+        let raw = String::from_utf8_lossy(&out);
+        assert!(!raw.contains("/SMask"), "an opaque gradient got a mask");
     }
 
     /// A stretch of text ends after a kerned letter, so the next letter
@@ -2089,18 +2197,33 @@ impl Default for Poly {
 /// put at 0 and the last at 1 when the stops do not reach them, since the
 /// end colours go on beyond the stops
 pub(crate) fn grad_stops(g: &Grad) -> Vec<(f32, (f32, f32, f32))> {
-    let mut st: Vec<(f32, (f32, f32, f32))> =
-        g.stops.iter().map(|(p, c)| (p.clamp(0.0, 1.0), *c)).collect();
+    grad_stops_a(g).into_iter().map(|(p, c, _)| (p, c)).collect()
+}
+
+/// The stops of [`grad_stops`] with their opacity: the end colours go on to
+/// 0 and 1 with the opacity of the first and the last stop
+pub(crate) fn grad_stops_a(g: &Grad) -> Vec<(f32, (f32, f32, f32), f32)> {
+    let mut st: Vec<(f32, (f32, f32, f32), f32)> = g
+        .stops
+        .iter()
+        .enumerate()
+        .map(|(k, (p, c))| (p.clamp(0.0, 1.0), *c, g.alphas.get(k).copied().unwrap_or(1.0).clamp(0.0, 1.0)))
+        .collect();
     let (Some(first), Some(last)) = (st.first().copied(), st.last().copied()) else {
-        return vec![(0.0, (0.0, 0.0, 0.0)), (1.0, (0.0, 0.0, 0.0))];
+        return vec![(0.0, (0.0, 0.0, 0.0), 1.0), (1.0, (0.0, 0.0, 0.0), 1.0)];
     };
     if first.0 > 0.0 || st.len() == 1 {
-        st.insert(0, (0.0, first.1));
+        st.insert(0, (0.0, first.1, first.2));
     }
     if last.0 < 1.0 {
-        st.push((1.0, last.1));
+        st.push((1.0, last.1, last.2));
     }
     st
+}
+
+/// Whether a gradient has a stop that is not opaque (it needs a soft mask)
+fn grad_is_see_through(g: &Grad) -> bool {
+    g.alphas.iter().any(|a| *a < 0.999)
 }
 
 /// A linear gradient (ECMA-376 20.1.8.41 `a:lin`). The colour changes along
@@ -2115,6 +2238,10 @@ pub struct Grad {
     /// The stops: place from 0 (`from`) to 1 (`to`), and colour (0 to 1
     /// RGB). In place order
     pub stops: Vec<(f32, (f32, f32, f32))>,
+    /// How opaque each stop is (0 to 1; `a:alpha` of the stop's colour), in the
+    /// order of `stops`. Empty when every stop is opaque. The colours between
+    /// two stops fade between their opacities, as the colours do
+    pub alphas: Vec<f32>,
 }
 
 /// 紙に置く画像。左下からの mm。

@@ -169,6 +169,10 @@ pub struct Look {
     /// `RRGGBB`, or None for no fill
     pub fill: Option<String>,
     pub line: Option<(String, f32)>,
+    /// How opaque the fill and the line are (0 to 1; `draw:opacity` and
+    /// `svg:stroke-opacity`). None is opaque
+    pub fill_alpha: Option<f32>,
+    pub line_alpha: Option<f32>,
     /// WordprocessingML paragraphs of the text in the box
     pub text: Option<String>,
     /// Insets (left, top, right, bottom) in mm
@@ -179,16 +183,34 @@ pub struct Look {
     pub flip_v: bool,
 }
 
+/// A colour (`a:srgbClr`) with `a:alpha` when it is not opaque (ECMA-376 20.1.2.3.1)
+fn colour_xml(c: &str, a: Option<f32>) -> String {
+    match a {
+        Some(a) if a < 0.999 => format!(r#"<a:srgbClr val="{c}"><a:alpha val="{}"/></a:srgbClr>"#, (a.clamp(0.0, 1.0) * 100_000.0).round() as i64),
+        _ => format!(r#"<a:srgbClr val="{c}"/>"#),
+    }
+}
+
+/// An opacity as ODF writes it: a percentage (`40%`) or a number (`0.4`)
+pub fn opacity_of(v: &str) -> Option<f32> {
+    let v = v.trim();
+    match v.strip_suffix('%') {
+        Some(p) => p.trim().parse::<f32>().ok().map(|p| (p / 100.0).clamp(0.0, 1.0)),
+        None => v.parse::<f32>().ok().map(|p| p.clamp(0.0, 1.0)),
+    }
+}
+
 /// A drawn shape or a text box
 pub fn shape(p: &Place, l: &Look) -> String {
     let fill = match &l.fill {
-        Some(c) => format!(r#"<a:solidFill><a:srgbClr val="{c}"/></a:solidFill>"#),
+        Some(c) => format!(r#"<a:solidFill>{}</a:solidFill>"#, colour_xml(c, l.fill_alpha)),
         None => "<a:noFill/>".to_string(),
     };
     let line = match &l.line {
         Some((c, w)) => format!(
-            r#"<a:ln w="{}"><a:solidFill><a:srgbClr val="{c}"/></a:solidFill></a:ln>"#,
-            (w * 12700.0).round() as i64
+            r#"<a:ln w="{}"><a:solidFill>{}</a:solidFill></a:ln>"#,
+            (w * 12700.0).round() as i64,
+            colour_xml(c, l.line_alpha)
         ),
         None => "<a:ln><a:noFill/></a:ln>".to_string(),
     };

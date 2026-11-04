@@ -1820,6 +1820,16 @@ fn attr_of_elem(c: &str, elem: &str, attr: &str) -> String {
 }
 
 #[test]
+fn the_opacity_of_a_shape_is_read_for_the_fill_and_the_line() {
+    let styles = MOVABLE_STYLES.replace(r#"draw:fill="solid""#, r#"draw:opacity="40%" draw:fill="solid""#).replace(r#"draw:stroke="solid""#, r#"svg:stroke-opacity="75%" draw:stroke="solid""#);
+    let d = built(MOVABLE, &styles, "");
+    let kumihan::Block::Para(p) = &d.blocks[1] else { panic!("no paragraph") };
+    let xml = &p.anchors[0];
+    assert!(xml.contains(r#"<a:srgbClr val="FF0000"><a:alpha val="40000"/>"#), "{xml}");
+    assert!(xml.contains(r#"<a:alpha val="75000"/></a:srgbClr></a:solidFill></a:ln>"#), "{xml}");
+}
+
+#[test]
 fn a_shape_that_is_not_edited_is_written_as_the_file_had_it() {
     let d = built(MOVABLE, MOVABLE_STYLES, "");
     let (_, bytes) = again(&d);

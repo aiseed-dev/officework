@@ -6559,11 +6559,26 @@ fn shape_look(a: &str, palette: &[String], lines: &[f32]) -> Option<book::SheetS
         }
     }
     // 不透明度・回転・反転・影
-    if let Some(i) = a.find("<a:alpha val=\"") {
-        let s2 = i + 14;
-        if let Some(e) = a[s2..].find('"') {
-            if let Ok(v) = a[s2..s2 + e].parse::<f32>() {
-                sp.alpha = (v / 100_000.0).clamp(0.0, 1.0);
+    // The opacity of the shape is the one of its fill (`a:alpha` in the fill's
+    // colour); a gradient states its own per stop (`Gradient::alphas`), so the
+    // alpha of a stop must not become the shape's. A shape with no fill takes
+    // the one of its line
+    {
+        let fill_end = ln_at.unwrap_or(a.len());
+        let from_fill = if sp.fill_grad.is_some() {
+            None
+        } else if nuru {
+            a[..fill_end].find("<a:solidFill>").and_then(|i| a[i..fill_end].find("<a:alpha val=\"").map(|j| i + j))
+        } else {
+            None
+        };
+        let from_line = if sp.fill.is_none() && !ln_nashi { ln_at.and_then(|i| a[i..].find("<a:alpha val=\"").map(|j| i + j)) } else { None };
+        if let Some(i) = from_fill.or(from_line) {
+            let s2 = i + 14;
+            if let Some(e) = a[s2..].find('"') {
+                if let Ok(v) = a[s2..s2 + e].parse::<f32>() {
+                    sp.alpha = (v / 100_000.0).clamp(0.0, 1.0);
+                }
             }
         }
     }
