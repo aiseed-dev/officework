@@ -2435,6 +2435,9 @@ pub fn text_spots(sheet: &kumihan::Sheet, paper: crate::Paper, wants: &[(String,
     if sheet.vertical {
         return out;
     }
+    // For a stretch with no chars (an empty answer at the end of its paragraph has no char after it),
+    // the box one em wide that starts where the last char before it ends
+    let mut after: Vec<Option<(usize, Spot)>> = vec![None; wants.len()];
     for (i, line) in sheet.lines.iter().enumerate() {
         let k = full.pages.get(i).copied().unwrap_or(1).max(1) - 1;
         let off = full.offsets.get(k).copied().unwrap_or(0.0);
@@ -2442,7 +2445,7 @@ pub fn text_spots(sheet: &kumihan::Sheet, paper: crate::Paper, wants: &[(String,
         let base = pp.height_mm - (line.y_mm + line.dip_mm - off);
         let body = line.body_cells();
         let min_off = body.iter().map(|c| c.off).min().unwrap_or(0);
-        for (key, at) in wants {
+        for (wi, (key, at)) in wants.iter().enumerate() {
             // the byte place of each char in the stretch's own counting
             let hit = |c: &kumihan::Cell| -> bool {
                 match *at {
@@ -2466,7 +2469,29 @@ pub fn text_spots(sheet: &kumihan::Sheet, paper: crate::Paper, wants: &[(String,
                     None => (x0, y0, x1, y1),
                 });
             }
-            let Some((x0, y0, x1, y1)) = bx else { continue };
+            let Some((x0, y0, x1, y1)) = bx else {
+                let (empty, same_line) = match *at {
+                    TextAt::Body { para0, from, to } => (to <= from, line.from_body && line.para0 == para0),
+                    TextAt::Cell { table, row, col, from, to } => (to <= from, line.cell == Some((table, row, col))),
+                };
+                if empty && same_line {
+                    let from = match *at {
+                        TextAt::Body { from, .. } => from,
+                        TextAt::Cell { from, .. } => from,
+                    };
+                    // the last char of this line that stands before the place
+                    let before = |c: &&kumihan::Cell| match *at {
+                        TextAt::Body { .. } => c.off < from,
+                        TextAt::Cell { .. } => line.byte0 - min_off + c.off < from,
+                    };
+                    if let Some(c) = body.iter().filter(|c| c.ch != '\n').filter(before).last() {
+                        let h = c.size_pt * 25.4 / 72.0;
+                        let x0 = pp.margin_mm + c.x_mm + c.w_mm;
+                        after[wi] = Some((k, Spot { key: key.clone(), x_mm: x0, y_mm: base - h * 0.12, w_mm: h, h_mm: h }));
+                    }
+                }
+                continue;
+            };
             match out.iter_mut().find(|(pk, s)| *pk == k && s.key == *key) {
                 Some((_, s)) => {
                     let (ax, ay) = (s.x_mm.min(x0), s.y_mm.min(y0));
@@ -2476,6 +2501,13 @@ pub fn text_spots(sheet: &kumihan::Sheet, paper: crate::Paper, wants: &[(String,
                     s.y_mm = ay;
                 }
                 None => out.push((k, Spot { key: key.clone(), x_mm: x0, y_mm: y0, w_mm: x1 - x0, h_mm: y1 - y0 })),
+            }
+        }
+    }
+    for (wi, spot) in after.into_iter().enumerate() {
+        if let Some((k, sp)) = spot {
+            if !out.iter().any(|(pk, s)| *pk == k && s.key == wants[wi].0) {
+                out.push((k, sp));
             }
         }
     }

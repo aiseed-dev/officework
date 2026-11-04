@@ -150,6 +150,9 @@ fn a_form_can_be_inserted_from_python() {
             .arg(stage.join(script))
             // The odt with tracked changes that test_doc.py reads (made by tools/odt_revision_samples.py)
             .env("ODT", std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../odt/testdata/changes-basic.odt"))
+            // The sample docx of the repository; without it test_doc.py stops
+            // before its form-filling and later parts, as the stage folder has no ../sample
+            .env("DOCX", std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sample/報告書.docx"))
             .output()
             .unwrap_or_else(|e| panic!("{py} を回せない: {e}"));
         assert!(
