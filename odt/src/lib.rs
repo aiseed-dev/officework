@@ -169,6 +169,24 @@ fn layout_settings(settings: &Node) -> Option<Vec<(String, String, String)>> {
     )
 }
 
+/// **`LoadReadonly`** of `settings.xml` (`ooo:configuration-settings`): LibreOffice opens the
+/// file read-only (File > Properties > Security), and the user can ask to edit it
+fn load_read_only(settings: &Node) -> bool {
+    fn find(n: &Node) -> Option<bool> {
+        for c in n.nodes() {
+            if c.name == "config:config-item" && c.attr("config:name") == Some("LoadReadonly") {
+                let v: String = c.kids.iter().filter_map(|k| if let Kid::Text(t) = k { Some(t.as_str()) } else { None }).collect();
+                return Some(v.trim() == "true");
+            }
+            if let Some(v) = find(c) {
+                return Some(v);
+            }
+        }
+        None
+    }
+    find(settings).unwrap_or(false)
+}
+
 /// **`TabsRelativeToIndent`** of `settings.xml` (`ooo:configuration-settings`): whether the
 /// position of a tab stop counts from the left indent of the paragraph. LibreOffice does that
 /// for an odt unless the setting is false (a file that came from a docx says false); checked
@@ -254,6 +272,11 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     }
     c.tabs_relative = tabs_relative_to_indent(&settings);
     c.doc.odf_compat = layout_settings(&settings);
+    // "Open file read-only" of the document properties is the nearest thing ODF has to the
+    // read-only protection of a docx
+    if load_read_only(&settings) {
+        c.doc.protection = Some("readOnly".into());
+    }
     c.run(&content, &meta);
     c.doc.styles = c.carried_styles();
     c.doc.odf_draw_defs = draw_defs(&styles, &c.media);
@@ -1729,6 +1752,12 @@ impl Conv {
         if tprops.contains_key("style:width") || tprops.contains_key("style:rel-width") {
             t.width_mm = Some(table_w);
         }
+        // The text for assistive software (`table:title` and `table:desc`, ODF 1.3 9.1.2)
+        let text_of = |name: &str| {
+            n.nodes().find(|c| c.name == name).map(|c| c.kids.iter().filter_map(|k| if let Kid::Text(t) = k { Some(t.as_str()) } else { None }).collect::<String>()).filter(|v| !v.is_empty())
+        };
+        t.alt_title = text_of("table:title");
+        t.alt_descr = text_of("table:desc");
         t.rel_width_pct = tprops.get("style:rel-width").and_then(|r| r.trim_end_matches('%').trim().parse::<f32>().ok());
         if let Some(m) = tprops.get("fo:margin-left").and_then(|v| len_mm(v)) {
             t.indent_mm = m;

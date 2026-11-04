@@ -266,17 +266,11 @@ impl<'a> W<'a> {
         if doc.watermark.is_some() {
             self.note("透かし(odt に書いていない。保存で失われる)");
         }
-        if doc.protection.is_some() {
-            self.note("文書の保護(odt に書いていない。保存で失われる)");
-        }
-        // The text for assistive software of a table, and the diagonal lines of a cell: ODF
-        // gives neither a place that LibreOffice reads
-        let tables: Vec<&kumihan::Table> = doc.tables().collect();
-        if tables.iter().any(|t| t.alt_title.is_some() || t.alt_descr.is_some()) {
-            self.note("表の代替テキスト(odt に書いていない。保存で失われる)");
-        }
-        if tables.iter().any(|t| t.rows.iter().flatten().any(|c| c.borders.diag_down || c.borders.diag_up)) {
-            self.note("セルの斜線(odt に書いていない。保存で失われる)");
+        // Only the read-only protection has an ODF counterpart (the setting `LoadReadonly`); the
+        // other kinds of Word's protection (comments only, tracked changes only, forms only)
+        // are not written
+        if doc.protection.as_deref().is_some_and(|p| p != "readOnly") {
+            self.note("文書の保護(読み取り専用の他は odt に書いていない。保存で失われる)");
         }
         let (mut fields, mut east, mut fit, mut rtl, mut pchange, mut tchange, mut float) =
             (false, false, false, false, false, false, false);
@@ -1162,6 +1156,10 @@ fn settings_xml(doc: &Document) -> String {
         }
     }
     s.push_str(r#"<config:config-item config:name="TabsRelativeToIndent" config:type="boolean">false</config:config-item>"#);
+    // The read-only protection of a docx: LibreOffice opens the file read-only
+    if doc.protection.as_deref() == Some("readOnly") {
+        s.push_str(r#"<config:config-item config:name="LoadReadonly" config:type="boolean">true</config:config-item>"#);
+    }
     let odf = kumihan::KinsokuRules::odf();
     let r = &doc.kinsoku_rules;
     if (r.no_start.is_some() || r.no_end.is_some()) && (r.no_start != odf.no_start || r.no_end != odf.no_end) {

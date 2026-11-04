@@ -608,6 +608,13 @@ impl W<'_> {
         }
         let tstyle = self.auto_style("table", "Tbl", None, &tattrs, &format!("<style:table-properties{ta}/>"));
         let mut x = format!(r#"<table:table table:name="{name}" table:style-name="{tstyle}">"#);
+        // The text for assistive software, first in the table (`table:title`, `table:desc`)
+        if let Some(v) = t.alt_title.as_deref().filter(|v| !v.is_empty()) {
+            let _ = write!(x, "<table:title>{}</table:title>", esc(v));
+        }
+        if let Some(v) = t.alt_descr.as_deref().filter(|v| !v.is_empty()) {
+            let _ = write!(x, "<table:desc>{}</table:desc>", esc(v));
+        }
         // The shares of the columns go only where the table is given as a percentage of the text.
         // With them LibreOffice lays the columns out a little differently from the widths (the
         // lines of f71d060c wrapped, and kiteihinagata from a docx got 39 pages instead of 37)
@@ -748,6 +755,18 @@ impl W<'_> {
             } else {
                 let _ = write!(a, r#" fo:border-{side}="none""#);
             }
+        }
+        // The diagonal lines (`style:diagonal-tl-br` from the top left to the bottom right,
+        // `style:diagonal-bl-tr` from the bottom left to the top right), with the pen of the file
+        // when it is still the line of the cell, else 0.5pt black
+        for (side, name, on) in [(4usize, "tl-br", b.diag_down), (5, "bl-tr", b.diag_up)] {
+            if !on {
+                continue;
+            }
+            let pen = b.pen_to_write(side);
+            let w = pen.map(|p| p.line_pt()).filter(|w| *w > 0.0).unwrap_or(0.5);
+            let [r, g, bl] = pen.and_then(|p| p.rgb()).unwrap_or([0, 0, 0]);
+            let _ = write!(a, r##" style:diagonal-{name}="{}pt solid #{r:02x}{g:02x}{bl:02x}""##, trim(w, 2));
         }
         if let Some(s) = &c.shade {
             let _ = write!(a, r#" fo:background-color="{}""#, hex(s));

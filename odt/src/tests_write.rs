@@ -2492,25 +2492,41 @@ fn the_language_the_hyphenation_and_the_link_attributes_of_a_docx_are_written() 
     assert!(c.contains(r#"xlink:href="https://example.com/a#part2" office:title="a tip" office:target-frame-name="_blank""#), "{c}");
 }
 
-/// What the odt has no place for is in the notes of the write: the protection of the document, the
-/// text of a table for assistive software, and the diagonal lines of a cell
+/// The text of a table for assistive software, the diagonal lines of a cell and the read-only
+/// protection of the document are written, and read back; the other kinds of protection of Word
+/// are in the notes of the write
 #[test]
-fn what_the_odt_cannot_hold_is_reported_for_a_protected_document_and_a_table() {
+fn the_alt_text_of_a_table_the_diagonals_of_a_cell_and_the_read_only_protection_are_written() {
     let mut d = Document::plain("x");
     d.protection = Some("readOnly".into());
     let mut cell = kumihan::Cellbox::default();
     cell.paragraphs.push(kumihan::Paragraph::default());
     cell.borders.diag_down = true;
+    cell.borders.diag_up = true;
     let mut t = kumihan::Table::default();
-    t.alt_title = Some("title".into());
+    t.alt_title = Some("title & co".into());
+    t.alt_descr = Some("what it shows".into());
     t.rows = vec![vec![cell]];
     t.col_mm = vec![30.0];
     d.blocks.push(kumihan::Block::Table(t));
-    let (_, rep) = super::write_bytes(&d).expect("write");
-    for what in ["文書の保護", "表の代替テキスト", "セルの斜線"] {
-        assert!(rep.notes.iter().any(|n| n.contains(what) && n.contains("保存で失われる")), "{what}: {:?}", rep.notes);
-    }
-    let plain = Document::plain("x");
-    let (_, rep) = super::write_bytes(&plain).expect("write");
+    let (bytes, rep) = super::write_bytes(&d).expect("write");
     assert!(rep.notes.is_empty(), "{:?}", rep.notes);
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains("<table:title>title &amp; co</table:title><table:desc>what it shows</table:desc><table:table-column"), "{c}");
+    assert!(c.contains(r##"style:diagonal-tl-br="0.5pt solid #000000""##) && c.contains(r##"style:diagonal-bl-tr="0.5pt solid #000000""##), "{c}");
+    assert!(part(&bytes, "settings.xml").contains(r#"config:name="LoadReadonly" config:type="boolean">true<"#));
+    // Read again: the protection and the text come back
+    let (back, _) = super::read(std::io::Cursor::new(&bytes)).expect("read again");
+    assert_eq!(back.protection.as_deref(), Some("readOnly"));
+    let t = back.tables().next().expect("a table");
+    assert_eq!((t.alt_title.as_deref(), t.alt_descr.as_deref()), (Some("title & co"), Some("what it shows")));
+    // The other kinds of protection have no setting
+    d.protection = Some("comments".into());
+    let (bytes, rep) = super::write_bytes(&d).expect("write");
+    assert!(rep.notes.iter().any(|n| n.contains("文書の保護") && n.contains("保存で失われる")), "{:?}", rep.notes);
+    assert!(!part(&bytes, "settings.xml").contains("LoadReadonly"));
+    let plain = Document::plain("x");
+    let (bytes, rep) = super::write_bytes(&plain).expect("write");
+    assert!(rep.notes.is_empty(), "{:?}", rep.notes);
+    assert!(!part(&bytes, "settings.xml").contains("LoadReadonly"));
 }
