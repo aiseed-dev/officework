@@ -659,6 +659,41 @@ mod tests {
         assert!((100..160).contains(&mid.0) && (100..160).contains(&mid.2), "middle is not mixed: {mid:?}");
     }
 
+    /// The path gradient of a cell goes out from its focus in rectangles, as on the paper: red
+    /// at the middle, blue at the sides, mixed in between
+    #[test]
+    fn a_path_gradient_of_a_cell_is_painted_from_its_focus() {
+        let g = book::Gradient {
+            degree_c: 0,
+            stops: vec![(0, "FF0000".into()), (1000, "0000FF".into())],
+            path: Some("path".into()),
+            alphas: Vec::new(),
+            center: Some((500, 500)),
+        };
+        let leaf = crate::grid::cell_gradient_leaf(40.0, 20.0, &g);
+        let e = egaku(&leaf, 40.0, 20.0, 4.0);
+        let px = |x: u32, y: u32| {
+            let i = ((y * e.w + x) * 4) as usize;
+            (e.rgba[i], e.rgba[i + 1], e.rgba[i + 2])
+        };
+        // (the four wedges meet at the very middle; a few pixels off it the colour is the first one)
+        let (centre, side, corner) = (px(e.w / 2 + 4, e.h / 2 + 2), px(e.w - 2, e.h / 2), px(e.w - 2, e.h - 2));
+        assert!(centre.0 > 200 && centre.2 < 55, "the focus is not red: {centre:?}");
+        assert!(side.2 > 235 && side.0 < 20, "the side is not blue: {side:?}");
+        assert!(corner.2 > 235 && corner.0 < 20, "the corner is not blue: {corner:?}");
+        let mid = px(e.w * 3 / 4, e.h / 2);
+        assert!((90..170).contains(&mid.0) && (90..170).contains(&mid.2), "half way is not mixed: {mid:?}");
+        // The focus at the top left corner: red there, blue at the far corner
+        let g2 = book::Gradient { center: Some((0, 0)), ..g };
+        let e = egaku(&crate::grid::cell_gradient_leaf(40.0, 20.0, &g2), 40.0, 20.0, 4.0);
+        let px = |x: u32, y: u32| {
+            let i = ((y * e.w + x) * 4) as usize;
+            (e.rgba[i], e.rgba[i + 2])
+        };
+        let (near, far) = (px(2, 2), px(e.w - 2, e.h - 2));
+        assert!(near.0 > 235 && far.1 > 235 && far.0 < 20, "near {near:?}, far {far:?}");
+    }
+
     /// A radial gradient starts at its centre and goes out in an ellipse
     #[test]
     fn a_radial_gradient_goes_out_from_its_centre() {

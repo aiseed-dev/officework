@@ -1571,6 +1571,28 @@ impl Render for Calc {
                 // 単色で描いていると、掛けた柄が画面に出ない
                 let (bgv, pat) = cell_background(&f, base);
                 d = d.bg(bgv);
+                // A gradient that follows the cell is a picture under the text: the linear
+                // background above stands for it where the picture cannot be made
+                if let Some(g) = f.fill_grad.as_ref().filter(|g| g.path.is_some() && g.stops.len() >= 2) {
+                    let (cw, ch) = (self.col_px(c), rh);
+                    let key = {
+                        use std::hash::{Hash, Hasher};
+                        let mut h = std::collections::hash_map::DefaultHasher::new();
+                        format!("{g:?}").hash(&mut h);
+                        (cw.round() as i32, ch.round() as i32).hash(&mut h);
+                        h.finish() as usize
+                    };
+                    let src = self
+                        .img_cache
+                        .borrow_mut()
+                        .entry(key)
+                        .or_insert_with(|| {
+                            let png = cell_gradient_png(cw, ch, g).unwrap_or_default();
+                            std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, png))
+                        })
+                        .clone();
+                    d = d.relative().child(gpui::img(src).absolute().left(px(0.0)).top(px(0.0)).w(px(cw)).h(px(ch)));
+                }
                 if let Some(p) = pat {
                     // 柄は下地の上に敷く(データバーと同じ重ね方)
                     d = d.relative().child(div().absolute().inset_0().bg(p));
@@ -5965,6 +5987,19 @@ pub(crate) fn zukei_png(sp: &book::SheetShape, pad: f32) -> Option<Vec<u8>> {
         &[(hitotsu, (pad + uchi) * MM, h_mm - (pad + uchi) * MM)],
         paper::Paper::hitoshii(w_mm, h_mm, 0.0 ),
     );
+    paper::e::egaku(&leaf, w_mm, h_mm, KOMAKASA / MM).png().ok()
+}
+
+/// **A cell's gradient that follows the cell (`path`), as a picture.** gpui has only a linear
+/// brush, so the rectangles that go out from the focus are painted by vello, the same wedges
+/// the PDF has (`paper::grid::cell_gradient_leaf`). `w_px` and `h_px` are the cell's size on
+/// the screen. Returns the PNG
+pub(crate) fn cell_gradient_png(w_px: f32, h_px: f32, g: &book::Gradient) -> Option<Vec<u8>> {
+    const MM: f32 = 25.4 / 96.0; // px to mm
+    // Two pixels of the picture for one of the screen, as for the shapes
+    const KOMAKASA: f32 = 2.0;
+    let (w_mm, h_mm) = (w_px.max(1.0) * MM, h_px.max(1.0) * MM);
+    let leaf = paper::grid::cell_gradient_leaf(w_mm, h_mm, g);
     paper::e::egaku(&leaf, w_mm, h_mm, KOMAKASA / MM).png().ok()
 }
 

@@ -1485,6 +1485,16 @@ fn fill_gradient(ink: &mut Ink<'_>, x: f32, y: f32, w: f32, h: f32, g: &book::Gr
     );
 }
 
+/// The gradient of a cell as the page it is painted on: a sheet of `w_mm` by `h_mm` with the
+/// cell's gradient filling all of it (the paper's y grows upward). The screen draws it with
+/// [`crate::e::egaku`], the same wedges the PDF has, because gpui has only a linear brush
+pub fn cell_gradient_leaf(w_mm: f32, h_mm: f32, g: &book::Gradient) -> pdfw::Leaf {
+    let mut leaf = pdfw::Leaf::default();
+    let mut ink = Ink { leaf: &mut leaf, z: 0, clip: None };
+    fill_gradient(&mut ink, 0.0, 0.0, w_mm, h_mm, g);
+    leaf
+}
+
 /// 1つの表を PDF にする。行が紙に収まらなければ次のページへ。
 /// 返すのは**右にはみ出して切れた列の数**(0 なら全部紙に入っている)。
 pub fn sheet_to_pdf<W: Write>(
