@@ -105,6 +105,12 @@ pub(crate) struct ParaBase {
     /// the result of its styles, so a property it lacks is switched off). A composed docx
     /// paragraph that lacks a property inherits it: it is left to the style then
     pub reset: bool,
+    /// The style is one the file defines and the paragraph holds only what it says over it: a
+    /// property of the layered ones (`reader/layers.rs`) that it lacks is the style's, not
+    /// switched off
+    pub layered: bool,
+    /// The attributes the style has now in the model (an edit changes them from the file's)
+    pub current: Attrs,
 }
 
 /// What the styles say for the text of a run, for Western text and for East Asian text
@@ -142,6 +148,26 @@ fn para_reset(key: &str) -> Option<(&'static str, &'static str)> {
         "fo:padding" => ("fo:padding", "0pt"),
         _ => return None,
     })
+}
+
+/// [`para_reset`] without the properties a paragraph holds only when it says them itself
+/// (the alignment, the space above and below, the line height and the indents)
+fn para_reset_frozen(key: &str) -> Option<(&'static str, &'static str)> {
+    match key {
+        "fo:text-align" | "fo:margin-left" | "fo:margin-right" | "fo:text-indent" | "fo:margin-top" | "fo:margin-bottom" | "fo:line-height"
+        | "style:line-height-at-least" => None,
+        _ => para_reset(key),
+    }
+}
+
+/// [`run_reset`] without the properties a run holds only when it says them itself (the weight, the
+/// slant, the underline, the strike-through and the colour)
+fn run_reset_frozen(key: &str) -> Option<(&'static str, &'static str)> {
+    match key {
+        "fo:font-weight" | "style:font-weight-asian" | "fo:font-style" | "style:font-style-asian" | "style:text-underline-style"
+        | "style:text-line-through-style" | "fo:color" => None,
+        _ => run_reset(key),
+    }
 }
 
 /// The same for the properties of text
@@ -182,9 +208,10 @@ const RUN_GROUPS: &[&[&str]] = &[&["fo:language", "fo:country"], &["style:langua
 const ASIAN_DEFAULT: &str = "\u{0}asian-default";
 
 /// What `attrs` says over `base`: the attributes whose value is not the base's, and a reset for
-/// each one of the base's that `attrs` does not have. Where one attribute of a group is said, the
+/// each one of the base's that `attrs` does not have (`restate`: the base's own value, for the
+/// others of a group that is said). Where one attribute of a group is said, the
 /// others of the group are said with it (`attrs`' own, or else the reset of the base's)
-fn over(attrs: Attrs, base: &[(String, String)], reset: fn(&str) -> Option<(&'static str, &'static str)>, groups: &[&[&str]]) -> Attrs {
+fn over(attrs: Attrs, base: &[(String, String)], reset: fn(&str) -> Option<(&'static str, &'static str)>, groups: &[&[&str]], restate: Option<&[(String, String)]>) -> Attrs {
     // The attributes of the paragraph that are kept, by key; the resets that go after them
     let mut keep: Vec<bool> = attrs.iter().map(|(k, v)| base.iter().find(|(bk, _)| bk == k).map_or(true, |(_, bv)| bv != v)).collect();
     let mut resets: Attrs = Vec::new();
@@ -209,9 +236,14 @@ fn over(attrs: Attrs, base: &[(String, String)], reset: fn(&str) -> Option<(&'st
             }
             if let Some(i) = attrs.iter().position(|(o, _)| o == k) {
                 keep[i] = true;
-            } else if base.iter().any(|(o, _)| o == k) {
+            } else if let Some((_, bv)) = base.iter().find(|(o, _)| o == k) {
                 if let Some((rk, rv)) = reset(k) {
                     resets.push((rk.to_string(), rv.to_string()));
+                } else if let Some(now) = restate {
+                    // (What the paragraph takes from the style is written out, as the style
+                    // says it now, so that the others of the group that it says do not wipe it)
+                    let v = now.iter().find(|(o, _)| o == k).map_or(bv.clone(), |(_, v)| v.clone());
+                    resets.push((k.to_string(), v));
                 }
             }
         }
@@ -389,7 +421,11 @@ impl W<'_> {
             self.used_pool.insert(name.to_string());
         }
         let (attrs, tabs, _) = self.para_attrs(&virt, Skip::default(), false, true);
-        let b = Rc::new(ParaBase { attrs, tabs, reset: true });
+        let current = match self.doc.style_chain(name) {
+            Some((_, pl)) => self.para_attrs(&self.docx_own_para(&pl), Skip::default(), false, true).0,
+            None => Vec::new(),
+        };
+        let b = Rc::new(ParaBase { attrs, tabs, reset: true, layered: true, current });
         self.para_bases.insert(name.to_string(), b.clone());
         Some(b)
     }
@@ -403,7 +439,7 @@ impl W<'_> {
             // (An indent the list level gives is neither the paragraph's to say nor the style's
             // to take back)
             let under: Attrs = b.attrs.iter().filter(|(k, _)| !((skip.left && k == "fo:margin-left") || (skip.first && k == "fo:text-indent"))).cloned().collect();
-            a = over(a, &under, if b.reset { para_reset } else { |_| None }, PARA_GROUPS);
+            a = over(a, &under, if !b.reset { |_| None } else if b.layered { para_reset_frozen } else { para_reset }, PARA_GROUPS, b.layered.then_some(&b.current[..]));
             // The paragraphs of a list in the old mode (the mark at `text:space-before`) add
             // their own indents to the list's: the style's must not reach them
             for (skipped, key) in [(skip.left, "fo:margin-left"), (skip.first, "fo:text-indent")] {
@@ -469,30 +505,38 @@ impl W<'_> {
                 None => put(lk, l.to_string()),
             }
         }
-        if f.bold {
+        // A run of an odt that holds only what it says over its styles says an explicit off too
+        let layered = d.odf_source && !f.itta.whole;
+        if f.bold || (layered && f.itta.bold) {
+            let v = if f.bold { "bold" } else { "normal" };
             if latin {
-                put("fo:font-weight", "bold".into());
+                put("fo:font-weight", v.into());
             }
             if asian {
-                put("style:font-weight-asian", "bold".into());
+                put("style:font-weight-asian", v.into());
             }
         }
-        if f.italic {
+        if f.italic || (layered && f.itta.italic) {
+            let v = if f.italic { "italic" } else { "normal" };
             if latin {
-                put("fo:font-style", "italic".into());
+                put("fo:font-style", v.into());
             }
             if asian {
-                put("style:font-style-asian", "italic".into());
+                put("style:font-style-asian", v.into());
             }
         }
         if f.underline {
             put("style:text-underline-style", "solid".into());
             put("style:text-underline-width", "auto".into());
             put("style:text-underline-color", "font-color".into());
+        } else if layered && f.itta.underline {
+            put("style:text-underline-style", "none".into());
         }
         if f.strike {
             put("style:text-line-through-style", "solid".into());
             put("style:text-line-through-type", "single".into());
+        } else if layered && f.itta.strike {
+            put("style:text-line-through-style", "none".into());
         }
         if f.caps {
             put("fo:text-transform", "uppercase".into());
@@ -608,7 +652,8 @@ impl W<'_> {
             if asian {
                 under.extend(b.asian.iter().cloned());
             }
-            a = over(a, &under, run_reset, RUN_GROUPS);
+            let layered = self.doc.odf_source && !r.fmt.itta.whole;
+            a = over(a, &under, if layered { run_reset_frozen } else { run_reset }, RUN_GROUPS, None);
             // (the default East Asian language is the document's: `ja-JP` unless it says another)
             let asian_default = self.doc.lang_asian.clone().unwrap_or_else(|| "ja-JP".to_string());
             let (al, ac) = asian_default.split_once('-').map_or((asian_default.as_str(), None), |(l, c)| (l, Some(c)));

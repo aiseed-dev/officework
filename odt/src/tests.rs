@@ -26,6 +26,10 @@ fn paragraphs_runs_and_spaces() {
     let text: String = p.runs.iter().map(|r| r.text.as_str()).collect();
     assert_eq!(text, "Hello bold world  !");
     assert!(p.runs.iter().any(|r| r.text == "bold" && r.fmt.bold));
+    // The size comes from the default style: the run does not say it itself
+    assert_eq!(p.runs[0].size_pt, None);
+    let flat = kumihan::theme::flatten_odf(&d);
+    let Block::Para(p) = &flat.blocks[0] else { panic!("not a paragraph") };
     assert_eq!(p.runs[0].size_pt, Some(12.0));
 }
 

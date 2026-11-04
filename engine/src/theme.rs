@@ -1882,6 +1882,180 @@ fn hyou_style_wo_ateru(
     }
 }
 
+/// **The styles of an odt under its paragraphs and runs.** The reader of an odt leaves a
+/// paragraph or a run only what its own automatic style says over its named styles
+/// (`odt` crate, `layers.rs`); this puts the styles under it, in the order of LibreOffice
+/// (ODF 1.3, 16.2): the character style, the paragraph style with the styles it is based on, the
+/// default style of paragraphs. What a layer gives, a paragraph or a run that says it itself keeps
+/// (`Paragraph::align_itta`, `CharFormat::itta` and the like; a value that is not zero or not
+/// empty says itself).
+///
+/// What is layered: of a paragraph the alignment, the space above and below, the line height and
+/// the three indents (one group: a paragraph that states one states all); of a run the weight,
+/// the slant, the underline, the strike-through, the colour, the size and the face, each for the
+/// script of the run's text (an odt states the Western and the East Asian text apart; where it
+/// states no East Asian one anywhere, the Western one is used).
+struct OdfLayers {
+    styles: std::collections::BTreeMap<String, (crate::doc::StyleLook, crate::doc::StyleParaLook)>,
+    default: (crate::doc::StyleLook, crate::doc::StyleParaLook),
+}
+
+impl OdfLayers {
+    fn new(doc: &Document) -> OdfLayers {
+        let styles = doc
+            .styles
+            .iter()
+            .filter(|s| s.odf.is_some() && matches!(s.kind.as_str(), "paragraph" | "character"))
+            .filter_map(|s| doc.style_chain(&s.id).map(|m| (s.id.clone(), m)))
+            .collect();
+        OdfLayers { styles, default: doc.odf_default.clone() }
+    }
+
+    /// Put the styles under every paragraph of the document (the body, the tables, the headers
+    /// and footers and the notes)
+    fn apply_all(&self, doc: &mut Document) {
+        fn blocks(l: &OdfLayers, bs: &mut [Block]) {
+            for b in bs {
+                match b {
+                    Block::Para(p) => {
+                        l.para(p);
+                        if let Some(t) = p.nested.as_deref_mut() {
+                            t.for_each_paragraph_mut(&mut |q| l.para(q));
+                        }
+                    }
+                    Block::Table(t) => t.for_each_paragraph_mut(&mut |q| l.para(q)),
+                }
+            }
+        }
+        fn paras(l: &OdfLayers, ps: &mut [crate::doc::Paragraph]) {
+            for p in ps {
+                l.para(p);
+                if let Some(t) = p.nested.as_deref_mut() {
+                    t.for_each_paragraph_mut(&mut |q| l.para(q));
+                }
+            }
+        }
+        blocks(self, &mut doc.blocks);
+        paras(self, &mut doc.header.paragraphs);
+        paras(self, &mut doc.footer.paragraphs);
+        for h in [&mut doc.first_header, &mut doc.first_footer].into_iter().flatten() {
+            paras(self, &mut h.paragraphs);
+        }
+        for s in doc.sect_hf.values_mut() {
+            paras(self, &mut s.header.paragraphs);
+            paras(self, &mut s.footer.paragraphs);
+            for h in [&mut s.first_header, &mut s.first_footer].into_iter().flatten() {
+                paras(self, &mut h.paragraphs);
+            }
+        }
+        for n in &mut doc.footnotes {
+            paras(self, &mut n.paragraphs);
+        }
+    }
+
+    /// The paragraph and character styles of one paragraph: the paragraph style it names (a
+    /// heading with no name is of "Heading N"; no name at all is "Standard")
+    fn para(&self, para: &mut crate::doc::Paragraph) {
+        // (A paragraph with no name is one the reader made up for a drawing or a break, not a
+        // paragraph of the file)
+        let Some(id) = tsuzuki_style(para, true) else { return };
+        // (A file with no Standard style has the default style under its paragraphs alone)
+        let none: (crate::doc::StyleLook, crate::doc::StyleParaLook) = Default::default();
+        let (lk, pl) = match self.styles.get(&id) {
+            Some(s) => (&s.0, &s.1),
+            None if id == "Standard" => (&none.0, &none.1),
+            None => return,
+        };
+        let (dl, dp) = (&self.default.0, &self.default.1);
+        if !para.align_itta {
+            if let Some(a) = pl.align.or(dp.align) {
+                para.align = a;
+                para.align_itta = true;
+            }
+        }
+        if !para.before_itta {
+            if let Some(v) = pl.space_before_pt.or(dp.space_before_pt) {
+                para.space_before_pt = v;
+                para.before_itta = true;
+            }
+        }
+        if !para.after_itta {
+            if let Some(v) = pl.space_after_pt.or(dp.space_after_pt) {
+                para.space_after_pt = v;
+                para.after_itta = true;
+            }
+        }
+        if para.line_spacing <= 0.0 && para.line_pt.is_none() && !para.line_itta {
+            let (ls, lp) = if pl.line_spacing.is_some() || pl.line_pt.is_some() { (pl.line_spacing, pl.line_pt) } else { (dp.line_spacing, dp.line_pt) };
+            if lp.is_some() {
+                para.line_pt = lp;
+            } else if let Some(v) = ls.filter(|v| (v - 1.0).abs() > 0.001) {
+                para.line_spacing = v;
+            }
+        }
+        if !para.ind_itta {
+            para.left_twips = pl.left_twips.or(dp.left_twips).unwrap_or(0);
+            para.right_twips = pl.right_twips.or(dp.right_twips).unwrap_or(0);
+            para.first_line_twips = pl.first_line_twips.or(dp.first_line_twips).unwrap_or(0);
+        }
+        for r in para.runs.iter_mut().filter(|r| !r.fmt.itta.whole) {
+            let ck = r.fmt.style_id.as_deref().and_then(|c| self.styles.get(c)).map(|(l, _)| l);
+            let asian = crate::font::east_asian_text(&r.text, false);
+            // The nearest layer that states it: the character style, the paragraph style, the default
+            let pick = |f: fn(&crate::doc::StyleLook) -> Option<bool>, fa: fn(&crate::doc::StyleLook) -> Option<bool>| -> bool {
+                let west = || ck.and_then(f).or(f(lk)).or(f(dl));
+                if asian {
+                    ck.and_then(fa).or(fa(lk)).or(fa(dl)).or_else(west)
+                } else {
+                    west()
+                }
+                .unwrap_or(false)
+            };
+            if !r.fmt.itta.bold {
+                r.fmt.bold = pick(|l| l.bold, |l| l.bold_asian);
+            }
+            if !r.fmt.itta.italic {
+                r.fmt.italic = pick(|l| l.italic, |l| l.italic_asian);
+            }
+            if !r.fmt.itta.underline {
+                r.fmt.underline = ck.and_then(|l| l.underline).or(lk.underline).or(dl.underline).unwrap_or(false);
+            }
+            if !r.fmt.itta.strike {
+                r.fmt.strike = ck.and_then(|l| l.strike).or(lk.strike).or(dl.strike).unwrap_or(false);
+            }
+            if r.fmt.color.is_none() && !r.fmt.itta.color {
+                r.fmt.color = ck.and_then(|l| l.color.clone()).or_else(|| lk.color.clone()).or_else(|| dl.color.clone());
+            }
+            if r.size_pt.is_none() {
+                let west = || ck.and_then(|l| l.size_pt).or(lk.size_pt).or(dl.size_pt);
+                r.size_pt = if asian { ck.and_then(|l| l.size_asian_pt).or(lk.size_asian_pt).or(dl.size_asian_pt).or_else(west) } else { west() };
+            }
+            if r.font.is_none() {
+                r.font = if asian {
+                    ck.and_then(|l| l.font.clone()).or_else(|| lk.font.clone()).or_else(|| dl.font.clone())
+                } else {
+                    ck.and_then(|l| l.font_latin.clone()).or_else(|| lk.font_latin.clone()).or_else(|| dl.font_latin.clone())
+                };
+            }
+            // (A face that names no family says no face)
+            if r.font.as_deref() == Some("") {
+                r.font = None;
+            }
+        }
+    }
+}
+
+/// **A copy of an odt's document with its styles put into its paragraphs and runs**, as they are
+/// composed for the page (without a template). For what reads the paragraphs of an odt as they
+/// stand, such as writing a docx, where the styles of the odt do not exist
+pub fn flatten_odf(doc: &Document) -> Document {
+    let mut out = doc.clone();
+    if doc.odf_source {
+        OdfLayers::new(doc).apply_all(&mut out);
+    }
+    out
+}
+
 /// The style that [`tsuzuki_no_kiri`] compares a paragraph by: the style it names. A heading of
 /// an odt that names none is of "Heading N" (the reader leaves the name out when it is that
 /// style, as the role says it)
@@ -2218,6 +2392,11 @@ fn jibun_wo_ateru(
 pub fn compose(doc: &Document, theme: &Theme) -> Document {
     let mut out = doc.clone();
     compose_page(&mut out, theme);
+    // An odt's paragraphs hold what they say themselves over their styles: the styles go under them
+    // first, and what follows sees whole paragraphs, as it always did
+    if doc.odf_source {
+        OdfLayers::new(doc).apply_all(&mut out);
+    }
     // **文書が自分でスタイル定義を持っていれば、そちらが正です**(2026-09-01)。
     //
     // docx は `styles.xml` を一緒に持ってきます。そこにある見出しの大きさ・

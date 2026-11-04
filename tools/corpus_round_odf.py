@@ -46,6 +46,7 @@ def main() -> int:
     ap.add_argument("--only", default="")
     ap.add_argument("--redo-lo", action="store_true")
     ap.add_argument("--all", action="store_true")
+    ap.add_argument("--exe", default="", help="the example to run instead of building it (to compare two builds)")
     a = ap.parse_args()
     kind = a.kind
     a.corpus = a.corpus or os.path.expanduser(f"~/{kind}-corpus")
@@ -69,10 +70,12 @@ def main() -> int:
     # One build, then a run for each file
     env = dict(os.environ, PYO3_PYTHON=PY)
     crate, example = ("ops", "ods_pdf") if kind == "ods" else ("paper", "odt_pdf")
-    b = subprocess.run(["cargo", "build", "-q", "-p", crate, "--example", example], cwd=ROOT, env=env)
-    if b.returncode:
-        return b.returncode
-    exe = os.path.join(ROOT, "target/debug/examples", example)
+    exe = a.exe
+    if not exe:
+        b = subprocess.run(["cargo", "build", "-q", "-p", crate, "--example", example], cwd=ROOT, env=env)
+        if b.returncode:
+            return b.returncode
+        exe = os.path.join(ROOT, "target/debug/examples", example)
 
     found: dict = defaultdict(lambda: defaultdict(lambda: [0, 0, None]))
     n = 0

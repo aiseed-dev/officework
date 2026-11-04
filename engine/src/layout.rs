@@ -2673,6 +2673,8 @@ fn hf_little_doc(hf: &HeadFoot, base_pt: f32, moto: Option<&Document>, num: &str
             line_spacing: d.line_spacing,
             theme_colors: d.theme_colors.clone(),
             ind_default: d.ind_default.clone(),
+            odf_source: d.odf_source,
+            odf_default: d.odf_default.clone(),
             ..Default::default()
         },
         None => Document { size_pt: Some(base_pt), ..Default::default() },

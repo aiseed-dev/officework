@@ -19,6 +19,7 @@
 //! {"cmd":"fill_field","name":"氏名","value":"山田"} → 名前の付いた記入欄に入れる
 //! {"cmd":"open","path":"…"} / {"cmd":"save","path":"…"}
 //! {"cmd":"to_pdf","path":"…"}
+//! {"cmd":"set_style","id":"Text_20_body","space_after":20,"align":"center","size":14,"bold":true} → change what a named style of the document states (the keys that are not given stay)
 //! {"cmd":"select","from":0,"to":4} → select the body text from one character to another (counted in characters) and show it
 //! ....
 //!
@@ -301,6 +302,44 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
             } else {
                 ok("")
             }
+        }
+        // Change what a named style states (`StyleInfo::look` and `para`); the paragraphs
+        // that stand on it follow, on the screen and in the file saved
+        "set_style" => {
+            let Some(id) = o.str("id") else { return ops::err("id がありません") };
+            let Some(i) = w.doc.styles.iter().position(|s| s.id == id || s.name == id) else {
+                return ops::err("その名前のスタイルがありません");
+            };
+            w.checkpoint(false);
+            let s = &mut w.doc.styles[i];
+            if let Some(v) = o.num("space_before") {
+                s.para.space_before_pt = Some(v as f32);
+            }
+            if let Some(v) = o.num("space_after") {
+                s.para.space_after_pt = Some(v as f32);
+            }
+            if let Some(a) = o.str("align") {
+                s.para.align = Some(match a.as_str() {
+                    "center" => kumihan::Align::Center,
+                    "right" => kumihan::Align::Right,
+                    "justify" => kumihan::Align::Justify,
+                    _ => kumihan::Align::Left,
+                });
+            }
+            if let Some(v) = o.num("size") {
+                s.look.size_pt = Some(v as f32);
+                s.look.size_asian_pt = Some(v as f32);
+            }
+            if let Some(b) = o.bool("bold") {
+                s.look.bold = Some(b);
+                s.look.bold_asian = Some(b);
+            }
+            if let Some(c) = o.str("color") {
+                s.look.color = Some(c.trim_start_matches('#').to_uppercase());
+            }
+            w.dirty = true;
+            w.lay();
+            ok("")
         }
         "to_pdf" => {
             let Some(p) = o.str("path") else { return ops::err("path がありません") };

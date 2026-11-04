@@ -185,6 +185,9 @@ pub struct Itta {
     /// leaves `color` empty, and a style's colour must not fill it in
     /// (ECMA-376 17.3.2.6)
     pub color: bool,
+    /// **The run states all of its look itself** and the styles under it are not asked (an odt's
+    /// paragraph mark, or a run on a style that the file does not define). Not written to a file
+    pub whole: bool,
 }
 
 impl Itta {
@@ -2545,6 +2548,10 @@ pub struct Document {
     /// ECMA-376 17.3.2.20). A run that states no language, and whose styles state none, has
     /// this one ([`Document::run_lang`]). Nothing stated: American English
     pub lang_default: DocLang,
+    /// **What the default style of an odt gives** to every paragraph and run
+    /// (`style:default-style`, ODF 1.3 16.7), in the terms of a style: the layer under the
+    /// named styles, which `theme::compose` puts a paragraph's styles on. Only an odt has it
+    pub odf_default: (StyleLook, StyleParaLook),
     /// **先頭頁だけ別のヘッダー・フッター**(docx の `w:titlePg`)。最後の節の分。
     /// 真で `first_header` が無ければ、先頭頁のヘッダーは空
     pub title_pg: bool,
@@ -2652,6 +2659,11 @@ pub struct StyleInfo {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OdfStyleDef {
     pub xml: String,
+    /// The `look` and `para` of the style as the file has them. The writer writes `xml` as it
+    /// stands while the style's `look` and `para` equal these, and puts what was changed into it
+    /// when they do not
+    pub read_look: StyleLook,
+    pub read_para: StyleParaLook,
 }
 
 /// **Word が「使ったときに作る」組み込みスタイル。**
@@ -2922,6 +2934,14 @@ pub struct StyleLook {
     /// The language of Latin text (`w:lang w:val`, ECMA-376 17.3.2.20), as the file writes it
     /// (`en-US` is kept: it overrides a document default of another language)
     pub lang: Option<String>,
+    /// **The East Asian slot of an odt's text properties** (ODF 1.3 20.2xx
+    /// `style:font-size-asian`, `style:font-weight-asian`, `style:font-style-asian`): an odt
+    /// states the size, the weight and the slant of Western and of East Asian text apart. The
+    /// slot of a run is its text's script. `size_pt`, `bold` and `italic` are the Western ones;
+    /// `font` is the East Asian face and `font_latin` the Western one (as for a docx)
+    pub size_asian_pt: Option<f32>,
+    pub bold_asian: Option<bool>,
+    pub italic_asian: Option<bool>,
 }
 
 impl StyleLook {
@@ -4063,6 +4083,17 @@ impl Document {
     /// テンプレートを重ねてよいかどうかの判断にも使います
     /// ([`crate::theme::compose`])。
     pub fn style_matome(&self, id: &str) -> Option<(StyleLook, StyleParaLook)> {
+        // (The layout reads the styles of a docx here; an odt's paragraphs are laid out from what
+        // `theme::compose` made of them, and its styles are asked by `style_chain`)
+        if self.odf_source {
+            return None;
+        }
+        self.style_chain(id)
+    }
+
+    /// [`Document::style_matome`] for any document: the definition of a style with the styles
+    /// it is based on put under it
+    pub fn style_chain(&self, id: &str) -> Option<(StyleLook, StyleParaLook)> {
         let hiku =
             |i: &str| self.styles.iter().chain(self.styles_new.iter()).find(|s| s.id == i);
         let mut lk = StyleLook::default();
@@ -4088,6 +4119,9 @@ impl Document {
             lk.spacing_pt = lk.spacing_pt.or(s.look.spacing_pt);
             lk.kern = lk.kern.or(s.look.kern);
             lk.lang = lk.lang.clone().or_else(|| s.look.lang.clone());
+            lk.size_asian_pt = lk.size_asian_pt.or(s.look.size_asian_pt);
+            lk.bold_asian = lk.bold_asian.or(s.look.bold_asian);
+            lk.italic_asian = lk.italic_asian.or(s.look.italic_asian);
             pl.align = pl.align.or(s.para.align);
             pl.space_before_pt = pl.space_before_pt.or(s.para.space_before_pt);
             pl.space_after_pt = pl.space_after_pt.or(s.para.space_after_pt);
@@ -4136,6 +4170,9 @@ impl Document {
     /// スタイルの見た目を、元になるスタイル(`w:basedOn`)をたどって引く。
     /// 輪になっている定義でも止まるよう、たどる回数を限ります。
     fn style_look<T>(&self, id: Option<&str>, toru: impl Fn(&StyleLook) -> Option<T>) -> Option<T> {
+        if self.odf_source {
+            return None;
+        }
         let hiku =
             |i: &str| self.styles.iter().chain(self.styles_new.iter()).find(|s| s.id == i);
         // **名乗らない段落は、その種類の既定のスタイル**に従います

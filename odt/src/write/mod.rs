@@ -25,6 +25,7 @@
 mod block;
 mod changes;
 mod draw;
+mod edit;
 mod page;
 mod styles;
 mod text;
@@ -610,7 +611,9 @@ impl W<'_> {
                     _ => "list",
                 };
                 have.insert((family, si.id.clone()));
-                let x = self.with_declared_faces(&d.xml);
+                // (What the model changed of the definition after reading goes into it)
+                let xml = edit::definition(si, &d.xml, &d.read_look, &d.read_para);
+                let x = self.with_declared_faces(&xml);
                 s.push_str(&x);
             }
         }
@@ -691,7 +694,8 @@ impl W<'_> {
         let mut t = String::new();
         if let Some(sz) = doc.size_pt {
             let _ = write!(t, r#" fo:font-size="{}""#, pt(sz));
-            let _ = write!(t, r#" style:font-size-asian="{}""#, pt(sz));
+            let asian_sz = if doc.odf_source { doc.odf_default.0.size_asian_pt.unwrap_or(sz) } else { sz };
+            let _ = write!(t, r#" style:font-size-asian="{}""#, pt(asian_sz));
         }
         if let Some(f) = &doc.font_latin {
             let f = self.font(f, false);
@@ -734,6 +738,56 @@ impl W<'_> {
         if let Some(l) = doc.line_spacing {
             if (l - 1.0).abs() > 0.001 {
                 let _ = write!(p, r#" fo:line-height="{}%""#, trim(l * 100.0, 1));
+            }
+        }
+        // What the default style of an odt gave (the paragraphs and runs hold only what they say
+        // over their styles, so it has to be in the file)
+        if doc.odf_source {
+            let (dl, dp) = &doc.odf_default;
+            let mut put = |k: &str, v: String| {
+                let _ = write!(p, r#" {k}="{}""#, esc(&v));
+            };
+            if let Some(a) = dp.align {
+                put("fo:text-align", text_align(a).to_string());
+            }
+            if let Some(v) = dp.space_before_pt {
+                put("fo:margin-top", pt(v));
+            }
+            if let Some(v) = dp.space_after_pt {
+                put("fo:margin-bottom", pt(v));
+            }
+            match (dp.line_pt, dp.line_spacing) {
+                (Some((v, true)), _) => put("fo:line-height", pt(v)),
+                (Some((v, false)), _) => put("style:line-height-at-least", pt(v)),
+                (None, Some(l)) => put("fo:line-height", format!("{}%", trim(l * 100.0, 1))),
+                _ => {}
+            }
+            for (v, k) in [(dp.left_twips, "fo:margin-left"), (dp.right_twips, "fo:margin-right"), (dp.first_line_twips, "fo:text-indent")] {
+                if let Some(v) = v {
+                    put(k, twips(v));
+                }
+            }
+            let mut put = |k: &str, v: String| {
+                let _ = write!(t, r#" {k}="{}""#, esc(&v));
+            };
+            for (v, k) in [(dl.bold, "fo:font-weight"), (dl.bold_asian, "style:font-weight-asian")] {
+                if let Some(b) = v {
+                    put(k, if b { "bold" } else { "normal" }.into());
+                }
+            }
+            for (v, k) in [(dl.italic, "fo:font-style"), (dl.italic_asian, "style:font-style-asian")] {
+                if let Some(b) = v {
+                    put(k, if b { "italic" } else { "normal" }.into());
+                }
+            }
+            if let Some(false) | Some(true) = dl.underline {
+                put("style:text-underline-style", if dl.underline == Some(true) { "solid" } else { "none" }.into());
+            }
+            if let Some(c) = &dl.color {
+                put("fo:color", hex(c));
+            }
+            if let Some(b) = dl.strike {
+                put("style:text-line-through-style", if b { "solid" } else { "none" }.into());
             }
         }
         // Tables take the collapsing border model that LibreOffice writes into every

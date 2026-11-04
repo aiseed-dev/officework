@@ -19,6 +19,7 @@ mod anchor;
 mod changes;
 mod cond;
 mod datefmt;
+mod layers;
 mod pool;
 mod styles;
 mod write;
@@ -266,6 +267,11 @@ struct Conv {
     var_now: BTreeMap<String, Var>,
     /// The table just read starts a page (`fo:break-before="page"` of its style)
     table_breaks: bool,
+    /// The built-in paragraph styles of LibreOffice's (`pool.rs`) that paragraphs stand on
+    pool_used: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// The paragraphs being read go into WordprocessingML (the text of a box or a shape), which
+    /// has none of the odt's styles: they hold everything
+    frozen: bool,
 }
 
 /// A variable (`text:variable-set`) or a user field (`text:user-field-decl`) with the value it
@@ -313,13 +319,15 @@ impl Conv {
             var_first: BTreeMap::new(),
             var_now: BTreeMap::new(),
             table_breaks: false,
+            pool_used: Default::default(),
+            frozen: false,
         }
     }
 
     fn run(&mut self, content: &Node, meta: &Node) {
         let Some(root) = content.nodes().next() else { return };
         // Defaults of the document: the default paragraph style's face and size
-        let text = self.st.props("paragraph", "", "text");
+        let text = self.st.default_props("paragraph", "text");
         self.doc.size_pt = text.get("fo:font-size").and_then(|v| len_pt(v));
         self.doc.lang_asian = text.get("style:language-asian").filter(|l| !l.is_empty() && l.as_str() != "zxx").map(|l| {
             match text.get("style:country-asian").filter(|c| !c.is_empty() && c.as_str() != "none") {
@@ -331,6 +339,7 @@ impl Conv {
         self.doc.kern = (text.get("style:letter-kerning").map(String::as_str) == Some("true")).then_some(0.0);
         // A document with no East Asian default face takes the other face for both: a
         // document with no default face at all set a picture on its line a page too low
+        self.doc.odf_default = self.default_looks();
         self.doc.font_latin = self.face(&text, false);
         self.doc.font = self.face(&text, true).or_else(|| self.doc.font_latin.clone());
         // The variables of the document: the conditions of sections look at them
@@ -570,6 +579,10 @@ impl Conv {
     fn para(&mut self, n: &Node, ctx: &Ctx, list: Option<bool>) -> Vec<Block> {
         let sname = self.style_name(n);
         let pp = self.st.props("paragraph", &sname, "para");
+        // The named style the paragraph stands on, when the file defines it: the paragraph then
+        // keeps only what it says over that style (`layers.rs`)
+        let layer_named = self.layer_style(&sname);
+        let layer_tp = layer_named.as_ref().map(|nm| self.st.props("paragraph", nm, "text"));
         let (mut p, tp) = self.shell(n);
         if self.pending_break {
             p.page_break_before = true;
@@ -593,12 +606,14 @@ impl Conv {
         p.comments = std::mem::take(&mut col.comments);
         let in_line_mm = col.shape_in_line_mm;
         let on_top_mm = col.frame_on_top_mm;
-        p.runs = col.finish(self);
+        p.runs = col.finish(self, layer_tp.as_ref());
         // The shapes of the line make a line at least as high as they are (LibreOffice sets the
         // line by the tallest thing in it; the shapes themselves are anchors the layout places)
         let only_frame = p.runs.iter().all(|r| r.text.trim().is_empty());
+        let mut line_fixed = false;
         if on_top_mm > 0.0 && only_frame && p.line_pt.is_none() && in_line_mm == 0.0 {
             p.line_pt = Some((on_top_mm * 72.0 / 25.4, true));
+            line_fixed = true;
         }
         // (Only a shape that is taller than the text line: the line height of the paragraph is
         // replaced by this one, and the proportional spacing of its style would be lost for a
@@ -607,6 +622,7 @@ impl Conv {
         let shape_pt = in_line_mm * 72.0 / 25.4;
         if shape_pt > text_pt * 1.6 && p.line_pt.is_none() && !ctx.spans_rows {
             p.line_pt = Some((shape_pt, false));
+            line_fixed = true;
         }
         // `style:contextual-spacing`: no space between paragraphs of one style. The model keeps
         // the property and the named style it is compared by (LibreOffice compares the named
@@ -642,6 +658,7 @@ impl Conv {
                 .get("style:language-asian")
                 .is_some_and(|l| matches!(l.as_str(), "ja" | "zh" | "ko"));
         let mut mark_fmt = self.char_fmt(&look, asian);
+        mark_fmt.itta.whole = true;
         // A mark that LibreOffice measures in the East Asian face says the East Asian language
         // that makes it so, also when it is the default's (the writer puts it on the marker style)
         if asian {
@@ -669,6 +686,17 @@ impl Conv {
             for t in &mut p.tab_stops {
                 t.twips += p.left_twips;
             }
+        }
+        if self.frozen {
+            // (Held whole: the styles are not put under it again)
+            p.align_itta = true;
+            p.before_itta = true;
+            p.after_itta = true;
+            p.line_itta = true;
+            p.ind_itta = true;
+        }
+        if let Some(nm) = &layer_named {
+            self.unlayer_para(&mut p, &sname, nm, list.is_some(), line_fixed);
         }
         let mut out: Vec<Block> = self.track(p, events).into_iter().map(Block::Para).collect();
         out.append(&mut self.extra);
@@ -1380,7 +1408,11 @@ impl Conv {
             pad + border
         };
         let inner = place.w_mm - side("left") - side("right");
+        let was_frozen = std::mem::replace(&mut self.frozen, true);
+        self.st.shape_text.set(true);
         self.blocks(t, &Ctx { avail_mm: inner.max(10.0), ..Default::default() }, &mut b);
+        self.frozen = was_frozen;
+        self.st.shape_text.set(was_frozen);
         self.extra = saved;
         if in_line {
             self.extra.append(&mut b);
@@ -1410,6 +1442,8 @@ impl Conv {
     fn blocks_in_shape(&mut self, n: &Node, out: &mut Vec<Block>) {
         let saved = std::mem::take(&mut self.extra);
         let ctx = Ctx { avail_mm: (n.attr("svg:width").and_then(len_mm).unwrap_or(60.0) - 4.0).max(10.0), ..Default::default() };
+        let was_frozen = std::mem::replace(&mut self.frozen, true);
+        self.st.shape_text.set(true);
         for c in n.nodes() {
             match c.name.as_str() {
                 "text:p" | "text:h" | "text:list" => {
@@ -1420,6 +1454,8 @@ impl Conv {
                 _ => {}
             }
         }
+        self.frozen = was_frozen;
+        self.st.shape_text.set(was_frozen);
         self.extra = saved;
     }
 
@@ -1440,11 +1476,7 @@ impl Conv {
     }
 
     fn face(&self, tp: &Props, asian: bool) -> Option<String> {
-        let (name, fam) = if asian {
-            ("style:font-name-asian", "style:font-family-asian")
-        } else {
-            ("style:font-name", "fo:font-family")
-        };
+        let name = if asian { "style:font-name-asian" } else { "style:font-name" };
         // The declaration of the face the slot names is kept (the first one of each slot)
         if let Some(n) = tp.get(name) {
             if let (Some((generic, pitch)), family) = (self.st.face_kinds.get(n.as_str()), self.st.font_family(n)) {
@@ -1453,10 +1485,25 @@ impl Conv {
                 }
             }
         }
+        self.face_name(tp, asian)
+    }
+
+    /// The family a set of text properties names for Western or East Asian text
+    fn face_name(&self, tp: &Props, asian: bool) -> Option<String> {
+        self.face_raw(tp, asian).filter(|f| !f.is_empty())
+    }
+
+    /// The same, with the family of a face that has none (a declaration that names no family)
+    /// kept as the empty name: the property is stated, and it stops the ones further up
+    pub(crate) fn face_raw(&self, tp: &Props, asian: bool) -> Option<String> {
+        let (name, fam) = if asian {
+            ("style:font-name-asian", "style:font-family-asian")
+        } else {
+            ("style:font-name", "fo:font-family")
+        };
         tp.get(name)
             .map(|n| self.st.font_family(n))
             .or_else(|| tp.get(fam).map(|f| f.trim().trim_matches('\'').trim_matches('"').to_string()))
-            .filter(|f| !f.is_empty())
     }
 
     fn size_of(&self, tp: &Props, asian: bool) -> Option<f32> {
@@ -1985,14 +2032,40 @@ impl Conv {
                 _ => continue,
             };
             let display = node.attr("style:display-name").map(str::to_string).unwrap_or_else(|| decode_name(name));
+            let (look, para) = if kind == "numbering" { Default::default() } else { self.style_looks(family, name) };
             out.push(kumihan::StyleInfo {
                 id: name.clone(),
                 name: display,
                 kind: kind.into(),
+                look: look.clone(),
+                para: para.clone(),
                 based_on: node.attr("style:parent-style-name").filter(|v| !v.is_empty()).map(str::to_string),
                 next: node.attr("style:next-style-name").filter(|v| !v.is_empty()).map(str::to_string),
                 outline: node.attr("style:default-outline-level").and_then(|v| v.parse::<u8>().ok()).filter(|v| (1..=9).contains(v)),
-                odf: Some(kumihan::OdfStyleDef { xml: self.portable_xml(node, family, name) }),
+                odf: Some(kumihan::OdfStyleDef { xml: self.portable_xml(node, family, name), read_look: look, read_para: para }),
+                ..Default::default()
+            });
+        }
+        // The built-in styles the paragraphs stand on, where the file does not define them: the
+        // model carries them as the writer puts them into the file
+        for name in self.st.pool_order(&self.pool_used.borrow()) {
+            let key = ("paragraph".to_string(), name.clone());
+            if self.st.nodes.contains_key(&key) {
+                continue;
+            }
+            let (Some(node), Some(st)) = (self.st.pool_nodes.get(&key), self.st.style("paragraph", &name)) else { continue };
+            let display = node.attr("style:display-name").map(str::to_string).unwrap_or_else(|| decode_name(&name));
+            let (look, para) = self.style_looks("paragraph", &name);
+            out.push(kumihan::StyleInfo {
+                id: name.clone(),
+                name: display,
+                kind: "paragraph".into(),
+                look: look.clone(),
+                para: para.clone(),
+                based_on: st.parent.clone().filter(|v| !v.is_empty()),
+                next: st.next.clone().filter(|v| !v.is_empty()),
+                outline: st.outline.filter(|v| (1..=9).contains(v)),
+                odf: Some(kumihan::OdfStyleDef { xml: self.portable_xml(node, "paragraph", &name), read_look: look, read_para: para }),
                 ..Default::default()
             });
         }
@@ -2252,7 +2325,7 @@ impl Collector {
     }
 
     /// The runs, with the East Asian and the other text apart
-    fn finish(mut self, c: &Conv) -> Vec<Run> {
+    fn finish(mut self, c: &Conv, layer: Option<&Props>) -> Vec<Run> {
         // A collapsed space at the end of the paragraph goes
         // (not when a marker of a change stands there: the space is then in the
         // middle of the paragraph that was changed)
@@ -2267,18 +2340,18 @@ impl Collector {
         let mut runs = Vec::new();
         for (look, text, link, note) in self.parts {
             if let Some(n) = note {
-                let mut fmt = c.char_fmt(&look, false);
-                fmt.footnote = Some(n);
-                runs.push(Run { text: String::new(), size_pt: c.size_of(&look, false), font: c.face(&look, false), fmt });
+                let mut run = c.run_from(String::new(), &look, false, layer);
+                run.fmt.footnote = Some(n);
+                runs.push(run);
                 continue;
             }
             if text.is_empty() {
                 continue;
             }
             for (piece, asian) in split_script(&text) {
-                let mut fmt = c.char_fmt(&look, asian);
-                fmt.link = link.clone();
-                runs.push(Run { text: piece, size_pt: c.size_of(&look, asian), font: c.face(&look, asian), fmt });
+                let mut run = c.run_from(piece, &look, asian, layer);
+                run.fmt.link = link.clone();
+                runs.push(run);
             }
         }
         runs

@@ -164,7 +164,7 @@ impl Conv {
             let (shell, tp) = self.shell(n);
             let mut col = Collector::fragment();
             self.inline(n, &tp, &mut col, &mut Vec::new());
-            let mut runs = col.finish(self);
+            let mut runs = col.finish(self, None);
             // A note mark has no place in deleted text
             runs.retain(|r| r.fmt.footnote.is_none());
             for r in &mut runs {

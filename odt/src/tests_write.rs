@@ -527,17 +527,21 @@ fn a_heading_with_no_style_takes_libreoffices_built_in_heading_and_keeps_it_when
     // The file defines no "Heading 2": LibreOffice 25.2 uses 16pt bold, 0.353cm above and
     // 0.212cm below (measured; see pool.rs)
     let d = built(r#"<text:h text:outline-level="2">Two</text:h><text:p text:style-name="Title">T</text:p>"#, "", "");
-    let kumihan::Block::Para(h) = &d.blocks[0] else { panic!("no paragraph") };
+    // (The built-in styles are carried with the file's, and the paragraphs stand on them)
+    assert!(d.styles.iter().any(|s| s.id == "Heading_20_2" && s.odf.is_some()));
+    let flat = kumihan::theme::flatten_odf(&d);
+    let kumihan::Block::Para(h) = &flat.blocks[0] else { panic!("no paragraph") };
     assert!((h.space_before_pt - 10.0).abs() < 0.05 && (h.space_after_pt - 6.0).abs() < 0.05, "{} {}", h.space_before_pt, h.space_after_pt);
     assert_eq!(h.runs[0].size_pt, Some(16.0));
     assert!(h.runs[0].fmt.bold);
-    let kumihan::Block::Para(t) = &d.blocks[1] else { panic!("no paragraph") };
+    let kumihan::Block::Para(t) = &flat.blocks[1] else { panic!("no paragraph") };
     assert_eq!((t.runs[0].size_pt, t.align), (Some(28.0), kumihan::Align::Center));
     let (b, _) = again(&d);
     assert_same(&d, &b);
     // A heading the file does define wins as a whole
     let d = built(r#"<text:h text:outline-level="1">One</text:h>"#, "", r#"<style:style style:name="Heading_20_1" style:family="paragraph"><style:text-properties fo:font-size="30pt"/></style:style>"#);
-    let kumihan::Block::Para(h) = &d.blocks[0] else { panic!("no paragraph") };
+    let flat = kumihan::theme::flatten_odf(&d);
+    let kumihan::Block::Para(h) = &flat.blocks[0] else { panic!("no paragraph") };
     assert_eq!((h.runs[0].size_pt, h.space_before_pt), (Some(30.0), 0.0));
 }
 
@@ -896,10 +900,12 @@ const INFO: &str = r#"<style:style style:name="Info" style:family="paragraph"><s
 #[test]
 fn contextual_spacing_stays_a_property_of_the_paragraph() {
     let d = built(r#"<text:p text:style-name="Info">a</text:p><text:p text:style-name="Info">b</text:p><text:p>c</text:p>"#, "", INFO);
-    let paras = paras_of(&d);
-    // The model keeps the spaces, the property and the named style it is compared by
+    let flat = kumihan::theme::flatten_odf(&d);
+    let paras = paras_of(&flat);
+    // The model keeps the spaces (in its style), the property and the named style it is compared by
     assert_eq!((paras[0].space_before_pt, paras[0].space_after_pt), (6.0, 6.0));
     assert_eq!((paras[1].space_before_pt, paras[1].space_after_pt), (6.0, 6.0));
+    assert_eq!(paras_of(&d)[0].space_before_pt, 0.0);
     assert_eq!(paras[0].contextual_spacing, Some(true));
     assert_eq!(paras[0].style_id.as_deref(), Some("Info"));
     // (the paragraph with no style belongs to Standard, which a file with the property keeps too)
@@ -1384,9 +1390,14 @@ fn a_paragraph_that_turns_off_what_its_style_says_says_so() {
     let styles = r##"<style:style style:name="Loud" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:keep-with-next="always"/><style:text-properties fo:font-weight="bold" fo:font-style="italic" fo:color="#ff0000"/></style:style>"##;
     let auto = r#"<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Loud"><style:paragraph-properties fo:text-align="start" fo:keep-with-next="auto"/><style:text-properties fo:font-weight="normal" fo:font-style="normal" style:use-window-font-color="true"/></style:style>"#;
     let d = built(r#"<text:p text:style-name="P1">quiet</text:p><text:p text:style-name="Loud">loud</text:p>"#, auto, styles);
-    let ps = paras_of(&d);
+    // (The paragraphs hold what they say over their style; the style is put under them)
+    let flat = kumihan::theme::flatten_odf(&d);
+    let ps = paras_of(&flat);
     assert!(!ps[0].runs[0].fmt.bold && !ps[0].runs[0].fmt.italic && ps[0].align == kumihan::Align::Left);
     assert!(ps[1].runs[0].fmt.bold && ps[1].runs[0].fmt.italic && ps[1].align == kumihan::Align::Center);
+    // The first one turns off what its style says: it states so; the second says nothing itself
+    assert!(paras_of(&d)[0].runs[0].fmt.itta.bold && paras_of(&d)[0].runs[0].fmt.itta.italic);
+    assert!(!paras_of(&d)[1].runs[0].fmt.itta.bold && !paras_of(&d)[1].runs[0].fmt.bold && paras_of(&d)[1].align_itta == false);
     let (b, bytes) = again(&d);
     assert_same(&d, &b);
     let c = part(&bytes, "content.xml");
@@ -1490,4 +1501,64 @@ fn the_styles_of_a_docx_are_written_as_named_styles_with_the_names_libreoffice_g
         assert!(b.styles.iter().any(|s| s.id == id && s.name == name), "{id}");
     }
     assert_eq!(b.styles.iter().find(|s| s.id == "My_20_Note").and_then(|s| s.based_on.as_deref()), Some("Text_20_body"));
+}
+
+/// **A named style edited in the model reaches its paragraphs**, on the page and in the saved file
+/// (`StyleInfo::look` and `para` are what the style states; the paragraphs hold what they say over it).
+#[test]
+fn a_named_style_that_is_edited_changes_its_paragraphs_on_the_page_and_in_the_saved_file() {
+    let mut d = named_doc();
+    {
+        let s = d.styles.iter_mut().find(|s| s.id == "Text_20_body").expect("style");
+        // As the file has it: 0.5cm below, 120% lines, 11pt, colour 223344
+        assert_eq!(s.para.line_spacing, Some(1.2));
+        assert_eq!(s.look.size_pt, Some(11.0));
+        s.para.space_after_pt = Some(20.0);
+        s.para.align = Some(kumihan::Align::Center);
+        s.para.left_twips = Some(600);
+        s.look.size_pt = Some(14.0);
+        s.look.bold = Some(true);
+        s.look.color = Some("112233".into());
+    }
+    let on_page = |d: &Document| -> Vec<(f32, kumihan::Align, i32, Option<f32>, bool, Option<String>)> {
+        let c = kumihan::theme::compose(d, &kumihan::theme::default_theme());
+        paras_of(&c).iter().map(|p| (p.space_after_pt, p.align, p.left_twips, p.runs[0].size_pt, p.runs[0].fmt.bold, p.runs[0].fmt.color.clone())).collect()
+    };
+    let now = on_page(&d);
+    // The heading is on another style: nothing changes
+    assert!((now[0].0 - 0.3 * 28.346457).abs() < 0.01);
+    // The three paragraphs of Text body: the one that says its own margin keeps its margin above
+    // (and the space below, which it only has from the style, follows the edit)
+    for k in 1..4 {
+        assert_eq!(now[k].0, 20.0, "paragraph {k}");
+        assert_eq!(now[k].1, kumihan::Align::Center, "paragraph {k}");
+        assert_eq!(now[k].2, 600, "paragraph {k}");
+        assert_eq!(now[k].3, Some(14.0), "paragraph {k}");
+        assert!(now[k].4, "paragraph {k}");
+    }
+    // The run that says its own colour keeps it; the others follow the style
+    assert_eq!(now[3].5.as_deref(), Some("00AA00"));
+    assert_eq!(now[1].5.as_deref(), Some("112233"));
+    assert_eq!(now[2].5.as_deref(), Some("112233"));
+    let c = kumihan::theme::compose(&d, &kumihan::theme::default_theme());
+    assert_eq!(paras_of(&c)[1].runs[1].fmt.color.as_deref(), Some("AA0000"), "the strong run keeps the colour of its character style");
+    // Saved: the definition of the style has the new values; the paragraphs do not repeat them
+    let (b, bytes) = again(&d);
+    let st = part(&bytes, "styles.xml");
+    let def = &st[st.find(r#"style:name="Text_20_body""#).unwrap()..];
+    let def = &def[..def.find("</style:style>").unwrap()];
+    assert!(def.contains(r#"fo:margin-bottom="20pt""#) && def.contains(r#"fo:text-align="center""#) && def.contains(r#"fo:font-size="14pt""#), "{def}");
+    assert!(def.contains(r#"fo:font-weight="bold""#) && def.contains(r##"fo:color="#112233""##) && def.contains(r#"fo:margin-left="30pt""#), "{def}");
+    assert!(def.contains(r#"fo:line-height="120%""#), "what the style says besides stays: {def}");
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"<text:p text:style-name="Text_20_body">"#) && !c.contains("112233"), "{c}");
+    // Read again, it is the same: the style and what is on the page
+    let s2 = b.styles.iter().find(|s| s.id == "Text_20_body").expect("style");
+    let s1 = d.styles.iter().find(|s| s.id == "Text_20_body").expect("style");
+    assert_eq!((s2.para.space_after_pt, s2.para.align, s2.para.left_twips), (s1.para.space_after_pt, s1.para.align, s1.para.left_twips));
+    assert_eq!((s2.look.size_pt, s2.look.bold, s2.look.color.clone()), (s1.look.size_pt, s1.look.bold, s1.look.color.clone()));
+    assert_eq!(on_page(&b), now);
+    // A style that was not touched is written as it was
+    let h = |d: &Document| d.styles.iter().find(|s| s.id == "Heading_20_1").and_then(|s| s.odf.as_ref().map(|o| o.xml.clone()));
+    assert_eq!(h(&d), h(&b));
 }

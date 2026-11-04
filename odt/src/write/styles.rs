@@ -212,7 +212,7 @@ impl W<'_> {
         let (_, pl) = self.docx_merged(id);
         let virt = self.docx_virtual_para(&pl);
         let (attrs, tabs, _) = self.para_attrs(&virt, Skip::default(), false, true);
-        Rc::new(ParaBase { attrs, tabs, reset: false })
+        Rc::new(ParaBase { attrs, tabs, reset: false, layered: false, current: Vec::new() })
     }
 
     /// What a docx paragraph style and character style say for the text of a run
@@ -290,7 +290,7 @@ impl W<'_> {
     }
 
     /// The paragraph a style makes of the properties it states itself
-    fn docx_own_para(&self, pl: &StyleParaLook) -> Paragraph {
+    pub(crate) fn docx_own_para(&self, pl: &StyleParaLook) -> Paragraph {
         let mut p = Paragraph::default();
         if let Some(a) = pl.align {
             p.align = a;

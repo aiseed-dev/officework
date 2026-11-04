@@ -104,6 +104,9 @@ pub struct Styles {
     /// The elements of the named styles of the file, by family and name, and the named list
     /// styles (family `list`)
     pub nodes: BTreeMap<(String, String), Node>,
+    /// The text being read is that of a shape or a text box of a drawing, whose paragraphs do not
+    /// stand on Standard when their style names no parent
+    pub shape_text: std::cell::Cell<bool>,
 }
 
 impl Styles {
@@ -222,6 +225,16 @@ impl Styles {
             at = s.parent.clone();
             up.push(s);
         }
+        // A paragraph whose automatic style has no named parent (or names no style) stands on
+        // "Standard", as in LibreOffice (checked with LibreOffice 25.2: the margins and the size of
+        // Standard reach such a paragraph and one with no style at all)
+        if family == "paragraph" && !self.shape_text.get() && up.last().is_none_or(|s| s.auto) {
+            if let Some(std) = self.style(family, "Standard").filter(|s| !s.builtin && !s.auto) {
+                let mut out = self.chain(family, &std.name);
+                out.extend(up.into_iter().rev());
+                return out;
+            }
+        }
         let mut out: Vec<&Style> = self.defaults.get(family).into_iter().collect();
         out.extend(up.into_iter().rev());
         out
@@ -275,6 +288,58 @@ impl Styles {
             for (k, v) in g {
                 let v = if group == "text" && is_size(k) { relative_size(v, out.get(k)) } else { v.clone() };
                 out.insert(k.clone(), v);
+            }
+        }
+        out
+    }
+
+    /// The built-in styles of LibreOffice (`pool.rs`) to put into a file that uses the ones in
+    /// `used`, parents first: the styles they are built on and the ones that follow them are
+    /// with them. A style the file defines itself is not among them
+    pub fn pool_order(&self, used: &std::collections::BTreeSet<String>) -> Vec<String> {
+        let mut order: Vec<String> = Vec::new();
+        let mut todo: Vec<String> = used.iter().cloned().collect();
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(name) = todo.pop() {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            let mut chain: Vec<String> = Vec::new();
+            let mut at = Some(name.clone());
+            while let Some(n) = at {
+                let Some(st) = self.style("paragraph", &n).filter(|st| st.builtin) else { break };
+                if chain.contains(&n) {
+                    break;
+                }
+                at = st.parent.clone();
+                if let Some(x) = st.next.clone() {
+                    todo.push(x);
+                }
+                chain.push(n);
+            }
+            for n in chain.into_iter().rev() {
+                if !order.contains(&n) {
+                    order.push(n);
+                }
+            }
+        }
+        order
+    }
+
+    /// The properties a style states itself (the parents and the default style are not
+    /// included), with a percent font size worked out against what its parents give
+    pub fn own_props(&self, family: &str, name: &str, group: &str) -> Props {
+        let Some(own) = self.style(family, name).and_then(|s| s.groups.get(group)) else { return Props::new() };
+        let eff = self.props(family, name, group);
+        own.keys().filter_map(|k| eff.get(k).map(|v| (k.clone(), v.clone()))).collect()
+    }
+
+    /// The properties of the family's default style (`style:default-style`)
+    pub fn default_props(&self, family: &str, group: &str) -> Props {
+        let mut out = Props::new();
+        if let Some(g) = self.defaults.get(family).and_then(|s| s.groups.get(group)) {
+            for (k, v) in g {
+                out.insert(k.clone(), v.clone());
             }
         }
         out

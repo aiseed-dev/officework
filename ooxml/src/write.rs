@@ -3142,7 +3142,9 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
 ) -> Result<(), String> {
     let without_odt_names;
     let doc = if doc.odf_source && doc.styles.iter().any(|s| s.odf.is_some()) {
-        without_odt_names = without_odt_style_names(doc);
+        // (The paragraphs and runs of an odt hold only what they say over their styles; the
+        // styles go into them first, since the docx has none of the odt's)
+        without_odt_names = without_odt_style_names(&kumihan::theme::flatten_odf(doc));
         &without_odt_names
     } else {
         doc
