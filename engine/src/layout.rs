@@ -2026,21 +2026,55 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                 let mut cap_len = 0usize;
                 let mut cap_lines = 0usize;
                 let mut owned_rest: Option<Paragraph> = None;
-                if para.dropcap {
+                // The lines the drop cap of an odt covers. A paragraph with fewer lines gets a
+                // capital that covers the lines there are: of one line it is only set apart
+                // (LibreOffice 25.2 does the same: checked with a paragraph of one and of two
+                // lines under a drop cap of three and of four lines)
+                let mut cap_override: Option<u8> = None;
+                let measure_full = measure;
+                let (gyou, measure) = loop {
+                    cap_shift = 0.0;
+                    cap_len = 0;
+                    cap_lines = 0;
+                    owned_rest = None;
+                    let cap_at = sheet.lines.len();
+                    let notes_before = note_no;
+                if para.dropcap && cap_override != Some(0) {
                     let first = para.runs.first();
-                    let odf = para.dropcap_odf;
-                    let take = odf.map_or(1, |d| d.length.max(1) as usize);
+                    let odf = para.dropcap_odf.clone().map(|d| DropCapOdf { lines: cap_override.unwrap_or(d.lines), ..d });
+                    let take = odf.as_ref().map_or(1, |d| d.length.max(1) as usize);
                     let letters: Vec<char> = first.map(|r| r.text.chars().take(take).collect()).unwrap_or_default();
                     if !letters.is_empty() {
                         let size0 = first.and_then(|r| r.size_pt).unwrap_or(base);
                         let lh = lh_of(para, frame, base, pfont.as_deref(), pitch);
-                        let (cap_pt, rows, gap) = match odf {
+                        let (cap_pt, rows, gap) = match &odf {
                             Some(d) => {
-                                let n = d.lines.max(2) as f32;
-                                (((n - 1.0) * lh / PT_TO_MM + 0.88 * size0) / 0.66, n as usize, d.distance_mm)
+                                let n = d.lines.max(1) as f32;
+                                // One line: the capital is the size of the text, set apart
+                                // by the distance (what LibreOffice does with a paragraph of
+                                // one line)
+                                let cap = if n <= 1.0 { size0 } else { ((n - 1.0) * lh / PT_TO_MM + 0.88 * size0) / 0.66 };
+                                (cap, n as usize, d.distance_mm)
                             }
                             None => (size0 * 2.8, 0, 1.0),
                         };
+                        // The capital is set in its character style when it names one: the
+                        // format it states goes over the run's own
+                        let mut cap_fmt = first.map(|r| r.fmt.clone()).unwrap_or_default();
+                        let mut cap_font = first.and_then(|r| r.font.clone());
+                        if let Some(st) = odf.as_ref().and_then(|d| d.style.as_ref()) {
+                            let sf = &st.fmt;
+                            cap_fmt.bold |= sf.bold;
+                            cap_fmt.italic |= sf.italic;
+                            cap_fmt.underline |= sf.underline;
+                            cap_fmt.strike |= sf.strike;
+                            if sf.color.is_some() {
+                                cap_fmt.color = sf.color.clone();
+                            }
+                            if st.font.is_some() {
+                                cap_font = st.font.clone();
+                            }
+                        }
                         let mut cells = Vec::new();
                         let mut x = indent_mm;
                         for &ch in &letters {
@@ -2050,8 +2084,8 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                                 x_mm: x,
                                 w_mm: w,
                                 size_pt: cap_pt,
-                                fmt: first.map(|r| r.fmt.clone()).unwrap_or_default(),
-                                font: first.and_then(|r| r.font.clone()),
+                                fmt: cap_fmt.clone(),
+                                font: cap_font.clone(),
                                 off: letters.iter().take(cells.len()).map(|c| c.len_utf8()).sum::<usize>(),
                             });
                             x += w;
@@ -2091,15 +2125,23 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         owned_rest = Some(rest);
                     }
                 }
+                    let para_eff: &Paragraph = owned_rest.as_ref().unwrap_or(para);
+                    let measure = (measure_full - cap_shift).max(em);
+                    let gyou = break_para_with(para_eff, m, if cap_lines > 0 { measure_full } else { measure }, marker.as_deref(),
+                                          doc.hyphenate, &mut note_no, base, doc.compress_punct, moji,
+                                          doc.wrap_trail_spaces, &doc.kinsoku_rules,
+                                          (cap_lines > 0).then_some((cap_lines, cap_shift)));
+                    if para.dropcap_odf.is_some() && cap_lines > gyou.len() {
+                        sheet.lines.truncate(cap_at);
+                        note_no = notes_before;
+                        cap_override = Some(gyou.len().min(u8::MAX as usize) as u8);
+                        continue;
+                    }
+                    break (gyou, measure);
+                };
                 let para_eff: &Paragraph = owned_rest.as_ref().unwrap_or(para);
-                let measure_full = measure;
-                let measure = (measure - cap_shift).max(em);
                 let first_mm = first_line_mm(para_eff, base);
                 let marker_len = marker_cells(para, m, marker.as_deref(), base);
-                let gyou = break_para_with(para_eff, m, if cap_lines > 0 { measure_full } else { measure }, marker.as_deref(),
-                                      doc.hyphenate, &mut note_no, base, doc.compress_punct, moji,
-                                      doc.wrap_trail_spaces, &doc.kinsoku_rules,
-                                      (cap_lines > 0).then_some((cap_lines, cap_shift)));
                 let gyou_kazu = gyou.len();
                 // The pictures that stand in the lines, per line; the others
                 // (after a line break) stay below
@@ -2356,6 +2398,12 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                                             before_mm: if line_no == 0 { space_before_mm(para, base) } else { 0.0 },
                                             head: if line_no == 0 { marker_len } else { 0 } });
                     y += lh_of(para, frame, base, pfont.as_deref(), pitch) + down_extra;
+                }
+                // A paragraph with fewer lines than its drop cap covers is as high as the cap:
+                // the capital hangs down the lines the text does not fill (LibreOffice pads the
+                // paragraph, so the paragraph after it starts below the capital)
+                if cap_lines > gyou_kazu {
+                    y += (cap_lines - gyou_kazu) as f32 * lh_of(para, frame, base, pfont.as_deref(), pitch);
                 }
                 // **The change bar** of tracked changes ([`crate::revision`]): a
                 // vertical line in the left margin along the lines that hold a

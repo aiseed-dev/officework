@@ -451,7 +451,7 @@ fn read_style(n: &Node) -> Style {
                 // The drop cap is an element of its own; its attributes go with the properties
                 // so that they reach the paragraph through the styles it stands on
                 if let Some(d) = c.child("style:drop-cap") {
-                    for k in ["style:lines", "style:length", "style:distance"] {
+                    for k in ["style:lines", "style:length", "style:distance", "style:style-name"] {
                         if let Some(v) = d.attr(k) {
                             e.insert(format!("style:drop-cap-{}", &k[6..]), v.to_string());
                         }

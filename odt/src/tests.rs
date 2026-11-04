@@ -500,7 +500,7 @@ fn style_drop_cap_is_read_and_written_back() {
     let d = super::parse(content, "<office:document-styles/>", "").0;
     let ps: Vec<_> = d.paragraphs().collect();
     assert!(ps[0].dropcap);
-    assert_eq!(ps[0].dropcap_odf, Some(kumihan::DropCapOdf { lines: 3, length: 2, distance_mm: 1.5 }));
+    assert_eq!(ps[0].dropcap_odf, Some(kumihan::DropCapOdf { lines: 3, length: 2, distance_mm: 1.5, style: None }));
     // A style of one line has no drop cap
     assert!(!ps[1].dropcap && ps[1].dropcap_odf.is_none());
 }

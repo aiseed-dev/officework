@@ -939,8 +939,13 @@ impl Conv {
         if lines >= 2 {
             let length = pp.get("style:drop-cap-length").and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1).max(1);
             let distance_mm = pp.get("style:drop-cap-distance").and_then(|v| len_mm(v)).unwrap_or(0.0);
+            // The character style of the capital: its format and face apply to the capital only
+            let style = pp.get("style:drop-cap-style-name").map(|name| {
+                let tp = self.span_props(name);
+                kumihan::DropCapStyle { name: name.clone(), fmt: self.char_fmt(&tp, false), font: self.face(&tp, false) }
+            });
             p.dropcap = true;
-            p.dropcap_odf = Some(kumihan::DropCapOdf { lines: lines.min(9), length, distance_mm });
+            p.dropcap_odf = Some(kumihan::DropCapOdf { lines: lines.min(9), length, distance_mm, style });
         }
     }
 

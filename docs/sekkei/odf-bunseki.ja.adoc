@@ -996,7 +996,7 @@ odt の `style:drop-cap` と、図形と枠の `draw:gradient`・`draw:opacity` 
 ** 狭めるのは、最初の `style:lines` 行だけです(`break_para_with`)。docx のドロップキャップは、これまでの近似(2.8 倍の大きさで、段落ぜんたいを狭める)のままです。
 * odt の書き出しは、`dropcap_odf` の値をそのまま `style:drop-cap` に書きます。
 * LibreOffice 25.2 の PDF と並べました(`~/odtw/g3`)。3 行・1 字、2 行・1 字、3 行・2 字の 3 つの段落で、頭の字の位置と大きさ、続く行の折り返しが同じ並びです。続く行の字の位置は、2.7pt ほど右に出ます。本文の書体が違い、頭の字の幅が違うためです。
-* 残っていること。段落が行数より短いとき、LibreOffice は段落を行数の分まで高くしますが、うちは高くしません。`style:style-name`(頭の字の文字スタイル)は読まないので、書き戻しでは落ちます。
+* 残っていたこと(頭の字の文字スタイルと短い段落)は、下の「odt のドロップキャップの文字スタイルと短い段落」で直しました。
 
 グラデーション:
 
@@ -1078,3 +1078,16 @@ LibreOffice 25.2 の PDF を画像にして、色の変わり方を測りまし�
 * LibreOffice 25.2 の PDF と比べました(`~/odtw/g4/pg.odt`、6 つの図形)。radial、square、rectangular(中心が真ん中のものと、25%・70% のもの)は、横・縦・斜めの 18 点で、色の差が 0.01 以内でした。ellipsoid は、縦と斜めが同じで、横の中心の近くが違います(`t` で最大 0.11)。LibreOffice は長い辺の側に色の変わらない部分を持ち、うちは縦横の比のまま楕円を大きくするためです。
 * 試験:`paper` の `a_radial_gradient_is_painted_with_a_radial_shading`(pdfw)、`a_radial_gradient_goes_out_from_its_centre`(e)、`a_linear_gradient_runs_across_the_box` に足した放射状と四角形(grid)、`a_polygon_is_cut_by_a_convex_one`、`ooxml` の `the_centre_of_a_path_gradient_goes_round`。
 * 残っていること:セルの塗り(xlsx の `gradientFill type="path"`)は、これまでどおり 1 色です。
+
+==== odt のドロップキャップの文字スタイルと短い段落(2026-11-04)
+
+`style:drop-cap` の `style:style-name`(頭の字の文字スタイル)を読まず、書き戻しでも落としていました。
+また、行数より短い段落の頭の字を、行数どおりの大きさで出していました。
+
+* 文字スタイル:`DropCapOdf::style`(名前、書式、書体)に読み、頭の字だけに使います(`odt/src/lib.rs` の `para_props`。文字スタイルの属性は `odt/src/styles.rs` が段落の性質を通して運びます)。太字・斜体・下線・取り消し線は、段落の字の書式に足し、色と書体は、スタイルが言えば置き替えます。字の大きさは、これまでどおり行数から決めます(LibreOffice もスタイルの大きさでなく、行数から決めます)。書体は、PDF と画面が使う書体の表に入るように、`paper::resolve_run_fonts` が run の書体と同じに解きます。書き戻しは `style:style-name` を書きます。
+* 短い段落:LibreOffice 25.2 の PDF で、行数が 3 と 4 のドロップキャップを、1 行の段落と 2 行の段落に付けて測りました。
+** 頭の字は、段落の行数まで小さくなります(2 行の段落で行数 4 のとき、行数 2 のときと同じ大きさ)。段落は、その分も高くなりません。後ろの段落は、本文の行のすぐ下から始まります。
+** 1 行の段落では、頭の字は本文と同じ大きさで、後ろに `style:distance` の空きが付きます(「S  hort one.」)。
+** 頭の字を小さくすると、本文の幅が広がって行数が減ることがあるので、行数が落ち着くまで組み直します(`engine/src/layout.rs`)。
+* 頭の字の太さと色は、LibreOffice と同じに出ました(`~/odtw/g5/side.png` の左が LibreOffice、右がうち)。後ろの段落の位置は、LibreOffice の PDF と 2.6pt(本文の最初の行も同じ違い)を除いて同じでした。頭の字の幅は、太字のゴシックで 2.5pt ほど広く出ます。
+* 試験:`odt` の `the_character_style_of_a_drop_cap_comes_back`(`odt/testdata/drop-cap-style.odt`)、`engine` の `a_short_paragraph_shrinks_its_drop_cap`。

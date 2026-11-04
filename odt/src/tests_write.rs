@@ -252,7 +252,7 @@ fn drop_caps_and_gradient_fills_come_back_the_same() {
     let src = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata").join("drop-cap.odt")).expect("test file");
     let (a, b, _) = round(&src);
     for d in [&a, &b] {
-        let caps: Vec<_> = d.paragraphs().filter_map(|p| p.dropcap_odf).collect();
+        let caps: Vec<_> = d.paragraphs().filter_map(|p| p.dropcap_odf.clone()).collect();
         assert_eq!(caps.iter().map(|c| (c.lines, c.length)).collect::<Vec<_>>(), vec![(3, 1), (2, 1), (3, 2)]);
     }
 }
@@ -2274,4 +2274,22 @@ fn a_table_of_columns_without_a_width_shares_the_text_width() {
     // (the four columns share one style)
     assert!(!widths.is_empty() && widths.iter().all(|w| *w > 20.0), "{widths:?}");
     assert_eq!(content.matches("<table:table-column ").count(), 4);
+}
+
+/// The character style of a drop cap (`style:style-name` of `style:drop-cap`) is read, applies
+/// to the capital, and is written back with the style it names
+#[test]
+fn the_character_style_of_a_drop_cap_comes_back() {
+    same("drop-cap-style.odt");
+    let src = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata").join("drop-cap-style.odt")).expect("test file");
+    let (a, b, _) = round(&src);
+    for d in [&a, &b] {
+        let first = d.paragraphs().find_map(|p| p.dropcap_odf.clone()).expect("a drop cap");
+        let st = first.style.expect("the character style of the first drop cap");
+        assert_eq!(st.name, "CapStyle");
+        assert!(st.fmt.bold && st.fmt.color.as_deref() == Some("CC0000"), "{:?}", st.fmt);
+        assert_eq!(st.font.as_deref(), Some("Liberation Sans"));
+        // The other drop caps name no style
+        assert!(d.paragraphs().filter_map(|p| p.dropcap_odf.clone()).skip(1).all(|c| c.style.is_none()));
+    }
 }

@@ -3247,6 +3247,13 @@ pub fn resolve_run_fonts(d: &mut kumihan::Document) -> Vec<(String, Vec<u8>)> {
             cut(text.len(), prev.unwrap_or(false), &mut runs);
         }
         p.runs = runs;
+        // The face of the capital of an odt's drop cap, from its character style, is resolved
+        // like the face of a run
+        if let Some(st) = p.dropcap_odf.as_mut().and_then(|d| d.style.as_mut()) {
+            let mut tmp = kumihan::Run { text: String::new(), size_pt: None, font: st.font.clone(), fmt: st.fmt.clone() };
+            fix(&mut tmp);
+            st.font = tmp.font;
+        }
     };
     // **書体の無い run は、段落のスタイル(無ければ Normal)の書体を持つ**(2026-09-09)。
     // 前は文書の既定(テーマの游明朝)で描き、測りは Normal の ＭＳ 明朝だったので、

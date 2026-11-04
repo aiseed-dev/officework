@@ -2680,7 +2680,7 @@ mod dropcap_odf_tests {
         let mut d = Document::plain(&text);
         if let Block::Para(p) = &mut d.blocks[0] {
             p.dropcap = true;
-            p.dropcap_odf = Some(DropCapOdf { lines: 3, length: 1, distance_mm: 2.0 });
+            p.dropcap_odf = Some(DropCapOdf { lines: 3, length: 1, distance_mm: 2.0, style: None });
         }
         let s = layout(&d, &m, &Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 });
         let cap = &s.lines[0];
@@ -2703,6 +2703,39 @@ mod dropcap_odf_tests {
         assert_eq!(got, text.chars().count());
     }
 
+    /// A paragraph with fewer lines than the drop cap covers gets a capital that covers the
+    /// lines there are, and the paragraph is no higher for it (LibreOffice 25.2); with one line
+    /// the capital is the size of the text and only set apart by the distance
+    #[test]
+    fn a_short_paragraph_shrinks_its_drop_cap() {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let cap = |text: &str, lines: u8| -> (Vec<Line>, f32) {
+            let mut d = Document::plain(&format!("{text}\nafter"));
+            if let Block::Para(p) = &mut d.blocks[0] {
+                p.dropcap = true;
+                p.dropcap_odf = Some(DropCapOdf { lines, length: 1, distance_mm: 2.0, style: None });
+            }
+            let s = layout(&d, &m, &Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 });
+            let after = s.lines.iter().find(|l| l.text() == "after").expect("the paragraph after").y_mm;
+            (s.lines, after)
+        };
+        let long = format!("春{}", "はあけぼの。".repeat(30));
+        // Two lines under a cap of four: the capital covers two lines, as high as a cap of two
+        let two = "春はあけぼの。やうやう白くなりゆく山ぎは、少しあかりて、紫だちたる";
+        let (lines4, after4) = cap(two, 4);
+        let (lines2, after2) = cap(two, 2);
+        let text_lines = |ls: &[Line]| ls.iter().filter(|l| l.from_body && l.text() != "after").count() - 1;
+        assert_eq!(text_lines(&lines4), 2, "the case this test is for does not arise");
+        let size = |ls: &[Line]| ls[0].cells[0].size_pt;
+        assert!(size(&lines4) < size(&cap(&long, 4).0), "the capital did not shrink");
+        assert!((size(&lines4) - size(&lines2)).abs() < 0.01, "{} {}", size(&lines4), size(&lines2));
+        assert!((after4 - after2).abs() < 0.01, "{after4} {after2}");
+        // A paragraph of one line: the capital is the size of the text
+        let (one, _) = cap("春", 3);
+        assert!(one[0].cells[0].size_pt < 14.0, "{}", one[0].cells[0].size_pt);
+    }
+
     #[test]
     fn a_drop_cap_takes_the_letters_it_asks_for() {
         let data = test_font();
@@ -2710,7 +2743,7 @@ mod dropcap_odf_tests {
         let mut d = Document::plain(&format!("春夏{}", "はあけぼの。".repeat(10)));
         if let Block::Para(p) = &mut d.blocks[0] {
             p.dropcap = true;
-            p.dropcap_odf = Some(DropCapOdf { lines: 2, length: 2, distance_mm: 0.0 });
+            p.dropcap_odf = Some(DropCapOdf { lines: 2, length: 2, distance_mm: 0.0, style: None });
         }
         let s = layout(&d, &m, &Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 });
         assert_eq!(s.lines[0].text(), "春夏");

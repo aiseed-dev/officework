@@ -2361,11 +2361,22 @@ impl Document {
 /// A drop cap as ODF states it (`style:drop-cap`): the number of lines it covers
 /// (`style:lines`), of letters it takes (`style:length`; the word is taken as one letter) and the
 /// distance to the text (`style:distance`)
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DropCapOdf {
     pub lines: u8,
     pub length: u8,
     pub distance_mm: f32,
+    /// The character style of the capital (`style:style-name`, ODF 1.3 17.6.1)
+    pub style: Option<DropCapStyle>,
+}
+
+/// The character style a drop cap names: its name, and what it says that the capital is set
+/// in (the face and the format; the size is the drop cap's own, from the lines it covers)
+#[derive(Debug, Clone, PartialEq)]
+pub struct DropCapStyle {
+    pub name: String,
+    pub fmt: CharFormat,
+    pub font: Option<String>,
 }
 
 /// 段の間(mm)。Word の既定(425twip ≒ 7.5mm)に合わせる
