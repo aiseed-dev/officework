@@ -619,20 +619,13 @@ pub(super) fn comment_xml(t: &CommentThread) -> String {
     s
 }
 
-/// A picture's file type by its first bytes: (extension, media type)
+/// A picture's file type by its first bytes: (extension, media type). A JPEG is `.jpg` as
+/// LibreOffice names it; a picture of no known format is written as a png, as before
 pub(super) fn picture_type(data: &[u8]) -> (&'static str, &'static str) {
-    if data.starts_with(&[0x89, b'P', b'N', b'G']) {
-        ("png", "image/png")
-    } else if data.starts_with(&[0xFF, 0xD8]) {
-        ("jpg", "image/jpeg")
-    } else if data.starts_with(b"GIF8") {
-        ("gif", "image/gif")
-    } else if data.starts_with(b"BM") {
-        ("bmp", "image/bmp")
-    } else if data.windows(4).take(256).any(|w| w == b"<svg") {
-        ("svg", "image/svg+xml")
-    } else {
-        ("png", "image/png")
+    match book::image_format(data) {
+        Some(f) if f.ext == "jpeg" => ("jpg", f.mime),
+        Some(f) => (f.ext, f.mime),
+        None => ("png", "image/png"),
     }
 }
 

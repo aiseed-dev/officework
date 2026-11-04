@@ -1381,12 +1381,15 @@ fn odt_pictures(
             let a = q.anchors[k].clone();
             let Some(at) = a.find("r:embed=\"rIdodt") else { continue };
             let Some(im) = p.images.iter().find(|im| im.shape.as_deref() == Some(a.as_str())) else { continue };
-            *imgn += 1;
-            let n = *imgn;
-            media.push(im.bytes.clone());
+            let (n, blip) = add_picture(imgn, media, &im.bytes);
             let from = at + "r:embed=\"".len();
             let to = from + a[from..].find('"').unwrap_or(0);
-            let new = format!("{}rIdJO{n}{}", &a[..from], &a[to..]);
+            let mut new = format!("{}rIdJO{n}{}", &a[..from], &a[to..]);
+            if blip.contains("asvg:svgBlip") {
+                // (the drawing names the blip with `/>`: it gets the extension of the SVG too)
+                let plain = format!(r#"<a:blip r:embed="rIdJO{n}"/>"#);
+                new = new.replacen(&plain, &blip, 1);
+            }
             for im in q.images.iter_mut().filter(|i| i.shape.as_deref() == Some(a.as_str())) {
                 im.shape = Some(new.clone());
             }
@@ -1395,9 +1398,7 @@ fn odt_pictures(
     }
     for i in inline {
         let im = &p.images[i];
-        *imgn += 1;
-        let n = *imgn;
-        media.push(im.bytes.clone());
+        let (n, blip) = add_picture(imgn, media, &im.bytes);
         let (cx, cy) = ((im.w_mm * 36000.0).round() as i64, (im.h_mm * 36000.0).round() as i64);
         q.anchors.push(format!(
             concat!(
@@ -1407,12 +1408,12 @@ fn odt_pictures(
                 r#"<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{cx}" cy="{cy}"/>"#,
                 r#"<wp:docPr id="{n}" name="picture {n}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
                 r#"<pic:pic><pic:nvPicPr><pic:cNvPr id="{n}" name="picture {n}"/><pic:cNvPicPr/></pic:nvPicPr>"#,
-                r#"<pic:blipFill><a:blip r:embed="rIdJO{n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+                r#"<pic:blipFill>{blip}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
                 r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>"#,
                 r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>"#,
                 r#"</wp:inline></w:drawing></w:r>"#
             ),
-            rns = RNS_DOC, cx = cx, cy = cy, n = n
+            rns = RNS_DOC, cx = cx, cy = cy, n = n, blip = blip
         ));
     }
     Some(q)
@@ -2364,8 +2365,7 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
         }
         // このアプリで挿した画像。部品(media・rels)は write_with が同じ番号で作る
         for im in &p.images_new {
-            *imgn += 1;
-            let n = *imgn;
+            let (n, blip) = add_picture(imgn, media, &im.bytes);
             let (cx, cy) = ((im.w_mm * 36000.0) as i64, (im.h_mm * 36000.0) as i64);
             // **数式なら原文(LaTeX)を代替テキストに積む。** 絵は組んだ結果
             // でしかない — これが無いと、こちらで開き直しても直せなくなる。
@@ -2379,10 +2379,9 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 None => String::new(),
             };
             let xml = format!(
-                r#"<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="{n}" name="図{n}"{descr}/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{n}" name="図{n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdJO{n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
+                r#"<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="{n}" name="図{n}"{descr}/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{n}" name="図{n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>{blip}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
             );
             let _ = w.get_mut().write_all(xml.as_bytes());
-            media.push(im.bytes.clone());
         }
         for id in &cmt_ids {
             let _ = w.get_mut().write_all(format!(
@@ -2900,13 +2899,41 @@ pub fn write<W: Write + Seek>(doc: &Document, dst: W) -> Result<(), String> {
 /// 書類の事故として重いので、アプリからは必ず元を渡すこと。
 /// 画像の中身から拡張子と content type を見分ける。
 pub(super) fn image_kind(bytes: &[u8]) -> (&'static str, &'static str) {
-    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
-        ("png", "image/png")
-    } else if bytes.starts_with(&[0xFF, 0xD8]) {
-        ("jpeg", "image/jpeg")
-    } else {
-        ("bin", "application/octet-stream")
+    match book::image_format(bytes) {
+        Some(f) => (f.ext, f.mime),
+        // A part Word cannot open; the bytes are kept all the same
+        None => ("bin", "application/octet-stream"),
     }
+}
+
+/// Puts a picture in the list of media (`rIdJO<n>` is `media[n - 1]`) and returns the `a:blip` that
+/// names it. An SVG picture is two parts: the raster picture older readers draw (a blank one when
+/// the model has no raster of it) is the `a:blip`, and the SVG is named by `asvg:svgBlip` in its
+/// extension list (MS-ODRAWXML 2.3.3)
+fn add_picture(imgn: &mut usize, media: &mut Vec<std::sync::Arc<Vec<u8>>>, bytes: &std::sync::Arc<Vec<u8>>) -> (usize, String) {
+    if book::image_format(bytes) != Some(book::image_format::SVG) {
+        *imgn += 1;
+        media.push(bytes.clone());
+        return (*imgn, format!(r#"<a:blip r:embed="rIdJO{}"/>"#, *imgn));
+    }
+    *imgn += 1;
+    let png = *imgn;
+    media.push(std::sync::Arc::new(book::image_format::BLANK_PNG.to_vec()));
+    *imgn += 1;
+    let svg = *imgn;
+    media.push(bytes.clone());
+    (
+        png,
+        format!(
+            concat!(
+                r#"<a:blip r:embed="rIdJO{png}"><a:extLst><a:ext uri="{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}">"#,
+                r#"<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rIdJO{svg}"/>"#,
+                r#"</a:ext></a:extLst></a:blip>"#
+            ),
+            png = png,
+            svg = svg
+        ),
+    )
 }
 
 /// このアプリで足したスタイル(styles_new)を、styles.xml へ追記する形の

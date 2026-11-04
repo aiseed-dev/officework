@@ -132,13 +132,7 @@ fn safe_name(s: &str) -> String {
 
 /// 中身の頭から形式を見る。分からなければ `png`
 fn image_ext(data: &[u8]) -> &'static str {
-    match data {
-        [0x89, b'P', b'N', b'G', ..] => "png",
-        [0xFF, 0xD8, ..] => "jpg",
-        [b'G', b'I', b'F', ..] => "gif",
-        [b'<', ..] => "svg",
-        _ => "png",
-    }
+    crate::adoc::image_ext(data)
 }
 
 fn n2(v: f32) -> String {

@@ -44,15 +44,9 @@ fn items(data: &Book) -> Vec<(String, String)> {
     out
 }
 
-/// PNG or JPEG, the pictures put in as they are
+/// The pictures put in as they are: any format a package can name
 fn picture_kind(b: &[u8]) -> Option<&'static str> {
-    if b.starts_with(b"\x89PNG") {
-        Some("png")
-    } else if b.starts_with(&[0xFF, 0xD8]) {
-        Some("jpeg")
-    } else {
-        None
-    }
+    book::image_format(b).map(|f| f.ext)
 }
 
 /// **An Excel template filled from a data book**, as the bytes of the new
@@ -81,7 +75,7 @@ pub fn fill_template(template: &[u8], data: &Book, dir: Option<&std::path::Path>
                 continue;
             };
             if picture_kind(&bytes).is_none() {
-                notes.push(format!("{name}: PNG か JPEG にしてください: {file}"));
+                notes.push(format!("{name}: 画像の形式が分かりません(PNG、JPEG、GIF、BMP、TIFF、SVG、EMF、WMF、WebP): {file}"));
                 continue;
             }
             sp.field = Some(name.clone());
@@ -217,24 +211,32 @@ fn patch(package: &[u8], edits: &[CellEdit], pics: &[PicEdit]) -> Result<Vec<u8>
         let mut drels = take(&mut zin, &mut changed, &drels_name).unwrap_or_else(|| {
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>".to_string()
         });
-        // The media part, named so it meets no part of the template
-        let ext = match picture_kind(&pic.image.data) { Some("png") => "png", _ => "jpeg" };
+        // The media parts, named so they meet no part of the template (an SVG is two: the blank
+        // raster older readers draw, and the SVG)
         let mut n = k + 1;
-        let media = loop {
-            let m = format!("xl/media/owimage{n}.{ext}");
-            if !names.contains(&m) && !added.iter().any(|(a, _)| *a == m) {
-                break m;
-            }
+        let mut prids: Vec<String> = Vec::new();
+        let mut exts: Vec<&'static str> = Vec::new();
+        for (ext, data) in super::write::picture_parts(&pic.image.data) {
+            let media = loop {
+                let m = format!("xl/media/owimage{n}.{ext}");
+                if !names.contains(&m) && !added.iter().any(|(a, _)| *a == m) {
+                    break m;
+                }
+                n += 1;
+            };
+            added.push((media.clone(), data));
+            let prid = format!("rIdOw{n}");
+            let rel = format!(
+                "<Relationship Id=\"{prid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"../media/{}\"/>",
+                media.rsplit('/').next().unwrap_or("")
+            );
+            let at = drels.rfind("</Relationships>").ok_or("関係が閉じていません")?;
+            drels.insert_str(at, &rel);
+            prids.push(prid);
+            exts.push(ext);
             n += 1;
-        };
-        added.push((media.clone(), pic.image.data.clone()));
-        let prid = format!("rIdOw{n}");
-        let rel = format!(
-            "<Relationship Id=\"{prid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"../media/{}\"/>",
-            media.rsplit('/').next().unwrap_or("")
-        );
-        let at = drels.rfind("</Relationships>").ok_or("関係が閉じていません")?;
-        drels.insert_str(at, &rel);
+        }
+        let prid = prids[0].clone();
         // A shape id above every id in the drawing
         let mut id = 1u32;
         let mut i = 0;
@@ -246,7 +248,7 @@ fn patch(package: &[u8], edits: &[CellEdit], pics: &[PicEdit]) -> Result<Vec<u8>
         }
         // The anchor as the writer makes it; the drawing root need not
         // declare the relationships namespace, so the picture declares it
-        let anchor = super::write::image_anchor_xml(&pic.image, &prid, id).replace(
+        let anchor = super::write::image_anchor_xml(&pic.image, &prid, prids.get(1).map(|s| s.as_str()), id).replace(
             "<a:blip r:embed",
             "<a:blip xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:embed",
         );
@@ -263,12 +265,14 @@ fn patch(package: &[u8], edits: &[CellEdit], pics: &[PicEdit]) -> Result<Vec<u8>
         put(&mut changed, &drawing, dxml);
         put(&mut changed, &drels_name, drels);
         let mut ct = take(&mut zin, &mut changed, "[Content_Types].xml").ok_or("[Content_Types].xml がありません")?;
-        let ctype = if ext == "png" { "image/png" } else { "image/jpeg" };
-        if !ct.contains(&format!("Extension=\"{ext}\"")) {
-            let at = ct.rfind("</Types>").ok_or("[Content_Types].xml が閉じていません")?;
-            ct.insert_str(at, &format!("<Default Extension=\"{ext}\" ContentType=\"{ctype}\"/>"));
-            put(&mut changed, "[Content_Types].xml", ct);
+        for ext in exts {
+            let ctype = book::image_format::ALL.iter().find(|f| f.ext == ext).map_or("image/png", |f| f.mime);
+            if !ct.contains(&format!("Extension=\"{ext}\"")) {
+                let at = ct.rfind("</Types>").ok_or("[Content_Types].xml が閉じていません")?;
+                ct.insert_str(at, &format!("<Default Extension=\"{ext}\" ContentType=\"{ctype}\"/>"));
+            }
         }
+        put(&mut changed, "[Content_Types].xml", ct);
     }
     // A formula replaced by a value leaves its entry in the calculation
     // chain; Excel asks to repair a chain that names a cell with no formula.

@@ -695,3 +695,149 @@ fn the_pictures_of_an_odt_body_are_written_into_the_docx() {
     assert!(body[..at].contains("abc") && body[at..].contains("def"), "the picture stands after the third character");
     assert!(z.by_name("word/media/joimg1.png").is_ok());
 }
+
+/// One sample of each picture format, as the first bytes show it
+fn picture_samples() -> Vec<(&'static str, &'static str, Vec<u8>)> {
+    let mut emf = vec![0u8; 88];
+    emf[0] = 1;
+    emf[40..44].copy_from_slice(b" EMF");
+    let mut bmp = b"BM".to_vec();
+    bmp.extend_from_slice(&[0x3A, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x36, 0, 0, 0]);
+    vec![
+        ("png", "image/png", vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2]),
+        ("jpeg", "image/jpeg", vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2]),
+        ("gif", "image/gif", b"GIF89a\x01\x00\x01\x00".to_vec()),
+        ("bmp", "image/bmp", bmp),
+        ("tiff", "image/tiff", b"II*\x00\x08\x00\x00\x00".to_vec()),
+        ("svg", "image/svg+xml", b"<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>".to_vec()),
+        ("emf", "image/x-emf", emf),
+        ("wmf", "image/x-wmf", vec![0xD7, 0xCD, 0xC6, 0x9A, 0, 0, 0, 0, 1, 2]),
+        ("webp", "image/webp", b"RIFF\x10\x00\x00\x00WEBPVP8 ".to_vec()),
+    ]
+}
+
+fn picture_in_line(bytes: &[u8]) -> kumihan::InlineImage {
+    kumihan::InlineImage {
+        bytes: std::sync::Arc::new(bytes.to_vec()),
+        w_mm: 10.0,
+        h_mm: 5.0,
+        shape: None,
+        tex: None,
+        src: None,
+        off: 3,
+        fill: None,
+        parts: Vec::new(),
+        valign: Default::default(),
+    }
+}
+
+fn docx_zip_of(d: &kumihan::Document) -> zip::ZipArchive<std::io::Cursor<Vec<u8>>> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    ooxml::write(d, &mut out).expect("written");
+    zip::ZipArchive::new(std::io::Cursor::new(out.into_inner())).unwrap()
+}
+
+fn zip_bytes(z: &mut zip::ZipArchive<std::io::Cursor<Vec<u8>>>, name: &str) -> Vec<u8> {
+    let mut v = Vec::new();
+    std::io::Read::read_to_end(&mut z.by_name(name).unwrap_or_else(|_| panic!("no {name}")), &mut v).unwrap();
+    v
+}
+
+/// What a docx must hold for a picture of `ext`: the part with the bytes, the declaration of its
+/// content type, and the relationship that names the part. An SVG is two parts: the blank raster
+/// that older readers draw and the SVG that `asvg:svgBlip` names
+fn assert_docx_holds_picture(z: &mut zip::ZipArchive<std::io::Cursor<Vec<u8>>>, part: &str, rels: &str, doc: &str, ext: &str, mime: &str, bytes: &[u8]) {
+    let ct = zip_text(z, "[Content_Types].xml");
+    assert!(ct.contains(&format!(r#"Extension="{ext}" ContentType="{mime}""#)), "{ext}: {ct}");
+    let rel = zip_text(z, rels);
+    let stem = part.rsplit('/').next().unwrap();
+    if ext == "svg" {
+        let png = format!("{}1.png", stem);
+        let svg = format!("{}2.svg", stem);
+        assert!(rel.contains(&format!("media/{png}")) && rel.contains(&format!("media/{svg}")), "{rel}");
+        assert_eq!(zip_bytes(z, &format!("word/media/{svg}")), bytes);
+        assert!(zip_bytes(z, &format!("word/media/{png}")).starts_with(b"\x89PNG"));
+        let d = zip_text(z, doc);
+        assert!(d.contains("asvg:svgBlip") && d.contains(r#"r:embed="rIdJO2""#) && d.contains(r#"r:embed="rIdJO1""#), "{d}");
+    } else {
+        let name = format!("{stem}1.{ext}");
+        assert!(rel.contains(&format!(r#"Id="rIdJO1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/{name}""#)), "{ext}: {rel}");
+        assert_eq!(zip_bytes(z, &format!("word/media/{name}")), bytes, "{ext}");
+    }
+}
+
+/// A picture of any format that a docx can hold is written with its own extension, content type
+/// and relationship (before 2026-11-04 only png and jpeg were: the rest were `bin`, which Word
+/// does not open), the picture of the line and the one anchored to a paragraph alike
+#[test]
+fn every_picture_format_is_written_into_the_docx() {
+    for (ext, mime, bytes) in picture_samples() {
+        let mut d = kumihan::Document::plain("abcdef");
+        let Block::Para(p) = &mut d.blocks[0] else { panic!("a paragraph") };
+        p.images.push(picture_in_line(&bytes));
+        let mut z = docx_zip_of(&d);
+        assert_docx_holds_picture(&mut z, "word/media/joimg", "word/_rels/document.xml.rels", "word/document.xml", ext, mime, &bytes);
+    }
+}
+
+#[test]
+fn a_floating_picture_of_any_format_is_written_into_the_docx() {
+    for (ext, mime, bytes) in picture_samples() {
+        let content = r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:draw="d" xmlns:svg="sv" xmlns:xlink="x"><office:body><office:text><text:p>abc<draw:frame text:anchor-type="paragraph" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="1cm"><draw:image xlink:href="Pictures/a.bin"/></draw:frame></text:p></office:text></office:body></office:document-content>"##;
+        let mut media = std::collections::BTreeMap::new();
+        media.insert("Pictures/a.bin".to_string(), std::sync::Arc::new(bytes.clone()));
+        let (d, _) = super::parse_with(content, "<office:document-styles/>", "", "", media);
+        let mut z = docx_zip_of(&d);
+        assert_docx_holds_picture(&mut z, "word/media/joimg", "word/_rels/document.xml.rels", "word/document.xml", ext, mime, &bytes);
+    }
+}
+
+#[test]
+fn a_picture_of_a_header_of_any_format_is_written_into_the_docx() {
+    for (ext, mime, bytes) in picture_samples() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata").join("header-picture.odt");
+        let (mut d, _) = super::read(std::io::BufReader::new(std::fs::File::open(path).unwrap())).expect("odt");
+        let arc = std::sync::Arc::new(bytes.clone());
+        let mut changed = 0;
+        let mut set = |p: &mut kumihan::Paragraph| {
+            for im in p.images.iter_mut() {
+                // (the drawing names the picture by the bytes, so it is changed with them)
+                im.bytes = arc.clone();
+                changed += 1;
+            }
+        };
+        d.header.paragraphs.iter_mut().for_each(&mut set);
+        for b in d.header.blocks.iter_mut() {
+            if let Block::Para(p) = b {
+                set(p);
+            }
+        }
+        assert!(changed > 0);
+        let mut z = docx_zip_of(&d);
+        assert_docx_holds_picture(&mut z, "word/media/johdr1_img", "word/_rels/johdr1.xml.rels", "word/johdr1.xml", ext, mime, &bytes);
+    }
+}
+
+/// The pictures of a docx go into an odt with their own type in the manifest
+#[test]
+fn every_picture_format_is_written_into_the_odt() {
+    for (ext, mime, bytes) in picture_samples() {
+        let mut d = kumihan::Document::plain("abcdef");
+        let Block::Para(p) = &mut d.blocks[0] else { panic!("a paragraph") };
+        p.images.push(picture_in_line(&bytes));
+        let (out, _) = super::write_bytes(&d).expect("odt");
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(out)).unwrap();
+        let manifest = zip_text_of(&mut z, "META-INF/manifest.xml");
+        let want = if ext == "jpeg" { "jpg" } else { ext };
+        let entry = manifest.split("<manifest:file-entry").find(|e| e.contains("Pictures/") && e.contains(&format!(".{want}\""))).unwrap_or_else(|| panic!("{ext}: {manifest}"));
+        assert!(entry.contains(&format!(r#"manifest:media-type="{mime}""#)), "{ext}: {entry}");
+        let name = entry.split("manifest:full-path=\"").nth(1).unwrap().split('"').next().unwrap();
+        let mut got = Vec::new();
+        std::io::Read::read_to_end(&mut z.by_name(name).unwrap(), &mut got).unwrap();
+        assert_eq!(got, bytes, "{ext}");
+    }
+}
+
+fn zip_text_of(z: &mut zip::ZipArchive<std::io::Cursor<Vec<u8>>>, name: &str) -> String {
+    zip_text(z, name)
+}

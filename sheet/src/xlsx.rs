@@ -29,3 +29,9 @@ pub use write::{to_template, write, write_with};
 
 #[cfg(test)]
 mod tests;
+
+/// One sample of each picture format (for the tests of the other writers)
+#[cfg(test)]
+pub(crate) fn tests_picture_samples() -> Vec<(&'static str, &'static str, Vec<u8>)> {
+    tests::picture_formats::samples()
+}

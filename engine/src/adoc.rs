@@ -951,11 +951,10 @@ fn write_table(out: &mut String, t: &Table, doc: &Document) {
 /// **HTML の書き出しも同じ物を使います**([`crate::html_write`])。名前の付け方が
 /// 2箇所にあると、同じ画像が形式によって違う名前になります。
 pub fn image_ext(bytes: &[u8]) -> &'static str {
-    match bytes {
-        [0xFF, 0xD8, ..] => "jpg",
-        [b'G', b'I', b'F', ..] => "gif",
-        [b'R', b'I', b'F', b'F', ..] => "webp",
-        _ => "png",
+    match book::image_format(bytes) {
+        Some(f) if f.ext == "jpeg" => "jpg",
+        Some(f) => f.ext,
+        None => "png",
     }
 }
 

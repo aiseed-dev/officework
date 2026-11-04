@@ -1242,25 +1242,24 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
             ));
         }
         for (k, im) in sh.images_new.iter().enumerate() {
-            media_n += 1;
-            let ext = if im.data.starts_with(&[0xFF, 0xD8]) {
-                "jpeg"
-            } else if im.data.starts_with(b"GIF8") {
-                "gif"
-            } else if im.data.starts_with(b"BM") {
-                "bmp"
-            } else {
-                "png"
-            };
+            // The parts of the picture: one, or for an SVG the blank raster and the SVG
+            let parts = picture_parts(&im.data);
+            let mut rids = Vec::new();
+            for (ext, data) in parts {
+                media_n += 1;
+                let rid = format!("rIdC{media_n}");
+                media_out.push((format!("xl/media/imageC{media_n}.{ext}"), data));
+                rels_add.push_str(&format!(
+                    r#"<Relationship Id="{rid}" Type="{RNS}/image" Target="../media/imageC{media_n}.{ext}"/>"#
+                ));
+                rids.push(rid);
+            }
             let _ = k;
-            let rid = format!("rIdC{media_n}");
-            media_out.push((format!("xl/media/imageC{media_n}.{ext}"), im.data.clone()));
-            rels_add.push_str(&format!(
-                r#"<Relationship Id="{rid}" Type="{RNS}/image" Target="../media/imageC{media_n}.{ext}"/>"#
-            ));
+            let rid = rids[0].clone();
+            let svg_rid = rids.get(1).cloned();
             let mut im2 = im.clone();
             (im2.at, im2.dx_px, im2.dy_px) = cells.within(im.at, im.dx_px, im.dy_px);
-            anchors.push_str(&image_anchor_xml(&im2, &rid, (i as u32) * 100 + k as u32 + 2));
+            anchors.push_str(&image_anchor_xml(&im2, &rid, svg_rid.as_deref(), (i as u32) * 100 + k as u32 + 2));
         }
         let orig_target = orig_sheet_rels.get(i).cloned().flatten().and_then(|onr| {
             parse_rels(&onr)
@@ -1461,17 +1460,10 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
             }
         }
         // 挿した画像の部品の宣言(絵の拡張子と、新しく作った drawing)
-        if media_out.iter().any(|(n, _)| n.ends_with(".png")) && !ct.contains("Extension=\"png\"") {
-            add.push_str(r#"<Default Extension="png" ContentType="image/png"/>"#);
-        }
-        if media_out.iter().any(|(n, _)| n.ends_with(".jpeg")) && !ct.contains("Extension=\"jpeg\"") {
-            add.push_str(r#"<Default Extension="jpeg" ContentType="image/jpeg"/>"#);
-        }
-        if media_out.iter().any(|(n, _)| n.ends_with(".gif")) && !ct.contains("Extension=\"gif\"") {
-            add.push_str(r#"<Default Extension="gif" ContentType="image/gif"/>"#);
-        }
-        if media_out.iter().any(|(n, _)| n.ends_with(".bmp")) && !ct.contains("Extension=\"bmp\"") {
-            add.push_str(r#"<Default Extension="bmp" ContentType="image/bmp"/>"#);
+        for f in book::image_format::ALL {
+            if media_out.iter().any(|(n, _)| n.ends_with(&format!(".{}", f.ext))) && !ct.contains(&format!("Extension=\"{}\"", f.ext)) {
+                add.push_str(&format!(r#"<Default Extension="{}" ContentType="{}"/>"#, f.ext, f.mime));
+            }
         }
         for (name, _) in &fresh_parts {
             if name.starts_with("xl/drawings/drawingC") && name.ends_with(".xml") {
@@ -2928,7 +2920,19 @@ fn group_anchor_xml(sps: &[&book::SheetShape], id: u32, cells: &Cells) -> String
 }
 
 /// 挿した画像1枚のアンカー(oneCellAnchor)。大きさは px → EMU(9525 EMU = 1px)。
-pub(super) fn image_anchor_xml(im: &book::SheetImage, rid: &str, id: u32) -> String {
+pub(super) fn image_anchor_xml(im: &book::SheetImage, rid: &str, svg_rid: Option<&str>, id: u32) -> String {
+    // An SVG is named by the extension of the blip (MS-ODRAWXML 2.3.3); the blip itself names the raster
+    let blip = match svg_rid {
+        Some(svg) => format!(
+            concat!(
+                "<a:blip r:embed=\"{}\"><a:extLst><a:ext uri=\"{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}\">",
+                "<asvg:svgBlip xmlns:asvg=\"http://schemas.microsoft.com/office/drawing/2016/SVG/main\" r:embed=\"{}\"/>",
+                "</a:ext></a:extLst></a:blip>"
+            ),
+            rid, svg
+        ),
+        None => format!("<a:blip r:embed=\"{rid}\"/>"),
+    };
     let (cx, cy) = ((im.width_px * 9525.0) as i64, (im.height_px * 9525.0) as i64);
     format!(
         concat!(
@@ -2937,7 +2941,7 @@ pub(super) fn image_anchor_xml(im: &book::SheetImage, rid: &str, id: u32) -> Str
             "<xdr:row>{row}</xdr:row><xdr:rowOff>{roy}</xdr:rowOff></xdr:from>",
             "<xdr:ext cx=\"{cx}\" cy=\"{cy}\"/>",
             "<xdr:pic><xdr:nvPicPr><xdr:cNvPr id=\"{id}\" name=\"画像 {id}\"/><xdr:cNvPicPr/></xdr:nvPicPr>",
-            "<xdr:blipFill><a:blip r:embed=\"{rid}\"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>",
+            "<xdr:blipFill>{blip}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill>",
             "<xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm>",
             "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>",
             "<xdr:clientData/></xdr:oneCellAnchor>"
@@ -2949,8 +2953,19 @@ pub(super) fn image_anchor_xml(im: &book::SheetImage, rid: &str, id: u32) -> Str
         cx = cx,
         cy = cy,
         id = id,
-        rid = rid
+        blip = blip
     )
+}
+
+/// The parts a picture is written as: `(extension, bytes)`. A picture of a format the package
+/// has no name for is written as a png, as it always was; an SVG is the blank raster that older
+/// readers draw first, and the SVG
+pub(super) fn picture_parts(data: &[u8]) -> Vec<(&'static str, Vec<u8>)> {
+    match book::image_format(data) {
+        Some(f) if f == book::image_format::SVG => vec![("png", book::image_format::BLANK_PNG.to_vec()), ("svg", data.to_vec())],
+        Some(f) => vec![(f.ext, data.to_vec())],
+        None => vec![("png", data.to_vec())],
+    }
 }
 
 /// 飾りの無い共有文字列1件。ふりがながあれば `<rPh>` で添えます。

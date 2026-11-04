@@ -364,3 +364,23 @@ fn a_span_keeps_its_underline_and_strike_through_and_the_book_prints_as_libreoff
     let struck = runs.iter().find(|r| r.text == "struck").expect("run");
     assert_eq!((struck.underline, struck.strike), (None, Some(true)));
 }
+
+/// The pictures of an ods are written with the type of their own format
+#[test]
+fn every_picture_format_is_written_into_the_ods_with_its_own_type() {
+    for (ext, mime, bytes) in crate::xlsx::tests_picture_samples() {
+        let mut b = book::Book::new();
+        b.sheets[0].images.push(book::SheetImage { at: Pos::new(2, 1), dx_px: 0.0, dy_px: 0.0, width_px: 30.0, height_px: 20.0, data: bytes.clone(), z: 1 });
+        let (out, _) = super::write(&b);
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(out)).unwrap();
+        let mut manifest = String::new();
+        std::io::Read::read_to_string(&mut z.by_name("META-INF/manifest.xml").unwrap(), &mut manifest).unwrap();
+        let want = if ext == "jpeg" { "jpg" } else { ext };
+        let entry = manifest.split("<manifest:file-entry").find(|e| e.contains("Pictures/") && e.contains(&format!(".{want}\""))).unwrap_or_else(|| panic!("{ext}: {manifest}"));
+        assert!(entry.contains(&format!(r#"manifest:media-type="{mime}""#)), "{ext}: {entry}");
+        let name = entry.split("manifest:full-path=\"").nth(1).unwrap().split('"').next().unwrap();
+        let mut got = Vec::new();
+        std::io::Read::read_to_end(&mut z.by_name(name).unwrap(), &mut got).unwrap();
+        assert_eq!(got, bytes, "{ext}");
+    }
+}

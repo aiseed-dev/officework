@@ -10,22 +10,13 @@ use crate::xml::Node;
 
 use super::{esc, mm, pt, W};
 
-/// The media type of a picture, from its first bytes
+/// The extension and media type of a picture, from its first bytes. LibreOffice names a
+/// JPEG `.jpg`; a picture of no known format is written as a png, as before
 fn media_type(b: &[u8]) -> (&'static str, &'static str) {
-    if b.starts_with(&[0x89, b'P', b'N', b'G']) {
-        ("png", "image/png")
-    } else if b.starts_with(&[0xFF, 0xD8]) {
-        ("jpg", "image/jpeg")
-    } else if b.starts_with(b"GIF8") {
-        ("gif", "image/gif")
-    } else if b.starts_with(b"BM") {
-        ("bmp", "image/bmp")
-    } else if b.starts_with(b"<svg") || b.starts_with(b"<?xml") {
-        ("svg", "image/svg+xml")
-    } else if b.starts_with(&[b'I', b'I', 0x2A, 0x00]) || b.starts_with(&[b'M', b'M', 0x00, 0x2A]) {
-        ("tif", "image/tiff")
-    } else {
-        ("png", "image/png")
+    match book::image_format(b) {
+        Some(f) if f.ext == "jpeg" => ("jpg", f.mime),
+        Some(f) => (f.ext, f.mime),
+        None => ("png", "image/png"),
     }
 }
 

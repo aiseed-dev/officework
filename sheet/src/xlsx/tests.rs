@@ -4432,3 +4432,68 @@ mod package_tests {
         assert!(z.by_name("xl/theme/theme1.xml").is_ok(), "テーマがある時は部品も書く");
     }
 }
+
+#[cfg(test)]
+pub(crate) mod picture_formats {
+    use super::*;
+
+    pub(crate) fn samples() -> Vec<(&'static str, &'static str, Vec<u8>)> {
+        let mut emf = vec![0u8; 88];
+        emf[0] = 1;
+        emf[40..44].copy_from_slice(b" EMF");
+        let mut bmp = b"BM".to_vec();
+        bmp.extend_from_slice(&[0x3A, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x36, 0, 0, 0]);
+        vec![
+            ("png", "image/png", vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2]),
+            ("jpeg", "image/jpeg", vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2]),
+            ("gif", "image/gif", b"GIF89a\x01\x00\x01\x00".to_vec()),
+            ("bmp", "image/bmp", bmp),
+            ("tiff", "image/tiff", b"II*\x00\x08\x00\x00\x00".to_vec()),
+            ("svg", "image/svg+xml", b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>".to_vec()),
+            ("emf", "image/x-emf", emf),
+            ("wmf", "image/x-wmf", vec![0xD7, 0xCD, 0xC6, 0x9A, 0, 0, 0, 0, 1, 2]),
+            ("webp", "image/webp", b"RIFF\x10\x00\x00\x00WEBPVP8 ".to_vec()),
+        ]
+    }
+
+    fn text_of(z: &mut zip::ZipArchive<Cursor<Vec<u8>>>, name: &str) -> String {
+        let mut s = String::new();
+        z.by_name(name).unwrap_or_else(|_| panic!("no {name}")).read_to_string(&mut s).unwrap();
+        s
+    }
+
+    /// A picture put in with the app is written with the extension, content type and
+    /// relationship of its own format (before 2026-11-04 a TIFF, an EMF, a WMF and an SVG were
+    /// written as a png part, which Excel cannot open)
+    #[test]
+    fn every_picture_format_is_written_with_its_own_type() {
+        for (ext, mime, bytes) in samples() {
+            let mut b = Book::new();
+            b.sheets[0].set(Pos::parse("A1").unwrap(), Cell::input("x"));
+            b.sheets[0].images_new.push(book::SheetImage { at: Pos::new(2, 3), dx_px: 0.0, dy_px: 0.0, width_px: 30.0, height_px: 20.0, data: bytes.clone(), z: 0 });
+            let mut buf = Cursor::new(Vec::new());
+            write(&b, &mut buf).expect("written");
+            let mut z = zip::ZipArchive::new(Cursor::new(buf.into_inner())).unwrap();
+            let ct = text_of(&mut z, "[Content_Types].xml");
+            assert!(ct.contains(&format!(r#"Extension="{ext}" ContentType="{mime}""#)), "{ext}: {ct}");
+            let mut got = Vec::new();
+            let part = if ext == "svg" { "xl/media/imageC2.svg" } else { "xl/media/imageC1." };
+            let name = if ext == "svg" { part.to_string() } else { format!("{part}{ext}") };
+            z.by_name(&name).unwrap_or_else(|_| panic!("{ext}: no {name}")).read_to_end(&mut got).unwrap();
+            assert_eq!(got, bytes, "{ext}");
+            if ext == "svg" {
+                let drawing = text_of(&mut z, "xl/drawings/drawingC1.xml");
+                assert!(drawing.contains("asvg:svgBlip") && drawing.contains(r#"r:embed="rIdC2""#) && drawing.contains(r#"r:embed="rIdC1""#), "{drawing}");
+                assert!(z.by_name("xl/media/imageC1.png").is_ok());
+            } else {
+                // and what is read is what was put in
+                let mut again = Cursor::new(Vec::new());
+                write(&b, &mut again).expect("written");
+                again.set_position(0);
+                let (back, _) = read(again).expect("read");
+                assert_eq!(back.sheets[0].images.len(), 1, "{ext}");
+                assert_eq!(back.sheets[0].images[0].data, bytes, "{ext}");
+            }
+        }
+    }
+}

@@ -6483,3 +6483,14 @@ mod hidden_section_edit_tests {
         assert_eq!(ats(&d), vec![1, 2, 3]);
     }
 }
+
+#[test]
+fn a_picture_is_named_by_its_own_format() {
+    let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+    assert_eq!(crate::adoc::image_ext(svg), "svg");
+    assert_eq!(crate::adoc::image_ext(&[0xFF, 0xD8, 0xFF]), "jpg");
+    assert_eq!(crate::adoc::image_ext(b"GIF89a\x01\x00"), "gif");
+    assert_eq!(crate::adoc::image_ext(b"II*\x00\x08\x00\x00\x00"), "tiff");
+    assert_eq!(crate::adoc::image_ext(b"RIFF\x10\x00\x00\x00WEBPVP8 "), "webp");
+    assert_eq!(crate::adoc::image_ext(b"unknown"), "png");
+}
