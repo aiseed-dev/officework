@@ -1290,7 +1290,7 @@ impl Writer {
                 self.ed.move_to(b0, false);
                 self.ed.move_to(b1 + l1, true);
                 self.ed.insert(&text);
-                self.doc.blocks.splice(para_block_idx[st]..=para_block_idx[e], blocks);
+                self.doc.splice_blocks(para_block_idx[st]..para_block_idx[e] + 1, blocks);
                 true
             }
             None => {
@@ -1301,7 +1301,7 @@ impl Writer {
                 self.ed.move_to(b0, true);
                 self.ed.insert(&format!("{text}\n"));
                 let bi = para_block_idx[pi];
-                self.doc.blocks.splice(bi..bi, blocks);
+                self.doc.splice_blocks(bi..bi, blocks);
                 false
             }
         };

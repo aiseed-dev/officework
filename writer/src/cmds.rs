@@ -1052,7 +1052,7 @@ impl Writer {
                     }],
                     ..Default::default()
                 };
-                self.doc.blocks.insert(para_block_idx[pi] + 1, kumihan::Block::Para(cap));
+                self.doc.insert_block(para_block_idx[pi] + 1, kumihan::Block::Para(cap));
                 self.dirty = true;
                 self.relayout();
                 self.follow_caret();
@@ -1844,7 +1844,7 @@ impl Writer {
             }],
             ..Default::default()
         };
-        self.doc.blocks.insert(bi + 1, kumihan::Block::Para(cap));
+        self.doc.insert_block(bi + 1, kumihan::Block::Para(cap));
         // 差した段落の頭の位置(前にある段落の字の数から)
         let at: usize = self.doc.blocks[..bi + 1]
             .iter()

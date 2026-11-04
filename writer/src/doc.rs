@@ -4064,9 +4064,9 @@ impl Writer {
             let pi = self.para_at_y(upper_edge + oy);
             match para_block_idx.get(pi).copied() {
                 Some(bi) if bi < self.doc.blocks.len() => {
-                    self.doc.blocks.insert(bi + 1, para)
+                    self.doc.insert_block(bi + 1, para)
                 }
-                _ => self.doc.blocks.push(para),
+                _ => self.doc.insert_block(self.doc.blocks.len(), para),
             }
             sheet += 1;
         }
@@ -4597,6 +4597,6 @@ pub(crate) fn apply_recorded(doc: &mut Document, base: &[String]) {
         let look = p.runs[0].clone();
         p.push_deleted(0, rev(RevKind::Del), &base[bi], &look);
         p.rev.mark.push(rev(RevKind::Del));
-        doc.blocks.insert(pos, kumihan::Block::Para(p));
+        doc.insert_block(pos, kumihan::Block::Para(p));
     }
 }

@@ -4263,6 +4263,41 @@ mod doc_shape_tests {
         });
     }
 
+    /// A hidden section of an odt stays between the same paragraphs while the user edits the
+    /// paragraphs before it (Enter, and joining two paragraphs again)
+    #[gpui::test]
+    fn a_hidden_section_keeps_its_place_while_paragraphs_are_added_before_it(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let mut d = Document::plain("alpha\nbeta\ngamma");
+            let hidden = Document::plain("secret").blocks;
+            d.hidden_sections.push(kumihan::HiddenSection { at: 1, name: "S1".into(), display: "none".into(), blocks: hidden, ..Default::default() });
+            let (bytes, _) = odt::write_bytes(&d).expect("odt");
+            let dir = std::env::temp_dir().join(format!("writer-hidden-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&dir);
+            this.open_odt(&dir.join("h.odt"), bytes);
+            this.release_lock();
+            this.view_only = false;
+            this.native = false;
+            assert_eq!(this.doc.hidden_sections.len(), 1);
+            // Enter at the start of "alpha": a paragraph is added before the section
+            this.before_edit(true);
+            this.ed.move_to(0, false);
+            this.ed.insert("\n");
+            this.on_edited();
+            let to = dir.join("out.odt");
+            this.save_odt(to.clone());
+            let mut z = zip::ZipArchive::new(std::fs::File::open(&to).expect("saved")).expect("zip");
+            let mut c = String::new();
+            std::io::Read::read_to_string(&mut z.by_name("content.xml").expect("content"), &mut c).expect("text");
+            let _ = std::fs::remove_dir_all(&dir);
+            let (alpha, sec, beta) = (c.find("alpha").expect("alpha"), c.find("<text:section").expect("section"), c.find("beta").expect("beta"));
+            assert!(alpha < sec && sec < beta, "the section left its place: {c}");
+            // The section is still between "alpha" and "beta": it is the block after them
+            assert_eq!(this.doc.hidden_sections[0].at, 2, "{:?}", this.doc.hidden_sections[0].at);
+        });
+    }
+
     /// Every kind of page shape is saved as itself, in an odt and in a docx: nothing turns into
     /// a rectangle, and a kind that no file holds is said in the notes
     #[gpui::test]

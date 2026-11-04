@@ -2027,7 +2027,7 @@ impl PyParagraph {
                 if b > g.doc.blocks.len() {
                     return Err(PyIndexError::new_err("この段落はもう文書に無い"));
                 }
-                g.doc.blocks.insert(b, Block::Para(p));
+                g.doc.insert_block(b, Block::Para(p));
                 Ok(PyParagraph { inner: Arc::clone(&self.inner), loc: Loc::Body(b) })
             }
             Loc::HeadFoot { header, para } => {

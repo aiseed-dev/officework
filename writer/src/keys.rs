@@ -2308,7 +2308,7 @@ impl Writer {
                 .nth(t)
                 .map(|(i, _)| i)
             {
-                self.doc.blocks.remove(bi);
+                self.doc.remove_block(bi);
             }
         }
         // the body text; a table left between its ends stays (`splice_text`)

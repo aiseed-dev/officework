@@ -2541,7 +2541,9 @@ pub struct Document {
     /// **Hidden sections of an odt** (`text:section` with `text:display="none"`, or one
     /// whose condition hides it). They are not shown or printed; they are held so
     /// that saving an odt writes them back. Each stands before the block `at` of
-    /// `blocks` (a position that does not follow later edits of the blocks)
+    /// `blocks`. The position follows the edits that go through [`Document::splice_blocks`],
+    /// [`Document::insert_block`] and [`Document::remove_block`]: blocks put in or taken out
+    /// before a section move it, and a section stays between the same neighbours
     pub hidden_sections: Vec<HiddenSection>,
     /// **The layout settings of an odt** (the items of `ooo:configuration-settings` in its
     /// `settings.xml`: LibreOffice's compatibility options such as `AddParaTableSpacing`,
@@ -3551,7 +3553,42 @@ impl Document {
             .collect();
         let mut new_blocks: Vec<Block> = out.into_iter().map(Block::Para).collect();
         new_blocks.extend(kept);
-        self.blocks.splice(bi_s..=bi_e, new_blocks);
+        self.splice_blocks(bi_s..bi_e + 1, new_blocks);
+    }
+
+    /// Replace the blocks in `range` by `new`, and move the hidden sections of an odt
+    /// ([`Document::hidden_sections`]) so that each stays between the same neighbours.
+    /// Every edit that adds or takes out blocks of the body goes through this (or
+    /// [`Document::insert_block`] / [`Document::remove_block`]), not through `blocks` directly
+    pub fn splice_blocks(&mut self, range: std::ops::Range<usize>, new: Vec<Block>) {
+        let (from, removed, added) = (range.start, range.end - range.start, new.len());
+        self.blocks.splice(range, new);
+        self.shift_hidden_sections(from, removed, added);
+    }
+
+    /// Put a block in before the block `at` (`at == blocks.len()` appends)
+    pub fn insert_block(&mut self, at: usize, block: Block) {
+        self.splice_blocks(at..at, vec![block]);
+    }
+
+    /// Take the block `at` out
+    pub fn remove_block(&mut self, at: usize) -> Block {
+        let b = self.blocks.remove(at);
+        self.shift_hidden_sections(at, 1, 0);
+        b
+    }
+
+    /// `removed` blocks from `from` were replaced by `added` blocks. A section before the
+    /// replaced blocks stays; one after them moves by the difference; one that stood between
+    /// the replaced blocks goes after what replaced them. Blocks put in at the place a section
+    /// stands before go in front of the block it stands before, so the section moves with it
+    fn shift_hidden_sections(&mut self, from: usize, removed: usize, added: usize) {
+        for h in &mut self.hidden_sections {
+            if h.at < from || (h.at == from && removed > 0) {
+                continue;
+            }
+            h.at = if h.at >= from + removed { h.at - removed + added } else { from + added };
+        }
     }
 
     /// 平文の中の位置(バイト)から、何番目の段落かを出す。

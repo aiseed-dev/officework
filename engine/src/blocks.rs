@@ -127,7 +127,7 @@ pub fn replace(
     check_stamps(doc, from, to, expect)?;
     let new = parse_fragment(src)?;
     let n = new.len();
-    doc.blocks.splice(from..=to, new);
+    doc.splice_blocks(from..to + 1, new);
     Ok(n)
 }
 
@@ -138,7 +138,7 @@ pub fn insert(doc: &mut Document, at: usize, src: &str) -> Result<usize, String>
     }
     let new = parse_fragment(src)?;
     let n = new.len();
-    doc.blocks.splice(at..at, new);
+    doc.splice_blocks(at..at, new);
     Ok(n)
 }
 
@@ -146,7 +146,7 @@ pub fn insert(doc: &mut Document, at: usize, src: &str) -> Result<usize, String>
 pub fn delete(doc: &mut Document, from: usize, to: usize, expect: Option<&[String]>) -> Result<usize, String> {
     check_range(doc, from, to)?;
     check_stamps(doc, from, to, expect)?;
-    doc.blocks.drain(from..=to);
+    doc.splice_blocks(from..to + 1, Vec::new());
     Ok(to - from + 1)
 }
 

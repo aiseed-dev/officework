@@ -6120,3 +6120,98 @@ mod revision_tests {
         assert_eq!(d.rev_author_no("Third"), 2);
     }
 }
+
+/// The hidden sections of an odt keep their place between the same blocks while the body is edited
+#[cfg(test)]
+mod hidden_section_edit_tests {
+    use super::super::doc::*;
+
+    /// Four paragraphs "a".."d" with a section before "b" (at 1), one before "d" (at 3)
+    /// and one at the end (at 4)
+    fn doc() -> Document {
+        let mut d = Document::plain("a\nb\nc\nd");
+        d.hidden_sections = [1usize, 3, 4].iter().map(|&at| HiddenSection { at, name: format!("S{at}"), ..Default::default() }).collect();
+        d
+    }
+
+    fn ats(d: &Document) -> Vec<usize> {
+        d.hidden_sections.iter().map(|h| h.at).collect()
+    }
+
+    /// The text of each body paragraph, with `[S]` where a hidden section stands
+    fn shape(d: &Document) -> String {
+        let mut out = String::new();
+        for (i, b) in d.blocks.iter().enumerate() {
+            for h in d.hidden_sections.iter().filter(|h| h.at == i) {
+                out.push_str(&format!("[{}]", h.name));
+            }
+            if let Block::Para(p) = b {
+                out.push_str(&p.runs.iter().map(|r| r.text.as_str()).collect::<String>());
+            }
+        }
+        for h in d.hidden_sections.iter().filter(|h| h.at >= d.blocks.len()) {
+            out.push_str(&format!("[{}]", h.name));
+        }
+        out
+    }
+
+    #[test]
+    fn typing_in_a_paragraph_does_not_move_a_section() {
+        let mut d = doc();
+        d.splice_text(0, 0, "xx");
+        assert_eq!(shape(&d), "xxa[S1]bc[S3]d[S4]");
+    }
+
+    #[test]
+    fn pressing_enter_before_a_section_moves_it_down_one() {
+        let mut d = doc();
+        // "a" becomes "a" and "" (Enter at the end of "a"): the section stood after "a" and
+        // goes after the new paragraph, before "b"
+        d.splice_text(1, 1, "\n");
+        assert_eq!(d.blocks.len(), 5);
+        assert_eq!(shape(&d), "a[S1]bc[S3]d[S4]");
+        assert_eq!(ats(&d), vec![2, 4, 5]);
+    }
+
+    #[test]
+    fn joining_paragraphs_over_a_section_leaves_it_after_the_joined_one() {
+        let mut d = doc();
+        // delete the break between "a" and "b": the section stood between them
+        d.splice_text(1, 2, "");
+        assert_eq!(d.blocks.len(), 3);
+        assert_eq!(shape(&d), "ab[S1]c[S3]d[S4]");
+    }
+
+    #[test]
+    fn blocks_put_in_or_taken_out_before_a_section_move_it() {
+        let mut d = doc();
+        d.insert_block(0, Block::Para(Paragraph::default()));
+        assert_eq!(ats(&d), vec![2, 4, 5]);
+        let _ = d.remove_block(0);
+        assert_eq!(ats(&d), vec![1, 3, 4]);
+        d.remove_block(2);
+        assert_eq!(ats(&d), vec![1, 2, 3]);
+        // a block put in where a section stands goes before the block the section stands before
+        let mut d = doc();
+        d.insert_block(1, Block::Para(Paragraph::default()));
+        assert_eq!(ats(&d), vec![2, 4, 5]);
+        // appended at the end: the end section stays at the end
+        let mut d = doc();
+        d.insert_block(4, Block::Para(Paragraph::default()));
+        assert_eq!(ats(&d)[2], 5);
+    }
+
+    #[test]
+    fn the_block_api_moves_the_sections_too() {
+        let mut d = doc();
+        crate::blocks::insert(&mut d, 0, "new\n").expect("insert");
+        assert_eq!(ats(&d), vec![2, 4, 5]);
+        // replace "b" and "c" (blocks 2 and 3 now) by one block
+        crate::blocks::replace(&mut d, 2, 3, "bc\n", None).expect("replace");
+        assert_eq!(d.blocks.len(), 4);
+        // S1 stood before "b" (at 2: the start of the replaced range stays), S3 stood before "d"
+        assert_eq!(ats(&d), vec![2, 3, 4]);
+        crate::blocks::delete(&mut d, 0, 0, None).expect("delete");
+        assert_eq!(ats(&d), vec![1, 2, 3]);
+    }
+}

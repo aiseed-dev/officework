@@ -489,6 +489,12 @@ impl Document {
             ctx.res.done += again.done;
         }
         self.blocks = blocks;
+        // Joined paragraphs and emptied tables went from the body: a hidden section of an odt
+        // stays inside it
+        let n = self.blocks.len();
+        for h in &mut self.hidden_sections {
+            h.at = h.at.min(n);
+        }
         // The section properties
         for_sect(self, &mut ctx);
         if !moved.is_empty() {
