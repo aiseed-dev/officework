@@ -2926,6 +2926,7 @@ mod image_insert_tests {
                     src: None,
                     fill: None,
             parts: Vec::new(),
+            valign: Default::default(),
         });
         let d = Document { hidden_sections: Default::default(), odf_compat: None, odf_source: false, odf_fonts: Vec::new(), odf_draw_defs: Vec::new(), font_east_stated: false, lang_asian: None, lang_default: Default::default(), odf_default: Default::default(), ind_default: Default::default(), align: None, no_html_auto_space: false, kern: None, page_start: None, wrap_trail_spaces: false, kinsoku_rules: Default::default(), balance_sbcs: false, font_latin: None, color: None, size_pt: None, theme_colors: Vec::new(), theme_line_pt: Vec::new(), space_after_pt: None, line_spacing: None, note_ids_taken: Vec::new(), template: None, attrs: Vec::new(), styles: Vec::new(), styles_new: Vec::new(),  footnote_fmt: Default::default(), endnote_fmt: Default::default(), font: None, page: None, sect_raw: None, footnotes: Vec::new(), header: Default::default(), footer: Default::default(), page_color: None, watermark: None, ink: Vec::new(), shapes: Vec::new(), track_author: None, hyphenate: false, compress_punct: false, sect_hf: Default::default(), title_pg: false, first_header: None, first_footer: None, protection: None, props: Default::default(), vertical: false, tracked_changes: false,
                            blocks: vec![Block::Para(p)] };
@@ -2965,6 +2966,7 @@ mod image_insert_tests {
                     src: None, off: 0,
                     fill: None,
             parts: Vec::new(),
+            valign: Default::default(),
         });
         let d = Document { blocks: vec![Block::Para(p)], ..Default::default() };
         let mut buf = Cursor::new(Vec::new());
@@ -4950,7 +4952,7 @@ mod inline_picture_place_tests {
         let pic = r#"<w:r><w:drawing><wp:inline><wp:extent cx="360000" cy="360000"/><wp:docPr id="1" name="p"/><a:graphic><a:graphicData><pic:pic><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="360000" cy="360000"/></a:xfrm></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#;
         if let Some(kumihan::Block::Para(p)) = doc.blocks.get_mut(0) {
             p.anchors.push(pic.to_string());
-            p.images.push(kumihan::InlineImage { shape: None, bytes: std::sync::Arc::new(vec![1]), w_mm: 10.0, h_mm: 10.0, tex: None, src: None, off: 3, fill: None, parts: Vec::new() });
+            p.images.push(kumihan::InlineImage { shape: None, bytes: std::sync::Arc::new(vec![1]), w_mm: 10.0, h_mm: 10.0, tex: None, src: None, off: 3, fill: None, parts: Vec::new(), valign: Default::default() });
         }
         let mut buf = std::io::Cursor::new(Vec::new());
         crate::write(&doc, &mut buf).expect("write");

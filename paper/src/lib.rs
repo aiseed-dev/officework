@@ -2031,7 +2031,7 @@ mod image_tests {
         let mut ikari = para("");
         ikari.anchors.push(a.into());
         ikari.images.push(InlineImage { bytes: std::sync::Arc::new(png()), shape: Some(a.into()),
-            w_mm: 43.7, h_mm: 19.0, tex: None, src: None, off: usize::MAX, fill: None, parts: Vec::new() });
+            w_mm: 43.7, h_mm: 19.0, tex: None, src: None, off: usize::MAX, fill: None, parts: Vec::new(), valign: Default::default() });
         d.push_para(ikari);
         let mut next = para("次の頁");
         next.page_break_before = true;
@@ -2057,7 +2057,7 @@ mod image_tests {
                 src: None,
                 off: 0,
                 fill: None,
-                parts: Vec::new(),
+                parts: Vec::new(), valign: Default::default(),
             });
         }
         let s = layout(&d, &m, &Frame { measure_mm: 170.0, line_height_mm: 6.4, y0_mm: 24.0});
@@ -2085,7 +2085,7 @@ mod image_tests {
                 src: None,
                 off: 0,
                 fill: None,
-                parts: Vec::new(),
+                parts: Vec::new(), valign: Default::default(),
             });
         }
         let s = layout(&d, &m, &Frame { measure_mm: 170.0, line_height_mm: 6.4, y0_mm: 24.0});

@@ -1560,6 +1560,7 @@ pub(super) fn group_pictures(
             shape: Some(ko.to_string()),
             fill: None,
             parts: Vec::new(),
+            valign: Default::default(),
         });
     }
     out
@@ -1672,6 +1673,7 @@ pub(super) fn image_of(
                 shape: Some(raw.to_string()),
                 fill: None,
                 parts: Vec::new(),
+                valign: Default::default(),
             });
         }
         return None;
@@ -1691,6 +1693,7 @@ pub(super) fn image_of(
             shape: Some(raw.to_string()),
             fill: None,
             parts: inline_group_pictures(raw, media),
+            valign: Default::default(),
         });
     }
     let rid = grab("r:embed=\"").or_else(|| if vml { grab("<v:imagedata r:id=\"") } else { None });
@@ -1718,6 +1721,7 @@ pub(super) fn image_of(
                 shape: Some(raw.to_string()),
                 fill: None,
                 parts: Vec::new(),
+                valign: Default::default(),
             });
         }
     };
@@ -1746,7 +1750,7 @@ pub(super) fn image_of(
         .filter(|d| d.starts_with(TEX_SIRUSI))
         .map(|d| unesc(&d[TEX_SIRUSI.len()..]));
     Some(kumihan::InlineImage { bytes, w_mm: cx / 36000.0, h_mm: cy / 36000.0, tex, src: None,
-        off: 0, shape: None, fill: fill_rect_of(raw), parts: Vec::new() })
+        off: 0, shape: None, fill: fill_rect_of(raw), parts: Vec::new(), valign: Default::default() })
 }
 
 /// The fill rectangle of a stretched picture (`a:stretch/a:fillRect`, ECMA-376
@@ -4121,6 +4125,7 @@ pub(super) fn parse_document_rels_num(
                                     shape: None,
                                     fill: None,
                                     parts: Vec::new(),
+                                    valign: Default::default(),
                                 });
                             }
                             match carry_math(raw, &ns_decls) {

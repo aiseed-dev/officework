@@ -51,6 +51,26 @@ impl Place {
         }
     }
 
+    /// Where a picture anchored as a character stands in the height of its
+    /// line. LibreOffice puts `top`, `middle` and `bottom` relative to the
+    /// baseline as the picture's bottom, centre and top on the baseline, and
+    /// relative to the line as the line's top, centre and bottom; `from-top`
+    /// is an offset from the baseline in both. `char` is read like `baseline`
+    /// (checked on LibreOffice 25.2's PDF)
+    pub fn char_valign(&self) -> kumihan::ImgVAlign {
+        use kumihan::ImgVAlign as V;
+        let line = self.vrel == "line";
+        match self.vpos.as_str() {
+            "from-top" => V::FromBaseline(self.y_mm),
+            "middle" if line => V::LineMiddle,
+            "middle" => V::BaselineMiddle,
+            "bottom" if line => V::LineBottom,
+            "bottom" => V::BaselineBottom,
+            "top" if line => V::LineTop,
+            _ => V::Baseline,
+        }
+    }
+
     fn h_from(&self) -> &'static str {
         match self.hrel.as_str() {
             "page" | "page-start" => "page",

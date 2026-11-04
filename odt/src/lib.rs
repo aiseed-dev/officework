@@ -1264,6 +1264,7 @@ impl Conv {
                                     col.images.push((off, InlineImage {
                                         bytes, shape: None, w_mm: place.w_mm, h_mm: place.h_mm, tex: None, src: None, off,
                                         fill: None, parts: Vec::new(),
+                                        valign: place.char_valign(),
                                     }));
                                 } else {
                                     self.next_id += 1;
@@ -1275,7 +1276,7 @@ impl Conv {
                                     col.anchors.push(xml.clone());
                                     col.images.push((usize::MAX, InlineImage {
                                         bytes, shape: Some(xml), w_mm: place.w_mm, h_mm: place.h_mm, tex: None, src: None,
-                                        off: usize::MAX, fill: None, parts: Vec::new(),
+                                        off: usize::MAX, fill: None, parts: Vec::new(), valign: Default::default(),
                                     }));
                                 }
                             } else if let Some(t) = c.child("draw:text-box") {

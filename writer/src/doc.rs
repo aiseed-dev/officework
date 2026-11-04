@@ -1814,7 +1814,7 @@ impl Writer {
                     src: None,
                     off: 0,
                     fill: None,
-                    parts: Vec::new(),
+                    parts: Vec::new(), valign: Default::default(),
                 };
                 // 挿すのはカーソルの段落。**images_new にだけ入れる** —
                 // 組版(layout)は images と images_new の両方を描くので、
@@ -4179,7 +4179,7 @@ impl Writer {
                 src: Some(rel), // 実体はもう置いたので、名前付けの対象にしない
                 off: 0,
                 fill: None,
-                parts: Vec::new(),
+                parts: Vec::new(), valign: Default::default(),
             };
             let para = kumihan::Block::Para(kumihan::Paragraph {
                 images_new: vec![im],

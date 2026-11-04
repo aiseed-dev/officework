@@ -3386,7 +3386,7 @@ mod marker_tests {
                 src: None,
                 off: 0,
                 fill: None,
-                parts: Vec::new(),
+                parts: Vec::new(), valign: Default::default(),
             });
             d.push_para(p);
             this.set_doc(d);
@@ -3527,7 +3527,7 @@ mod marker_tests {
                 src: None,
                 off: 0,
                 fill: None,
-                parts: Vec::new(),
+                parts: Vec::new(), valign: Default::default(),
             });
             d.push_para(p);
             this.set_doc(d);
@@ -4345,7 +4345,7 @@ mod doc_shape_tests {
         let pic = r#"<w:r><w:drawing><wp:inline><wp:extent cx="1440000" cy="720000"/><wp:docPr id="1" name="p"/><a:graphic><a:graphicData><pic:pic><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1440000" cy="720000"/></a:xfrm></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#;
         if let kumihan::Block::Para(p) = &mut d.blocks[0] {
             p.anchors.push(pic.to_string());
-            p.images.push(kumihan::InlineImage { shape: None, bytes: std::sync::Arc::new(tiny_png()), w_mm: 40.0, h_mm: 20.0, tex: None, src: None, off: 4, fill: None, parts: Vec::new() });
+            p.images.push(kumihan::InlineImage { shape: None, bytes: std::sync::Arc::new(tiny_png()), w_mm: 40.0, h_mm: 20.0, tex: None, src: None, off: 4, fill: None, parts: Vec::new(), valign: Default::default() });
         }
         this.native = false;
         this.view_only = false;
@@ -4419,7 +4419,7 @@ mod doc_shape_tests {
             };
             let mut d = Document::plain("body text");
             let mut c0 = cell("alpha beta");
-            c0.paragraphs[0].images.push(kumihan::InlineImage { shape: None, bytes: std::sync::Arc::new(tiny_png()), w_mm: 20.0, h_mm: 10.0, tex: None, src: None, off: 5, fill: None, parts: Vec::new() });
+            c0.paragraphs[0].images.push(kumihan::InlineImage { shape: None, bytes: std::sync::Arc::new(tiny_png()), w_mm: 20.0, h_mm: 10.0, tex: None, src: None, off: 5, fill: None, parts: Vec::new(), valign: Default::default() });
             d.blocks.push(kumihan::Block::Table(kumihan::Table { rows: vec![vec![c0, cell("gamma delta")]], ..Default::default() }));
             this.native = false;
             this.view_only = false;
@@ -4595,7 +4595,7 @@ mod doc_shape_tests {
             this.drag_for_check((bx, by), (bx + 10.0 * pxmm, by + 4.0 * pxmm));
             let after: Vec<_> = this.doc.drawings().to_vec();
             for i in 0..2 {
-                assert!((after[i].x_mm - before[i].x_mm - 10.0).abs() < 0.3 && (after[i].y_mm - before[i].y_mm - 4.0).abs() < 0.3, "{i}: {:?} {:?}", before[i], after[i]);
+                assert!((after[i][0] - before[i][0] - 10.0).abs() < 0.3 && (after[i][1] - before[i][1] - 4.0).abs() < 0.3, "{i}: {:?} {:?}", before[i], after[i]);
             }
             assert_eq!(this.undo_stack.len(), steps + 1);
             assert_eq!(this.draw_grp, vec![0, 1]);

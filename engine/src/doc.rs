@@ -499,6 +499,55 @@ pub struct InlineImage {
     /// group of a pink circle and the icon's picture; the group was read as
     /// one picture, and the circle was lost (2026-10-16)
     pub parts: Vec<(std::sync::Arc<Vec<u8>>, [f32; 4])>,
+    /// Where the picture stands in the height of its line (odt
+    /// `style:vertical-pos` and `style:vertical-rel` of a picture anchored as a
+    /// character). Word's `wp:inline` has no such choice: it always sits on
+    /// the baseline
+    pub valign: ImgVAlign,
+}
+
+/// **The vertical place of a picture that stands in the line**, as
+/// LibreOffice lays a picture anchored as a character (`style:vertical-pos`
+/// and `style:vertical-rel` of the odt, checked on its PDF, 2026-11-04):
+/// `top`/`middle`/`bottom` relative to the baseline put the picture's bottom,
+/// centre or top on the baseline; relative to the line they put its top,
+/// centre or bottom at the top, centre or bottom of the line; `from-top` puts
+/// the top at an offset from the baseline. LibreOffice reads `char` like
+/// `baseline`, so the odt reader does too
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum ImgVAlign {
+    /// Bottom of the picture on the baseline (the default)
+    #[default]
+    Baseline,
+    /// Centre of the picture on the baseline
+    BaselineMiddle,
+    /// Top of the picture on the baseline (it hangs below)
+    BaselineBottom,
+    /// Top of the picture at the top of the line
+    LineTop,
+    /// Centre of the picture at the centre of the line
+    LineMiddle,
+    /// Bottom of the picture at the bottom of the line
+    LineBottom,
+    /// Top of the picture this far (mm, down is positive) from the baseline
+    FromBaseline(f32),
+}
+
+impl ImgVAlign {
+    /// The top of a picture of height `h` relative to the baseline (down is
+    /// positive), for a line whose text goes `asc` above and `desc` below the
+    /// baseline
+    pub fn top_mm(self, h: f32, asc: f32, desc: f32) -> f32 {
+        match self {
+            ImgVAlign::Baseline => -h,
+            ImgVAlign::BaselineMiddle => -h / 2.0,
+            ImgVAlign::BaselineBottom => 0.0,
+            ImgVAlign::LineTop => -asc,
+            ImgVAlign::LineMiddle => (desc - asc) / 2.0 - h / 2.0,
+            ImgVAlign::LineBottom => desc - h,
+            ImgVAlign::FromBaseline(y) => y,
+        }
+    }
 }
 
 /// **段落の罫線の、引く辺**(docx の `w:pBdr` の子)。

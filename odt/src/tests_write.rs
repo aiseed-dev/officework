@@ -419,7 +419,7 @@ fn a_picture_in_the_line_comes_back_with_its_data_and_size() {
     let mut d = built("<text:p>a</text:p>", "", "");
     let png = std::sync::Arc::new(vec![0x89, b'P', b'N', b'G', 1, 2, 3]);
     if let kumihan::Block::Para(p) = &mut d.blocks[0] {
-        p.images.push(kumihan::InlineImage { bytes: png.clone(), shape: None, w_mm: 30.0, h_mm: 20.0, tex: None, src: None, off: 1, fill: None, parts: Vec::new() });
+        p.images.push(kumihan::InlineImage { bytes: png.clone(), shape: None, w_mm: 30.0, h_mm: 20.0, tex: None, src: None, off: 1, fill: None, parts: Vec::new(), valign: Default::default() });
     }
     let (b, bytes) = again(&d);
     let kumihan::Block::Para(p) = &b.blocks[0] else { panic!() };
@@ -845,6 +845,44 @@ fn a_frame_with_an_svg_and_a_png_is_one_picture_and_the_png_is_shown() {
     let kumihan::Block::Para(p) = &d.blocks[0] else { panic!("no paragraph") };
     assert_eq!(p.images.len(), 1);
     assert_eq!(p.images[0].bytes.as_slice(), b"png");
+}
+
+#[test]
+fn a_picture_anchored_as_a_character_reads_its_vertical_position() {
+    // LibreOffice 25.2: `middle` to the baseline centres the picture on it, `top` to the line
+    // puts its top at the top of the line, `from-top` is an offset from the baseline
+    let body = |pos: &str, rel: &str, y: &str| {
+        let auto = format!(r##"<style:style style:name="fr" style:family="graphic"><style:graphic-properties style:vertical-pos="{pos}" style:vertical-rel="{rel}"/></style:style>"##);
+        let content = format!(r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:draw="d" xmlns:xlink="x" xmlns:style="s" xmlns:svg="v"><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:text><text:p>ab<draw:frame draw:style-name="fr" text:anchor-type="as-char" svg:width="2cm" svg:height="1cm"{y}><draw:image xlink:href="Pictures/a.png"/></draw:frame></text:p></office:text></office:body></office:document-content>"##);
+        let mut media = std::collections::BTreeMap::new();
+        media.insert("Pictures/a.png".to_string(), std::sync::Arc::new(b"png".to_vec()));
+        let (d, _) = super::parse_with(&content, "<office:document-styles/>", "", "", media);
+        let kumihan::Block::Para(p) = &d.blocks[0] else { panic!("no paragraph") };
+        p.images[0].valign
+    };
+    use kumihan::ImgVAlign as V;
+    assert_eq!(body("top", "baseline", ""), V::Baseline);
+    assert_eq!(body("middle", "baseline", ""), V::BaselineMiddle);
+    assert_eq!(body("bottom", "char", ""), V::BaselineBottom);
+    assert_eq!(body("top", "line", ""), V::LineTop);
+    assert_eq!(body("middle", "line", ""), V::LineMiddle);
+    assert_eq!(body("bottom", "line", ""), V::LineBottom);
+    assert_eq!(body("from-top", "baseline", r#" svg:y="-6mm""#), V::FromBaseline(-6.0));
+}
+
+#[test]
+fn the_vertical_position_of_a_picture_in_the_line_is_written_back() {
+    let mut d = built("<text:p>ab</text:p>", "", "");
+    let kumihan::Block::Para(p) = &mut d.blocks[0] else { panic!("no paragraph") };
+    p.images.push(kumihan::InlineImage {
+        bytes: std::sync::Arc::new(b"png".to_vec()), shape: None, w_mm: 20.0, h_mm: 10.0, tex: None, src: None,
+        off: 1, fill: None, parts: Vec::new(), valign: kumihan::ImgVAlign::LineMiddle,
+    });
+    let (b, bytes) = again(&d);
+    let content = part(&bytes, "content.xml");
+    assert!(content.contains(r#"style:vertical-pos="middle" style:vertical-rel="line""#), "{content}");
+    let kumihan::Block::Para(p) = &b.blocks[0] else { panic!("no paragraph") };
+    assert_eq!(p.images[0].valign, kumihan::ImgVAlign::LineMiddle);
 }
 
 #[test]

@@ -1572,7 +1572,7 @@ mod table_layout_tests {
         let frame = Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 };
         let pic = || crate::InlineImage { shape: None,
             bytes: std::sync::Arc::new(vec![0x89, b'P', b'N', b'G']),
-            w_mm: 4.0, h_mm: 4.0, tex: None, src: None, off: 0, fill: None, parts: Vec::new() };
+            w_mm: 4.0, h_mm: 4.0, tex: None, src: None, off: 0, fill: None, parts: Vec::new(), valign: Default::default() };
         let cell = |align: Align, text: &str| Cellbox {
             paragraphs: vec![Paragraph {
                 runs: vec![Run { text: text.into(), size_pt: Some(10.5), font: None, fmt: Default::default() }],
@@ -1614,7 +1614,7 @@ mod table_layout_tests {
         p.images_new.push(crate::InlineImage { shape: Some("<wp:inline/>".into()),
             bytes: std::sync::Arc::new(Vec::new()),
             w_mm: 20.0, h_mm: 20.0, tex: None, src: None, off: 0, fill: None,
-            parts: vec![(std::sync::Arc::new(vec![1]), [0.25, 0.5, 0.5, 0.25])] });
+            parts: vec![(std::sync::Arc::new(vec![1]), [0.25, 0.5, 0.5, 0.25])], valign: Default::default(), });
         let mut d = Document::default();
         d.push_para(p);
         let s = layout(&d, &m, &frame);
@@ -1636,7 +1636,7 @@ mod table_layout_tests {
             paragraphs: vec![Paragraph {
                 images_new: vec![crate::InlineImage { shape: None,
                     bytes: std::sync::Arc::new(vec![0x89, b'P', b'N', b'G']),
-                    w_mm: 60.0, h_mm: 30.0, tex: None, src: None, off: 0, fill: None, parts: Vec::new() }],
+                    w_mm: 60.0, h_mm: 30.0, tex: None, src: None, off: 0, fill: None, parts: Vec::new(), valign: Default::default() }],
                 ..Default::default()
             }],
             ..Default::default()
@@ -2764,7 +2764,7 @@ mod hf_layout_tests {
         let mut p = Paragraph::default();
         p.images_new.push(crate::InlineImage { shape: Some("<wp:inline/>".into()),
             bytes: std::sync::Arc::new(Vec::new()), w_mm: 37.6, h_mm: 16.5, tex: None, src: None,
-            off: 0, fill: None, parts: Vec::new() });
+            off: 0, fill: None, parts: Vec::new(), valign: Default::default() });
         let mut f = hf("");
         f.blocks = vec![Block::Table(Table { col_mm: vec![pg.measure_mm()], rows: vec![vec![Cellbox { paragraphs: vec![p], ..Default::default() }]], ..Default::default() })];
         let s = layout_hf_sheet(&f, &m, &pg, 1, 1, false, DEFAULT_PT, None).expect("not laid out");
@@ -4315,7 +4315,7 @@ mod html_write_tests {
             src: None,
             off: 0,
             fill: None,
-            parts: Vec::new(),
+            parts: Vec::new(), valign: Default::default(),
         });
         d.push_para(p);
         let page = html_write::page(&d, &theme::default_theme());
@@ -4935,7 +4935,7 @@ mod atama_no_gazou_tests {
             p.images_new.push(crate::InlineImage { shape: None,
                 bytes: std::sync::Arc::new(vec![1]), w_mm: 20.0, h_mm: 10.0, tex: Some("x".into()), src: None, off: 0,
                 fill: None,
-                parts: Vec::new(),
+                parts: Vec::new(), valign: Default::default(),
             });
             d.push_para(p);
             let frame = Frame { measure_mm: 150.0, line_height_mm: 6.4, y0_mm: 24.0};
@@ -4969,7 +4969,7 @@ mod mid_image_tests {
 
     fn pic(off: usize, w: f32, h: f32) -> crate::InlineImage {
         crate::InlineImage { shape: None, bytes: std::sync::Arc::new(vec![1]), w_mm: w, h_mm: h,
-            tex: None, src: None, off, fill: None, parts: Vec::new() }
+            tex: None, src: None, off, fill: None, parts: Vec::new(), valign: Default::default() }
     }
 
     fn para(text: &str, imgs: Vec<crate::InlineImage>) -> crate::Paragraph {
@@ -5002,7 +5002,7 @@ mod mid_image_tests {
         let e = &l0.cells[3];
         assert!((e.x_mm - (r[0] + 12.0)).abs() < 0.01, "え at {} picture ends {}", e.x_mm, r[0] + 12.0);
         // bottom on the baseline
-        assert!((r[1] + r[3] - l0.y_mm).abs() < 0.01, "bottom {} baseline {}", r[1] + r[3], l0.y_mm);
+        assert!((r[1] + r[3] - (l0.y_mm + l0.dip_mm)).abs() < 0.01, "bottom {} baseline {}", r[1] + r[3], l0.y_mm + l0.dip_mm);
         // the next paragraph is not below a picture put under the paragraph
         let gap = s.lines[1].y_mm - l0.y_mm;
         assert!(gap < 15.0, "next line {gap}mm below: the picture was put under the paragraph");
@@ -5045,8 +5045,102 @@ mod mid_image_tests {
         let (_, r, _) = &s.images[0];
         let l = s.lines.iter().find(|l| l.cells.len() == 5).expect("line");
         assert!((r[0] - (l.cells[2].x_mm + l.cells[2].w_mm - 10.0)).abs() < 0.01);
-        assert!((r[1] + r[3] - l.y_mm).abs() < 0.01, "bottom {} baseline {}", r[1] + r[3], l.y_mm);
+        assert!((r[1] + r[3] - (l.y_mm + l.dip_mm)).abs() < 0.01, "bottom {} baseline {}", r[1] + r[3], l.y_mm + l.dip_mm);
         assert!((l.cells[3].x_mm - (r[0] + 10.0)).abs() < 0.01);
+    }
+
+    fn font() -> Option<Vec<u8>> {
+        let (fam, _) = crate::font::for_document(None).ok()?;
+        crate::font::load(fam).ok().map(|d| d.to_vec())
+    }
+
+    /// **`style:vertical-pos` of a picture anchored as a character**
+    /// (LibreOffice 25.2's PDF): `middle` and `bottom` relative to the
+    /// baseline centre the picture on it or hang it below, relative to the
+    /// line `top` puts the picture's top at the top of the line, and
+    /// `from-top` puts the top at an offset from the baseline.
+    #[test]
+    fn a_picture_in_the_line_follows_its_vertical_position() {
+        let Some(data) = font() else { return };
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 150.0, line_height_mm: 6.4, y0_mm: 24.0 };
+        use crate::ImgVAlign as V;
+        let top_of = |v: V| {
+            let mut im = pic(9, 10.0, 8.0);
+            im.valign = v;
+            let mut d = crate::Document::default();
+            d.push_para(para("あいうえお", vec![im]));
+            d.push_para(para("次", vec![]));
+            let s = layout(&d, &m, &frame);
+            let l0 = &s.lines[0];
+            (s.images[0].1[1], l0.y_mm + l0.dip_mm)
+        };
+        let (t, base) = top_of(V::Baseline);
+        assert!((t - (base - 8.0)).abs() < 0.01);
+        let (t, base) = top_of(V::BaselineMiddle);
+        assert!((t - (base - 4.0)).abs() < 0.01, "{t} {base}");
+        let (t, base) = top_of(V::BaselineBottom);
+        assert!((t - base).abs() < 0.01);
+        let (t, base) = top_of(V::FromBaseline(-3.0));
+        assert!((t - (base - 3.0)).abs() < 0.01);
+        // aligned to the line: the top of the picture is the top of the text
+        let (t, base) = top_of(V::LineTop);
+        assert!(t < base && t > base - 8.0, "line top {t} baseline {base}");
+        // a picture that hangs below the baseline lengthens the line
+        let gap = |v: V| {
+            let mut im = pic(9, 10.0, 12.0);
+            im.valign = v;
+            let mut d = crate::Document::default();
+            d.push_para(para("あいうえお", vec![im]));
+            d.push_para(para("次", vec![]));
+            let s = layout(&d, &m, &frame);
+            s.lines[1].y_mm - s.lines[0].y_mm
+        };
+        assert!(gap(V::BaselineBottom) > gap(V::Baseline) + 3.0);
+    }
+
+    /// A picture right after a line break stands at the start of the next
+    /// line, and the text after it follows it (it used to be drawn below the
+    /// paragraph)
+    #[test]
+    fn a_picture_after_a_line_break_starts_the_next_line() {
+        let Some(data) = font() else { return };
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 150.0, line_height_mm: 6.4, y0_mm: 24.0 };
+        let mut d = crate::Document::default();
+        // "あい\n" is 7 bytes
+        d.push_para(para("あい\nうえお", vec![pic(7, 12.0, 10.0)]));
+        d.push_para(para("次", vec![]));
+        let s = layout(&d, &m, &frame);
+        assert_eq!(s.images.len(), 1);
+        let (_, r, _) = &s.images[0];
+        let l1 = s.lines.iter().find(|l| l.cells.iter().any(|c| c.ch == 'う')).expect("line of う");
+        let u = l1.cells.iter().find(|c| c.ch == 'う').unwrap();
+        assert!((r[0] - l1.x0_mm).abs() < 0.01, "picture at {} line starts {}", r[0], l1.x0_mm);
+        assert!((u.x_mm - (r[0] + 12.0)).abs() < 0.01, "う at {} picture ends {}", u.x_mm, r[0] + 12.0);
+        assert!((r[1] + r[3] - (l1.y_mm + l1.dip_mm)).abs() < 0.01);
+    }
+
+    /// A paragraph with a dropped capital keeps its pictures in the lines
+    #[test]
+    fn a_picture_in_a_paragraph_with_a_drop_cap_stands_in_the_line() {
+        let Some(data) = font() else { return };
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 150.0, line_height_mm: 6.4, y0_mm: 24.0 };
+        let mut d = crate::Document::default();
+        let mut p = para("あいうえおかきくけこ", vec![pic(12, 10.0, 8.0)]);
+        p.dropcap = true;
+        d.push_para(p);
+        d.push_para(para("次", vec![]));
+        let s = layout(&d, &m, &frame);
+        assert_eq!(s.images.len(), 1);
+        let (_, r, _) = &s.images[0];
+        let l = s.lines.iter().find(|l| l.cells.iter().any(|c| c.ch == 'え')).expect("line");
+        let e = l.cells.iter().find(|c| c.ch == 'え').unwrap();
+        // right after え (the capital あ takes its own line)
+        let u = l.cells.iter().find(|c| c.ch == 'う').unwrap();
+        assert!((r[0] - (u.x_mm + u.w_mm)).abs() < 0.01 || (r[0] - (e.x_mm - 10.0)).abs() < 0.01 || r[0] > u.x_mm, "x {} う {} え {}", r[0], u.x_mm, e.x_mm);
+        assert!((r[1] + r[3] - (l.y_mm + l.dip_mm)).abs() < 0.01);
     }
 }
 

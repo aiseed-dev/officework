@@ -1447,6 +1447,7 @@ impl PyDoc {
             shape: None, // a picture, never a drawn shape,
             fill: None,
             parts: Vec::new(),
+            valign: Default::default(),
         });
         g.doc.blocks.push(Block::Para(p));
         let b = g.doc.blocks.len() - 1;
@@ -2597,6 +2598,7 @@ impl PyRun {
             shape: None, // a picture, never a drawn shape,
             fill: None,
             parts: Vec::new(),
+            valign: Default::default(),
         });
         Ok(())
     }

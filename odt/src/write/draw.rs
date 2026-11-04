@@ -54,19 +54,31 @@ impl W<'_> {
             return None;
         }
         let path = self.picture(&img.bytes);
+        use kumihan::ImgVAlign as V;
+        // The same pairs LibreOffice writes for each place in the line
+        let (pos, rel, y_attr) = match img.valign {
+            V::Baseline => ("top", "baseline", String::new()),
+            V::BaselineMiddle => ("middle", "baseline", String::new()),
+            V::BaselineBottom => ("bottom", "baseline", String::new()),
+            V::LineTop => ("top", "line", String::new()),
+            V::LineMiddle => ("middle", "line", String::new()),
+            V::LineBottom => ("bottom", "line", String::new()),
+            V::FromBaseline(y) => ("from-top", "baseline", format!(r#" svg:y="{}""#, mm(y))),
+        };
         let style = self.auto_style(
             "graphic",
             "fr",
             Some("Graphics"),
             "",
-            r#"<style:graphic-properties style:vertical-pos="top" style:vertical-rel="baseline"/>"#,
+            &format!(r#"<style:graphic-properties style:vertical-pos="{pos}" style:vertical-rel="{rel}"/>"#),
         );
         self.next_frame += 1;
         let mut x = format!(
-            r#"<draw:frame draw:style-name="{style}" draw:name="Image{}" text:anchor-type="as-char" svg:width="{}" svg:height="{}" draw:z-index="0">"#,
+            r#"<draw:frame draw:style-name="{style}" draw:name="Image{}" text:anchor-type="as-char" svg:width="{}" svg:height="{}"{} draw:z-index="0">"#,
             self.next_frame,
             mm(img.w_mm),
-            mm(img.h_mm)
+            mm(img.h_mm),
+            y_attr
         );
         let _ = write!(x, r#"<draw:image xlink:href="{path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#);
         if let Some(t) = &img.tex {

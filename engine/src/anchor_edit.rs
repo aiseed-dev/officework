@@ -914,7 +914,7 @@ mod tests {
         let mut d = two_paragraphs();
         // a picture that goes with the first anchor
         if let Block::Para(p) = &mut d.blocks[0] {
-            let img = InlineImage { shape: Some(p.anchors[0].clone()), bytes: std::sync::Arc::new(vec![1]), w_mm: 1.0, h_mm: 1.0, tex: None, src: None, off: usize::MAX, fill: None, parts: Vec::new() };
+            let img = InlineImage { shape: Some(p.anchors[0].clone()), bytes: std::sync::Arc::new(vec![1]), w_mm: 1.0, h_mm: 1.0, tex: None, src: None, off: usize::MAX, fill: None, parts: Vec::new(), valign: Default::default() };
             p.images.push(img);
         }
         assert_eq!(d.drawings().len(), 2);
@@ -954,7 +954,7 @@ mod tests {
 
     fn with_inline_pictures() -> Document {
         let mut d = Document::plain("one two\nthree");
-        let img = |off: usize, mm: f32| InlineImage { shape: None, bytes: std::sync::Arc::new(vec![1]), w_mm: mm, h_mm: mm, tex: None, src: None, off, fill: None, parts: Vec::new() };
+        let img = |off: usize, mm: f32| InlineImage { shape: None, bytes: std::sync::Arc::new(vec![1]), w_mm: mm, h_mm: mm, tex: None, src: None, off, fill: None, parts: Vec::new(), valign: Default::default() };
         if let Block::Para(p) = &mut d.blocks[0] {
             p.anchors.push(inline_pic(360000));
             p.anchors.push(inline_pic(720000));
