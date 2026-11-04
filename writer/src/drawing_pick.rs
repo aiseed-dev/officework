@@ -108,6 +108,7 @@ impl Writer {
 
     fn drawing_is_picture(&self, kind: paper::BoxKind, index: usize) -> bool {
         match kind {
+            paper::BoxKind::Child(_) => false,
             paper::BoxKind::Anchor => self.doc.drawings().get(index).is_some_and(|d| d.kind == "picture"),
             paper::BoxKind::Inline => self.doc.inline_drawings().get(index).is_some_and(|d| d.kind == "picture"),
         }
@@ -167,7 +168,27 @@ impl Writer {
         if self.point_in_text(x_mm, y_mm) {
             return None;
         }
-        self.drawing_boxes.iter().rev().filter(|b| b.behind).find(hit).map(key)
+        self.drawing_boxes.iter().rev().filter(|b| b.kind == paper::BoxKind::Anchor && b.behind).find(hit).map(key)
+    }
+
+    /// The shape of the selected group (or the group of the selected shape) under the pointer.
+    /// Euro-Office: the first press on a group picks the group, a press on one of its shapes
+    /// while it is picked picks that shape
+    fn group_child_at(&self, x_mm: f32, y_mm: f32) -> Option<(paper::BoxKind, usize)> {
+        let group = match self.draw_sel? {
+            (paper::BoxKind::Anchor, g) | (paper::BoxKind::Child(_), g) => g,
+            _ => return None,
+        };
+        let left = self.left_at(y_mm);
+        self.drawing_boxes
+            .iter()
+            .rev()
+            .filter(|b| matches!(b.kind, paper::BoxKind::Child(_)) && b.index == group)
+            .find(|b| {
+                let [x, y, w, h] = self.drawing_rect(b);
+                x_mm >= x - left && x_mm <= x - left + w && y_mm >= y && y_mm <= y + h
+            })
+            .map(|b| (b.kind, b.index))
     }
 
     fn box_of(&self, k: (paper::BoxKind, usize)) -> Option<&paper::DrawingBox> {
@@ -189,7 +210,7 @@ impl Writer {
     pub(crate) fn drawing_press(&mut self, x_mm: f32, y_mm: f32) -> bool {
         let grab = match self.handle_at(x_mm, y_mm) {
             Some((i, k)) => Some((i, DrawGrab::Handle(k))),
-            None => self.drawing_at(x_mm, y_mm).map(|i| (i, DrawGrab::Move)),
+            None => self.group_child_at(x_mm, y_mm).or_else(|| self.drawing_at(x_mm, y_mm)).map(|i| (i, DrawGrab::Move)),
         };
         let Some(((kind, index), grab)) = grab else { return false };
         let Some(b) = self.box_of((kind, index)) else { return false };
@@ -223,6 +244,9 @@ impl Writer {
         }
         if d.kind == paper::BoxKind::Inline {
             return self.inline_drop(&d, rect);
+        }
+        if let paper::BoxKind::Child(n) = d.kind {
+            return self.child_drop(&d, n, rect);
         }
         self.key_checkpoint(false);
         let mut index = d.index;
@@ -262,6 +286,33 @@ impl Writer {
         self.dirty = true;
         self.lay();
         true
+    }
+
+    /// A shape of a group is let go: moved or resized inside its group. The numbers are those of
+    /// its group's extent, so what the pointer moved on the page is scaled by the box of the
+    /// group against the extent
+    fn child_drop(&mut self, d: &DrawDrag, n: usize, rect: [f32; 4]) -> bool {
+        let Some(group) = self.box_of((paper::BoxKind::Anchor, d.index)).cloned() else { return false };
+        let anchors = self.doc.drawing_anchors();
+        let Some(info) = anchors.get(d.index).and_then(|a| kumihan::drawing_info(a)) else { return false };
+        let Some(c) = anchors.get(d.index).map(|a| kumihan::group_children(a)).and_then(|v| v.get(n).cloned()) else { return false };
+        let k = if group.w_mm > 0.0 { info.w_mm / group.w_mm } else { 1.0 };
+        let ky = if group.h_mm > 0.0 { info.h_mm / group.h_mm } else { 1.0 };
+        let [sx, sy, sw, sh] = d.start;
+        let mut e = kumihan::ChildEdit { dx_mm: Some(c.dx_mm + (rect[0] - sx) * k), dy_mm: Some(c.dy_mm + (rect[1] - sy) * ky), ..Default::default() };
+        if d.grab != DrawGrab::Move {
+            e.w_mm = Some(c.w_mm * rect[2] / sw.max(0.001));
+            e.h_mm = Some(c.h_mm * rect[3] / sh.max(0.001));
+        }
+        self.key_checkpoint(false);
+        if self.doc.edit_drawing_child(d.index, n, &e) {
+            self.dirty = true;
+            self.lay();
+            true
+        } else {
+            self.undo_stack.pop();
+            false
+        }
     }
 
     /// A picture or drawing in the line is let go. A handle changes its size. Carried, it goes
@@ -326,6 +377,7 @@ impl Writer {
         let done = match kind {
             paper::BoxKind::Anchor => self.doc.delete_drawing(i),
             paper::BoxKind::Inline => self.doc.delete_inline(i),
+            paper::BoxKind::Child(n) => self.doc.delete_drawing_child(i, n),
         };
         if done {
             self.draw_sel = None;
@@ -352,4 +404,33 @@ impl Writer {
         self.drawing_move(x, y);
         self.drawing_drop();
     }
+}
+
+/// The boxes of the shapes of the groups among the boxes of the drawings: each stands inside
+/// the box of its group, placed by the group's own extent against the box
+pub(crate) fn child_boxes(anchors: &[String], boxes: &[paper::DrawingBox]) -> Vec<paper::DrawingBox> {
+    let mut out = Vec::new();
+    for b in boxes.iter().filter(|b| b.kind == paper::BoxKind::Anchor) {
+        let Some(a) = anchors.get(b.index) else { continue };
+        let Some(info) = kumihan::drawing_info(a) else { continue };
+        if info.w_mm <= 0.0 || info.h_mm <= 0.0 {
+            continue;
+        }
+        let (kx, ky) = (b.w_mm / info.w_mm, b.h_mm / info.h_mm);
+        for (n, c) in kumihan::group_children(a).iter().enumerate() {
+            out.push(paper::DrawingBox {
+                kind: paper::BoxKind::Child(n),
+                index: b.index,
+                page: b.page,
+                x_mm: b.x_mm + c.dx_mm * kx,
+                y_mm: b.y_mm + c.dy_mm * ky,
+                w_mm: c.w_mm * kx,
+                h_mm: c.h_mm * ky,
+                origin_x_mm: 0.0,
+                origin_y_mm: 0.0,
+                behind: false,
+            });
+        }
+    }
+    out
 }

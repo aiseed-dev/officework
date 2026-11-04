@@ -4407,6 +4407,65 @@ mod doc_shape_tests {
         });
     }
 
+    /// A group of two shapes on the first paragraph, 60 x 30mm at 50mm from the left of the page
+    fn with_group(this: &mut Writer) {
+        let group = r#"<w:r><w:drawing><wp:anchor behindDoc="0"><wp:positionH relativeFrom="page"><wp:posOffset>1800000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="2160000" cy="1080000"/><wp:wrapNone/><wp:docPr id="1" name="g"/><a:graphic><a:graphicData><wpg:wgp><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2160000" cy="1080000"/><a:chOff x="0" y="0"/><a:chExt cx="2160000" cy="1080000"/></a:xfrm></wpg:grpSpPr><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="720000" cy="720000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></wps:spPr><wps:bodyPr/></wps:wsp><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="1080000" y="360000"/><a:ext cx="720000" cy="720000"/></a:xfrm><a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></wps:spPr><wps:bodyPr/></wps:wsp></wpg:wgp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"#;
+        let mut d = Document::plain("one\ntwo\nthree\nfour\nfive");
+        if let kumihan::Block::Para(p) = &mut d.blocks[0] {
+            p.anchors.push(group.to_string());
+        }
+        this.native = false;
+        this.view_only = false;
+        this.set_doc(d);
+        this.lay();
+    }
+
+    /// The first press on a group picks the group; a second press on one of its shapes picks
+    /// the shape, which is then moved and resized inside the group; one action is one undo step
+    #[gpui::test]
+    fn a_shape_of_a_group_is_picked_by_a_second_press(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            with_group(this);
+            let pxmm = PX_PER_MM * this.zoom;
+            let g = this.drawing_boxes.iter().find(|b| b.kind == paper::BoxKind::Anchor).cloned().expect("group box");
+            let kid = this.drawing_boxes.iter().find(|b| b.kind == paper::BoxKind::Child(1)).cloned().expect("child box");
+            let px_of = |this: &Writer, b: &paper::DrawingBox| {
+                let r = this.drawing_rect(b);
+                ((r[0] + r[2] / 2.0) * pxmm + 28.0, (r[1] + r[3] / 2.0 - this.scroll_mm) * pxmm + 14.0)
+            };
+            let (kx, ky) = px_of(this, &kid);
+            // the first press picks the group, not its shape
+            this.click_at_ctrl(kx, ky, false, false);
+            assert_eq!(this.draw_sel, Some((paper::BoxKind::Anchor, 0)), "{g:?}");
+            this.draw_drag = None;
+            // the second press picks the shape under it
+            this.click_at_ctrl(kx, ky, false, false);
+            assert_eq!(this.draw_sel, Some((paper::BoxKind::Child(1), 0)));
+            this.draw_drag = None;
+            // carried 10mm to the left and 2mm down: only that shape changes
+            let before = kumihan::group_children(&this.doc.drawing_anchors()[0]);
+            let steps = this.undo_stack.len();
+            this.drag_for_check((kx, ky), (kx - 10.0 * pxmm, ky + 2.0 * pxmm));
+            let after = kumihan::group_children(&this.doc.drawing_anchors()[0]);
+            assert_eq!(after[0], before[0]);
+            assert!((after[1].dx_mm - before[1].dx_mm + 10.0).abs() < 0.3 && (after[1].dy_mm - before[1].dy_mm - 2.0).abs() < 0.3, "{before:?} {after:?}");
+            assert_eq!(this.undo_stack.len(), steps + 1);
+            assert_eq!(this.draw_sel, Some((paper::BoxKind::Child(1), 0)));
+            // the bottom right handle makes it 5mm wider
+            let r = this.drawing_rect(&this.drawing_boxes.iter().find(|b| b.kind == paper::BoxKind::Child(1)).cloned().expect("child"));
+            let (hx, hy) = ((r[0] + r[2]) * pxmm + 28.0, (r[1] + r[3] - this.scroll_mm) * pxmm + 14.0);
+            this.drag_for_check((hx, hy), (hx + 5.0 * pxmm, hy));
+            let wider = kumihan::group_children(&this.doc.drawing_anchors()[0]);
+            assert!((wider[1].w_mm - after[1].w_mm - 5.0).abs() < 0.3, "{after:?} {wider:?}");
+            // Delete removes the shape, not the group; undo brings it back
+            assert!(this.drawing_delete_selected());
+            assert_eq!(kumihan::group_children(&this.doc.drawing_anchors()[0]).len(), 1);
+            this.undo_step();
+            assert_eq!(kumihan::group_children(&this.doc.drawing_anchors()[0]).len(), 2);
+        });
+    }
+
     /// A drawing that stands on a paragraph is picked by a press, carried by a drag and dropped
     /// on the paragraph it is let go on: its anchor goes there, and the new place is the offset
     /// from that paragraph. One drag is one step of undo

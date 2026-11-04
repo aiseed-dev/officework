@@ -4483,6 +4483,9 @@ pub enum BoxKind {
     Anchor,
     /// A picture or a drawing that stands in the line (`wp:inline`, a character of the text)
     Inline,
+    /// The `n`-th shape of a group (`wpg:wgp`); the number of the box is the group's. It stands
+    /// on the page like its group does
+    Child(usize),
 }
 
 /// The boxes of the inline drawings (pictures, shapes and groups that stand in the line), from

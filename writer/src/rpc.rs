@@ -23,7 +23,7 @@
 //! {"cmd":"drawings"}       → the pictures, text boxes and shapes that stand on paragraphs (index, kind, place and size in mm, text)
 //! {"cmd":"edit_drawing","index":0,"x_mm":50,"y_mm":70,"w_mm":60,"h_mm":15,"text":"…"} → move, resize or change the text of one (the keys that are not given stay)
 //! {"cmd":"delete_drawing","index":0} → delete one
-//! {"cmd":"drawing_boxes"}  → where each of them is drawn: the page, the place and size in mm on the page, and the middle in px of the edit area (what the mouse takes)
+//! {"cmd":"drawing_boxes"}  → where each of them is drawn (anchored, in the line, and the shapes of groups): the kind, the page, the place and size in mm on the page, and the middle in px of the edit area (what the mouse takes)
 //! {"cmd":"drag","from_x":0,"from_y":0,"to_x":0,"to_y":0} → press, move and let go the mouse in the edit area (px), through the code the mouse calls: a drawing under the first point is picked and carried to the second
 //! {"cmd":"delete_picked"}  → the Delete key on the picked drawing
 //! {"cmd":"select","from":0,"to":4} → select the body text from one character to another (counted in characters) and show it
@@ -457,7 +457,7 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
                     let [x, y, bw, bh] = w.drawing_rect(b);
                     format!(
                         "{{\"kind\":\"{}\",\"index\":{},\"page\":{},\"x_mm\":{:.3},\"y_mm\":{:.3},\"w_mm\":{:.3},\"h_mm\":{:.3},\"px\":[{:.1},{:.1}],\"behind\":{}}}",
-                        if b.kind == paper::BoxKind::Inline { "inline" } else { "anchor" },
+                        kind_name(b.kind),
                         b.index,
                         b.page,
                         b.x_mm,
@@ -470,7 +470,7 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
                     )
                 })
                 .collect();
-            ok(&format!("\"drawing_boxes\":[{}],\"picked\":{}", items.join(","), w.draw_sel.map_or("null".to_string(), |(k, i)| format!("{{\"kind\":\"{}\",\"index\":{i}}}", if k == paper::BoxKind::Inline { "inline" } else { "anchor" }))))
+            ok(&format!("\"drawing_boxes\":[{}],\"picked\":{}", items.join(","), w.draw_sel.map_or("null".to_string(), |(k, i)| format!("{{\"kind\":\"{}\",\"index\":{i}}}", kind_name(k)))))
         }
         "drag" => {
             let (Some(fx), Some(fy), Some(tx), Some(ty)) = (o.num("from_x"), o.num("from_y"), o.num("to_x"), o.num("to_y")) else {
@@ -572,6 +572,15 @@ fn one_step(w: &mut Writer, f: impl FnOnce(&mut Writer) -> Result<String, String
 }
 
 /// One change of a drawing, as one step that Ctrl+Z takes back
+/// `anchor`, `inline`, or `child:N` (the N-th shape of the group the number names)
+fn kind_name(k: paper::BoxKind) -> String {
+    match k {
+        paper::BoxKind::Anchor => "anchor".into(),
+        paper::BoxKind::Inline => "inline".into(),
+        paper::BoxKind::Child(n) => format!("child:{n}"),
+    }
+}
+
 fn drawing_step(w: &mut Writer, f: impl FnOnce(&mut Writer) -> bool, index: f64) -> String {
     w.checkpoint(false);
     if f(w) {

@@ -743,6 +743,10 @@ impl Writer {
         if composed.inline_drawings().len() == self.doc.inline_drawings().len() {
             self.drawing_boxes.extend(paper::inline_boxes(&composed, &self.page));
         }
+        // The shapes of the groups, which a second press picks
+        let anchors = composed.drawing_anchors();
+        let kids = drawing_pick::child_boxes(&anchors, &self.drawing_boxes);
+        self.drawing_boxes.extend(kids);
         if self.draw_sel.is_some_and(|k| !self.drawing_boxes.iter().any(|b| (b.kind, b.index) == k)) {
             self.draw_sel = None;
             self.draw_drag = None;

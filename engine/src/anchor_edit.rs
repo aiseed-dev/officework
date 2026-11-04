@@ -334,6 +334,164 @@ impl Document {
     }
 }
 
+/// A shape inside a group (`wpg:wgp`): its place and size in mm, counted from the top left of
+/// the group's own extent (`wp:extent`)
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChildInfo {
+    pub dx_mm: f32,
+    pub dy_mm: f32,
+    pub w_mm: f32,
+    pub h_mm: f32,
+}
+
+/// What to change of a shape of a group; a field that is `None` stays
+#[derive(Debug, Clone, Default)]
+pub struct ChildEdit {
+    pub dx_mm: Option<f32>,
+    pub dy_mm: Option<f32>,
+    pub w_mm: Option<f32>,
+    pub h_mm: Option<f32>,
+}
+
+/// The child coordinate space of a group (`a:chOff`, `a:chExt`, ECMA-376 20.1.7.2, 20.1.7.1):
+/// the origin and the size the places of the shapes in it are counted in. Without `a:chExt` the
+/// size of the group itself stands
+fn child_space(a: &str, g: usize) -> Option<(f32, f32, f32, f32)> {
+    let grp = a[g..].find("</wpg:grpSpPr>").map_or(&a[g..], |e| &a[g..g + e]);
+    let num = |tag: &str, name: &str| attr(grp, tag, name).and_then(|v| v.parse::<f32>().ok());
+    let (ox, oy) = (num("<a:chOff", "x").unwrap_or(0.0), num("<a:chOff", "y").unwrap_or(0.0));
+    let cw = num("<a:chExt", "cx").or_else(|| num("<a:ext", "cx")).filter(|v| *v > 0.0)?;
+    let ch = num("<a:chExt", "cy").or_else(|| num("<a:ext", "cy")).filter(|v| *v > 0.0)?;
+    Some((ox, oy, cw, ch))
+}
+
+/// The byte spans of the shapes (`wps:wsp`) of a group, in the order of the file
+fn child_spans(a: &str) -> Vec<(usize, usize)> {
+    let Some(g) = a.find("<wpg:wgp>") else { return Vec::new() };
+    let mut out = Vec::new();
+    let mut at = g;
+    while let Some(i) = a[at..].find("<wps:wsp>") {
+        let s = at + i;
+        let Some(e) = a[s..].find("</wps:wsp>") else { break };
+        let e = s + e + "</wps:wsp>".len();
+        out.push((s, e));
+        at = e;
+    }
+    out
+}
+
+/// The shapes of a group in the order of the file; empty for an anchor that is not a group
+pub fn group_children(a: &str) -> Vec<ChildInfo> {
+    let (Some(info), Some(g)) = (drawing_info(a), a.find("<wpg:wgp>")) else { return Vec::new() };
+    let Some((ox, oy, cw, ch)) = child_space(a, g) else { return Vec::new() };
+    let (kx, ky) = (info.w_mm * EMU_PER_MM / cw, info.h_mm * EMU_PER_MM / ch);
+    child_spans(a)
+        .into_iter()
+        .filter_map(|(s, e)| {
+            let c = &a[s..e];
+            let x = c.find("<a:xfrm")?;
+            let num = |tag: &str, name: &str| attr(&c[x..], tag, name).and_then(|v| v.parse::<f32>().ok());
+            Some(ChildInfo {
+                dx_mm: (num("<a:off", "x")? - ox) * kx / EMU_PER_MM,
+                dy_mm: (num("<a:off", "y")? - oy) * ky / EMU_PER_MM,
+                w_mm: num("<a:ext", "cx")? * kx / EMU_PER_MM,
+                h_mm: num("<a:ext", "cy")? * ky / EMU_PER_MM,
+            })
+        })
+        .collect()
+}
+
+/// Put numbers into the `a:off` and `a:ext` of the first `a:xfrm` from `from` on
+fn set_xfrm(a: &mut String, from: usize, off: (Option<i64>, Option<i64>), ext: (Option<i64>, Option<i64>)) {
+    let Some(x) = a[from..].find("<a:xfrm").map(|k| k + from) else { return };
+    let mut set = |tag: &str, names: [&str; 2], vals: (Option<i64>, Option<i64>)| {
+        let Some(t) = a[x..].find(tag).map(|k| k + x) else { return };
+        let end = a[t..].find('>').map_or(a.len(), |k| t + k);
+        let mut seg = a[t..end].to_string();
+        for (name, v) in names.iter().zip([vals.0, vals.1]) {
+            if let Some(v) = v {
+                if let Some(k) = seg.find(&format!(" {name}=\"")) {
+                    let from = k + name.len() + 3;
+                    if let Some(q) = seg[from..].find('"') {
+                        seg.replace_range(from..from + q, &v.to_string());
+                    }
+                }
+            }
+        }
+        a.replace_range(t..end, &seg);
+    };
+    set("<a:off", ["x", "y"], off);
+    set("<a:ext", ["cx", "cy"], ext);
+}
+
+/// An anchor that is a group with the `n`-th shape of it changed. The numbers are in mm counted
+/// in the group's extent, as [`group_children`] gives them
+pub fn edited_child(a: &str, n: usize, e: &ChildEdit) -> String {
+    let (Some(info), Some(g)) = (drawing_info(a), a.find("<wpg:wgp>")) else { return a.to_string() };
+    let Some((ox, oy, cw, ch)) = child_space(a, g) else { return a.to_string() };
+    let Some(&(s, _)) = child_spans(a).get(n) else { return a.to_string() };
+    let (kx, ky) = (cw / (info.w_mm * EMU_PER_MM), ch / (info.h_mm * EMU_PER_MM));
+    let to = |v: f32, k: f32, o: f32| (v * EMU_PER_MM * k + o).round() as i64;
+    let mut out = a.to_string();
+    set_xfrm(
+        &mut out,
+        s,
+        (e.dx_mm.map(|v| to(v, kx, ox)), e.dy_mm.map(|v| to(v, ky, oy))),
+        (e.w_mm.map(|v| to(v, kx, 0.0)), e.h_mm.map(|v| to(v, ky, 0.0))),
+    );
+    out
+}
+
+/// An anchor that is a group without its `n`-th shape
+fn without_child(a: &str, n: usize) -> String {
+    match child_spans(a).get(n) {
+        Some(&(s, e)) => format!("{}{}", &a[..s], &a[e..]),
+        None => a.to_string(),
+    }
+}
+
+impl Document {
+    /// Run `f` on the anchor of the `index`-th drawing
+    fn with_anchor(&mut self, index: usize, f: impl FnOnce(&str) -> String) -> bool {
+        let mut n = 0;
+        let mut f = Some(f);
+        let mut done = false;
+        each_para(&mut self.blocks, &mut |p| {
+            for at in 0..p.anchors.len() {
+                if drawing_info(&p.anchors[at]).is_none() {
+                    continue;
+                }
+                if n == index {
+                    if let Some(f) = f.take() {
+                        let new = f(&p.anchors[at]);
+                        p.replace_anchor(at, new);
+                        done = true;
+                    }
+                }
+                n += 1;
+            }
+        });
+        done
+    }
+
+    /// Change the `child`-th shape of the `index`-th drawing, which is a group (the drawing is
+    /// not a group, or has no such shape: false)
+    pub fn edit_drawing_child(&mut self, index: usize, child: usize, e: &ChildEdit) -> bool {
+        if group_children(&self.drawing_anchors().get(index).cloned().unwrap_or_default()).get(child).is_none() {
+            return false;
+        }
+        self.with_anchor(index, |a| edited_child(a, child, e))
+    }
+
+    /// Delete the `child`-th shape of the `index`-th drawing, which is a group
+    pub fn delete_drawing_child(&mut self, index: usize, child: usize) -> bool {
+        if group_children(&self.drawing_anchors().get(index).cloned().unwrap_or_default()).get(child).is_none() {
+            return false;
+        }
+        self.with_anchor(index, |a| without_child(a, child))
+    }
+}
+
 /// An image or a drawing that stands in the line of a paragraph (`wp:inline` of a docx, a picture
 /// that is anchored as a character in an odt): it is a character of the text, at a byte
 #[derive(Debug, Clone, PartialEq)]
@@ -642,6 +800,33 @@ mod tests {
             p.images.push(img(7, 20.0));
         }
         d
+    }
+
+    const GROUP: &str = r#"<w:r><w:drawing><wp:anchor behindDoc="0"><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="3600000" cy="1800000"/><wp:wrapNone/><wp:docPr id="1" name="g"/><a:graphic><a:graphicData><wpg:wgp><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="3600000" cy="1800000"/><a:chOff x="1000" y="2000"/><a:chExt cx="7200" cy="3600"/></a:xfrm></wpg:grpSpPr><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="1000" y="2000"/><a:ext cx="3600" cy="1800"/></a:xfrm><a:prstGeom prst="rect"/></wps:spPr></wps:wsp><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="4600" y="3800"/><a:ext cx="3600" cy="1800"/></a:xfrm><a:prstGeom prst="ellipse"/></wps:spPr></wps:wsp></wpg:wgp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"#;
+
+    #[test]
+    fn the_shapes_of_a_group_are_read_and_edited_in_the_groups_extent() {
+        // the extent is 100 x 50 mm and the child space is 7200 x 3600: 72 units are 1 mm
+        let c = group_children(GROUP);
+        assert_eq!(c.len(), 2);
+        assert_eq!((c[0].dx_mm, c[0].dy_mm, c[0].w_mm, c[0].h_mm), (0.0, 0.0, 50.0, 25.0));
+        assert_eq!((c[1].dx_mm, c[1].dy_mm), (50.0, 25.0));
+        // the second one at 40 mm and made 20 mm wide: 1000 + 2880 and 1440 units
+        let b = edited_child(GROUP, 1, &ChildEdit { dx_mm: Some(40.0), w_mm: Some(20.0), ..Default::default() });
+        let c = group_children(&b);
+        assert_eq!((c[1].dx_mm, c[1].dy_mm, c[1].w_mm, c[1].h_mm), (40.0, 25.0, 20.0, 25.0));
+        assert_eq!(c[0], group_children(GROUP)[0]);
+        assert!(b.contains(r#"<a:off x="3880" y="3800"/><a:ext cx="1440" cy="1800"/>"#), "{b}");
+        // the group itself is as it was
+        assert!(b.contains(r#"<wp:extent cx="3600000" cy="1800000"/>"#) && b.contains(r#"<a:chExt cx="7200" cy="3600"/>"#));
+        let mut d = Document::plain("x");
+        if let Block::Para(p) = &mut d.blocks[0] {
+            p.anchors.push(GROUP.to_string());
+        }
+        assert!(d.edit_drawing_child(0, 0, &ChildEdit { w_mm: Some(10.0), ..Default::default() }));
+        assert!(!d.edit_drawing_child(0, 5, &ChildEdit::default()));
+        assert!(d.delete_drawing_child(0, 1));
+        assert_eq!(group_children(&d.drawing_anchors()[0]).len(), 1);
     }
 
     #[test]
