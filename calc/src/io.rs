@@ -1590,6 +1590,8 @@ impl Calc {
         }
         // What the ods writer left out, listed after saving
         let mut ods_left_out: Vec<(String, usize)> = Vec::new();
+        // What the xlsx writer left out (by the notes the readers give)
+        let mut xlsx_left_out: Vec<String> = Vec::new();
         let saved = if as_ods {
             let (bytes, rep) = sheet::ods::write(&self.book);
             ods_left_out = rep.left_out;
@@ -1618,8 +1620,11 @@ impl Calc {
             // Agile 方式(AES-256。Excel 2013+ の既定)で書く — 本物と相互
             // 検証済み。読みは Standard(2007)も Agile も両方できる
             let mut plain = Vec::new();
-            sheet::xlsx::write_with(&self.book, original, std::io::Cursor::new(&mut plain))
-                .and_then(|_| ooxml::crypt::encrypt_agile(&plain, &pw))
+            sheet::xlsx::write_with_report(&self.book, original, std::io::Cursor::new(&mut plain))
+                .and_then(|r| {
+                    xlsx_left_out = r.notes;
+                    ooxml::crypt::encrypt_agile(&plain, &pw)
+                })
                 .and_then(|enc| {
                     kumihan::atomic::save(&p, |mut f| {
                         use std::io::Write as _;
@@ -1640,7 +1645,9 @@ impl Calc {
                 })
         } else {
             kumihan::atomic::save(&p, |f| {
-                sheet::xlsx::write_with(&self.book, original, std::io::BufWriter::new(f))
+                xlsx_left_out =
+                    sheet::xlsx::write_with_report(&self.book, original, std::io::BufWriter::new(f))?.notes;
+                Ok(())
             })
         };
         match saved {
@@ -1660,9 +1667,17 @@ impl Calc {
                     ui::t!("formulas_kept_appearance_not")
                 } else if !ods_left_out.is_empty() {
                     ui::t!("ods_not_written_listed")
+                } else if !xlsx_left_out.is_empty() {
+                    ui::t!("xlsx_not_written_listed")
                 } else {
                     ""
                 };
+                for n in xlsx_left_out {
+                    let n = SharedString::from(n);
+                    if !self.notes.contains(&n) {
+                        self.notes.push(n);
+                    }
+                }
                 if as_ods {
                     self.notes = ods_left_out
                         .iter()

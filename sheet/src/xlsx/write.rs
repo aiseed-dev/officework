@@ -829,6 +829,34 @@ pub fn write<W: Write + Seek>(book: &Book, dst: W) -> Result<(), String> {
     write_with(book, None::<std::io::Cursor<Vec<u8>>>, dst)
 }
 
+/// What was left out when an xlsx was written
+#[derive(Debug, Default, Clone)]
+pub struct WriteReport {
+    /// One line for each kind of thing that the model holds and the xlsx does not get
+    /// (`…(保存で失われる)`, as the notes of the readers)
+    pub notes: Vec<String>,
+}
+
+thread_local! {
+    /// Set when a picture of a format that cannot be told by its first bytes is written
+    static UNKNOWN_PICTURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// [`write_with`] that also says what the xlsx does not get
+pub fn write_with_report<R: Read + Seek, W: Write + Seek>(
+    book: &Book,
+    original: Option<R>,
+    dst: W,
+) -> Result<WriteReport, String> {
+    UNKNOWN_PICTURE.with(|c| c.set(false));
+    write_with(book, original, dst)?;
+    let mut rep = WriteReport::default();
+    if UNKNOWN_PICTURE.with(|c| c.replace(false)) {
+        rep.notes.push("画像(形式が分からず、Excel で開けない。保存で失われる)".to_string());
+    }
+    Ok(rep)
+}
+
 /// 保存する。`original` に開いた元のファイルを渡すと、こちらが作り直す部品
 /// (シート・共有文字列・書式)以外 — **図形・テーマ・印刷設定・文書情報** —
 /// を原本から持ち越す。渡さないと消える。
@@ -2964,7 +2992,10 @@ pub(super) fn picture_parts(data: &[u8]) -> Vec<(&'static str, Vec<u8>)> {
     match book::image_format(data) {
         Some(f) if f == book::image_format::SVG => vec![("png", book::image_format::BLANK_PNG.to_vec()), ("svg", data.to_vec())],
         Some(f) => vec![(f.ext, data.to_vec())],
-        None => vec![("png", data.to_vec())],
+        None => {
+            UNKNOWN_PICTURE.with(|c| c.set(true));
+            vec![("png", data.to_vec())]
+        }
     }
 }
 

@@ -2432,5 +2432,7 @@
  "hf_odd_footer": "Rodapé de página ímpar",
  "hf_even_header": "Cabeçalho de página par",
  "hf_even_footer": "Rodapé de página par",
- "hf_section": "{} -Secção {}-"
+ "hf_section": "{} -Secção {}-",
+ "docx_not_written_listed": " (o que o docx não pôde conter está listado abaixo)",
+ "xlsx_not_written_listed": " (o que o xlsx não pôde conter está listado abaixo)"
 }

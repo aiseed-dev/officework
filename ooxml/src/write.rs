@@ -2902,7 +2902,10 @@ pub(super) fn image_kind(bytes: &[u8]) -> (&'static str, &'static str) {
     match book::image_format(bytes) {
         Some(f) => (f.ext, f.mime),
         // A part Word cannot open; the bytes are kept all the same
-        None => ("bin", "application/octet-stream"),
+        None => {
+            UNKNOWN_PICTURE.with(|c| c.set(true));
+            ("bin", "application/octet-stream")
+        }
     }
 }
 
@@ -3326,6 +3329,47 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
 /// 形です。受け取った docx を保存し直すときは渡しません — 相手の
 /// スタイル定義を、こちらのテンプレートで上書きしないためです。
 pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
+    doc: &Document,
+    original: Option<R>,
+    theme: Option<&kumihan::theme::Theme>,
+    dst: W,
+) -> Result<(), String> {
+    write_with_report(doc, original, theme, dst).map(|_| ())
+}
+
+/// What was left out when a docx was written
+#[derive(Debug, Default, Clone)]
+pub struct WriteReport {
+    /// One line for each kind of thing that the model holds and the docx does not get, in the
+    /// words of the notes the readers give (`…(保存で失われる)`)
+    pub notes: Vec<String>,
+}
+
+thread_local! {
+    /// Set when a picture of a format that cannot be told by its first bytes is written
+    static UNKNOWN_PICTURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// [`write_with_theme`] that also says what the docx does not get
+pub fn write_with_report<R: Read + Seek, W: Write + Seek>(
+    doc: &Document,
+    original: Option<R>,
+    theme: Option<&kumihan::theme::Theme>,
+    dst: W,
+) -> Result<WriteReport, String> {
+    UNKNOWN_PICTURE.with(|c| c.set(false));
+    write_with_theme_inner(doc, original, theme, dst)?;
+    let mut rep = WriteReport::default();
+    if UNKNOWN_PICTURE.with(|c| c.replace(false)) {
+        rep.notes.push("画像(形式が分からず、Word で開けない。保存で失われる)".to_string());
+    }
+    if doc.shapes.iter().any(|s| super::read::doc_shape_kind_lost(&s.look)) {
+        rep.notes.push("図形の形(書けない種類。保存で失われる)".to_string());
+    }
+    Ok(rep)
+}
+
+fn write_with_theme_inner<R: Read + Seek, W: Write + Seek>(
     doc: &Document,
     original: Option<R>,
     theme: Option<&kumihan::theme::Theme>,

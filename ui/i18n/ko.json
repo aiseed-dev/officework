@@ -2432,5 +2432,7 @@
  "hf_odd_footer": "홀수 페이지 바닥글",
  "hf_even_header": "짝수 페이지 머리글",
  "hf_even_footer": "짝수 페이지 바닥글",
- "hf_section": "{} -구역 {}-"
+ "hf_section": "{} -구역 {}-",
+ "docx_not_written_listed": "(docx에 담지 못한 것은 아래에 표시했습니다)",
+ "xlsx_not_written_listed": "(xlsx에 담지 못한 것은 아래에 표시했습니다)"
 }

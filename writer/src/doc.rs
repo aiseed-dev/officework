@@ -4671,12 +4671,16 @@ impl Writer {
         if p.exists() {
             self.keep_version(&p);
         }
+        let mut report: Option<ooxml::WriteReport> = None;
         let saved = if let Some(pw) = self.encrypt_pw.clone() {
-            // 暗号化は zip 丸ごとが単位 — 一度メモリへ書いてから包む
+            // The whole zip is the unit of the encryption: it is written into memory first
             let mut plain = Vec::new();
-            ooxml::write_with_theme(
+            ooxml::write_with_report(
                 &doc_out, original, docx_tmpl.as_ref(), std::io::Cursor::new(&mut plain))
-                .and_then(|_| ooxml::crypt::encrypt(&plain, &pw))
+                .and_then(|r| {
+                    report = Some(r);
+                    ooxml::crypt::encrypt(&plain, &pw)
+                })
                 .and_then(|enc| {
                     kumihan::atomic::save(&p, |mut f| {
                         use std::io::Write as _;
@@ -4685,13 +4689,26 @@ impl Writer {
                 })
         } else {
             kumihan::atomic::save(&p, |f| {
-                ooxml::write_with_theme(
-                    &doc_out, original, docx_tmpl.as_ref(), std::io::BufWriter::new(f))
+                report = Some(ooxml::write_with_report(
+                    &doc_out, original, docx_tmpl.as_ref(), std::io::BufWriter::new(f))?);
+                Ok(())
             })
         };
         match saved {
             Ok(_) => {
-                let caveat = if self.notes.is_empty() {
+                // What the docx could not hold goes to the notes, and the status line says so
+                // (Python's `unsupported` and the program's `get_warnings` read the notes)
+                let mut written_lost = false;
+                for n in report.map(|r| r.notes).unwrap_or_default() {
+                    written_lost = true;
+                    let n = SharedString::from(n);
+                    if !self.notes.contains(&n) {
+                        self.notes.push(n);
+                    }
+                }
+                let caveat = if written_lost {
+                    ui::t!("docx_not_written_listed")
+                } else if self.notes.is_empty() {
                     ""
                 } else {
                     // 読めなかった要素は本文から消えている。黙って保存しない

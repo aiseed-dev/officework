@@ -2432,5 +2432,7 @@
  "hf_odd_footer": "Footer Halaman Ganjil",
  "hf_even_header": "Header Halaman Genap",
  "hf_even_footer": "Footer Halaman Genap",
- "hf_section": "{} -Bagian {}-"
+ "hf_section": "{} -Bagian {}-",
+ "docx_not_written_listed": " (yang tidak dapat dimuat docx tercantum di bawah)",
+ "xlsx_not_written_listed": " (yang tidak dapat dimuat xlsx tercantum di bawah)"
 }

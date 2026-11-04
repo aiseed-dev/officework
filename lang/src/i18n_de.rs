@@ -2279,4 +2279,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("hf_even_header", "Kopfzeile gerade Seiten"),
     ("hf_even_footer", "Fußzeile gerade Seiten"),
     ("hf_section", "{} -Abschnitt {}-"),
+    ("docx_not_written_listed", " (was die docx nicht aufnehmen konnte, steht unten)"),
+    ("xlsx_not_written_listed", " (was die xlsx nicht aufnehmen konnte, steht unten)"),
 ];

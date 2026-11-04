@@ -2279,4 +2279,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("hf_even_header", "偶数ページのヘッダー"),
     ("hf_even_footer", "偶数ページのフッター"),
     ("hf_section", "{} -セクション {}-"),
+    ("docx_not_written_listed", "(docx に書けなかった物は下に並べました)"),
+    ("xlsx_not_written_listed", "(xlsx に書けなかった物は下に並べました)"),
 ];

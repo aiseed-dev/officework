@@ -7283,4 +7283,32 @@ mod review_tests {
         });
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// A picture of a format that cannot be told is written as a part Word cannot open. The
+    /// save says so in the status line and puts it on the notes (`get_warnings`), not on the
+    /// warnings of the program (`part_take_save_warnings`: they are for a loss of the format).
+    #[gpui::test]
+    fn a_docx_save_says_what_it_could_not_write(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("writer-docx-lost-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("lost.docx");
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let mut d = Document::plain("one");
+            if let kumihan::Block::Para(p) = &mut d.blocks[0] {
+                p.images_new.push(kumihan::InlineImage { shape: None, bytes: std::sync::Arc::new(vec![1, 2, 3]), w_mm: 10.0, h_mm: 10.0,
+                    tex: None, src: None, off: 0, fill: None, parts: Vec::new(), valign: Default::default() });
+            }
+            this.native = false;
+            this.view_only = false;
+            this.set_doc(d);
+            this.save_to(path.clone());
+            assert!(std::fs::metadata(&path).is_ok(), "{}", this.status);
+            assert!(this.status.contains("下に並べました") || this.status.contains("listed below"), "{}", this.status);
+            assert!(this.part_warnings().iter().any(|n| n.contains("画像") && n.contains("保存で失われる")), "{:?}", this.notes);
+            assert!(this.part_take_save_warnings().is_empty());
+            this.release_lock();
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

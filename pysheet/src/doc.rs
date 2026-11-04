@@ -574,15 +574,21 @@ impl PyDoc {
             paper::doc_with_shapes(&g.doc)
         };
         let mut buf = std::io::Cursor::new(Vec::new());
-        let r = match &g.original {
-            Some(bytes) => {
-                ooxml::write_with(&doc, Some(std::io::Cursor::new(bytes)), &mut buf)
-            }
-            None => ooxml::write(&doc, &mut buf),
-        };
-        r.map_err(|e| PyIOError::new_err(format!("{path}: 書けない: {e}")))?;
+        let rep = match &g.original {
+            Some(bytes) => ooxml::write_with_report(&doc, Some(std::io::Cursor::new(bytes)), None, &mut buf),
+            None => ooxml::write_with_report(&doc, None::<std::io::Cursor<Vec<u8>>>, None, &mut buf),
+        }
+        .map_err(|e| PyIOError::new_err(format!("{path}: 書けない: {e}")))?;
         std::fs::write(path, buf.into_inner())
-            .map_err(|e| PyIOError::new_err(format!("{path}: 書けない: {e}")))
+            .map_err(|e| PyIOError::new_err(format!("{path}: 書けない: {e}")))?;
+        // What the docx could not hold is added to `unsupported`, as for an odt
+        for n in rep.notes {
+            match g.unsupported.iter_mut().find(|(k, _)| *k == n) {
+                Some((_, c)) => *c += 1,
+                None => g.unsupported.push((n, 1)),
+            }
+        }
+        Ok(())
     }
 
     // ── ブロックの語彙(2026-09-04。docs/sekkei/agent.ja.adoc「Python の文書 API も

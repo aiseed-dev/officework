@@ -9706,5 +9706,13 @@
   {
     "key": "hf_section",
     "kind": "msg"
+  },
+  {
+    "key": "docx_not_written_listed",
+    "kind": "msg"
+  },
+  {
+    "key": "xlsx_not_written_listed",
+    "kind": "msg"
   }
 ]

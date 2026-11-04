@@ -4496,4 +4496,16 @@ pub(crate) mod picture_formats {
             }
         }
     }
+
+    /// A picture whose format cannot be told is reported when the xlsx is written
+    #[test]
+    fn a_picture_of_an_unknown_format_is_reported_when_the_xlsx_is_written() {
+        let mut b = Book::new();
+        b.sheets[0].images_new.push(book::SheetImage { at: Pos::new(2, 3), dx_px: 0.0, dy_px: 0.0, width_px: 30.0, height_px: 20.0, data: vec![1, 2, 3], z: 0 });
+        let rep = write_with_report(&b, None::<Cursor<Vec<u8>>>, Cursor::new(Vec::new())).expect("written");
+        assert!(rep.notes.iter().any(|n| n.contains("画像") && n.contains("保存で失われる")), "{:?}", rep.notes);
+        b.sheets[0].images_new[0].data = book::image_format::BLANK_PNG.to_vec();
+        let rep = write_with_report(&b, None::<Cursor<Vec<u8>>>, Cursor::new(Vec::new())).expect("written");
+        assert!(rep.notes.is_empty(), "{:?}", rep.notes);
+    }
 }

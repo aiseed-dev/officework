@@ -2279,4 +2279,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("hf_even_header", "偶數頁頁首"),
     ("hf_even_footer", "偶數頁頁尾"),
     ("hf_section", "{} -第 {} 節-"),
+    ("docx_not_written_listed", "(docx 無法容納的內容列在下方)"),
+    ("xlsx_not_written_listed", "(xlsx 無法容納的內容列在下方)"),
 ];

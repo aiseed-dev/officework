@@ -2279,4 +2279,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("hf_even_header", "Çift Sayfa Üstbilgisi"),
     ("hf_even_footer", "Çift Sayfa Altbilgisi"),
     ("hf_section", "{} -Bölüm {}-"),
+    ("docx_not_written_listed", " (docx’in tutamadıkları aşağıda listelendi)"),
+    ("xlsx_not_written_listed", " (xlsx’in tutamadıkları aşağıda listelendi)"),
 ];

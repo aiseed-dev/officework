@@ -5057,4 +5057,22 @@ mod even_odd_headers {
         assert_eq!(kumihan::paras_text(&back.even_header.as_ref().expect("even").paragraphs), "even changed");
         assert_eq!(kumihan::paras_text(&back.header.paragraphs), "odd head");
     }
+
+    /// A picture whose format cannot be told is kept as a part Word cannot open: the report says
+    /// so. A picture of a known format makes no note.
+    #[test]
+    fn a_picture_of_an_unknown_format_is_reported_when_the_docx_is_written() {
+        let pic = |bytes: Vec<u8>| {
+            let mut p = kumihan::Paragraph { line_spacing: 1.0, ..Default::default() };
+            p.images_new.push(kumihan::InlineImage { shape: None, bytes: std::sync::Arc::new(bytes), w_mm: 10.0, h_mm: 10.0,
+                tex: None, src: None, off: 0, fill: None, parts: Vec::new(), valign: Default::default() });
+            kumihan::Document { blocks: vec![kumihan::Block::Para(p)], ..Default::default() }
+        };
+        let mut buf = Cursor::new(Vec::new());
+        let rep = crate::write_with_report(&pic(vec![1, 2, 3]), None::<Cursor<Vec<u8>>>, None, &mut buf).expect("write");
+        assert!(rep.notes.iter().any(|n| n.contains("画像") && n.contains("保存で失われる")), "{:?}", rep.notes);
+        let mut buf = Cursor::new(Vec::new());
+        let rep = crate::write_with_report(&pic(book::image_format::BLANK_PNG.to_vec()), None::<Cursor<Vec<u8>>>, None, &mut buf).expect("write");
+        assert!(rep.notes.is_empty(), "{:?}", rep.notes);
+    }
 }

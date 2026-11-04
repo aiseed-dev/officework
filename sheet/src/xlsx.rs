@@ -25,7 +25,7 @@ pub mod patch;
 
 pub use read::{read, read_with, ReadOptions, Report};
 pub use repair::{salvage, Salvage};
-pub use write::{to_template, write, write_with};
+pub use write::{to_template, write, write_with, write_with_report, WriteReport};
 
 #[cfg(test)]
 mod tests;
