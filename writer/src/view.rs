@@ -1632,7 +1632,7 @@ impl Render for Writer {
         // 点滅は 530 ミリ秒ごと(Windows の既定と同じ間隔)。打っている間は
         // 消しません — 消えると打ち間違いに気づきにくくなります。
         // A docx shown only takes no typing, so it shows no caret
-        if !self.page.vertical && self.caret_on && !self.view_only {
+        if !self.page.vertical && self.caret_on && !self.view_only && self.hf_edit.is_none() {
             let sz = caret_pt * 96.0 / 72.0 * self.zoom;
             paper = paper.child(div().absolute()
                 .left(px(cx_mm * pxmm))
@@ -1715,6 +1715,54 @@ impl Render for Writer {
             }
         }
 
+        // **The header or the footer is edited where it stands on the page**, as in Euro-Office
+        // (no panel over the page): a dashed line under the header (over the footer) on every
+        // page, a small label at its left end in the margin, and the caret in the text. The
+        // body shows no caret then, because the typing goes to the header or the footer
+        if let Some(footer) = self.hf_edit {
+            let label = if footer { ui::t!("footer") } else { ui::t!("header") };
+            let blue = rgb(0x165E83);
+            let pages = if self.sheets() { self.page_tops.len() } else { 1 };
+            for k in 0..pages {
+                let top = self.page_tops.get(k).or_else(|| self.page_offsets.get(k)).copied().unwrap_or(0.0);
+                if self.sheets() && (top < mi_ue - 0.01 || top >= mi_sita) {
+                    continue;
+                }
+                let q = self.page_papers.get(k).copied().unwrap_or(paper::Paper::from_page(&self.pg));
+                let (band_top, band_bottom) = self.hf_band(k);
+                let y = (top + if footer { band_bottom } else { band_top }) * pxmm;
+                // Dashes of 6px with gaps of 3px, as Euro-Office draws the line
+                let mut dx = 0.0f32;
+                let full = q.width_mm * pxmm;
+                while dx < full {
+                    paper = paper.child(div().absolute().left(px(dx)).top(px(y))
+                        .w(px(6.0f32.min(full - dx))).h(px(1.0)).bg(blue));
+                    dx += 9.0;
+                }
+                // The label stands in the left margin, under the line of a header and over the
+                // line of a footer, so it covers none of the page
+                let sz = 9.0 * 96.0 / 72.0 * self.zoom.max(0.6);
+                let h = sz * 1.5;
+                paper = paper.child(div().absolute().left(px(2.0))
+                    .top(px(if footer { y - h - 1.0 } else { y + 1.0 }))
+                    .h(px(h)).px_1().rounded_sm().bg(rgb(0xEAF2F7))
+                    .text_size(px(sz)).text_color(blue).whitespace_nowrap()
+                    .flex().items_center()
+                    .child(SharedString::from(label.to_string())));
+            }
+            if let Some((x, y, pt)) = self.hf_caret() {
+                let sz = pt * 96.0 / 72.0 * self.zoom;
+                let (page, _) = self.page_of_roll(y);
+                let left = self.page_papers.get(page).map(|q| q.margin_mm).unwrap_or(self.pg.left_mm);
+                if self.caret_on {
+                    paper = paper.child(div().absolute()
+                        .left(px((left + x) * pxmm))
+                        .top(px(y * pxmm - sz * CARET_TOP))
+                        .w(px(1.5)).h(px(sz * CARET_H))
+                        .bg(blue));
+                }
+            }
+        }
         // The drawing that stands on a paragraph and is selected: a frame with handles. While
         // it is held the frame is where it would be put, and its old place stays as a thin line
         if let Some(b) = self.draw_sel.and_then(|k| self.drawing_boxes.iter().find(|b| (b.kind, b.index) == k && !matches!(b.kind, paper::BoxKind::HeadFoot(f, _) if self.hf_edit != Some(f)))) {
@@ -1810,7 +1858,7 @@ impl Render for Writer {
 
         // パネル群は部屋割りで panels.rs へ(純移動 2026-08-12)。名前も順も元のまま
         let Panels {
-            find_panel, hf_panel, cmt_panel, wm_panel, bm_panel, style_new_panel, hist_panel,
+            find_panel, cmt_panel, wm_panel, bm_panel, style_new_panel, hist_panel,
             chat_panel, pw_panel, url_panel, fm_panel, nav_panel, rp_panel,
             lk_panel, ai_panel, sd_panel, rb_panel, eq_panel, plug_panel, xr_panel,
             font_panel, size_panel, style_panel, symbol_panel, proof_panel,
@@ -2002,7 +2050,6 @@ impl Render for Writer {
                     }))
                     .child(paper)
                     .children(find_panel)
-                    .children(hf_panel)
                     .children(cmt_panel)
                     .children(wm_panel)
                     .children(bm_panel)

@@ -4508,6 +4508,51 @@ mod doc_shape_tests {
         });
     }
 
+    /// The header is edited where it stands on the page (Euro-Office): no panel, a caret in the
+    /// text, a dashed line under the header, a press in the band puts the caret there and a
+    /// press in the body ends the editing
+    #[gpui::test]
+    fn the_header_is_edited_in_place_without_a_panel(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let mut d = Document::plain("one\ntwo\nthree");
+            let mut hp = kumihan::Paragraph::default();
+            hp.runs.push(kumihan::Run { text: "社内資料".into(), size_pt: None, font: None, fmt: Default::default() });
+            d.header.paragraphs = vec![hp];
+            this.native = false;
+            this.view_only = false;
+            this.set_doc(d);
+            this.lay();
+            assert!(this.hf_caret().is_none());
+            this.open_hf(false);
+            // the caret is on the first page's header line, at the start of the text
+            this.hf_ed.move_to(0, false);
+            let (x0, y0, _) = this.hf_caret().expect("caret");
+            let line = &this.header_lines[0][0];
+            assert!((y0 - (line.y_mm + line.dip_mm)).abs() < 0.01, "{y0}");
+            // typing moves it right
+            this.hf_ed.move_to(this.hf_ed.text().len(), false);
+            let (x1, _, _) = this.hf_caret().expect("caret");
+            assert!(x1 > x0 + 10.0, "{x0} {x1}");
+            // the line stands between the header and the body, in the margin's own place
+            let (ue, sita) = this.hf_band(0);
+            assert!(ue >= this.pg.top_mm - 0.01 && sita <= this.pg.h_mm - this.pg.bottom_mm + 0.01, "{ue} {sita}");
+            // a press in the band puts the caret by the letters: left of the first letter
+            let pxmm = PX_PER_MM * this.zoom;
+            let left = this.left_at(this.page_tops[0] + 5.0);
+            this.click_at_ctrl(28.0 + (left + 0.1) * pxmm, (line.y_mm - this.scroll_mm) * pxmm + 14.0, false, false);
+            assert_eq!(this.hf_edit, Some(false));
+            assert_eq!(this.hf_ed.cursor(), 0);
+            // a press in the body ends the editing
+            this.click_at_ctrl(28.0 + (left + 5.0) * pxmm, (this.pg.top_mm + 6.0 - this.scroll_mm) * pxmm + 14.0, false, false);
+            assert_eq!(this.hf_edit, None);
+            assert!(this.hf_caret().is_none());
+            // pressed in the ribbon sense while the header is edited, and the footer's is not
+            this.open_hf(false);
+            assert!(this.toggled("edit-header") && !this.toggled("edit-footer"));
+        });
+    }
+
     /// A drawing that stands on a paragraph is picked by a press, carried by a drag and dropped
     /// on the paragraph it is let go on: its anchor goes there, and the new place is the offset
     /// from that paragraph. One drag is one step of undo

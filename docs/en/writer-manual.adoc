@@ -260,7 +260,11 @@ The status line says how many pictures were made.
 
 == Header & footer
 
-Edited in a dialog (shared by all pages).
+The header and the footer are edited on the page, where they stand (shared by all pages).
+Press *Header* or *Footer* in the page settings of the right panel, or *Edit header* or *Edit footer* in the ribbon: a blue dashed line is drawn at that place, a label (*Header* or *Footer*) appears in the left margin, and the caret stands in the text.
+There is no panel, and nothing is laid over the page.
+What you type goes into the header (footer) at once. Click a letter inside the dashed line to move the caret there.
+To close it, press Esc, press the pressed *Header* or *Footer* button again, or click the body.
 Page number and page count go in as placeholders and become real numbers on paper (PDF).
 The date is inserted as *fixed text* at insertion time (not a field that changes every time the file is opened, which is a classic source of clerical accidents).
 

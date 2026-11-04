@@ -451,6 +451,9 @@ pub struct Writer {
     /// 開いている間、打鍵はここに入る(検索のパネルと同じ方式)
     hf_edit: Option<bool>,
     hf_ed: Editor,
+    /// The page whose header or footer holds the caret while one is edited. The text is
+    /// edited where it stands on that page, as Euro-Office does, so there is no panel
+    hf_page: usize,
     /// コメントのパネル(開いている間、打鍵はここに入る)と、付け先の段落番号
     /// **名乗りを打っている最中か**(詳細設定の「コメントの名乗り」)。
     /// 器は `settings.toml` の `user_name` で、表と同じ

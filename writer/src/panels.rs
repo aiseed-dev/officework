@@ -13,7 +13,6 @@ pub(crate) const RP_PANEL_W: f32 = 230.0 + RAIL;
 /// render に返すパネルの束。欄の名前は view.rs にあった let の名前そのもの
 pub(crate) struct Panels {
     pub find_panel: Option<gpui::Div>,
-    pub hf_panel: Option<gpui::Div>,
     pub cmt_panel: Option<gpui::Div>,
     pub wm_panel: Option<gpui::Div>,
     pub bm_panel: Option<gpui::Div>,
@@ -188,55 +187,6 @@ impl Writer {
                             this.find_open = false; cx.notify()
                         })))))
         };
-
-        // ヘッダー・フッターの編集のパネル。開いている間、打鍵はここに入る
-        let hf_panel = self.hf_edit.map(|footer| {
-            let title = if footer { ui::t!("footer") } else { ui::t!("header") };
-            // キャレットは | で見せる(検索のパネルと同じ割り切り)。
-            // ページ番号の印は読める形で見せる
-            let mut s = self.hf_ed.text().to_string();
-            let cur = self.hf_ed.cursor().min(s.len());
-            s.insert(cur, '|');
-            let shown = s
-                .replace(kumihan::PAGE_MARK, "《ページ番号》")
-                .replace(kumihan::PAGES_MARK, "《ページ数》");
-            let btn = |id: &str, label: &str| {
-                div().id(SharedString::from(id.to_string()))
-                    .px_2p5().py_1().rounded_sm()
-                    .border_1().border_color(rgb(0x1B6E3C)).text_color(rgb(0x1B6E3C))
-                    .text_size(px(us * 11.5)).cursor_pointer()
-                    .hover(|s| s.bg(rgb(0xEAF5EE)))
-                    .child(SharedString::from(label.to_string()))
-            };
-            let mut field = div().flex_1().px_2().py_1().rounded_sm()
-                .border_1().border_color(rgb(0x1B6E3C)).bg(gpui::white())
-                .text_size(px(us * 12.5)).flex().flex_col();
-            for ln in shown.split('\n') {
-                field = field.child(div().whitespace_nowrap().overflow_hidden()
-                    .child(SharedString::from(ln.to_string())));
-            }
-            div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 430.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
-                .flex().flex_col().gap_2()
-                .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
-                    .child(SharedString::from(ui::tf!("editing_shared_all_pages_2", title))))
-                .child(field)
-                .child(div().flex().flex_row().gap_2()
-                    .child(btn("hf-num", ui::t!("insert_page_number"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.run_cmd("pagenum", cx);
-                            cx.notify()
-                        })))
-                    .child(div().flex_1())
-                    .child(btn("hf-close", ui::t!("close_esc"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.hf_edit = None;
-                            this.status = "".into();
-                            cx.notify()
-                        }))))
-        });
 
         // コメントのパネルと、カーソルの段落のコメントの一覧
         let cmt_panel = if !self.cmt_edit {
@@ -966,8 +916,10 @@ impl Writer {
                         |t, _, _, cx| { t.run_cmd("direction", cx); cx.notify() }))));
                 d = d.child(head(ui::t!("header_footer")));
                 d = d.child(row()
-                    .child(btn(self, "edit-header", ui::t!("edit").into()).on_click(cx.listener(
+                    .child(btn(self, "edit-header", ui::t!("header").into()).on_click(cx.listener(
                         |t, _, _, cx| { t.run_cmd("edit-header", cx); cx.notify() })))
+                    .child(btn(self, "edit-footer", ui::t!("footer").into()).on_click(cx.listener(
+                        |t, _, _, cx| { t.run_cmd("edit-footer", cx); cx.notify() })))
                     .child(btn(self, "pagenum", ui::t!("page_number").into()).on_click(cx.listener(
                         |t, _, _, cx| { t.run_cmd("pagenum", cx); cx.notify() })))
                     .child(btn(self, "watermark", ui::t!("watermark").into()).on_click(cx.listener(
@@ -1898,7 +1850,7 @@ impl Writer {
         };
 
         Panels {
-            find_panel, hf_panel, cmt_panel, wm_panel, bm_panel, style_new_panel, hist_panel,
+            find_panel, cmt_panel, wm_panel, bm_panel, style_new_panel, hist_panel,
             chat_panel, pw_panel, url_panel, fm_panel, nav_panel, rp_panel,
             lk_panel, ai_panel, sd_panel, rb_panel, eq_panel, plug_panel, xr_panel,
             font_panel, size_panel, style_panel, symbol_panel, proof_panel,

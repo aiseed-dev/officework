@@ -85,6 +85,18 @@ impl Writer {
             }
         }
 
+        // While a header or a footer is edited on the page, a press in its own band puts the
+        // caret there; a press anywhere else in the body ends the editing and goes on as a press
+        // in the body (Euro-Office closes the header when the body is pressed)
+        if !extend && self.hf_edit.is_some() {
+            if self.hf_press(x_mm, y_mm) {
+                return;
+            }
+            self.hf_edit = None;
+            self.refresh_hf_boxes();
+            self.status = "".into();
+        }
+
         // 表のセルの中なら、そのセルの編集に切り替える
         let hit_box = if extend {
             // Extending: the cell being edited, wherever the pointer is; in

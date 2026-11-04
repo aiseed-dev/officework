@@ -192,11 +192,14 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
             .collect();
             let open: Vec<String> = open.iter().map(|k| q(k)).collect();
             ok(&format!(
-                "\"status\":{},\"tab\":{},\"open\":[{}],\"list\":{}",
+                "\"status\":{},\"tab\":{},\"open\":[{}],\"list\":{},\"hf_caret\":{},\"hf_band\":[{:.2},{:.2}]",
                 q(w.status.as_ref()),
                 w.ribbon_tab(),
                 open.join(","),
-                w.open_list.map(q).unwrap_or_else(|| "null".into())
+                w.open_list.map(q).unwrap_or_else(|| "null".into()),
+                w.hf_caret().map_or("null".to_string(), |(x, y, pt)| format!("[{x:.2},{y:.2},{pt:.1}]")),
+                w.hf_band(w.hf_page.min(w.page_offsets.len().max(1) - 1)).0,
+                w.hf_band(w.hf_page.min(w.page_offsets.len().max(1) - 1)).1
             ))
         }
         "status" => {

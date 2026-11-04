@@ -172,6 +172,7 @@ impl Writer {
             repl_ed: Editor::new(""),
             hf_edit: None,
             hf_ed: Editor::new(""),
+            hf_page: 0,
             pick_sel: 0,
             table_size: (3, 3),
             chosen_folder: None,
@@ -1317,8 +1318,95 @@ impl Writer {
         self.find_open = false;
         self.hf_edit = Some(footer);
         self.hf_ed = Editor::new(&kumihan::paras_text(&hf.paragraphs));
+        // The page being looked at holds the caret, and its header or footer is brought into view
+        self.hf_page = self.page_in_view();
+        self.show_hf(self.hf_page, footer);
         self.refresh_hf_boxes();
         self.status = ui::tf!("editing_shared_all_pages", which).into();
+    }
+
+    /// The page the top of the view is on (the page whose body is being looked at)
+    fn page_in_view(&self) -> usize {
+        let pages = self.page_offsets.len().max(1);
+        self.page_of_roll(self.scroll_mm + 10.0).0.min(pages - 1)
+    }
+
+    /// The top and the bottom of the body on page `k` (mm from the page's top): where the dashed
+    /// line of the header and the one of the footer stand. A header or a footer taller than the
+    /// margin pushes its line past it
+    pub(crate) fn hf_band(&self, k: usize) -> (f32, f32) {
+        let h = self.page_papers.get(k).map(|q| q.height_mm).unwrap_or(self.pg.h_mm);
+        let top = self.header_lines.get(k).into_iter().flatten()
+            .map(|l| l.y_mm + 1.5).fold(self.pg.top_mm, f32::max);
+        let bottom = self.footer_lines.get(k).into_iter().flatten()
+            .map(|l| l.y_mm - 4.5).fold(h - self.pg.bottom_mm, f32::min);
+        (top, bottom)
+    }
+
+    /// Scroll so that the header or the footer of page `k` is in the view
+    pub(crate) fn show_hf(&mut self, k: usize, footer: bool) {
+        let top = self.page_tops.get(k).or_else(|| self.page_offsets.get(k)).copied().unwrap_or(0.0);
+        let (ue, sita) = self.hf_band(k);
+        let y = top + if footer { sita } else { ue };
+        let view_mm = (self.view_h_px / (crate::PX_PER_MM * self.zoom)).max(20.0);
+        if y < self.scroll_mm + 5.0 || y > self.scroll_mm + view_mm - 5.0 {
+            self.scroll_mm = if footer { y - view_mm * 0.6 } else { top - 5.0 }.max(0.0);
+            self.fix_view();
+        }
+    }
+
+    /// A press on the roll at (`x_mm` from the text area's left, `y_mm`) while a header or a footer
+    /// is edited: when it is in the band of that part, the caret goes to the nearest letter of the
+    /// text there and the page becomes the one that holds the caret. Returns whether it was
+    pub(crate) fn hf_press(&mut self, x_mm: f32, y_mm: f32) -> bool {
+        let Some(footer) = self.hf_edit else { return false };
+        let (k, y_in) = self.page_of_roll(y_mm);
+        let (ue, sita) = self.hf_band(k);
+        if !(if footer { y_in > sita } else { y_in < ue }) {
+            return false;
+        }
+        self.hf_page = k;
+        let lines = if footer { &self.footer_lines } else { &self.header_lines };
+        if let Some(lines) = lines.get(k) {
+            let best = lines.iter().min_by(|a, b| {
+                (a.y_mm - y_in).abs().partial_cmp(&(b.y_mm - y_in).abs()).unwrap_or(std::cmp::Ordering::Equal)
+            });
+            if let Some(l) = best {
+                let base = l.body_cells().iter().map(|c| c.off).min().unwrap_or(0);
+                // The first letter whose middle is right of the press, else the end of the line
+                let at = l.body_cells().iter().find(|c| c.x_mm + c.w_mm / 2.0 >= x_mm)
+                    .map(|c| l.byte0 + (c.off - base))
+                    .unwrap_or_else(|| l.byte_end());
+                self.hf_ed.move_to(at.min(self.hf_ed.text().len()), false);
+            }
+        }
+        true
+    }
+
+    /// Where the caret of the header or footer being edited stands, in the roll: (x from the
+    /// text area's left, y of the baseline, size in pt). The caret is in the line of the text
+    /// that holds the byte the editor's cursor is at; a part with no text yet has it at the
+    /// start of the first line
+    pub(crate) fn hf_caret(&self) -> Option<(f32, f32, f32)> {
+        let footer = self.hf_edit?;
+        let k = self.hf_page.min(self.page_offsets.len().max(1) - 1);
+        let top = self.page_tops.get(k).or_else(|| self.page_offsets.get(k)).copied().unwrap_or(0.0);
+        let lines = if footer { &self.footer_lines } else { &self.header_lines };
+        let lines = lines.get(k)?;
+        let cur = self.hf_ed.cursor();
+        let line = lines.iter().rev().find(|l| l.byte0 <= cur).or_else(|| lines.first());
+        let base = self.doc.base_pt();
+        match line {
+            Some(l) => {
+                let x = l.x_at(cur.saturating_sub(l.byte0).min(l.byte_end().saturating_sub(l.byte0)));
+                let pt = l.cells.iter().map(|c| c.size_pt).fold(0.0f32, f32::max);
+                Some((x, top + l.y_mm + l.dip_mm, if pt > 0.0 { pt } else { base }))
+            }
+            None => {
+                let y = if footer { self.pg.h_mm - self.pg.footer_mm } else { self.pg.header_mm + base * 25.4 / 72.0 };
+                Some((0.0, top + y, base))
+            }
+        }
     }
 
     /// 文書の書体を実体に結ぶ。無ければ系統を保って代替し、**そう言う**。
@@ -2455,6 +2543,9 @@ impl Writer {
             "track-changes" => self.track,
             "co-showcomment" => self.show_comments,
             "prot-doc" => self.doc.protection.is_some(),
+            // Pressed while that part is edited on the page; pressing it again closes the editing
+            "edit-header" => self.hf_edit == Some(false),
+            "edit-footer" => self.hf_edit == Some(true),
             _ => false,
         }
     }
