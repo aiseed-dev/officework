@@ -1431,3 +1431,48 @@ odt のセルの値を、セルのスタイルの数の書式で出すとき、�
 * 試験:`ooxml`、`odt`、`book`、`writer`、`paper`(`--features e`、`kaiki` を含む)、`pysheet`(Python の試験を含む)は全部通りました。`calc` の失敗は、matplotlib と scipy が無い環境の 5 件だけです。`cargo check --workspace --all-targets` も通りました。
 * `.venv` の `officework` は、手元のコードから入れ直しました(`maturin develop --release`)。このとき Linux で `pysheet/test_doc.py` を直接動かすと、様式の差し込みの試験(`draw_list` に「電話」の欄が出ない)が落ちます。この回の変更に関係しない所で、`cargo test -p pysheet` では通ります。原因は調べていません。
 * 残っていること:docx の `w:footnotePr` などは、注がある文書にだけ書きます。手描きの線は、アプリの保存だけが docx に書きます(Python の `Doc` には手描きの線がありません)。ods と xlsx の数の地域の書式、月名と曜日名の地域の言葉、`header-table` の表の左端の位置は、まだ直していません。
+
+==== 書き出しで報告していた物を書く、数の地域の書式を ods と xlsx に(2026-11-05 その 2)
+
+===== odt に書くようにした物
+
+前の回で「odt に書けない」と報告していた物のうち、ODF に場所がある物を書きました。
+
+* 表の代替テキスト(`Table::alt_title`、`alt_descr`)を、`table:table` の最初の子の `table:title` と `table:desc` に書きます。odt の読み込みも読みます。LibreOffice 25.2 は、`table:title` も `svg:title` も、読み込みも書き出しもしません(保存すると消えます)。ODF 1.3 の本文はこの PC に無いため、要素の名前と位置は ODF の schema の記憶によります。LibreOffice は、あっても読み飛ばしてそのまま開きます。
+* セルの斜線(`diag_down`、`diag_up`)を、セルのスタイルの `style:diagonal-tl-br`、`style:diagonal-bl-tr` に書きます。線の太さと色は、docx から読んだ線がそのセルの線のままならそれを使い、無ければ 0.5pt の黒です。LibreOffice は保存してもこの属性を残しますが、Writer の表には斜線を描きません(赤い斜線のセルを PDF にして、赤い画素が 0 であることを確かめました)。読み込みでは斜線を読みません。読むと、LibreOffice と違って斜線を描くからです。
+* 文書の保護は、`readOnly` だけを書きます。`settings.xml` の `LoadReadonly` で、LibreOffice は「読み取り専用で開く」(ファイルのプロパティのセキュリティ)として扱い、保存しても残します。読み込みも `LoadReadonly` が `true` なら `readOnly` の保護にします。コメントだけ、変更履歴だけ、フォームだけの保護には、ODF に同じ意味の設定が無いので、これまでどおり報告に出します。保護の模型は種類の名前だけを持ち、Word のパスワードのハッシュは持たないので、ODF の鍵(`text:protection-key`)には変換しません。節の保護(`text:protected`)と表の保護は、模型に欄がありません。
+* 試験:`odt` の `the_alt_text_of_a_table_the_diagonals_of_a_cell_and_the_read_only_protection_are_written`(書く、読み戻す、他の種類は報告に出る)。LibreOffice で開き直して保存し、`LoadReadonly` と斜線が残ることを確かめました。
+
+===== docx の非表示のセクションは報告のままにする
+
+Word に非表示のセクションはありません。文字を隠す要素は `w:vanish`(ECMA-376 17.3.2.41)で、文字の書式です。次の理由で、`w:vanish` には書き替えません。
+
+* このアプリの模型は、隠す文字の書式を持ちません。`w:vanish` を読み込みも表示もしないので、書いた文字を docx から開き直すと、隠したはずの文章が見えます。これは LibreOffice の表示(非表示のセクションは表示も印刷もしない)と合いません。
+* `w:vanish` は段落の中の文字を隠します。セクションに表、図、枠があるときは、表の枠線や図が残るので、同じ意味になりません。
+
+そのため、報告「非表示のセクション(docx に書けない。保存で失われる)」は変えません。
+
+===== 数の地域の書式を ods と xlsx に
+
+決めた内容と、Excel を実際に動かして確かめていない所は `docs/sekkei/calc.ja.adoc` の「数の桁区切りと小数点は地域で決める」にあります。
+
+* ods の数・パーセント・通貨の書式は、書式の言語の区切りで出します(`[LOC=…]`)。20 の地域の試験は `sheet` の `a_number_style_with_a_language_shows_its_separators` です。月名と曜日名の試験は `a_date_style_names_the_months_and_days_of_its_language` で、en・fr・de・es・it・pt・ja を見ます。
+* xlsx の書式の `[$-…]` は区切りを変えません。書式に地域が無いときは、アプリの起動で読む地域の設定の区切りで出します。試験は `book/tests/system_locale.rs` です(別のプロセスで走らせるため、別の試験の実行ファイルにしました)。
+* 月名と曜日名の表で、`0x40A`(スペイン語、スペイン)が抜けていました。本家の表が `0xC0A` しか持たないためで、生成スクリプトに足しました。ods の読み込みは、`fr-LU` の地域番号(`0x140C`)も持つようにしました。
+* 表に無い言語(スウェーデン語、オランダ語、ポーランド語)の月名は、日本語に落ちます。ここは直していません。
+
+===== 通貨の記号の位置、表の左端の位置
+
+* `[$€-407]` のような記号は、書式コードに書いた位置に出します。前は、数の前にだけ出し、2 つの区画に書くと 2 つ出ていました。これで `incorrectsum` の `€€2,580` が `2,580 €` になります。
+* 値を持つ表のセルの字は、段落に字があっても、セルのスタイルの数の書式で出します(LibreOffice は値を出します)。`incorrectsum` で、桁区切りが元の `2,580 €` になりました。残る違いは、表の計算式(`table:formula`)のセルです。LibreOffice は開いたときに計算し直して `1,278 €` と出しますが、このアプリは保存してある値 `0` を出します。
+* `header-table` と `fdo60842` の表の中の字の位置の違い(約 21pt)の原因は、表の左端ではありませんでした。セルのスタイルの段落の書式(`fo:text-align`)と文字の書式(`fo:font-size` など)が、空の段落や値の字に使われていませんでした。使うようにして、`fdo60842` は元と同じになりました。
+
+===== pysheet/test_doc.py を直接動かすと落ちた原因
+
+`cargo test -p pysheet` は、試験用の写しの場所に `test_doc.py` を置いて動かします。そこには `../sample` が無いので、スクリプトは実物の docx の確認で止まり、様式の差し込みの試験(`fill_form`)まで行きませんでした。直接動かすと `sample/報告書.docx` が見つかり、先へ進んで落ちました。原因はコードにありました。答えが空の欄が段落の終わりにあると、その後に字が無いので、描画の一覧に欄の四角が出ませんでした。`paper::pdfw::text_spots` の説明には「字が無い答えは、始まる所に 1 em の幅の四角を持つ」とあり、実装がそうなっていませんでした。直前の字の右端から 1 em の四角を出すようにしました。`cargo test -p pysheet` も、実物の docx を渡して最後まで走るようにしました。`.venv` の `officework` が古い `.so` のままだと、直接動かしたときに同じ所で落ちます。エンジンを直した後は、`maturin develop --release` で入れ直します。
+
+===== この回の確かめた結果(2026-11-05 その 2)
+
+* `tools/odt_write_compare.py --chunk 1` を、`from-docx`、`lo`、`tmpl`、`odt/testdata` の 181 個に掛けました(`~/odtw/cmp_final3.txt`)。元と同じ(same)は 121 個で、前の回(`~/odtw/cmp_final2.txt`)の 119 個から 2 個増えました(`fdo60842` と `header-table`)。同じだったのに違いが出たものは、ありません。結果が変わったのは、この 2 個と `incorrectsum`(字の違いが 16 から 15)だけです。
+* 試験:`odt`、`book`、`sheet`、`ooxml`、`writer`、`paper`(`--features e`、`kaiki` を含む)、`pysheet`(Python の試験を含む)は全部通りました。`calc` の失敗は、matplotlib と scipy が無い環境の 5 件だけです(作業用の HOME で走らせました)。`cargo check --workspace --all-targets` も通りました。
+* 残っていること:ods と xlsx の区切りを Excel で確かめること(Mac の Excel が要ります)。表に無い言語の月名と曜日名。表の計算式のセル(`table:formula`)は、LibreOffice が開くたびに計算し直す値を、このアプリは持たないこと。表のタイトルと説明は、LibreOffice が読み書きしないので、LibreOffice では確かめていないこと。
