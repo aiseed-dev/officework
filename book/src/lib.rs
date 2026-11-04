@@ -31,6 +31,7 @@ pub mod tz;
 pub mod grid;
 /// どの言語で組むかを決める、1本の規則(環境変数 → 設定 → OS → en)
 pub mod lang;
+pub mod locale_fmt;
 /// テーマ色の組と、番号+明るさの加減から色を解く
 pub mod theme;
 pub mod table_style;

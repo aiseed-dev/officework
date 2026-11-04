@@ -190,7 +190,7 @@ impl Styles {
                             }
                         }
                     }
-                    "number:date-style" | "number:time-style" => {
+                    "number:date-style" | "number:time-style" | "number:number-style" | "number:percentage-style" | "number:currency-style" => {
                         if let Some(name) = n.attr("style:name") {
                             self.data.insert(name.to_string(), n.clone());
                         }

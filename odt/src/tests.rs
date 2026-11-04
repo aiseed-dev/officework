@@ -851,8 +851,52 @@ fn a_table_cell_with_a_value_shows_the_value() {
     let (d, _) = super::read(std::io::BufReader::new(std::fs::File::open(path).unwrap())).expect("odt");
     let Some(Block::Table(t)) = d.blocks.first() else { panic!("a table") };
     let shown: Vec<String> = t.rows[0].iter().map(|c| kumihan::paras_text(&c.paragraphs)).collect();
-    assert_eq!(shown[1], "18/2/12", "{shown:?}");
+    // (the styles are fr-LU: the short date of the language, and a space between the thousands)
+    assert_eq!(shown[1], "18/02/2012", "{shown:?}");
     assert_eq!(shown[2], "USD", "{shown:?}");
-    assert_eq!(shown[5], "500,000.00", "{shown:?}");
+    assert_eq!(shown[5], "500\u{a0}000,00", "{shown:?}");
     assert!(!shown.iter().any(|s| s.contains("should not appear")), "{shown:?}");
+}
+
+/// A number style that names a language and a country writes the number with the separators of
+/// that locale, and a date style that takes its format and order from the language is the short
+/// date of the locale (read off LibreOffice 25.2)
+#[test]
+fn a_data_style_with_a_locale_shows_its_separators_and_date_order() {
+    let locales = [("fr", "LU"), ("de", "DE"), ("ja", "JP"), ("en", "US")];
+    let mut styles = String::new();
+    let mut cells = String::new();
+    for (i, (l, c)) in locales.iter().enumerate() {
+        styles.push_str(&format!(
+            r#"<number:number-style style:name="n{i}" number:language="{l}" number:country="{c}"><number:number number:min-integer-digits="1" number:grouping="true" number:decimal-places="2"/></number:number-style>"#
+        ));
+        styles.push_str(&format!(
+            r#"<number:date-style style:name="d{i}" number:language="{l}" number:country="{c}" number:format-source="language" number:automatic-order="true"><number:day/><number:text>/</number:text><number:month/><number:text>/</number:text><number:year/></number:date-style>"#
+        ));
+        styles.push_str(&format!(
+            r#"<number:date-style style:name="e{i}" number:language="{l}" number:country="{c}"><number:day number:style="long"/><number:text>/</number:text><number:month number:style="long"/><number:text>/</number:text><number:year number:style="long"/></number:date-style>"#
+        ));
+        for k in ["n", "d", "e"] {
+            styles.push_str(&format!(r#"<style:style style:name="c{k}{i}" style:family="table-cell" style:data-style-name="{k}{i}"/>"#));
+        }
+        cells.push_str(&format!(
+            r#"<table:table-cell table:style-name="cn{i}" office:value-type="float" office:value="1234567.891"><text:p/></table:table-cell><table:table-cell table:style-name="cd{i}" office:value-type="date" office:date-value="2012-02-18"><text:p/></table:table-cell><table:table-cell table:style-name="ce{i}" office:value-type="date" office:date-value="2012-02-18"><text:p/></table:table-cell>"#
+        ));
+    }
+    let content = format!(
+        r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f" xmlns:table="tb" xmlns:number="n"><office:automatic-styles>{styles}</office:automatic-styles><office:body><office:text><table:table table:name="T"><table:table-column table:number-columns-repeated="12"/><table:table-row>{cells}</table:table-row></table:table></office:text></office:body></office:document-content>"##
+    );
+    let (d, _) = super::parse_with(&content, "<office:document-styles/>", "", "", Default::default());
+    let Some(Block::Table(t)) = d.blocks.first() else { panic!("a table") };
+    let shown: Vec<String> = t.rows[0].iter().map(|c| kumihan::paras_text(&c.paragraphs)).collect();
+    // For each locale: the number, the short date of the language, a date with its own items
+    let want = [
+        ["1\u{a0}234\u{a0}567,89", "18/02/2012", "18/02/2012"],
+        ["1.234.567,89", "18.02.12", "18/02/2012"],
+        ["1,234,567.89", "12/2/18", "18/02/2012"],
+        ["1,234,567.89", "2/18/12", "18/02/2012"],
+    ];
+    for (i, w) in want.iter().enumerate() {
+        assert_eq!(&shown[i * 3..i * 3 + 3], w, "{:?}: {shown:?}", locales[i]);
+    }
 }

@@ -1869,14 +1869,28 @@ impl Conv {
             "boolean" => n.attr("office:boolean-value").map(|v| if v == "true" { "TRUE" } else { "FALSE" }.to_string()),
             "date" | "time" => {
                 let v = n.attr("office:date-value").or_else(|| n.attr("office:time-value"))?;
-                let pic = data.and_then(|d| self.st.data.get(d)).and_then(datefmt::picture_of)?;
+                let node = data.and_then(|d| self.st.data.get(d))?;
+                // A style that takes its format from the language and its order from it too
+                // (`number:format-source="language"` with `number:automatic-order="true"`) is the
+                // short date of its locale, whatever items it lists (checked against LibreOffice
+                // 25.2 for 20 locales)
+                let loc = style_locale(node);
+                let pic = match loc {
+                    Some(l) if node.attr("number:format-source") == Some("language") && node.attr("number:automatic-order") == Some("true") => l.short_date.to_string(),
+                    _ => datefmt::picture_of(node)?,
+                };
                 let t = datefmt::time_of_iso(v)?;
                 Some(kumihan::date_picture(&pic, &t))
             }
             "float" | "percentage" | "currency" => {
                 let v: f64 = n.attr("office:value")?.parse().ok()?;
                 let code = data.and_then(|d| self.data_codes.get(d)).map(String::as_str);
-                Some(book::format_value(&book::Value::Number(v), code, false))
+                let text = book::format_value(&book::Value::Number(v), code, false);
+                // The separators of the locale the style names (`number:language`, `number:country`)
+                Some(match data.and_then(|d| self.st.data.get(d)).and_then(style_locale) {
+                    Some(l) => book::locale_fmt::localize_number(&text, &l),
+                    None => text,
+                })
             }
             _ => None,
         }
@@ -2423,6 +2437,12 @@ fn decode_name(name: &str) -> String {
 /// some (its number style is not worked out), or else the value
 /// The start of the `shape` of an image that stands for a picture inside the text of a box
 /// (see `Conv::body_xml`): the rest names the relationship the text uses for it
+/// The locale a data style names with `number:language` and `number:country`, when there is a
+/// table for it
+fn style_locale(style: &Node) -> Option<book::locale_fmt::Locale> {
+    book::locale_fmt::locale(style.attr("number:language")?, style.attr("number:country").unwrap_or(""))
+}
+
 pub(crate) const BOX_PICTURE: &str = "<!--odt-box-picture ";
 
 fn show_value(kind: &str, value: &str, pic: Option<&str>, cache: &str) -> String {
