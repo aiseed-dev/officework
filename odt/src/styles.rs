@@ -47,6 +47,8 @@ pub struct Style {
     /// a page of that master page
     pub master_page: Option<String>,
     pub list_style: Option<String>,
+    /// `style:data-style-name`: the number style of a cell
+    pub data_style: Option<String>,
     /// `style:default-outline-level` of a paragraph style
     pub outline: Option<u8>,
     pub groups: BTreeMap<&'static str, Props>,
@@ -429,6 +431,7 @@ fn read_style(n: &Node) -> Style {
         parent: n.attr("style:parent-style-name").map(str::to_string),
         master_page: n.attr("style:master-page-name").filter(|m| !m.is_empty()).map(str::to_string),
         list_style: n.attr("style:list-style-name").map(str::to_string),
+        data_style: n.attr("style:data-style-name").map(str::to_string),
         outline: n.attr("style:default-outline-level").and_then(|v| v.parse().ok()),
         next: n.attr("style:next-style-name").map(str::to_string),
         ..Default::default()

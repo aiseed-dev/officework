@@ -19,6 +19,7 @@ mod write;
 
 pub use crate::xlsx::Report;
 pub use formula::{to_a1, to_of};
+pub use numfmt::parse_data_styles;
 pub use read::read;
 pub use write::{write, WriteReport};
 

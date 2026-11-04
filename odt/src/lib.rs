@@ -232,6 +232,7 @@ fn draw_defs(styles: &Node, media: &BTreeMap<String, Arc<Vec<u8>>>) -> Vec<kumih
 }
 
 fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BTreeMap<String, Arc<Vec<u8>>>) -> (Document, Report) {
+    let (content_src, styles_src) = (content, styles);
     let (content, styles, meta) = (xml::parse(content), xml::parse(styles), xml::parse(meta));
     let mut st = Styles::default();
     // LibreOffice's built-in paragraph styles stand behind the file's own
@@ -240,6 +241,9 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     st.add(&content);
     let mut c = Conv::new(st);
     c.doc.odf_source = true;
+    for xml in [styles_src, content_src] {
+        c.data_codes.extend(sheet::ods::parse_data_styles(xml));
+    }
     c.doc.kinsoku_rules = kumihan::KinsokuRules::odf();
     c.media = media;
     c.draw_res = draw_resources(&styles);
@@ -279,6 +283,8 @@ struct Seg {
 
 struct Conv {
     st: Styles,
+    /// The format codes of the number styles of the file, by name
+    data_codes: std::collections::HashMap<String, String>,
     rep: Report,
     list_seq: u32,
     /// The last id handed out to a list, and the id of the latest list of each style: a list
@@ -355,6 +361,7 @@ impl Conv {
     fn new(st: Styles) -> Conv {
         Conv {
             st,
+            data_codes: Default::default(),
             rep: Report::default(),
             list_seq: 0,
             list_next: 0,
@@ -1829,6 +1836,31 @@ impl Conv {
         Some(t)
     }
 
+    /// The text a cell with a value shows: the value in the format of the number style of the
+    /// cell. `None` when the cell holds no value, or the format is not one that can be worked out
+    /// (the paragraphs then stand)
+    fn value_shown(&self, n: &Node) -> Option<String> {
+        let kind = n.attr("office:value-type")?;
+        let style = n.attr("table:style-name").and_then(|s| self.st.find("table-cell", s, |st| st.data_style.clone()));
+        let data = style.as_deref();
+        match kind {
+            "string" => n.attr("office:string-value").map(str::to_string),
+            "boolean" => n.attr("office:boolean-value").map(|v| if v == "true" { "TRUE" } else { "FALSE" }.to_string()),
+            "date" | "time" => {
+                let v = n.attr("office:date-value").or_else(|| n.attr("office:time-value"))?;
+                let pic = data.and_then(|d| self.st.data.get(d)).and_then(datefmt::picture_of)?;
+                let t = datefmt::time_of_iso(v)?;
+                Some(kumihan::date_picture(&pic, &t))
+            }
+            "float" | "percentage" | "currency" => {
+                let v: f64 = n.attr("office:value")?.parse().ok()?;
+                let code = data.and_then(|d| self.data_codes.get(d)).map(String::as_str);
+                Some(book::format_value(&book::Value::Number(v), code, false))
+            }
+            _ => None,
+        }
+    }
+
     fn cell(&mut self, n: &Node, ctx: &Ctx) -> Cellbox {
         let cp = n.attr("table:style-name").map(|s| self.st.props("table-cell", s, "cell")).unwrap_or_default();
         let mut cb = Cellbox::default();
@@ -1843,6 +1875,11 @@ impl Conv {
         }
         if cb.paragraphs.is_empty() {
             cb.paragraphs.push(Paragraph::default());
+        }
+        // A cell that holds a value shows the value in the format of its style, whatever its
+        // paragraphs say (LibreOffice does not show the text of such a cell)
+        if let Some(shown) = self.value_shown(n) {
+            kumihan::set_paras_text(&mut cb.paragraphs, &shown);
         }
         if let Some(c) = cp.get("fo:background-color").and_then(|v| color_of(v)) {
             cb.shade = Some(c);

@@ -841,3 +841,18 @@ fn every_picture_format_is_written_into_the_odt() {
 fn zip_text_of(z: &mut zip::ZipArchive<std::io::Cursor<Vec<u8>>>, name: &str) -> String {
     zip_text(z, name)
 }
+
+/// A cell of a table in the text that holds a value shows the value in the format of its style,
+/// and not its paragraph (`header-table.odt`: LibreOffice shows the date, the string value and the
+/// number, and not "This text should not appear")
+#[test]
+fn a_table_cell_with_a_value_shows_the_value() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/header-table.odt");
+    let (d, _) = super::read(std::io::BufReader::new(std::fs::File::open(path).unwrap())).expect("odt");
+    let Some(Block::Table(t)) = d.blocks.first() else { panic!("a table") };
+    let shown: Vec<String> = t.rows[0].iter().map(|c| kumihan::paras_text(&c.paragraphs)).collect();
+    assert_eq!(shown[1], "18/2/12", "{shown:?}");
+    assert_eq!(shown[2], "USD", "{shown:?}");
+    assert_eq!(shown[5], "500,000.00", "{shown:?}");
+    assert!(!shown.iter().any(|s| s.contains("should not appear")), "{shown:?}");
+}

@@ -5322,6 +5322,7 @@ dependencies = [
  "kumihan",
  "ooxml",
  "quick-xml 0.36.2",
+ "sheet",
  "zip",
 ]
 
