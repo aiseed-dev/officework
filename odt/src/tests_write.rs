@@ -1869,12 +1869,13 @@ fn a_shape_of_a_group_that_is_moved_stays_in_its_group() {
 
 #[test]
 fn a_group_inside_a_group_is_written_inside_it_with_its_own_style() {
-    let body = r##"<text:p><draw:g text:anchor-type="char" draw:name="Outer" draw:style-name="go"><draw:custom-shape draw:name="a" draw:style-name="sh" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape><draw:g draw:name="Inner" draw:style-name="gi"><draw:custom-shape draw:name="b" draw:style-name="sh" svg:x="5cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape><draw:g draw:name="Deep"><draw:custom-shape draw:name="c" draw:style-name="sh" svg:x="9cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></draw:g></draw:g><draw:custom-shape draw:name="d" draw:style-name="sh" svg:x="13cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></draw:g></text:p>"##;
+    let body = r##"<text:p><draw:g text:anchor-type="char" draw:name="Outer" draw:style-name="go"><svg:desc>decoration</svg:desc><draw:custom-shape draw:name="a" draw:style-name="sh" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape><draw:g draw:name="Inner" draw:style-name="gi"><draw:custom-shape draw:name="b" draw:style-name="sh" svg:x="5cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape><draw:g draw:name="Deep"><draw:custom-shape draw:name="c" draw:style-name="sh" svg:x="9cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></draw:g></draw:g><draw:custom-shape draw:name="d" draw:style-name="sh" svg:x="13cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></draw:g></text:p>"##;
     let auto = format!(r##"{MOVABLE_STYLES}<style:style style:name="go" style:family="graphic"><style:graphic-properties style:wrap="run-through" style:horizontal-pos="from-left" style:horizontal-rel="paragraph" style:vertical-pos="from-top" style:vertical-rel="paragraph"/></style:style><style:style style:name="gi" style:family="graphic"><style:graphic-properties draw:opacity="40%"/></style:style>"##);
     let d = built(body, &auto, "");
     let (b, bytes) = again(&d);
     let c = part(&bytes, "content.xml");
     assert_eq!(c.matches("<draw:g ").count(), 3, "{c}");
+    assert!(c.contains("<svg:desc>decoration</svg:desc>"), "the description of a group comes back: {c}");
     // Outer holds a, Inner (b, Deep (c)), d; the order of the shapes is the file's
     let pos = |n: &str| c.find(&format!(r#"draw:name="{n}""#)).unwrap_or_else(|| panic!("{n} in {c}"));
     assert!(pos("Outer") < pos("a") && pos("a") < pos("Inner") && pos("Inner") < pos("b") && pos("b") < pos("Deep") && pos("Deep") < pos("c") && pos("c") < pos("d"), "{c}");
@@ -1916,4 +1917,16 @@ fn the_theme_colours_of_a_graphic_style_come_back() {
     let (_, bytes3) = again(&d);
     let c3 = part(&bytes3, "content.xml");
     assert!(c3.contains(r##"draw:fill-color="#123456""##) && !c3.contains("fill-complex-color") && c3.contains("stroke-complex-color"), "{c3}");
+}
+
+#[test]
+fn the_height_a_shape_in_the_line_gives_the_paragraph_is_not_written_as_a_line_height() {
+    // The reader gives the paragraph the height of the shape to show what LibreOffice does; written
+    // too, it made the line higher (6158e9a0: the text below stood 28.8pt lower)
+    let body = r##"<text:p>x<draw:custom-shape draw:name="a" draw:style-name="sh" text:anchor-type="as-char" svg:width="5cm" svg:height="5cm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></text:p>"##;
+    let d = built(body, MOVABLE_STYLES, "");
+    let ps = paras_of(&d);
+    assert!(matches!(ps[0].line_pt, Some((v, false)) if (v - 141.7).abs() < 0.5), "{:?}", ps[0].line_pt);
+    let (_, bytes) = again(&d);
+    assert!(!part(&bytes, "content.xml").contains("line-height-at-least"));
 }

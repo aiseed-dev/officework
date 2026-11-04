@@ -345,7 +345,12 @@ impl W<'_> {
             put("style:contextual-spacing", "true".into());
         }
         // Line height
-        match p.line_pt {
+        let line_pt = match p.line_pt {
+            // (the height the reader gave for a shape in the line: see `in_line_shape_pt`)
+            Some((v, false)) if super::draw::in_line_shape_pt(p).is_some_and(|h| (h - v).abs() < 0.5) => None,
+            other => other,
+        };
+        match line_pt {
             Some((v, true)) => put("fo:line-height", pt(v)),
             Some((v, false)) => put("style:line-height-at-least", pt(v)),
             None => {

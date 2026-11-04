@@ -137,6 +137,9 @@ impl W<'_> {
             let _ = write!(x, r#" {k}="{}""#, esc(v));
         }
         x.push('>');
+        for c in g.nodes().filter(|c| matches!(c.name.as_str(), "svg:title" | "svg:desc")) {
+            x.push_str(&c.to_xml());
+        }
         for s in shapes {
             x.push_str(s);
         }
@@ -376,6 +379,20 @@ impl W<'_> {
             draw_type(&shape.prst)
         ))
     }
+}
+
+/// The height in pt a paragraph gets from the shapes that stand in its line (`as-char`): the
+/// reader gives the paragraph that height as a line height of its own, to show what LibreOffice
+/// sets by itself. The writer leaves it out, or the line becomes higher than the file's
+pub(crate) fn in_line_shape_pt(p: &Paragraph) -> Option<f32> {
+    let mut h: Option<f32> = None;
+    for a in &p.anchors {
+        let in_line = anchor::note_of(a).is_some_and(|n| n.name == "shape" && n.attr("text:anchor-type") == Some("as-char") && n.child("group").is_none());
+        if let (true, Some(g)) = (in_line, Anchor::of(a)) {
+            h = Some(h.unwrap_or(0.0).max((g.y_mm.max(0.0) + g.h_mm) * 72.0 / 25.4));
+        }
+    }
+    h
 }
 
 /// What the model says differently from the note of a shape. The note holds the anchor as the

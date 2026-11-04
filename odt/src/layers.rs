@@ -172,7 +172,11 @@ impl Conv {
             p.space_after_pt = 0.0;
             p.after_itta = false;
         }
-        if !line_fixed {
+        if line_fixed {
+            // The height was set for a shape in the line; what the file itself said of the line
+            // height (a paragraph that says 100% over its style) is still its own
+            p.line_itta = own("fo:line-height") || own("style:line-height-at-least");
+        } else {
             if own("fo:line-height") || own("style:line-height-at-least") {
                 p.line_itta = p.line_spacing <= 0.0 && p.line_pt.is_none();
             } else {

@@ -212,11 +212,11 @@ pub fn note_node(name: &str, n: &Node, own_style: &Props, parent: Option<String>
     attrs.extend(parent.map(|p| ("parent".to_string(), p)));
     attrs.extend(n.attrs.iter().filter(|(k, _)| !STYLE_REFS.contains(&k.as_str())).cloned());
     let mut kids = vec![Kid::Node(Node { name: "gp".into(), attrs: own_style.iter().map(|(k, v)| (k.clone(), v.clone())).collect(), kids: Vec::new() })];
-    if name != "grp" {
-        for c in n.nodes() {
-            if !matches!(c.name.as_str(), "text:p" | "text:h" | "text:list" | "draw:text-box" | "draw:image") {
-                kids.push(Kid::Node(c.clone()));
-            }
+    for c in n.nodes() {
+        // A group keeps its title and description (the shapes in it are notes of their own)
+        let kept = if name == "grp" { matches!(c.name.as_str(), "svg:title" | "svg:desc") } else { !matches!(c.name.as_str(), "text:p" | "text:h" | "text:list" | "draw:text-box" | "draw:image") };
+        if kept {
+            kids.push(Kid::Node(c.clone()));
         }
     }
     Node { name: name.into(), attrs, kids }
