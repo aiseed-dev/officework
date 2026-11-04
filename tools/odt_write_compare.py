@@ -48,15 +48,18 @@ def main() -> int:
     ap.add_argument("files", nargs="+")
     ap.add_argument("--work", default="")
     ap.add_argument("--chunk", type=int, default=10, help="how many files LibreOffice gets in one run")
+    ap.add_argument("--exe", default="", help="an odt_odt binary to use instead of building the current one (to compare revisions)")
     ap.add_argument("-v", action="store_true")
     a = ap.parse_args()
     work = a.work or tempfile.mkdtemp(prefix="odtw-")
     os.makedirs(work, exist_ok=True)
     env = dict(os.environ, PYO3_PYTHON=PY)
-    b = subprocess.run(["cargo", "build", "-q", "-p", "odt", "--example", "odt_odt"], cwd=ROOT, env=env)
-    if b.returncode:
-        return b.returncode
-    exe = os.path.join(ROOT, "target/debug/examples/odt_odt")
+    exe = a.exe
+    if not exe:
+        b = subprocess.run(["cargo", "build", "-q", "-p", "odt", "--example", "odt_odt"], cwd=ROOT, env=env)
+        if b.returncode:
+            return b.returncode
+        exe = os.path.join(ROOT, "target/debug/examples/odt_odt")
     files = [os.path.abspath(f) for f in a.files]
     ours = {}
     for f in files:
