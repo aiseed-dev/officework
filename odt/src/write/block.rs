@@ -491,8 +491,19 @@ impl W<'_> {
             let rest = if known > 0.0 && !cols.is_empty() { known / cols.len() as f32 } else { avail / ncols as f32 };
             cols.resize(ncols, rest);
         }
+        // A grid column that states no width (`<w:gridCol/>` of a table that is left to fit its
+        // text) has none here either, and a column of no width is squeezed to a letter wide: it
+        // takes the share of the width of the text that the stated columns leave
+        let stated = cols.iter().filter(|w| **w > 0.01).count();
+        if stated < cols.len() {
+            let used: f32 = cols.iter().filter(|w| **w > 0.01).sum();
+            let each = ((t.width_mm.unwrap_or(avail) - used) / (cols.len() - stated) as f32).max(5.0);
+            for w in cols.iter_mut().filter(|w| **w <= 0.01) {
+                *w = each;
+            }
+        }
         let sum: f32 = cols.iter().sum();
-        let total = t.width_mm.unwrap_or(sum);
+        let total = t.width_mm.filter(|w| *w > 0.01).unwrap_or(sum);
         // The table
         let mut ta = format!(r#" style:width="{}""#, mm(total));
         if let Some(p) = t.width_pct.or(t.rel_width_pct) {

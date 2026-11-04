@@ -2253,3 +2253,25 @@ fn a_gradient_fill_of_a_page_shape_is_written_as_a_gradient() {
     let (back, _) = crate::read(std::io::Cursor::new(bytes.clone())).expect("read");
     assert!(back.odf_draw_defs.iter().any(|d| d.xml.contains("OwGradient1")), "{:?}", back.odf_draw_defs);
 }
+
+/// A table whose grid columns state no width (`<w:gridCol/>`, a table left to fit its text) is
+/// written with the width of the text shared by its columns; a column of 0mm is squeezed to a
+/// letter wide by LibreOffice, and the 事業のご報告 sample went from two pages to three
+#[test]
+fn a_table_of_columns_without_a_width_shares_the_text_width() {
+    let cell = |t: &str| kumihan::Cellbox { paragraphs: vec![kumihan::Paragraph { runs: vec![kumihan::Run { text: t.into(), size_pt: None, font: None, fmt: Default::default() }], ..Default::default() }], ..Default::default() };
+    let t = kumihan::Table { col_mm: vec![0.0; 4], rows: vec![vec![cell("a"), cell("b"), cell("c"), cell("d")]], ..Default::default() };
+    let mut d = kumihan::Document::plain("x");
+    d.blocks.push(kumihan::Block::Table(t));
+    let (_, bytes) = again(&d);
+    let content = part(&bytes, "content.xml");
+    assert!(!content.contains(r#"style:column-width="0mm""#), "{content}");
+    let widths: Vec<f32> = content
+        .split(r#"style:column-width=""#)
+        .skip(1)
+        .filter_map(|s| s.split("mm").next()?.parse().ok())
+        .collect();
+    // (the four columns share one style)
+    assert!(!widths.is_empty() && widths.iter().all(|w| *w > 20.0), "{widths:?}");
+    assert_eq!(content.matches("<table:table-column ").count(), 4);
+}

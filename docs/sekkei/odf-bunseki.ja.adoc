@@ -776,7 +776,8 @@ docx から書いた odt も同じ原因で、`kiteihinagata` は 39 ページ�
 * `2f890747`(37 行と 39 行、22 行が違う)は、番号の「II.」の字が元より 2pt 下がり、行が分かれます。
   元の字の幅は 11.19pt、書いた odt は 10.06pt で、番号の字の書体か大きさが違います。
   番号に東アジアの大きさと太さ(`style:font-size-asian`)を付けても変わらず、元に戻しました。原因は分かっていません。
-* `e0c14857`(円の中の縦に折り返す字)、`docx` から書いた odt のページ数(`事業のご報告` 2 と 3、`24` 3 と 2、`錠を選べるドア…` 10 と 9)は、まだ調べていません。
+* `e0c14857`(円の中の縦に折り返す字)は、まだ調べていません。
+* `docx` から書いた odt のページ数は、下の「幅を持たない表の列」で `事業のご報告` を直しました。`24` と `錠を選べるドア…` は、下の「ページ数の違いで分かったこと」にあります。
 
 段落に付いた図(`wp:anchor`。odt と docx から読んだ画像、テキストボックス、図形)は、アプリでマウスで選び、動かし、大きさを変え、消せます(`writer/src/drawing_pick.rs`)。
 
@@ -1006,3 +1007,22 @@ odt の `style:drop-cap` と、図形と枠の `draw:gradient`・`draw:opacity` 
 * 書き出しは、図形ごとの控えがあるので、`draw:gradient` と `draw:opacity` の名前と、`styles.xml` の定義(`odf_draw_defs`)をそのまま書き戻します。
 * LibreOffice 25.2 の PDF と並べました(`~/odtw/g3`)。linear(0 度と 45 度)、axial、3色と透明度のグラデーション、単色と透明度、枠の linear は、同じ見え方です。radial と rectangular は、うちの PDF と画面が線形のグラデーションしか描けず(`pdfw::Grad`)、docx の `a:path` と同じに、ならした1色で出ます。これは直していません。
 * 試験: `odt` の `style_drop_cap_is_read_and_written_back`、`a_gradient_fill_and_its_opacity_become_a_gradfill`、`drop_caps_and_gradient_fills_come_back_the_same`(`odt/testdata/drop-cap.odt`、`gradient-fill.odt`)、`engine` の `dropcap_odf_tests`。
+
+==== 幅を持たない表の列(2026-11-04)
+
+`事業のご報告` の docx を odt にして LibreOffice で開くと、3 ページになり(元は 2 ページ)、「主な取引先」の表が 1 文字幅の細長い表になっていました。
+docx の表の `w:tblGrid` が `<w:gridCol/>` を幅なしで持ち、セルにも `w:tcW` が無い表(中身に合わせて幅が決まる表)で、模型の列の幅は 0 です。
+odt の書き出しは、その 0 をそのまま `style:column-width="0mm"` と書いていました。
+
+* 幅の分からない列(0mm)は、本文の幅から、幅の分かる列を引いた残りを、均等に分けて書きます。1列あたり 5mm より狭くはしません。幅が全部分からない表は、本文の幅を列の数で分けます。
+* `事業のご報告` は、docx と同じ 2 ページになり、表の列は LibreOffice が docx を開いた画面と同じ並びです。
+* 試験: `a_table_of_columns_without_a_width_shares_the_text_width`。
+
+==== ページ数の違いで分かったこと(2026-11-04)
+
+LibreOffice 25.2 で、`docx` と、`docx` から書いた odt の PDF のページ数を比べました。
+
+* `24`(`~/ダウンロード/24.docx`): LibreOffice が docx を開くと 3 ページ(3 ページ目は字が無い)、うちが書いた odt は 2 ページ、うちが docx を直接 PDF にしても 2 ページです。うちの模型は、docx も odt も同じ 2 ページで、LibreOffice の docx の読み方とだけ違います。1 ページ目の表の行の間隔が、LibreOffice の docx では広く、うちの odt では詰まっています。どちらが Word の紙に近いかは、Word の PDF が手元に無いので決められていません。
+* `錠を選べるドア_防火認定と標準錠インターフェース提案 (1)`: LibreOffice が docx を開くと 10 ページ、うちの odt は 9 ページ、うちが docx を直接 PDF にすると 10 ページです。2 ページ目の終わりの見出し「2. 制度上の壁」は、LibreOffice の docx では次のページへ送られ(LibreOffice の見出し 1 は次の段落と離さない)、うちの odt では 2 ページ目の終わりに残ります。この docx の見出し 1 のスタイルには `w:keepNext` が無いので、OOXML では離れてよく、うちの docx の PDF も 2 ページ目の終わりに残します。うちの docx の PDF が 10 ページになる理由は、見出しではなく、別の所です。そこは調べていません。
+* `2f890747` の番号の字の幅と、`e0c14857` は、調べていません。
+
