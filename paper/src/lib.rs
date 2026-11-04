@@ -59,12 +59,16 @@ pub struct Paper {
     /// `PageSetup::first_top_mm`); `None` means the same as the other pages
     pub first_top_mm: Option<f32>,
     pub first_bottom_mm: Option<f32>,
+    /// The same for the even pages when the odd and the even pages differ
+    /// (`PageSetup::even_top_mm`)
+    pub even_top_mm: Option<f32>,
+    pub even_bottom_mm: Option<f32>,
 }
 
 impl Default for Paper {
     fn default() -> Self {
         Paper { width_mm: 210.0, height_mm: 297.0, margin_mm: 20.0, top_mm: 20.0, bottom_mm: 20.0,
-                first_top_mm: None, first_bottom_mm: None }
+                first_top_mm: None, first_bottom_mm: None, even_top_mm: None, even_bottom_mm: None }
     }
 }
 
@@ -74,7 +78,7 @@ impl Paper {
     /// [`from_page`](Paper::from_page) を通します
     pub fn hitoshii(width_mm: f32, height_mm: f32, margin_mm: f32) -> Paper {
         Paper { width_mm, height_mm, margin_mm, top_mm: margin_mm, bottom_mm: margin_mm,
-                first_top_mm: None, first_bottom_mm: None }
+                first_top_mm: None, first_bottom_mm: None, even_top_mm: None, even_bottom_mm: None }
     }
 
     /// 紙の設定から。**上下と左右を別に持ちます**(2026-08-30)。
@@ -92,6 +96,8 @@ impl Paper {
             bottom_mm: pg.bottom_mm,
             first_top_mm: pg.first_top_mm,
             first_bottom_mm: pg.first_bottom_mm,
+            even_top_mm: pg.even_top_mm,
+            even_bottom_mm: pg.even_bottom_mm,
         }
     }
 }
@@ -468,6 +474,19 @@ impl Pagination {
     }
 }
 
+/// The paper of one page: its own first-page or even-page margins when the section gives
+/// that page its own header and footer (`first` is the first page of a section, `number` the
+/// number the page carries; the first page counts in the odd and even sequence all the same)
+fn paper_of_page(p: Paper, first: bool, number: i32) -> Paper {
+    if first && (p.first_top_mm.is_some() || p.first_bottom_mm.is_some()) {
+        Paper { top_mm: p.first_top_mm.unwrap_or(p.top_mm), bottom_mm: p.first_bottom_mm.unwrap_or(p.bottom_mm), ..p }
+    } else if number.rem_euclid(2) == 0 && (p.even_top_mm.is_some() || p.even_bottom_mm.is_some()) {
+        Paper { top_mm: p.even_top_mm.unwrap_or(p.top_mm), bottom_mm: p.even_bottom_mm.unwrap_or(p.bottom_mm), ..p }
+    } else {
+        p
+    }
+}
+
 /// [`paginate`] と同じ折り方をして、**頁ごとの紙と切れ目**も返す。
 ///
 /// 節が途中で変わる文書は、**ページごとに紙の大きさが違う**(縦の節のあとに
@@ -537,11 +556,21 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
     // to the bottom margin on page 1 while page 2 keeps room for the page
     // number (2026-09-19)
     let sect_no = |y: f32| -> usize { sheet.sect_pages.iter().filter(|(at, _)| y >= *at - 0.01).count() };
-    let first_of = |p: Paper| -> Paper {
-        Paper { top_mm: p.first_top_mm.unwrap_or(p.top_mm), bottom_mm: p.first_bottom_mm.unwrap_or(p.bottom_mm), ..p }
+    // **The number each page carries**, worked out page by page as the pages are made: the
+    // even pages of a section that differs its odd and even pages have a body of their own
+    // (`Paper::even_top_mm`), and Word and LibreOffice decide odd and even by the printed
+    // number of the page, as `hf_part_of` does for the header that is shown
+    let num_sect_of = |y: f32| -> Option<usize> { sheet.num_sects.iter().rposition(|s| s.at <= y + 0.01) };
+    let start_of = |si: Option<usize>| -> Option<i32> {
+        match si {
+            Some(i) => sheet.num_sects[i].start,
+            None => sheet.page_start,
+        }
     };
+    let mut num_sec_now = num_sect_of(0.0);
+    let mut num_now: i32 = start_of(num_sec_now).unwrap_or(1);
     let mut sect_now = sect_no(0.0);
-    let kami1 = first_of(paper_at(0.0));
+    let kami1 = paper_of_page(paper_at(0.0), true, num_now);
     let mut papers = vec![kami1];
     // **The first page uses the first page's top margin.**
     //
@@ -662,12 +691,9 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
         if forced || mite > soko {
             // 次のページへ。行の紙面上の高さは(余白ぶんを除いて)そのまま続ける
             let si = sect_no(line.y_mm);
-            let next = if si != sect_now {
-                sect_now = si;
-                first_of(paper_at(line.y_mm))
-            } else {
-                paper_at(line.y_mm)
-            };
+            let first_here = si != sect_now;
+            sect_now = si;
+            let base_next = paper_at(line.y_mm);
             // **見出しを繰り返す表の途中なら、その高さぶん頭を下げます。**
             // 数えないと、繰り返した見出しが次の行と重なります
             let repeat = match line.cell {
@@ -794,14 +820,30 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
             }
             // **改ページが続いた分は、白い紙を挟みます。** まとめて1回に
             // すると2枚ぶんが1枚に潰れます
-            let tsukaeru = (next.height_mm - next.top_mm - next.bottom_mm).max(1.0);
-            for k in 1..kaisu.max(1) {
-                let zure = tsukaeru * (kaisu - k) as f32;
-                offsets.push(atama - next.top_mm - kumihan::BASE_UP_MM - zure);
-                header_h.push(0.0);
-                papers.push(next);
-                starts.push(atama - zure);
-                notes.push(Vec::new());
+            let tsukaeru = (base_next.height_mm - base_next.top_mm - base_next.bottom_mm).max(1.0);
+            // The number of the first page made here: a section that restarts the numbering
+            // starts it again; the others go on
+            let page_sec = num_sect_of(atama.min(line.y_mm));
+            let mut number = if page_sec != num_sec_now {
+                start_of(page_sec).unwrap_or(num_now + 1)
+            } else {
+                num_now + 1
+            };
+            num_sec_now = page_sec;
+            let n_pages = kaisu.max(1);
+            let mut next = base_next;
+            for j in 0..n_pages {
+                next = paper_of_page(base_next, first_here && j == 0, number);
+                num_now = number;
+                number += 1;
+                if j + 1 < n_pages {
+                    let zure = tsukaeru * (n_pages - 1 - j) as f32;
+                    offsets.push(atama - next.top_mm - kumihan::BASE_UP_MM - zure);
+                    header_h.push(0.0);
+                    papers.push(next);
+                    starts.push(atama - zure);
+                    notes.push(Vec::new());
+                }
             }
             offsets.push(atama - next.top_mm - kumihan::BASE_UP_MM - repeat - mae);
             header_h.push(repeat);
@@ -1046,6 +1088,53 @@ mod tests {
         let v = foreign_shapes(&d, &sheet, page);
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].page, 0, "the shape went to the next page");
+    }
+
+    /// The shapes of the header are drawn on the pages that show their part, and a page is odd
+    /// or even by the number it prints: a document that starts at page 2 shows its even header
+    /// on its first page (ECMA-376 17.15.1.35), for the shapes as for the text
+    #[test]
+    fn the_shapes_of_the_header_follow_the_printed_number() {
+        let para = |t: &str| kumihan::Paragraph {
+            runs: vec![kumihan::Run { text: t.into(), size_pt: None, font: None, fmt: Default::default() }],
+            ..Default::default()
+        };
+        let shape = |rgb: &str| format!(r#"<w:drawing><wp:anchor><wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>
+<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>
+<wp:extent cx="720000" cy="360000"/><a:graphic><a:graphicData><wps:wsp><wps:spPr>
+<a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="{rgb}"/></a:solidFill></wps:spPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing>"#);
+        let hf = |rgb: &str| {
+            let mut p = para("頭");
+            p.anchors.push(shape(rgb));
+            kumihan::HeadFoot { paragraphs: vec![p], anchors: vec![shape(rgb)], ..Default::default() }
+        };
+        let mut d = kumihan::Document::default();
+        for _ in 0..120 {
+            d.push_para(para("本文です。"));
+        }
+        d.header = hf("FF0000");
+        d.even_odd = true;
+        d.even_header = Some(hf("0000FF"));
+        let colours = |d: &kumihan::Document| -> Vec<(usize, Option<String>)> {
+            let (sheet, page, _) = doc_to_sheet(d, None).expect("not laid out");
+            let mut v: Vec<(usize, Option<String>)> = foreign_shapes(d, &sheet, page)
+                .into_iter()
+                .map(|s| (s.page, s.look.fill.clone()))
+                .collect();
+            v.sort();
+            v
+        };
+        let v = colours(&d);
+        assert!(v.len() >= 3, "{v:?}");
+        let fill = |k: usize| v.iter().find(|(p, _)| *p == k).and_then(|(_, f)| f.clone()).unwrap_or_default();
+        assert_eq!((fill(0), fill(1), fill(2)), (fill(0), fill(1), fill(0)));
+        assert_ne!(fill(0), fill(1));
+        let (odd_first, even_first) = (fill(0), fill(1));
+        // Starting at page 2 swaps them
+        d.page_start = Some(2);
+        let v = colours(&d);
+        let fill = |k: usize| v.iter().find(|(p, _)| *p == k).and_then(|(_, f)| f.clone()).unwrap_or_default();
+        assert_eq!((fill(0), fill(1)), (even_first, odd_first));
     }
 
     /// **紙に入らない図形は次の紙へ送る。**
@@ -1423,6 +1512,46 @@ mod tests {
         assert_eq!(lines(2).iter().map(|l| l.text()).collect::<Vec<_>>().join("|"), "奇");
     }
 
+    /// A taller header on the even pages pushes the body of the even pages only, and the odd
+    /// pages go on with the height of their own header (ECMA-376 17.6.11); the page's number
+    /// decides which is which, also where a section restarts the numbering
+    #[test]
+    fn a_taller_even_header_pushes_only_the_even_pages() {
+        use kumihan::{HeadFoot, Paragraph, Run};
+        let para = |t: &str| Paragraph {
+            runs: vec![Run { text: t.into(), size_pt: None, font: None, fmt: Default::default() }],
+            line_spacing: 1.0,
+            ..Default::default()
+        };
+        let hf = |n: usize| HeadFoot { paragraphs: (0..n).map(|i| para(&format!("見出し{i}"))).collect(), ..Default::default() };
+        let mut d = Document::plain(&vec!["行"; 160].join("\n"));
+        d.header = hf(1);
+        d.even_odd = true;
+        d.even_header = Some(hf(9));
+        let (sheet, page, _) = doc_to_sheet(&d, None).expect("not laid out");
+        let (top, even_top) = (page.top_mm, page.even_top_mm.expect("the even part pushes"));
+        assert!(even_top > top + 20.0, "{top} {even_top}");
+        let pn = paginate_full(&sheet, Paper::from_page(&page));
+        assert!(pn.papers.len() >= 4, "{} pages", pn.papers.len());
+        let tops: Vec<f32> = pn.papers.iter().map(|p| p.top_mm).collect();
+        assert_eq!(tops[0], top);
+        assert_eq!(tops[1], even_top);
+        assert_eq!(tops[2], top);
+        assert_eq!(tops[3], even_top);
+        // The first page of a document that starts at page 2 is an even page
+        d.page_start = Some(2);
+        let (sheet, page, _) = doc_to_sheet(&d, None).expect("not laid out");
+        let pn = paginate_full(&sheet, Paper::from_page(&page));
+        assert_eq!(pn.papers[0].top_mm, even_top);
+        assert_eq!(pn.papers[1].top_mm, top);
+        // Without the setting every page keeps the default part's height
+        d.even_odd = false;
+        let (sheet, page, _) = doc_to_sheet(&d, None).expect("not laid out");
+        assert!(page.even_top_mm.is_none());
+        let pn = paginate_full(&sheet, Paper::from_page(&page));
+        assert!(pn.papers.iter().all(|p| p.top_mm == top));
+    }
+
     #[test]
     fn paper_size_changes_per_section() {
         use kumihan::{Block, PageSetup, Paragraph, Run};
@@ -1431,7 +1560,7 @@ mod tests {
         let m = Metrics::new(&data).unwrap();
         let paper = |w: f32, h: f32| PageSetup {
             w_mm: w, h_mm: h, left_mm: 20.0, right_mm: 20.0,
-            top_mm: 20.0, bottom_mm: 20.0, columns: 1, line_pitch_pt: 0.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, page_fmt: Default::default(), header_gap_mm: 0.0, footer_gap_mm: 0.0,
+            top_mm: 20.0, bottom_mm: 20.0, columns: 1, line_pitch_pt: 0.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, even_top_mm: None, even_bottom_mm: None, page_fmt: Default::default(), header_gap_mm: 0.0, footer_gap_mm: 0.0,
         };
         let tab = |t: &str, sect: Option<PageSetup>| Block::Para(Paragraph {
             runs: vec![Run { text: t.into(), size_pt: None, font: None, fmt: Default::default() }],
@@ -1480,7 +1609,7 @@ mod tests {
         let m = Metrics::new(&data).unwrap();
         let page = |fmt: NoteNumFmt| PageSetup {
             w_mm: 210.0, h_mm: 297.0, left_mm: 20.0, right_mm: 20.0,
-            top_mm: 20.0, bottom_mm: 20.0, columns: 1, line_pitch_pt: 0.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, page_fmt: fmt, header_gap_mm: 0.0, footer_gap_mm: 0.0,
+            top_mm: 20.0, bottom_mm: 20.0, columns: 1, line_pitch_pt: 0.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, even_top_mm: None, even_bottom_mm: None, page_fmt: fmt, header_gap_mm: 0.0, footer_gap_mm: 0.0,
         };
         let para = |t: &str, sect: Option<(PageSetup, bool)>| Block::Para(Paragraph {
             runs: vec![Run { text: t.into(), size_pt: None, font: None, fmt: Default::default() }],
@@ -1680,7 +1809,7 @@ mod tests {
         let m = Metrics::new(&data).unwrap();
         let paper = |w: f32, h: f32| PageSetup {
             w_mm: w, h_mm: h, left_mm: 20.0, right_mm: 20.0,
-            top_mm: 20.0, bottom_mm: 20.0, columns: 1, line_pitch_pt: 0.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, page_fmt: Default::default(), header_gap_mm: 0.0, footer_gap_mm: 0.0,
+            top_mm: 20.0, bottom_mm: 20.0, columns: 1, line_pitch_pt: 0.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, even_top_mm: None, even_bottom_mm: None, page_fmt: Default::default(), header_gap_mm: 0.0, footer_gap_mm: 0.0,
         };
         let tab = |t: &str, sect: Option<PageSetup>| Block::Para(Paragraph {
             runs: vec![Run { text: t.into(), size_pt: None, font: None, fmt: Default::default() }],
@@ -1729,7 +1858,7 @@ mod tests {
         let m = Metrics::new(&data).unwrap();
         let paper = |w: f32, h: f32| PageSetup {
             w_mm: w, h_mm: h, left_mm: 20.0, right_mm: 20.0,
-            top_mm: 20.0, bottom_mm: 20.0, columns: 1, line_pitch_pt: 0.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, page_fmt: Default::default(), header_gap_mm: 0.0, footer_gap_mm: 0.0,
+            top_mm: 20.0, bottom_mm: 20.0, columns: 1, line_pitch_pt: 0.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, even_top_mm: None, even_bottom_mm: None, page_fmt: Default::default(), header_gap_mm: 0.0, footer_gap_mm: 0.0,
         };
         let tab = |t: &str, sect: Option<PageSetup>| Block::Para(Paragraph {
             runs: vec![Run { text: t.into(), size_pt: None, font: None, fmt: Default::default() }],
@@ -1775,7 +1904,7 @@ mod tests {
         let pg = kumihan::PageSetup {
             w_mm: 210.0, h_mm: 297.0,
             left_mm: 25.0, right_mm: 25.0, top_mm: 30.0, bottom_mm: 30.0,
-            columns: 1, line_pitch_pt: 0.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, page_fmt: Default::default(), header_gap_mm: 0.0, footer_gap_mm: 0.0,
+            columns: 1, line_pitch_pt: 0.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, even_top_mm: None, even_bottom_mm: None, page_fmt: Default::default(), header_gap_mm: 0.0, footer_gap_mm: 0.0,
         };
         // 助手の `sheet` は固定の枠で組むので、ここは紙の設定に合わせて
         // 自分で組みます(1頁目の頭も `top_mm + BASE_UP_MM` になります)
@@ -1827,7 +1956,7 @@ mod tests {
         let m = Metrics::new(&data).unwrap();
         let paper = |w: f32, h: f32| PageSetup {
             w_mm: w, h_mm: h, left_mm: 20.0, right_mm: 20.0,
-            top_mm: 20.0, bottom_mm: 20.0, columns: 1, line_pitch_pt: 0.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, page_fmt: Default::default(), header_gap_mm: 0.0, footer_gap_mm: 0.0,
+            top_mm: 20.0, bottom_mm: 20.0, columns: 1, line_pitch_pt: 0.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, even_top_mm: None, even_bottom_mm: None, page_fmt: Default::default(), header_gap_mm: 0.0, footer_gap_mm: 0.0,
         };
         let tab = |t: &str, sect: Option<PageSetup>| Block::Para(Paragraph {
             runs: vec![Run { text: t.into(), size_pt: None, font: None, fmt: Default::default() }],
@@ -2800,6 +2929,24 @@ pub struct HfKind {
     /// The key in [`kumihan::Document::sect_hf`] of the page's section, when it has a part of its
     /// own (`None`: the part the document itself holds)
     pub key: Option<usize>,
+    /// The number the page prints (counted from the number its section starts at). The pages
+    /// are odd or even by this number, for the header that is shown and for the drawings in it
+    pub printed: usize,
+}
+
+impl HfKind {
+    /// Whether the page shows `part` of the section whose key in [`kumihan::Document::sect_hf`]
+    /// is `key` (`None`: the part the document itself holds). The single rule that tells which
+    /// part a page shows is [`hf_part_of`]; this asks its answer
+    pub fn shows(&self, key: Option<usize>, part: HfPart) -> bool {
+        self.key == key && self.part == part
+    }
+
+    /// Whether the page is a right-hand (odd) page: Word and LibreOffice mirror the positions
+    /// of a drawing by the printed number
+    pub fn left_hand(&self) -> bool {
+        self.printed % 2 == 0
+    }
 }
 
 /// The [`HfKind`] of every page. `starts` is the top of each page in the roll, as
@@ -2835,6 +2982,7 @@ pub fn page_hf_kinds(doc: &kumihan::Document, sheet: &kumihan::Sheet, starts: &[
                 even: (even_odd && part != HfPart::First).then_some(part == HfPart::Even),
                 part,
                 key: sect.and_then(|_| si.and_then(|i| sheet.sect_hf_keys.get(i)).copied().flatten()),
+                printed: n,
             }
         })
         .collect()
@@ -3360,6 +3508,16 @@ pub fn layout_doc(d: &kumihan::Document, opts: &DocOpts, run_fonts: &[(String, V
         page.first_top_mm = Some(kumihan::hf_push_mm(fh.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, false, &sty));
         page.first_bottom_mm = Some(kumihan::hf_push_mm(ff.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, true, &sty));
     }
+    // The even pages of a section that differs its odd and even pages are pushed by the even
+    // part, page by page (ECMA-376 17.6.11: the body starts below the header of its page)
+    let (even_odd, eh, ef) = match &sect0 {
+        Some(s) => (s.even_odd, s.even_header.as_ref(), s.even_footer.as_ref()),
+        None => (d.even_odd, d.even_header.as_ref(), d.even_footer.as_ref()),
+    };
+    if even_odd {
+        page.even_top_mm = Some(kumihan::hf_push_mm(eh.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, false, &sty));
+        page.even_bottom_mm = Some(kumihan::hf_push_mm(ef.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, true, &sty));
+    }
     // **行送りはエンジンの1つを見ます**(画面と紙と PDF で同じ)
     let line_mm = kumihan::LINE_MM;
     let y0 = page.top_mm + kumihan::BASE_UP_MM;
@@ -3423,6 +3581,14 @@ pub fn layout_doc(d: &kumihan::Document, opts: &DocOpts, run_fonts: &[(String, V
         if title_pg {
             pg.first_top_mm = Some(kumihan::hf_push_mm(fh.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, false, &sty));
             pg.first_bottom_mm = Some(kumihan::hf_push_mm(ff.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, true, &sty));
+        }
+        let (even_odd, eh, ef) = match hfs.get(i).and_then(|x| x.as_ref()) {
+            Some(s) => (s.even_odd, s.even_header.as_ref(), s.even_footer.as_ref()),
+            None => (d.even_odd, d.even_header.as_ref(), d.even_footer.as_ref()),
+        };
+        if even_odd {
+            pg.even_top_mm = Some(kumihan::hf_push_mm(eh.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, false, &sty));
+            pg.even_bottom_mm = Some(kumihan::hf_push_mm(ef.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, true, &sty));
         }
     }
     Ok(LaidDoc { sheet, page, font: bytes, family: family.name.clone(), page_labels })
@@ -4163,7 +4329,8 @@ pub fn anchored_pictures(doc: &kumihan::Document, sheet: &mut kumihan::Sheet, pa
         }
     }
     let mut out = Vec::new();
-    hf_pictures(doc, &pg, page, &mut out);
+    let kinds = page_hf_kinds(doc, sheet, &pg.starts, page.page_fmt);
+    hf_pictures(doc, &pg, &kinds, page, &mut out);
     if pictures.is_empty() {
         sheet.float_images.extend(out);
         return;
@@ -4190,7 +4357,7 @@ pub fn anchored_pictures(doc: &kumihan::Document, sheet: &mut kumihan::Sheet, pa
                 continue;
             };
             let Some(f) = ooxml::foreign_shape_with(&part, &doc.theme_colors, &doc.theme_line_pt) else { continue };
-            let migi = kami0 % 2 == 1;
+            let migi = kinds.get(kami0).copied().unwrap_or_default().left_hand();
             let w_mm = anchor_size(f.w_pct.as_ref(), f.w_mm, &page, false);
             let h_mm = anchor_size(f.h_pct.as_ref(), f.h_mm, &page, true);
             let x = anchor_place_at(&f.h_from, anchor_offset(&f.h_from, f.x_mm, f.x_pct, &page, false), f.h_align.as_deref(), w_mm, &page, false, y_para, migi, x_moto);
@@ -4221,47 +4388,40 @@ pub fn anchored_pictures(doc: &kumihan::Document, sheet: &mut kumihan::Sheet, pa
 fn hf_pictures(
     doc: &kumihan::Document,
     pg: &Pagination,
+    kinds: &[HfKind],
     page: kumihan::PageSetup,
     out: &mut Vec<kumihan::FloatImage>,
 ) {
     let kami_kazu = pg.offsets.len().max(1);
-    // **The first page's own header and footer** (`w:headerReference
-    // w:type="first"`, `w:titlePg`) hold pictures too, and with one section
-    // they live on the document, not in `doc.sect_hf`. The full-page photo
-    // of Word's business report 7e53ee0d is a `pic:pic` in that header, and
-    // we drew nothing (2026-09-21). The tuple is (part, is a footer, the
-    // first page only, every page but the first).
-    // The last element is the parity of the pages that show the part: `Some(true)` the even
-    // pages, `Some(false)` the odd ones (when the odd and even pages differ), `None` all.
-    let mut parts: Vec<(&kumihan::HeadFoot, bool, bool, bool, Option<bool>)> = vec![
-        (&doc.header, false, false, doc.title_pg, doc.even_odd.then_some(false)),
-        (&doc.footer, true, false, doc.title_pg, doc.even_odd.then_some(false)),
-    ];
-    for (hf, footer) in [(&doc.first_header, false), (&doc.first_footer, true)] {
+    // **The parts that hold pictures**, each with the section it belongs to (the key in
+    // `doc.sect_hf`; `None` is the part the document itself holds) and which of its parts it is.
+    // A page draws a part when it shows that part, which [`hf_part_of`] decides once for the
+    // header text and the drawings alike (the first page of a section under `w:titlePg`, the
+    // even pages by their printed number). With one section the parts live on the document, not
+    // in `doc.sect_hf`: the full-page photo of Word's business report 7e53ee0d is a `pic:pic`
+    // in the first page's header (2026-09-21)
+    let mut parts: Vec<(&kumihan::HeadFoot, bool, Option<usize>, HfPart)> = Vec::new();
+    for (hf, footer, part) in [
+        (Some(&doc.header), false, HfPart::Default), (Some(&doc.footer), true, HfPart::Default),
+        (doc.first_header.as_ref(), false, HfPart::First), (doc.first_footer.as_ref(), true, HfPart::First),
+        (doc.even_header.as_ref(), false, HfPart::Even), (doc.even_footer.as_ref(), true, HfPart::Even),
+    ] {
         if let Some(hf) = hf {
-            parts.push((hf, footer, true, false, None));
+            parts.push((hf, footer, None, part));
         }
     }
-    for (hf, footer) in [(&doc.even_header, false), (&doc.even_footer, true)] {
-        if let Some(hf) = hf {
-            parts.push((hf, footer, false, doc.title_pg, Some(true)));
-        }
-    }
-    for h in doc.sect_hf.values() {
-        parts.push((&h.header, false, false, h.title_pg, h.even_odd.then_some(false)));
-        parts.push((&h.footer, true, false, h.title_pg, h.even_odd.then_some(false)));
-        for (hf, footer) in [(&h.first_header, false), (&h.first_footer, true)] {
+    for (key, h) in &doc.sect_hf {
+        for (hf, footer, part) in [
+            (Some(&h.header), false, HfPart::Default), (Some(&h.footer), true, HfPart::Default),
+            (h.first_header.as_ref(), false, HfPart::First), (h.first_footer.as_ref(), true, HfPart::First),
+            (h.even_header.as_ref(), false, HfPart::Even), (h.even_footer.as_ref(), true, HfPart::Even),
+        ] {
             if let Some(hf) = hf {
-                parts.push((hf, footer, true, false, None));
-            }
-        }
-        for (hf, footer) in [(&h.even_header, false), (&h.even_footer, true)] {
-            if let Some(hf) = hf {
-                parts.push((hf, footer, false, h.title_pg, Some(true)));
+                parts.push((hf, footer, Some(*key), part));
             }
         }
     }
-    for (hf, footer, atama_dake, atama_nuki, parity) in parts {
+    for (hf, footer, key, part_kind) in parts {
         if hf.anchors.is_empty() {
             continue;
         }
@@ -4295,10 +4455,11 @@ fn hf_pictures(
                 let w_mm = anchor_size(f.w_pct.as_ref(), f.w_mm, &page, false);
                 let h_mm = anchor_size(f.h_pct.as_ref(), f.h_mm, &page, true);
                 for k in 0..kami_kazu {
-                    if (atama_dake && k != 0) || (atama_nuki && k == 0) || parity.is_some_and(|e| e != (k % 2 == 1)) {
+                    let kind = kinds.get(k).copied().unwrap_or_default();
+                    if !kind.shows(key, part_kind) {
                         continue;
                     }
-                    let migi = k % 2 == 1;
+                    let migi = kind.left_hand();
                     let x = anchor_place(&f.h_from, anchor_offset(&f.h_from, f.x_mm, f.x_pct, &page, false), f.h_align.as_deref(), w_mm, &page, false, kono, migi);
                     let y = anchor_place(&f.v_from, anchor_offset(&f.v_from, f.y_mm, f.y_pct, &page, true), f.v_align.as_deref(), h_mm, &page, true, kono, migi);
                     let soko = pg.offsets.get(k).copied().unwrap_or(0.0);
@@ -4469,52 +4630,46 @@ pub fn foreign_shapes(
     // A first-page part is drawn on the first page alone, and the default
     // parts leave the first page to it.
     //
-    // The tuple is (anchor, the paragraph origin, the first page only,
-    // every page but the first).
-    let mut hf_anchors: Vec<(&String, f32, bool, bool, Option<bool>)> = Vec::new();
+    // Each anchor comes with the section its part belongs to (`None`: the part the document
+    // holds) and which part it is; a page draws the parts it shows ([`HfKind::shows`])
+    let kinds = page_hf_kinds(doc, sheet, &pg.starts, page.page_fmt);
+    let mut hf_anchors: Vec<(&String, f32, Option<usize>, HfPart)> = Vec::new();
     let head_y = page.header_mm;
     let foot_y = page.h_mm - page.footer_mm;
-    for (hf, y0) in [(&doc.header, head_y), (&doc.footer, foot_y)] {
-        hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, false, doc.title_pg, doc.even_odd.then_some(false))));
-    }
-    for (hf, y0) in [(&doc.first_header, head_y), (&doc.first_footer, foot_y)] {
+    for (hf, footer, part) in [
+        (Some(&doc.header), false, HfPart::Default), (Some(&doc.footer), true, HfPart::Default),
+        (doc.first_header.as_ref(), false, HfPart::First), (doc.first_footer.as_ref(), true, HfPart::First),
+        (doc.even_header.as_ref(), false, HfPart::Even), (doc.even_footer.as_ref(), true, HfPart::Even),
+    ] {
         if let Some(hf) = hf {
-            hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, true, false, None)));
+            hf_anchors.extend(hf.anchors.iter().map(|a| (a, if footer { foot_y } else { head_y }, None, part)));
         }
     }
-    for (hf, y0) in [(&doc.even_header, head_y), (&doc.even_footer, foot_y)] {
-        if let Some(hf) = hf {
-            hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, false, doc.title_pg, Some(true))));
-        }
-    }
-    for h in doc.sect_hf.values() {
-        for (hf, y0) in [(&h.header, head_y), (&h.footer, foot_y)] {
-            hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, false, h.title_pg, h.even_odd.then_some(false))));
-        }
-        for (hf, y0) in [(&h.first_header, head_y), (&h.first_footer, foot_y)] {
+    for (key, h) in &doc.sect_hf {
+        for (hf, footer, part) in [
+            (Some(&h.header), false, HfPart::Default), (Some(&h.footer), true, HfPart::Default),
+            (h.first_header.as_ref(), false, HfPart::First), (h.first_footer.as_ref(), true, HfPart::First),
+            (h.even_header.as_ref(), false, HfPart::Even), (h.even_footer.as_ref(), true, HfPart::Even),
+        ] {
             if let Some(hf) = hf {
-                hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, true, false, None)));
-            }
-        }
-        for (hf, y0) in [(&h.even_header, head_y), (&h.even_footer, foot_y)] {
-            if let Some(hf) = hf {
-                hf_anchors.extend(hf.anchors.iter().map(|a| (a, y0, false, h.title_pg, Some(true))));
+                hf_anchors.extend(hf.anchors.iter().map(|a| (a, if footer { foot_y } else { head_y }, Some(*key), part)));
             }
         }
     }
-    for (a, y_para, atama_dake, atama_nuki, parity) in hf_anchors
+    for (a, y_para, key, part_kind) in hf_anchors
         .into_iter()
-        .flat_map(|(a, y0, f, t, pr)| split_anchors(a, &page).into_iter().map(move |s| (s, y0, f, t, pr)))
+        .flat_map(|(a, y0, key, part)| split_anchors(a, &page).into_iter().map(move |s| (s, y0, key, part)))
     {
         for mut f in ooxml::foreign_shapes_in(&a, &doc.theme_colors, &doc.theme_line_pt) {
             shape_text_style(doc, &a, &mut f.look);
             let w_mm = anchor_size(f.w_pct.as_ref(), f.w_mm, &page, false);
             let h_mm = anchor_size(f.h_pct.as_ref(), f.h_mm, &page, true);
             for k in 0..kami_kazu {
-                if (atama_dake && k != 0) || (atama_nuki && k == 0) || parity.is_some_and(|e| e != (k % 2 == 1)) {
+                let kind = kinds.get(k).copied().unwrap_or_default();
+                if !kind.shows(key, part_kind) {
                     continue;
                 }
-                let migi = k % 2 == 1;
+                let migi = kind.left_hand();
                 let x = anchor_place(&f.h_from, anchor_offset(&f.h_from, f.x_mm, f.x_pct, &page, false), f.h_align.as_deref(),
                                      w_mm, &page, false, y_para, migi);
                 let y = anchor_place(&f.v_from, anchor_offset(&f.v_from, f.y_mm, f.y_pct, &page, true), f.v_align.as_deref(),
@@ -4566,7 +4721,7 @@ pub fn foreign_shapes(
                     f.look.text_fmt.line_pt = Some(masu * 72.0 / 25.4);
                     f.look.text_fmt.ins_mm.2 += (masu - sizen) / 2.0;
                 }
-                let migi = kami0 % 2 == 1;
+                let migi = kinds.get(kami0).copied().unwrap_or_default().left_hand();
                 let w_mm = anchor_size(f.w_pct.as_ref(), f.w_mm, &page, false);
                 let h_mm = anchor_size(f.h_pct.as_ref(), f.h_mm, &page, true);
                 let x = anchor_place_at(&f.h_from, anchor_offset(&f.h_from, f.x_mm, f.x_pct, &page, false), f.h_align.as_deref(),
@@ -4665,7 +4820,7 @@ pub enum BoxKind {
 /// pages that show it (the first page shows its own part when the document has one). The
 /// drawings stand on every page, so there is a box on each. Only the default part of a document
 /// of one section is given: with sections, the parts of the sections are not
-pub fn hf_drawing_boxes(doc: &kumihan::Document, page: kumihan::PageSetup, pages: usize, footer: bool) -> Vec<DrawingBox> {
+pub fn hf_drawing_boxes(doc: &kumihan::Document, page: kumihan::PageSetup, kinds: &[HfKind], footer: bool) -> Vec<DrawingBox> {
     if !doc.sect_hf.is_empty() {
         return Vec::new();
     }
@@ -4677,12 +4832,14 @@ pub fn hf_drawing_boxes(doc: &kumihan::Document, page: kumihan::PageSetup, pages
         let Some(f) = ooxml::foreign_shape_with(a, &doc.theme_colors, &doc.theme_line_pt) else { continue };
         let w_mm = anchor_size(f.w_pct.as_ref(), f.w_mm, &page, false);
         let h_mm = anchor_size(f.h_pct.as_ref(), f.h_mm, &page, true);
-        for k in 0..pages {
-            // The first page has a part of its own, and the default part is not drawn on it
-            if (k == 0 && doc.title_pg) || (doc.even_odd && k % 2 == 1) {
+        for k in 0..kinds.len().max(1) {
+            // The first page and the even pages have parts of their own, and the default part is
+            // not drawn on them
+            let kind = kinds.get(k).copied().unwrap_or_default();
+            if kind.part != HfPart::Default {
                 continue;
             }
-            let migi = k % 2 == 1;
+            let migi = kind.left_hand();
             let x = anchor_place(&f.h_from, anchor_offset(&f.h_from, f.x_mm, f.x_pct, &page, false), f.h_align.as_deref(), w_mm, &page, false, y_para, migi);
             let y = anchor_place(&f.v_from, anchor_offset(&f.v_from, f.y_mm, f.y_pct, &page, true), f.v_align.as_deref(), h_mm, &page, true, y_para, migi);
             let ox = anchor_place(&f.h_from, 0.0, None, w_mm, &page, false, y_para, migi);
@@ -4723,6 +4880,7 @@ pub fn inline_boxes(doc: &kumihan::Document, sheet: &kumihan::Sheet) -> Vec<Draw
 /// has no box
 pub fn drawing_boxes(doc: &kumihan::Document, sheet: &kumihan::Sheet, page: kumihan::PageSetup) -> Vec<DrawingBox> {
     let pg = paginate_full(sheet, Paper::from_page(&page));
+    let kinds = page_hf_kinds(doc, sheet, &pg.starts, page.page_fmt);
     let kami_kazu = pg.offsets.len().max(1);
     let mine = doc.drawing_anchors();
     let mut taken = vec![false; mine.len()];
@@ -4734,7 +4892,7 @@ pub fn drawing_boxes(doc: &kumihan::Document, sheet: &kumihan::Sheet, page: kumi
         let y_para = y_sheet - soko - kumihan::BASE_UP_MM;
         let x_moto = page.left_mm + x_para;
         let Some(f) = ooxml::foreign_shape_with(a, &doc.theme_colors, &doc.theme_line_pt) else { continue };
-        let migi = kami0 % 2 == 1;
+        let migi = kinds.get(kami0).copied().unwrap_or_default().left_hand();
         let w_mm = anchor_size(f.w_pct.as_ref(), f.w_mm, &page, false);
         let h_mm = anchor_size(f.h_pct.as_ref(), f.h_mm, &page, true);
         let x_off = anchor_offset(&f.h_from, f.x_mm, f.x_pct, &page, false);

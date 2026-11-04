@@ -1860,7 +1860,7 @@ pub(super) fn parse_sect(raw: &str) -> kumihan::PageSetup {
         top_fixed: top < 0.0,
         bottom_fixed: bottom < 0.0,
         first_top_mm: None,
-        first_bottom_mm: None,
+        first_bottom_mm: None, even_top_mm: None, even_bottom_mm: None,
         page_fmt: page_fmt_of(raw),
         header_gap_mm: 0.0,
         footer_gap_mm: 0.0,

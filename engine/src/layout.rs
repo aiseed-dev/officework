@@ -1736,6 +1736,7 @@ pub fn section_geometry(doc: &Document) -> Vec<PageSetup> {
 
 pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
     let mut sheet = Sheet::default();
+    sheet.page_start = doc.page_start;
     let mut y = frame.y0_mm;
     // 無指定の run をどの大きさで組むか。文書ごとに1回だけ解く
     let base = doc.base_pt();

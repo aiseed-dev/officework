@@ -2209,6 +2209,12 @@ pub struct PageSetup {
     /// leave room. `None` means the same as the other pages (2026-09-19)
     pub first_top_mm: Option<f32>,
     pub first_bottom_mm: Option<f32>,
+    /// The same for the even pages of a section that shows different headers and footers on
+    /// the odd and the even pages: each page is pushed by its own part (Word starts the body
+    /// below the header when the header is taller than the top margin, page by page).
+    /// `None` means the same as the other pages
+    pub even_top_mm: Option<f32>,
+    pub even_bottom_mm: Option<f32>,
     /// **The format of the page numbers printed in this section** (docx
     /// `w:pgNumType w:fmt`, ECMA-376 17.6.12). Word's non-fiction template
     /// numbers its front matter i, ii, iii, iv (2026-10-17)
@@ -2229,7 +2235,7 @@ impl Default for PageSetup {
                     top_mm: 20.0, bottom_mm: 20.0, columns: 1, line_pitch_pt: 0.0,
                     header_mm: HEADER_MM, footer_mm: FOOTER_MM,
                     char_grid: false, char_space_pt: 0.0, top_fixed: false, bottom_fixed: false,
-                    first_top_mm: None, first_bottom_mm: None, page_fmt: NoteNumFmt::Decimal, header_gap_mm: 0.0, footer_gap_mm: 0.0 }
+                    first_top_mm: None, first_bottom_mm: None, even_top_mm: None, even_bottom_mm: None, page_fmt: NoteNumFmt::Decimal, header_gap_mm: 0.0, footer_gap_mm: 0.0 }
     }
 }
 
@@ -4741,6 +4747,8 @@ pub struct Sheet {
     /// continuous one that starts in the middle of a page and does not change
     /// the paper. Empty when the document has one section
     pub num_sects: Vec<NumSect>,
+    /// `Document::page_start`: the number the first page carries when `num_sects` is empty
+    pub page_start: Option<i32>,
 }
 
 /// The numbering of the pages of a section (`w:pgNumType`, ECMA-376 17.6.12)
