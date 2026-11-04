@@ -456,7 +456,8 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
                 .map(|b| {
                     let [x, y, bw, bh] = w.drawing_rect(b);
                     format!(
-                        "{{\"index\":{},\"page\":{},\"x_mm\":{:.3},\"y_mm\":{:.3},\"w_mm\":{:.3},\"h_mm\":{:.3},\"px\":[{:.1},{:.1}],\"behind\":{}}}",
+                        "{{\"kind\":\"{}\",\"index\":{},\"page\":{},\"x_mm\":{:.3},\"y_mm\":{:.3},\"w_mm\":{:.3},\"h_mm\":{:.3},\"px\":[{:.1},{:.1}],\"behind\":{}}}",
+                        if b.kind == paper::BoxKind::Inline { "inline" } else { "anchor" },
                         b.index,
                         b.page,
                         b.x_mm,
@@ -469,7 +470,7 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
                     )
                 })
                 .collect();
-            ok(&format!("\"drawing_boxes\":[{}],\"picked\":{}", items.join(","), w.draw_sel.map_or("null".to_string(), |i| i.to_string())))
+            ok(&format!("\"drawing_boxes\":[{}],\"picked\":{}", items.join(","), w.draw_sel.map_or("null".to_string(), |(k, i)| format!("{{\"kind\":\"{}\",\"index\":{i}}}", if k == paper::BoxKind::Inline { "inline" } else { "anchor" }))))
         }
         "drag" => {
             let (Some(fx), Some(fy), Some(tx), Some(ty)) = (o.num("from_x"), o.num("from_y"), o.num("to_x"), o.num("to_y")) else {

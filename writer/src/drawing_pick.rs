@@ -7,6 +7,11 @@
 //! (`Document::edit_drawing`, `move_drawing`, `delete_drawing`), so both writers (docx, odt)
 //! write it. One drag is one step of undo.
 //!
+//! A picture or a drawing that stands in the line (`wp:inline`, a character of the text) is
+//! picked in the same way. A drag carries it to where it is dropped in the text and it stands
+//! there as a character (`Document::move_inline`); a handle changes its size, and a picture
+//! keeps its proportions when a corner is pulled.
+//!
 
 use crate::*;
 
@@ -22,7 +27,9 @@ pub(crate) enum DrawGrab {
 /// A drawing held by the mouse
 #[derive(Debug, Clone)]
 pub(crate) struct DrawDrag {
-    /// The number in `Document::drawings`
+    /// Whether it is a drawing of a paragraph or one in the line, and its number in
+    /// `Document::drawings` or `Document::inline_drawings`
+    pub kind: paper::BoxKind,
     pub index: usize,
     pub grab: DrawGrab,
     /// Where the pointer took it: x counted as `click_at_ctrl` counts it, y on the roll (mm)
@@ -39,6 +46,10 @@ pub(crate) const HANDLE_PX: f32 = 6.0;
 impl Writer {
     /// The box of a drawing on the roll: x on the paper, y from the top of the roll, size (mm)
     pub(crate) fn drawing_rect(&self, b: &paper::DrawingBox) -> [f32; 4] {
+        // The box of one in the line is the layout's own: x from the text area, y from the roll
+        if b.kind == paper::BoxKind::Inline {
+            return [self.left_at(b.y_mm) + b.x_mm, b.y_mm, b.w_mm, b.h_mm];
+        }
         let oy = self.page_offsets.get(b.page).copied().unwrap_or(b.page as f32 * self.pg.h_mm);
         [b.x_mm, b.y_mm + oy, b.w_mm, b.h_mm]
     }
@@ -76,7 +87,7 @@ impl Writer {
                     y1 = (y1 + dy).max(y0 + min);
                 }
                 // A picture keeps its proportions when a corner is pulled
-                if matches!(k, 0 | 2 | 4 | 6) && self.drawing_is_picture(d.index) && w > 0.0 && h > 0.0 {
+                if matches!(k, 0 | 2 | 4 | 6) && self.drawing_is_picture(d.kind, d.index) && w > 0.0 && h > 0.0 {
                     let k_w = (x1 - x0) / w;
                     let (nw, nh) = (w * k_w, h * k_w);
                     if l {
@@ -95,8 +106,11 @@ impl Writer {
         }
     }
 
-    fn drawing_is_picture(&self, index: usize) -> bool {
-        self.doc.drawings().get(index).is_some_and(|d| d.kind == "picture")
+    fn drawing_is_picture(&self, kind: paper::BoxKind, index: usize) -> bool {
+        match kind {
+            paper::BoxKind::Anchor => self.doc.drawings().get(index).is_some_and(|d| d.kind == "picture"),
+            paper::BoxKind::Inline => self.doc.inline_drawings().get(index).is_some_and(|d| d.kind == "picture"),
+        }
     }
 
     /// The centres of the eight handles of a frame (mm), from the top left clockwise
@@ -136,25 +150,34 @@ impl Writer {
     /// is not on a letter (`NullState.onMouseDown` and `CDocument.Selection_SetStart` of its
     /// word editor): a click on the text of a line puts the cursor there, as it does over a
     /// watermark
-    pub(crate) fn drawing_at(&self, x_mm: f32, y_mm: f32) -> Option<usize> {
+    pub(crate) fn drawing_at(&self, x_mm: f32, y_mm: f32) -> Option<(paper::BoxKind, usize)> {
         let left = self.left_at(y_mm);
         let hit = |b: &&paper::DrawingBox| {
             let [x, y, w, h] = self.drawing_rect(b);
             x_mm >= x - left && x_mm <= x - left + w && y_mm >= y && y_mm <= y + h
         };
-        if let Some(b) = self.drawing_boxes.iter().rev().filter(|b| !b.behind).find(hit) {
-            return Some(b.index);
+        let key = |b: &paper::DrawingBox| (b.kind, b.index);
+        // In front of the text, then the ones in the line, then those behind the text
+        if let Some(b) = self.drawing_boxes.iter().rev().filter(|b| b.kind == paper::BoxKind::Anchor && !b.behind).find(hit) {
+            return Some(key(b));
+        }
+        if let Some(b) = self.drawing_boxes.iter().rev().filter(|b| b.kind == paper::BoxKind::Inline).find(hit) {
+            return Some(key(b));
         }
         if self.point_in_text(x_mm, y_mm) {
             return None;
         }
-        self.drawing_boxes.iter().rev().filter(|b| b.behind).find(hit).map(|b| b.index)
+        self.drawing_boxes.iter().rev().filter(|b| b.behind).find(hit).map(key)
+    }
+
+    fn box_of(&self, k: (paper::BoxKind, usize)) -> Option<&paper::DrawingBox> {
+        self.drawing_boxes.iter().find(|b| (b.kind, b.index) == k)
     }
 
     /// The handle of the selected drawing under the pointer
-    fn handle_at(&self, x_mm: f32, y_mm: f32) -> Option<(usize, u8)> {
+    fn handle_at(&self, x_mm: f32, y_mm: f32) -> Option<((paper::BoxKind, usize), u8)> {
         let i = self.draw_sel?;
-        let b = self.drawing_boxes.iter().find(|b| b.index == i)?;
+        let b = self.box_of(i)?;
         let left = self.left_at(y_mm);
         let r = Self::handle_points(self.drawing_rect(b));
         let reach = HANDLE_PX / (PX_PER_MM * self.zoom);
@@ -168,15 +191,15 @@ impl Writer {
             Some((i, k)) => Some((i, DrawGrab::Handle(k))),
             None => self.drawing_at(x_mm, y_mm).map(|i| (i, DrawGrab::Move)),
         };
-        let Some((index, grab)) = grab else { return false };
-        let Some(b) = self.drawing_boxes.iter().find(|b| b.index == index) else { return false };
+        let Some(((kind, index), grab)) = grab else { return false };
+        let Some(b) = self.box_of((kind, index)) else { return false };
         let start = self.drawing_rect(b);
         self.shape_sel = None;
         self.shape_pick.clear();
         self.shape_drag = None;
-        self.draw_sel = Some(index);
+        self.draw_sel = Some((kind, index));
         // A docx shown only: a drawing can be picked, not moved
-        self.draw_drag = if self.view_only { None } else { Some(DrawDrag { index, grab, from: (x_mm, y_mm), now: (x_mm, y_mm), start }) };
+        self.draw_drag = if self.view_only { None } else { Some(DrawDrag { kind, index, grab, from: (x_mm, y_mm), now: (x_mm, y_mm), start }) };
         self.status = ui::t!("shape_selected_drag_move").into();
         true
     }
@@ -198,6 +221,9 @@ impl Writer {
         if near(rect[0], sx) && near(rect[1], sy) && near(rect[2], sw) && near(rect[3], sh) {
             return false;
         }
+        if d.kind == paper::BoxKind::Inline {
+            return self.inline_drop(&d, rect);
+        }
         self.key_checkpoint(false);
         let mut index = d.index;
         // Dropped on another paragraph: the anchor goes there, and the offsets are worked out
@@ -216,7 +242,7 @@ impl Writer {
                 }
             }
         }
-        let Some(b) = self.drawing_boxes.iter().find(|b| b.index == index).cloned() else {
+        let Some(b) = self.box_of((paper::BoxKind::Anchor, index)).cloned() else {
             self.dirty = true;
             self.lay();
             return true;
@@ -232,22 +258,76 @@ impl Writer {
             e.h_mm = Some(rect[3]);
         }
         self.doc.edit_drawing(index, &e);
-        self.draw_sel = Some(index);
+        self.draw_sel = Some((paper::BoxKind::Anchor, index));
         self.dirty = true;
         self.lay();
         true
     }
 
+    /// A picture or drawing in the line is let go. A handle changes its size. Carried, it goes
+    /// to where the pointer is in the text and stands there as a character: the paragraph and the
+    /// byte come from the text under the pointer (a drop on a table or on a line of a table cell
+    /// leaves it where it was)
+    fn inline_drop(&mut self, d: &DrawDrag, rect: [f32; 4]) -> bool {
+        if d.grab != DrawGrab::Move {
+            self.key_checkpoint(false);
+            if self.doc.resize_inline(d.index, rect[2], rect[3]) {
+                self.dirty = true;
+                self.lay();
+                return true;
+            }
+            self.undo_stack.pop();
+            return false;
+        }
+        let pxmm = PX_PER_MM * self.zoom;
+        let (x, y) = d.now;
+        let at = self.ten_at((x + self.left_at(y)) * pxmm + 28.0, (y - self.scroll_mm) * pxmm + 14.0);
+        let Some(t) = at.filter(|t| t.cell.is_none()) else {
+            self.status = ui::t!("shape_selected_drag_move").into();
+            return false;
+        };
+        // The paragraph of that byte of the body text, and the byte in it
+        let (_, para_block) = self.page_head_paras(&self.doc);
+        let mut starts: Vec<usize> = Vec::new();
+        let mut n = 0usize;
+        for p in self.doc.paragraphs() {
+            starts.push(n);
+            n += p.runs.iter().map(|r| r.text.len()).sum::<usize>() + 1;
+        }
+        let Some(pi) = starts.iter().rposition(|s| *s <= t.byte) else { return false };
+        let (Some(block), off) = (para_block.get(pi).copied(), t.byte - starts[pi]) else { return false };
+        if self.doc.inline_home(d.index) == Some(block) && self.doc.inline_drawings().get(d.index).is_some_and(|i| i.off == off) {
+            return false;
+        }
+        self.key_checkpoint(false);
+        match self.doc.move_inline(d.index, block, off) {
+            Some(n) => {
+                self.draw_sel = Some((paper::BoxKind::Inline, n));
+                self.dirty = true;
+                self.lay();
+                true
+            }
+            None => {
+                self.undo_stack.pop();
+                false
+            }
+        }
+    }
+
     /// Delete the selected drawing (the Delete and Backspace keys). True when there was one
     pub(crate) fn drawing_delete_selected(&mut self) -> bool {
-        let Some(i) = self.draw_sel else { return false };
+        let Some((kind, i)) = self.draw_sel else { return false };
         if self.view_only {
             self.status = self.protection_message().into();
             return true;
         }
         self.draw_drag = None;
         self.key_checkpoint(false);
-        if self.doc.delete_drawing(i) {
+        let done = match kind {
+            paper::BoxKind::Anchor => self.doc.delete_drawing(i),
+            paper::BoxKind::Inline => self.doc.delete_inline(i),
+        };
+        if done {
             self.draw_sel = None;
             self.dirty = true;
             self.lay();

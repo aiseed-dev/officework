@@ -334,6 +334,232 @@ impl Document {
     }
 }
 
+/// An image or a drawing that stands in the line of a paragraph (`wp:inline` of a docx, a picture
+/// that is anchored as a character in an odt): it is a character of the text, at a byte
+#[derive(Debug, Clone, PartialEq)]
+pub struct InlineInfo {
+    pub w_mm: f32,
+    pub h_mm: f32,
+    /// The byte of the paragraph's text it stands before
+    pub off: usize,
+    /// `picture` or `shape`
+    pub kind: &'static str,
+    /// The picture, and the drawing of a shape: what the layout draws it from
+    pub bytes: std::sync::Arc<Vec<u8>>,
+    pub shape: Option<String>,
+}
+
+impl Paragraph {
+    /// The images of the paragraph that stand in the line, as (made here, number in its list):
+    /// first the ones the file held, then the ones put in here
+    fn inline_slots(&self) -> Vec<(bool, usize)> {
+        let mut v: Vec<(bool, usize)> = (0..self.images.len()).filter(|&i| self.images[i].off != usize::MAX).map(|i| (false, i)).collect();
+        v.extend((0..self.images_new.len()).filter(|&i| self.images_new[i].off != usize::MAX).map(|i| (true, i)));
+        v
+    }
+
+    fn slot(&self, s: (bool, usize)) -> &InlineImage {
+        if s.0 {
+            &self.images_new[s.1]
+        } else {
+            &self.images[s.1]
+        }
+    }
+
+    fn slot_mut(&mut self, s: (bool, usize)) -> &mut InlineImage {
+        if s.0 {
+            &mut self.images_new[s.1]
+        } else {
+            &mut self.images[s.1]
+        }
+    }
+
+    /// The anchor (the raw `w:drawing` run a docx is written from) that goes with an image the
+    /// file held. A drawn shape carries its XML; a picture is the next inline picture of the
+    /// same size that no earlier picture has taken. An image put in here has none
+    fn anchor_of_slot(&self, s: (bool, usize)) -> Option<usize> {
+        if s.0 {
+            return None;
+        }
+        let im = &self.images[s.1];
+        if let Some(raw) = &im.shape {
+            return self.anchors.iter().position(|a| a.contains(raw.as_str()));
+        }
+        let same = |a: &str, w: f32, h: f32| {
+            let get = |n: &str| attr(a, "<wp:extent", n).and_then(|v| v.parse::<f32>().ok()).map(|v| v / EMU_PER_MM);
+            matches!((get("cx"), get("cy")), (Some(cx), Some(cy)) if (cx - w).abs() < 0.01 && (cy - h).abs() < 0.01)
+        };
+        let rank = self.images[..s.1].iter().filter(|o| o.shape.is_none() && o.off != usize::MAX && same_size(o, im)).count();
+        self.anchors
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.contains("<wp:inline") && a.contains("<pic:pic") && same(a, im.w_mm, im.h_mm))
+            .nth(rank)
+            .map(|(i, _)| i)
+    }
+
+    /// Where each anchor stands in the text, when it is the drawing of an image that stands in the
+    /// line past the start of the paragraph: a docx writes it there. The others (`None`) are
+    /// written first, as before
+    pub fn anchor_offsets(&self) -> Vec<Option<usize>> {
+        let mut out = vec![None; self.anchors.len()];
+        for s in self.inline_slots() {
+            let off = self.slot(s).off;
+            if off == 0 {
+                continue;
+            }
+            if let Some(a) = self.anchor_of_slot(s) {
+                out[a] = Some(off);
+            }
+        }
+        out
+    }
+}
+
+fn same_size(a: &InlineImage, b: &InlineImage) -> bool {
+    (a.w_mm - b.w_mm).abs() < 0.01 && (a.h_mm - b.h_mm).abs() < 0.01
+}
+
+impl Document {
+    /// The pictures and drawings that stand in the line, in the order of the text (body and
+    /// tables): a picture of a docx (`wp:inline`) or of an odt (as a character), a shape or a
+    /// group in the line, and the pictures put in with the app
+    pub fn inline_drawings(&self) -> Vec<InlineInfo> {
+        let mut out = Vec::new();
+        let mut take = |p: &Paragraph| {
+            for s in p.inline_slots() {
+                let im = p.slot(s);
+                out.push(InlineInfo {
+                    w_mm: im.w_mm,
+                    h_mm: im.h_mm,
+                    off: im.off,
+                    kind: if im.shape.is_some() { "shape" } else { "picture" },
+                    bytes: im.bytes.clone(),
+                    shape: im.shape.clone(),
+                });
+            }
+        };
+        for b in &self.blocks {
+            match b {
+                Block::Para(p) => take(p),
+                Block::Table(t) => t.all_paragraphs().into_iter().for_each(|p| take(p)),
+            }
+        }
+        out
+    }
+
+    /// The block of the body the `index`-th inline drawing stands on, when it is a paragraph
+    pub fn inline_home(&self, index: usize) -> Option<usize> {
+        let mut n = 0;
+        for (bi, b) in self.blocks.iter().enumerate() {
+            let k = match b {
+                Block::Para(p) => p.inline_slots().len(),
+                Block::Table(t) => t.all_paragraphs().into_iter().map(|p| p.inline_slots().len()).sum(),
+            };
+            if index < n + k {
+                return matches!(b, Block::Para(_)).then_some(bi);
+            }
+            n += k;
+        }
+        None
+    }
+
+    /// Run `f` on the paragraph and the image slot of the `index`-th inline drawing
+    fn with_inline<R>(&mut self, index: usize, f: impl FnOnce(&mut Paragraph, (bool, usize)) -> R) -> Option<R> {
+        let mut n = 0;
+        let mut f = Some(f);
+        let mut out = None;
+        each_para(&mut self.blocks, &mut |p| {
+            for s in p.inline_slots() {
+                if n == index {
+                    if let Some(f) = f.take() {
+                        out = Some(f(p, s));
+                    }
+                }
+                n += 1;
+            }
+        });
+        out
+    }
+
+    /// A new size for the `index`-th inline drawing, in the image and in the drawing a docx is
+    /// written from
+    pub fn resize_inline(&mut self, index: usize, w_mm: f32, h_mm: f32) -> bool {
+        self.with_inline(index, |p, s| {
+            let at = p.anchor_of_slot(s);
+            if let Some(a) = at {
+                p.anchors[a] = edited_anchor(&p.anchors[a], &DrawingEdit { w_mm: Some(w_mm), h_mm: Some(h_mm), ..Default::default() });
+            }
+            let old = p.slot(s).shape.clone();
+            let im = p.slot_mut(s);
+            im.w_mm = w_mm;
+            im.h_mm = h_mm;
+            if let Some(raw) = old {
+                im.shape = Some(edited_anchor(&raw, &DrawingEdit { w_mm: Some(w_mm), h_mm: Some(h_mm), ..Default::default() }));
+                // The anchor was found by the shape's text; it was edited as a whole above
+            }
+        })
+        .is_some()
+    }
+
+    /// Delete the `index`-th inline drawing with the drawing that goes with it. False when there
+    /// is none
+    pub fn delete_inline(&mut self, index: usize) -> bool {
+        self.with_inline(index, |p, s| {
+            if let Some(a) = p.anchor_of_slot(s) {
+                p.anchors.remove(a);
+            }
+            if s.0 {
+                p.images_new.remove(s.1);
+            } else {
+                p.images.remove(s.1);
+            }
+        })
+        .is_some()
+    }
+
+    /// Put the `index`-th inline drawing before the byte `off` of the text of the paragraph that
+    /// is the block `to_block` of the body, as a character (Euro-Office moves an inline drawing
+    /// to where it is dropped in the text). Returns its new number, or `None` when there is no
+    /// such drawing or `to_block` is not a paragraph
+    pub fn move_inline(&mut self, index: usize, to_block: usize, off: usize) -> Option<usize> {
+        if !matches!(self.blocks.get(to_block), Some(Block::Para(_))) {
+            return None;
+        }
+        let (anchor, mut im, was_new) = self.with_inline(index, |p, s| {
+            let a = p.anchor_of_slot(s).map(|a| p.anchors.remove(a));
+            let im = if s.0 { p.images_new.remove(s.1) } else { p.images.remove(s.1) };
+            (a, im, s.0)
+        })?;
+        let before: usize = self.blocks[..to_block]
+            .iter()
+            .map(|b| match b {
+                Block::Para(p) => p.inline_slots().len(),
+                Block::Table(t) => t.all_paragraphs().into_iter().map(|p| p.inline_slots().len()).sum(),
+            })
+            .sum();
+        let Some(Block::Para(p)) = self.blocks.get_mut(to_block) else { return None };
+        // A character boundary of the text
+        let text: String = p.runs.iter().map(|r| r.text.as_str()).collect();
+        let mut at = off.min(text.len());
+        while !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        im.off = at;
+        if was_new {
+            p.images_new.push(im);
+        } else {
+            p.images.push(im);
+        }
+        if let Some(a) = anchor {
+            p.anchors.push(a);
+        }
+        let slots = p.inline_slots();
+        let last = if was_new { (true, p.images_new.len() - 1) } else { (false, p.images.len() - 1) };
+        Some(before + slots.iter().position(|s| *s == last)?)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,5 +626,49 @@ mod tests {
         let mut d = two_paragraphs();
         assert_eq!(d.move_drawing(0, 0), Some(0));
         assert_eq!(d.drawings().len(), 2);
+    }
+
+    fn inline_pic(cx: i64) -> String {
+        format!(r#"<w:r><w:drawing><wp:inline><wp:extent cx="{cx}" cy="{cx}"/><wp:docPr id="1" name="p"/><a:graphic><a:graphicData><pic:pic><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cx}"/></a:xfrm></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#)
+    }
+
+    fn with_inline_pictures() -> Document {
+        let mut d = Document::plain("one two\nthree");
+        let img = |off: usize, mm: f32| InlineImage { shape: None, bytes: std::sync::Arc::new(vec![1]), w_mm: mm, h_mm: mm, tex: None, src: None, off, fill: None, parts: Vec::new() };
+        if let Block::Para(p) = &mut d.blocks[0] {
+            p.anchors.push(inline_pic(360000));
+            p.anchors.push(inline_pic(720000));
+            p.images.push(img(3, 10.0));
+            p.images.push(img(7, 20.0));
+        }
+        d
+    }
+
+    #[test]
+    fn an_inline_picture_is_resized_deleted_and_moved_with_its_drawing() {
+        let mut d = with_inline_pictures();
+        assert_eq!(d.inline_drawings().len(), 2);
+        assert_eq!(d.inline_home(1), Some(0));
+        // the drawing a docx is written from stands where the picture stands
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        assert_eq!(p.anchor_offsets(), vec![Some(3), Some(7)]);
+        // a new size goes to the image and to its own drawing, not to the other one
+        assert!(d.resize_inline(1, 40.0, 30.0));
+        let Block::Para(p) = &d.blocks[0] else { panic!() };
+        assert_eq!((p.images[1].w_mm, p.images[1].h_mm), (40.0, 30.0));
+        assert!(p.anchors[1].contains(r#"<wp:extent cx="1440000" cy="1080000"/>"#) && p.anchors[0].contains(r#"cx="360000""#), "{:?}", p.anchors);
+        // moved to the second paragraph, before its byte 2: the drawing goes with it
+        assert_eq!(d.move_inline(0, 1, 2), Some(1));
+        let (Block::Para(a), Block::Para(b)) = (&d.blocks[0], &d.blocks[1]) else { panic!() };
+        assert_eq!((a.images.len(), a.anchors.len(), b.images.len(), b.anchors.len()), (1, 1, 1, 1));
+        assert_eq!(b.images[0].off, 2);
+        assert_eq!(b.anchor_offsets(), vec![Some(2)]);
+        // not a paragraph, or no such drawing
+        assert_eq!(d.move_inline(0, 9, 0), None);
+        assert_eq!(d.move_inline(5, 0, 0), None);
+        assert!(d.delete_inline(1));
+        assert_eq!(d.inline_drawings().len(), 1);
+        let Block::Para(b) = &d.blocks[1] else { panic!() };
+        assert!(b.images.is_empty() && b.anchors.is_empty());
     }
 }

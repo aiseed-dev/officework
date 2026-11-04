@@ -4326,7 +4326,7 @@ mod doc_shape_tests {
             // the drawing stands over the first lines of text, from the left margin
             let (px, py) = with_behind(this, left, 0.0, 25.0, 3.0);
             this.click_at_ctrl(px, py, false, false);
-            assert_eq!(this.draw_sel, Some(0), "off the letters it is picked");
+            assert_eq!(this.draw_sel, Some((paper::BoxKind::Anchor, 0)), "off the letters it is picked");
             this.draw_drag = None;
             this.draw_sel = None;
             // on the letters of the first line: the text takes the press
@@ -4335,6 +4335,75 @@ mod doc_shape_tests {
             assert!(on_text, "the point should be on a letter of the line");
             this.click_at_ctrl(px, py, false, false);
             assert_eq!(this.draw_sel, None, "on a letter the text takes it");
+        });
+    }
+
+    /// A writer with two lines of text and a picture in the line of the first, laid out; the
+    /// middle of the picture in px of the edit area
+    fn with_inline_picture(this: &mut Writer) -> (f32, f32) {
+        let mut d = Document::plain("one two three\nfour five six\nseven");
+        let pic = r#"<w:r><w:drawing><wp:inline><wp:extent cx="1440000" cy="720000"/><wp:docPr id="1" name="p"/><a:graphic><a:graphicData><pic:pic><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1440000" cy="720000"/></a:xfrm></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#;
+        if let kumihan::Block::Para(p) = &mut d.blocks[0] {
+            p.anchors.push(pic.to_string());
+            p.images.push(kumihan::InlineImage { shape: None, bytes: std::sync::Arc::new(tiny_png()), w_mm: 40.0, h_mm: 20.0, tex: None, src: None, off: 4, fill: None, parts: Vec::new() });
+        }
+        this.native = false;
+        this.view_only = false;
+        this.set_doc(d);
+        this.lay();
+        let b = this.drawing_boxes.iter().find(|b| b.kind == paper::BoxKind::Inline).cloned().expect("the picture has a box");
+        let r = this.drawing_rect(&b);
+        let pxmm = PX_PER_MM * this.zoom;
+        ((r[0] + r[2] / 2.0) * pxmm + 28.0, (r[1] + r[3] / 2.0 - this.scroll_mm) * pxmm + 14.0)
+    }
+
+    /// A one pixel PNG
+    fn tiny_png() -> Vec<u8> {
+        vec![
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1F, 0x15, 0xC4, 0x89, 0, 0, 0, 0x0D,
+            0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xFF, 0xFF, 0x3F, 0, 0x05, 0xFE, 0x02, 0xFE, 0xA7, 0x35, 0x81, 0x84, 0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        ]
+    }
+
+    /// A picture in the line is picked, carried to a place in the text, resized (a corner keeps
+    /// the proportions), deleted; each is one step of undo
+    #[gpui::test]
+    fn a_picture_in_the_line_is_picked_carried_resized_and_deleted(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let (px, py) = with_inline_picture(this);
+            let pxmm = PX_PER_MM * this.zoom;
+            let steps = this.undo_stack.len();
+            // picked by a press
+            this.click_at_ctrl(px, py, false, false);
+            assert_eq!(this.draw_sel, Some((paper::BoxKind::Inline, 0)));
+            this.draw_drag = None;
+            // a corner pulled keeps the proportions of a picture (2:1)
+            let b = this.drawing_boxes.iter().find(|b| b.kind == paper::BoxKind::Inline).cloned().expect("box");
+            let r = this.drawing_rect(&b);
+            let (hx, hy) = ((r[0] + r[2]) * pxmm + 28.0, (r[1] + r[3] - this.scroll_mm) * pxmm + 14.0);
+            this.drag_for_check((hx, hy), (hx + 20.0 * pxmm, hy + 3.0 * pxmm));
+            let i = this.doc.inline_drawings()[0].clone();
+            assert!((i.w_mm - 60.0).abs() < 0.3 && (i.w_mm / i.h_mm - 2.0).abs() < 0.02, "{i:?}");
+            assert_eq!(this.undo_stack.len(), steps + 1, "one pull is one step");
+            // carried to a letter of the second line: it stands there, as a character
+            let b = this.drawing_boxes.iter().find(|b| b.kind == paper::BoxKind::Inline).cloned().expect("box");
+            let r = this.drawing_rect(&b);
+            let (cx0, cy0) = ((r[0] + r[2] / 2.0) * pxmm + 28.0, (r[1] + r[3] / 2.0 - this.scroll_mm) * pxmm + 14.0);
+            let line = this.page.lines.iter().filter(|l| l.from_body).nth(1).expect("second line").clone();
+            let target = &line.body_cells()[5];
+            let (tx, ty) = ((this.left_at(line.y_mm) + target.x_mm + 0.5) * pxmm + 28.0, (line.y_mm - this.scroll_mm - 1.0) * pxmm + 14.0);
+            let steps = this.undo_stack.len();
+            this.drag_for_check((cx0, cy0), (tx, ty));
+            assert_eq!(this.doc.inline_home(0), Some(1));
+            assert_eq!(this.doc.inline_drawings()[0].off, 5, "before the sixth byte of its new paragraph");
+            assert_eq!(this.undo_stack.len(), steps + 1);
+            // and the Delete key removes it; undo brings it back
+            assert_eq!(this.draw_sel, Some((paper::BoxKind::Inline, 0)));
+            assert!(this.drawing_delete_selected());
+            assert!(this.doc.inline_drawings().is_empty());
+            this.undo_step();
+            assert_eq!(this.doc.inline_drawings().len(), 1);
         });
     }
 
@@ -4350,7 +4419,7 @@ mod doc_shape_tests {
             let steps = this.undo_stack.len();
             // press: it is picked, and the text is left alone
             this.click_at_ctrl(px, py, false, false);
-            assert_eq!(this.draw_sel, Some(0));
+            assert_eq!(this.draw_sel, Some((paper::BoxKind::Anchor, 0)));
             assert!(this.draw_drag.is_some());
             this.draw_drag = None;
             // a drag 20mm to the right and 3mm up, so that its top stays on the first paragraph

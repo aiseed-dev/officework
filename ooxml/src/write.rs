@@ -1085,6 +1085,9 @@ enum Mk<'a> {
     Fld(&'a kumihan::FieldMark),
     /// Deleted content of a tracked change
     Del(&'a kumihan::DelSpan),
+    /// The drawing of a picture that stands in the line, written where the picture stands in
+    /// the text (a run of `w:drawing`, as the paragraph holds it)
+    Draw(&'a str),
 }
 
 /// **Deleted content as XML** (`w:del` or `w:moveFrom`, ECMA-376 17.13.5.14,
@@ -1935,6 +1938,14 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
         for d in &p.rev.deleted {
             in_marks.push((d.off.min(text_len), 2, Mk::Del(d)));
         }
+        // A drawing of an image in the line stands where the image stands in the text; the other
+        // drawings are written first (the place of a floating one is the paragraph)
+        let draw_at = p.anchor_offsets();
+        for (a, at) in p.anchors.iter().zip(&draw_at) {
+            if let Some(off) = at {
+                in_marks.push(((*off).min(text_len), 4, Mk::Draw(a)));
+            }
+        }
         in_marks.sort_by_key(|(o, r, _)| (*o, *r));
         let cuts: Vec<usize> = in_marks.iter().map(|(o, ..)| *o).collect();
         let runs_cut = cut_runs(&p.runs, &cuts);
@@ -1948,6 +1959,7 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
             match m {
                 Mk::Bm(b) => bmn.xml(b),
                 Mk::Del(_) => String::new(),
+                Mk::Draw(a) => a.to_string(),
                 Mk::Fld(f) => {
                     let eq = (f.part == kumihan::FieldPart::Begin)
                         .then(|| eq_spans.iter().find(|e| e.3 == f.id))
@@ -2020,8 +2032,12 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 format!(r#"<w:commentRangeStart w:id="{id}"/>"#).as_bytes());
         }
         // 読めなかった要素(画像など)を原文のまま返す。
-        // 段落の並びの中の位置は失われ、末尾に戻る(正直な限界)
-        for a in &p.anchors {
+        // (A picture in the line is written where it stands in the text: the marks below. The
+        // place of any other drawing in the paragraph is lost, and it comes back first)
+        for (a, at) in p.anchors.iter().zip(&draw_at) {
+            if at.is_some() {
+                continue;
+            }
             // anchors は宣言付きの <w:r>…</w:r> を丸ごと持っている
             let _ = w.get_mut().write_all(a.as_bytes());
         }

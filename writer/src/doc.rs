@@ -739,7 +739,11 @@ impl Writer {
         } else {
             Vec::new()
         };
-        if self.draw_sel.is_some_and(|i| i >= composed.drawing_anchors().len()) {
+        // The pictures and drawings in the line, from where the layout put them
+        if composed.inline_drawings().len() == self.doc.inline_drawings().len() {
+            self.drawing_boxes.extend(paper::inline_boxes(&composed, &self.page));
+        }
+        if self.draw_sel.is_some_and(|k| !self.drawing_boxes.iter().any(|b| (b.kind, b.index) == k)) {
             self.draw_sel = None;
             self.draw_drag = None;
         }

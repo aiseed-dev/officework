@@ -4918,3 +4918,24 @@ mod doc_shape_kind_tests {
         assert!(crate::doc_shape_kind_lost(&sp("noSuchKind", |_| {}).look));
     }
 }
+
+/// A picture that stands in the line is written where it stands in the text
+#[cfg(test)]
+mod inline_picture_place_tests {
+    #[test]
+    fn a_picture_in_the_line_is_written_in_its_place_in_the_text() {
+        let mut doc = kumihan::Document::plain("one two");
+        let pic = r#"<w:r><w:drawing><wp:inline><wp:extent cx="360000" cy="360000"/><wp:docPr id="1" name="p"/><a:graphic><a:graphicData><pic:pic><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="360000" cy="360000"/></a:xfrm></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#;
+        if let Some(kumihan::Block::Para(p)) = doc.blocks.get_mut(0) {
+            p.anchors.push(pic.to_string());
+            p.images.push(kumihan::InlineImage { shape: None, bytes: std::sync::Arc::new(vec![1]), w_mm: 10.0, h_mm: 10.0, tex: None, src: None, off: 3, fill: None, parts: Vec::new() });
+        }
+        let mut buf = std::io::Cursor::new(Vec::new());
+        crate::write(&doc, &mut buf).expect("write");
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(buf.into_inner())).expect("zip");
+        let mut x = String::new();
+        std::io::Read::read_to_string(&mut z.by_name("word/document.xml").expect("part"), &mut x).expect("text");
+        let (a, d, b) = (x.find(">one<").expect("first word"), x.find("<wp:inline").expect("drawing"), x.find(">two<").or_else(|| x.find("> two<")).expect("second word"));
+        assert!(a < d && d < b, "{x}");
+    }
+}

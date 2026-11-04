@@ -686,8 +686,9 @@ pub struct Writer {
     /// 図形をつまんでいる間(番号, つかんだ画面の位置mm, つかんだ図形の位置mm)
     shape_drag: Option<(usize, (f32, f32), (f32, f32))>,
     /// The drawing that stands on a paragraph (a picture, a text box or a shape of a docx or an
-    /// odt) that is selected: its number in `Document::drawings`
-    draw_sel: Option<usize>,
+    /// odt) that is selected, or a picture or drawing that stands in the line: what kind of box
+    /// it is, and its number in `Document::drawings` or `Document::inline_drawings`
+    draw_sel: Option<(paper::BoxKind, usize)>,
     /// A drawing held by the mouse (see `drawing_pick.rs`)
     draw_drag: Option<drawing_pick::DrawDrag>,
     /// Where each drawing that stands on a paragraph is drawn, from the last layout

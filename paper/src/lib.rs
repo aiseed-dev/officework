@@ -4454,7 +4454,12 @@ pub fn foreign_shapes(
 /// The screen picks, drags and deletes drawings by these boxes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawingBox {
-    /// The number of the drawing in [`kumihan::Document::drawings`]
+    /// What the box is of: for [`BoxKind::Inline`] the box is in the coordinates of the sheet
+    /// (x from the text area, y from the top of the roll) and the fields about the page and
+    /// the origin are 0
+    pub kind: BoxKind,
+    /// The number of the drawing in [`kumihan::Document::drawings`] (of
+    /// [`kumihan::Document::inline_drawings`] for an inline one)
     pub index: usize,
     /// The page it is on (from 0), and its place on that page (mm from the top left of the paper)
     pub page: usize,
@@ -4468,6 +4473,41 @@ pub struct DrawingBox {
     pub origin_y_mm: f32,
     /// It stands behind the text (`behindDoc`): a click on it picks the text, not the drawing
     pub behind: bool,
+}
+
+/// What a [`DrawingBox`] is the box of
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BoxKind {
+    /// A drawing anchored to a paragraph (`wp:anchor`)
+    #[default]
+    Anchor,
+    /// A picture or a drawing that stands in the line (`wp:inline`, a character of the text)
+    Inline,
+}
+
+/// The boxes of the inline drawings (pictures, shapes and groups that stand in the line), from
+/// where the layout put them: x from the text area, y from the top of the roll, as the sheet
+/// has them. The number is that of [`kumihan::Document::inline_drawings`]. One the layout did
+/// not place has no box
+pub fn inline_boxes(doc: &kumihan::Document, sheet: &kumihan::Sheet) -> Vec<DrawingBox> {
+    let mut used_img = vec![false; sheet.images.len()];
+    let mut used_shape = vec![false; sheet.inline_shapes.len()];
+    let mut out = Vec::new();
+    for (index, info) in doc.inline_drawings().into_iter().enumerate() {
+        let r = match &info.shape {
+            Some(xml) => (0..sheet.inline_shapes.len()).find(|&k| !used_shape[k] && sheet.inline_shapes[k].0 == *xml).map(|k| {
+                used_shape[k] = true;
+                sheet.inline_shapes[k].1
+            }),
+            None => (0..sheet.images.len()).find(|&k| !used_img[k] && std::sync::Arc::ptr_eq(&sheet.images[k].0, &info.bytes)).map(|k| {
+                used_img[k] = true;
+                sheet.images[k].1
+            }),
+        };
+        let Some([x, y, w, h]) = r else { continue };
+        out.push(DrawingBox { kind: BoxKind::Inline, index, page: 0, x_mm: x, y_mm: y, w_mm: w, h_mm: h, origin_x_mm: 0.0, origin_y_mm: 0.0, behind: false });
+    }
+    out
 }
 
 /// The boxes of the drawings of the body, in the order of [`kumihan::Document::drawings`]. A
@@ -4511,7 +4551,7 @@ pub fn drawing_boxes(doc: &kumihan::Document, sheet: &kumihan::Sheet, page: kumi
             kami += 1;
             nogare += 1;
         }
-        out.push(DrawingBox { index, page: kami, x_mm: x, y_mm: y, w_mm, h_mm, origin_x_mm: ox, origin_y_mm: oy, behind: behind_doc(a) });
+        out.push(DrawingBox { kind: BoxKind::Anchor, index, page: kami, x_mm: x, y_mm: y, w_mm, h_mm, origin_x_mm: ox, origin_y_mm: oy, behind: behind_doc(a) });
     }
     out.sort_by_key(|b| b.index);
     out
