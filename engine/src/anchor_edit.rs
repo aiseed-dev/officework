@@ -243,18 +243,77 @@ impl Document {
         None
     }
 
+    /// The place the `index`-th drawing stands in: the paragraph of the body that is its block,
+    /// or the cell of a table of the body (the paragraph of a cell is told by the byte in the
+    /// text of the cell, see [`Document::move_drawings_to`]). `None` for a drawing in a table
+    /// inside a cell, or when there is no such drawing
+    pub fn drawing_dest(&self, index: usize) -> Option<InlineDest> {
+        let count = |p: &Paragraph| p.anchors.iter().filter(|a| drawing_info(a).is_some()).count();
+        let nested_count = |p: &Paragraph| -> usize { p.nested.as_deref().map_or(0, |t| t.all_paragraphs().into_iter().map(count).sum()) };
+        let mut n = 0;
+        let mut table = 0;
+        for (bi, b) in self.blocks.iter().enumerate() {
+            match b {
+                Block::Para(p) => {
+                    let k = count(p);
+                    if index < n + k {
+                        return Some(InlineDest::Block(bi));
+                    }
+                    n += k;
+                }
+                Block::Table(t) => {
+                    for (row, cells) in t.rows.iter().enumerate() {
+                        for (col, c) in cells.iter().enumerate() {
+                            for p in &c.paragraphs {
+                                let k = count(p);
+                                if index < n + k {
+                                    return Some(InlineDest::Cell { table, row, col });
+                                }
+                                n += k;
+                                let k = nested_count(p);
+                                if index < n + k {
+                                    return None;
+                                }
+                                n += k;
+                            }
+                        }
+                    }
+                    table += 1;
+                }
+            }
+        }
+        None
+    }
+
     /// Move the `index`-th drawing to the paragraph that is the block `to_block` of the body, as
     /// Euro-Office moves the anchor of a drawing to the paragraph it is dropped on: the anchor
     /// (and the picture that goes with it) leaves its paragraph and joins that one. Returns the
     /// new number of the drawing (it stands after the other drawings of its new paragraph), or
     /// `None` when there is no such drawing or `to_block` is not a paragraph
     pub fn move_drawing(&mut self, index: usize, to_block: usize) -> Option<usize> {
-        if !matches!(self.blocks.get(to_block), Some(Block::Para(_))) {
+        self.move_drawings_to(&[index], InlineDest::Block(to_block), 0).and_then(|v| v.first().copied())
+    }
+
+    /// Move the drawings `indices` (see [`Document::drawings`]) to the paragraph `dest` names: a
+    /// paragraph of the body, or the paragraph of a cell that holds the byte `byte` of the text
+    /// of the cell (the paragraphs of a cell are joined by line feeds, as for
+    /// [`Document::move_inline_to`]). The anchors and the pictures that go with them leave their
+    /// paragraphs together and stand after the drawings of the new one, in the order they had.
+    /// Returns their new numbers in that order, or `None` when there is no such drawing or place
+    /// (nothing moves then)
+    pub fn move_drawings_to(&mut self, indices: &[usize], dest: InlineDest, byte: usize) -> Option<Vec<usize>> {
+        if !self.inline_dest_ok(&dest) {
             return None;
         }
-        // Take it out of its paragraph
+        let mut want: Vec<usize> = indices.to_vec();
+        want.sort_unstable();
+        want.dedup();
+        if want.is_empty() || want.last().is_some_and(|&i| i >= self.drawing_anchors().len()) {
+            return None;
+        }
+        // Take them out of their paragraphs
         let mut n = 0;
-        let mut taken: Option<(String, Vec<InlineImage>)> = None;
+        let mut taken: Vec<(String, Vec<InlineImage>)> = Vec::new();
         each_para(&mut self.blocks, &mut |p| {
             let mut at = 0;
             while at < p.anchors.len() {
@@ -262,31 +321,41 @@ impl Document {
                     at += 1;
                     continue;
                 }
-                if n == index && taken.is_none() {
+                if want.contains(&n) {
                     let a = p.anchors.remove(at);
                     let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut p.images).into_iter().partition(|i| i.shape.as_deref() == Some(a.as_str()));
                     p.images = rest;
-                    taken = Some((a, mine));
+                    taken.push((a, mine));
                 } else {
                     at += 1;
                 }
                 n += 1;
             }
         });
-        let (a, images) = taken?;
-        // Put it on its new paragraph, after the drawings that stand there
-        let before: usize = self.blocks[..to_block]
-            .iter()
-            .map(|b| match b {
-                Block::Para(p) => p.anchors.iter().filter(|a| drawing_info(a).is_some()).count(),
-                Block::Table(t) => t.all_paragraphs().into_iter().map(|p| p.anchors.iter().filter(|a| drawing_info(a).is_some()).count()).sum(),
-            })
-            .sum();
-        let Some(Block::Para(p)) = self.blocks.get_mut(to_block) else { return None };
-        let here = p.anchors.iter().filter(|a| drawing_info(a).is_some()).count();
-        p.anchors.push(a);
-        p.images.extend(images);
-        Some(before + here)
+        // Put them on the new paragraph, after the drawings that stand there
+        let (target, first): (*const Paragraph, usize) = {
+            let p = self.inline_dest_mut(&dest, byte)?.0;
+            let first = p.anchors.iter().filter(|a| drawing_info(a).is_some()).count();
+            for (a, images) in taken {
+                p.anchors.push(a);
+                p.images.extend(images);
+            }
+            (p as *const Paragraph, first)
+        };
+        let mut n = 0usize;
+        for b in &self.blocks {
+            let ps: Vec<&Paragraph> = match b {
+                Block::Para(p) => vec![p],
+                Block::Table(t) => t.all_paragraphs(),
+            };
+            for p in ps {
+                if std::ptr::eq(p, target) {
+                    return Some((0..want.len()).map(|k| n + first + k).collect());
+                }
+                n += p.anchors.iter().filter(|a| drawing_info(a).is_some()).count();
+            }
+        }
+        None
     }
 
     /// Change the `index`-th drawing (see [`Document::drawings`]). False when there is none

@@ -318,13 +318,9 @@ impl Writer {
         // Dropped on another paragraph: the anchor goes there, and the offsets are worked out
         // against the layout the new anchor gives
         if d.grab == DrawGrab::Move {
-            let (_, para_block) = self.page_head_paras(&self.doc);
-            // The paragraph at the top of the drawing, as Word anchors a drawing to the paragraph
-            // nearest its top
-            let target = para_block.get(self.para_at_y(rect[1])).copied();
-            if let (Some(to), Some(home)) = (target, self.doc.drawing_home(index)) {
-                if to != home {
-                    if let Some(n) = self.doc.move_drawing(index, to) {
+            if let Some((dest, byte)) = self.drop_place(&d, rect) {
+                if self.doc.drawing_dest(index).is_some_and(|home| home != dest) {
+                    if let Some(n) = self.doc.move_drawings_to(&[index], dest, byte).and_then(|v| v.first().copied()) {
                         index = n;
                         self.lay();
                     }
@@ -353,35 +349,90 @@ impl Writer {
         true
     }
 
+    /// The paragraph a drawing that is carried goes to, and the byte in it: the cell under the
+    /// pointer, or else the paragraph of the body at the top of the drawing (as Word anchors a
+    /// drawing to the paragraph nearest its top). The byte only tells the paragraph of a cell
+    fn drop_place(&self, d: &DrawDrag, rect: [f32; 4]) -> Option<(kumihan::InlineDest, usize)> {
+        let pxmm = PX_PER_MM * self.zoom;
+        let (x, y) = d.now;
+        // Only a pointer inside the box of a cell is on the cell (a point beside a short line of
+        // the body is nearer to the text of a cell than to the line)
+        let in_cell = self.page.cell_boxes.iter().any(|b| x >= b.x_mm && x <= b.x_mm + b.w_mm && y >= b.top_mm && y <= b.top_mm + b.h_mm);
+        if in_cell {
+            if let Some(t) = self.ten_at((x + self.left_at(y)) * pxmm + 28.0, (y - self.scroll_mm) * pxmm + 14.0) {
+                if let Some((table, row, col)) = t.cell {
+                    return Some((kumihan::InlineDest::Cell { table, row, col }, t.byte));
+                }
+            }
+        }
+        let (_, para_block) = self.page_head_paras(&self.doc);
+        para_block.get(self.para_at_y(rect[1])).map(|b| (kumihan::InlineDest::Block(*b), 0))
+    }
+
     /// A picked odt group is let go: every shape of it moves by what the pointer moved, or, with a
     /// handle, takes the new box of the group in the same proportion (its place in the old box
-    /// stays its place in the new one). The shapes stay on their paragraphs. One step of undo
+    /// stays its place in the new one). Carried onto another paragraph (or a cell), the shapes
+    /// leave their paragraph together and join that one, as a docx drawing does. One step of undo
     fn group_drop(&mut self, d: &DrawDrag, rect: [f32; 4]) -> bool {
         let [sx, sy, sw, sh] = d.start;
         let (kx, ky) = (rect[2] / sw.max(0.001), rect[3] / sh.max(0.001));
-        let mut edits = Vec::new();
-        for &i in &self.draw_grp {
+        // Where each shape goes on the page, worked out against the layout it has now
+        let mut members = self.draw_grp.clone();
+        members.sort_unstable();
+        let d_members = members.clone();
+        let mut goals: Vec<(f32, f32, f32, f32)> = Vec::new();
+        for &i in &members {
             let Some(b) = self.box_of((paper::BoxKind::Anchor, i)).cloned() else { continue };
             let [mx, my, mw, mh] = self.drawing_rect(&b);
+            goals.push((rect[0] + (mx - sx) * kx, rect[1] + (my - sy) * ky, mw * kx, mh * ky));
+        }
+        if goals.len() != members.len() {
+            return false;
+        }
+        self.drawing_checkpoint();
+        let mut moved = false;
+        if d.grab == DrawGrab::Move {
+            if let Some((dest, byte)) = self.drop_place(d, rect) {
+                if members.first().and_then(|&m| self.doc.drawing_dest(m)).is_some_and(|home| home != dest) {
+                    if let Some(now) = self.doc.move_drawings_to(&members, dest, byte) {
+                        moved = true;
+                        members = now;
+                        self.draw_grp = members.clone();
+                        self.lay();
+                    }
+                }
+            }
+        }
+        // The offsets are counted from the paragraph the shape stands on now
+        let mut edits = Vec::new();
+        for (&i, (nx, ny, nw, nh)) in members.iter().zip(goals) {
+            let Some(b) = self.box_of((paper::BoxKind::Anchor, i)).cloned() else { continue };
             let oy = self.page_offsets.get(b.page).copied().unwrap_or(b.page as f32 * self.pg.h_mm);
-            let (nx, ny) = (rect[0] + (mx - sx) * kx, rect[1] + (my - sy) * ky);
             let mut e = kumihan::DrawingEdit {
                 x_mm: Some(nx - b.origin_x_mm),
                 y_mm: Some(ny - (b.origin_y_mm + oy)),
                 ..Default::default()
             };
             if d.grab != DrawGrab::Move {
-                e.w_mm = Some(mw * kx);
-                e.h_mm = Some(mh * ky);
+                e.w_mm = Some(nw);
+                e.h_mm = Some(nh);
             }
             edits.push((i, e));
         }
-        self.drawing_checkpoint();
-        let mut done = false;
+        let mut done = moved;
         for (i, e) in edits {
             done |= self.doc.edit_drawing(i, &e);
         }
         if done {
+            if moved {
+                // The shape that was picked stands under its new number
+                if let Some((paper::BoxKind::Anchor, old)) = self.draw_sel {
+                    let was = &d_members;
+                    if let Some(k) = was.iter().position(|m| *m == old) {
+                        self.draw_sel = Some((paper::BoxKind::Anchor, members[k]));
+                    }
+                }
+            }
             self.dirty = true;
             self.lay();
             true

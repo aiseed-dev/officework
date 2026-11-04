@@ -4590,10 +4590,15 @@ mod doc_shape_tests {
             this.draw_drag = None;
             this.draw_sel = None;
             this.draw_grp.clear();
-            let before: Vec<_> = this.doc.drawings().to_vec();
+            // (a shape may take another paragraph's anchor when it is carried, so the places are
+            // compared on the page)
+            let rects = |t: &Writer| -> Vec<[f32; 4]> {
+                (0..2).map(|i| t.drawing_rect(&t.drawing_boxes.iter().find(|b| b.kind == paper::BoxKind::Anchor && b.index == i).cloned().expect("box"))).collect()
+            };
+            let before = rects(this);
             let steps = this.undo_stack.len();
             this.drag_for_check((bx, by), (bx + 10.0 * pxmm, by + 4.0 * pxmm));
-            let after: Vec<_> = this.doc.drawings().to_vec();
+            let after = rects(this);
             for i in 0..2 {
                 assert!((after[i][0] - before[i][0] - 10.0).abs() < 0.3 && (after[i][1] - before[i][1] - 4.0).abs() < 0.3, "{i}: {:?} {:?}", before[i], after[i]);
             }
@@ -4606,10 +4611,10 @@ mod doc_shape_tests {
             assert_eq!(this.draw_sel, Some((paper::BoxKind::Anchor, 1)));
             this.draw_drag = None;
             // moved alone: the other stays
-            let before: Vec<_> = this.doc.drawings().to_vec();
+            let before = rects(this);
             this.drag_for_check((bx, by), (bx - 6.0 * pxmm, by));
-            let after: Vec<_> = this.doc.drawings().to_vec();
-            assert!((after[1].x_mm - before[1].x_mm + 6.0).abs() < 0.3 && (after[0].x_mm - before[0].x_mm).abs() < 0.01, "{before:?} {after:?}");
+            let after = rects(this);
+            assert!((after[1][0] - before[1][0] + 6.0).abs() < 0.3 && (after[0][0] - before[0][0]).abs() < 0.01, "{before:?} {after:?}");
             // pressed off every shape and on the first again: the group; Delete takes it whole
             this.draw_sel = None;
             let (ax, ay) = centre(this, 0);
@@ -4619,6 +4624,93 @@ mod doc_shape_tests {
             assert!(this.drawing_delete_selected());
             assert_eq!(this.doc.drawings().len(), 0);
             assert!(this.draw_grp.is_empty());
+        });
+    }
+
+    /// A group of an odt carried onto another paragraph: its shapes leave their paragraph
+    /// together and join that one, in one step of undo, and stay a group
+    #[gpui::test]
+    fn a_group_of_an_odt_is_carried_to_another_paragraph(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let content = r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f" xmlns:table="tb"><office:automatic-styles><style:style style:name="sh" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000" style:wrap="run-through" style:horizontal-pos="from-left" style:horizontal-rel="paragraph" style:vertical-pos="from-top" style:vertical-rel="paragraph"/></style:style></office:automatic-styles><office:body><office:text><text:p>one</text:p><text:p>two<draw:g text:anchor-type="paragraph" draw:name="G"><draw:custom-shape draw:name="a" draw:style-name="sh" svg:x="30mm" svg:y="2mm" svg:width="20mm" svg:height="10mm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape><draw:custom-shape draw:name="b" draw:style-name="sh" svg:x="70mm" svg:y="2mm" svg:width="20mm" svg:height="10mm"><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></draw:g></text:p><text:p>three</text:p><text:p>four</text:p><text:p>five</text:p><text:p>six</text:p></office:text></office:body></office:document-content>"##;
+            let (d, _) = odt::parse(content, "<office:document-styles/>", "");
+            this.native = false;
+            this.view_only = false;
+            this.set_doc(d);
+            this.lay();
+            assert_eq!(this.doc.drawing_dest(0), Some(kumihan::InlineDest::Block(1)));
+            let pxmm = PX_PER_MM * this.zoom;
+            let b1 = this.drawing_boxes.iter().find(|b| b.kind == paper::BoxKind::Anchor && b.index == 1).cloned().expect("box");
+            let r = this.drawing_rect(&b1);
+            let (bx, by) = ((r[0] + r[2] / 2.0) * pxmm + 28.0, (r[1] + r[3] / 2.0 - this.scroll_mm) * pxmm + 14.0);
+            // let go with the top of the group at the line of "five"
+            let five = this.page.lines.iter().filter(|l| l.from_body).nth(4).expect("the fifth line").clone();
+            let dy = five.y_mm + 1.0 - r[1];
+            let steps = this.undo_stack.len();
+            this.drag_for_check((bx, by), (bx, by + dy * pxmm));
+            assert_eq!(this.doc.drawings().len(), 2);
+            assert_eq!(this.doc.drawing_dest(0), Some(kumihan::InlineDest::Block(4)), "the first shape");
+            assert_eq!(this.doc.drawing_dest(1), Some(kumihan::InlineDest::Block(4)), "the second shape");
+            assert_eq!(this.doc.drawing_group(0), vec![0, 1], "still one group");
+            assert_eq!(this.undo_stack.len(), steps + 1, "one drag is one step");
+            // each stands where it was let go: the pointer's move, from the old place
+            let boxes: Vec<_> = (0..2).map(|i| this.drawing_boxes.iter().find(|b| b.kind == paper::BoxKind::Anchor && b.index == i).cloned().expect("box")).collect();
+            let rects: Vec<_> = boxes.iter().map(|b| this.drawing_rect(b)).collect();
+            assert!((rects[1][0] - rects[0][0] - 40.0).abs() < 0.3, "the shapes keep their distance: {rects:?}");
+            assert!((rects[0][1] - (r[1] + dy)).abs() < 0.5, "{} {}", rects[0][1], r[1] + dy);
+            this.undo_step();
+            assert_eq!(this.doc.drawing_dest(0), Some(kumihan::InlineDest::Block(1)));
+            assert_eq!(this.doc.drawing_dest(1), Some(kumihan::InlineDest::Block(1)));
+        });
+    }
+
+    /// A drawing on a paragraph carried into a cell of a table joins the paragraph of that cell;
+    /// carried out of the cell it goes to a paragraph of the body. One step of undo each
+    #[gpui::test]
+    fn a_drawing_is_carried_into_a_cell_and_out_of_it(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let cell = |s: &str| kumihan::Cellbox {
+                paragraphs: Document::plain(s).paragraphs().cloned().collect(),
+                ..Default::default()
+            };
+            let mut d = Document::plain("one");
+            if let kumihan::Block::Para(p) = &mut d.blocks[0] {
+                p.anchors.push(docx_box(20.0, 2.0, 20.0, 10.0));
+            }
+            d.blocks.push(kumihan::Block::Table(kumihan::Table { rows: vec![vec![cell("alpha beta"), cell("gamma delta")]], ..Default::default() }));
+            this.native = false;
+            this.view_only = false;
+            this.set_doc(d);
+            this.lay();
+            assert_eq!(this.doc.drawing_dest(0), Some(kumihan::InlineDest::Block(0)));
+            let pxmm = PX_PER_MM * this.zoom;
+            let centre = |t: &Writer| {
+                let b = t.drawing_boxes.iter().find(|b| b.kind == paper::BoxKind::Anchor).cloned().expect("box");
+                let r = t.drawing_rect(&b);
+                ((r[0] + r[2] / 2.0) * pxmm + 28.0, (r[1] + r[3] / 2.0 - t.scroll_mm) * pxmm + 14.0)
+            };
+            let (px, py) = centre(this);
+            let line = this.page.lines.iter().find(|l| l.cell == Some((0, 0, 1))).expect("the cell's line").clone();
+            let target = &line.body_cells()[3];
+            let (tx, ty) = ((this.left_at(line.y_mm) + target.x_mm + 0.5) * pxmm + 28.0, (line.y_mm - this.scroll_mm - 1.0) * pxmm + 14.0);
+            let steps = this.undo_stack.len();
+            this.drag_for_check((px, py), (tx, ty));
+            assert_eq!(this.doc.drawing_dest(0), Some(kumihan::InlineDest::Cell { table: 0, row: 0, col: 1 }));
+            let kumihan::Block::Table(t) = &this.doc.blocks[1] else { panic!("table") };
+            assert_eq!(t.rows[0][1].paragraphs[0].anchors.len(), 1, "the anchor joined the cell's paragraph");
+            let kumihan::Block::Para(p) = &this.doc.blocks[0] else { panic!("paragraph") };
+            assert!(p.anchors.is_empty(), "it left the paragraph");
+            assert_eq!(this.undo_stack.len(), steps + 1, "one drag is one step");
+            // and out again: let go over the paragraph of the body
+            let (px, py) = centre(this);
+            let line = this.page.lines.iter().find(|l| l.from_body && l.cell.is_none()).expect("the body line").clone();
+            let (tx, ty) = (px, (line.y_mm - this.scroll_mm - 1.0) * pxmm + 14.0);
+            this.drag_for_check((px, py), (tx, ty));
+            assert_eq!(this.doc.drawing_dest(0), Some(kumihan::InlineDest::Block(0)));
+            this.undo_step();
+            assert_eq!(this.doc.drawing_dest(0), Some(kumihan::InlineDest::Cell { table: 0, row: 0, col: 1 }));
         });
     }
 
