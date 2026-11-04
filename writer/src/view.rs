@@ -1584,18 +1584,24 @@ impl Render for Writer {
                 if idx.is_empty() {
                     continue;
                 }
-                let Some(off) = self.page_offsets.get(k).copied() else { continue };
+                // The corner of the page the notes belong to: the paper's top (`page_tops`) and, in
+                // the spread, its left edge, and the paper that page is made on, as the header
+                // lines of the page are placed
+                if k >= self.page_offsets.len() {
+                    continue;
+                }
+                let (dx, off, q) = self.page_corner(k);
                 let total: f32 = idx.iter()
                     .filter_map(|i| self.page.notes.get(*i))
                     .map(|n| n.h_mm)
                     .sum();
                 // ページの上端からの深さ。紙と同じ勘定(下余白のすぐ上に積む)
-                let block_top = self.pg.h_mm - self.pg.left_mm - total;
+                let block_top = q.height_mm - q.margin_mm - total;
                 // 仕切り線。紙と同じく三分の一の長さ
                 paper = paper.child(div().absolute()
-                    .left(px(self.pg.left_mm * pxmm))
+                    .left(px((dx + q.margin_mm) * pxmm))
                     .top(px((off + block_top - paper::NOTE_GAP_MM * 0.5) * pxmm))
-                    .w(px((self.pg.w_mm - self.pg.left_mm * 2.0) / 3.0 * pxmm))
+                    .w(px((q.width_mm - q.margin_mm * 2.0) / 3.0 * pxmm))
                     .h(px(1.0))
                     .bg(rgb(0x99A5AE)));
                 let mut up = 0.0f32;
@@ -1609,7 +1615,7 @@ impl Render for Writer {
                         let sz = pt * 96.0 / 72.0 * self.zoom;
                         let y = off + block_top + up + nl.y_mm;
                         paper = paper.child(div().absolute()
-                            .left(px((self.pg.left_mm + nl.cells[0].x_mm) * pxmm))
+                            .left(px((dx + q.margin_mm + nl.cells[0].x_mm) * pxmm))
                             .top(px(y * pxmm - sz * 0.88))
                             .text_size(px(sz))
                             .font_family(self.font_name.clone())
@@ -1723,21 +1729,23 @@ impl Render for Writer {
         // body shows no caret then, because the typing goes to the header or the footer
         if let Some(footer) = self.hf_edit {
             let blue = rgb(0x165E83);
-            let pages = if self.sheets() { self.page_tops.len() } else { 1 };
+            // (The spread is one long sheet, but its pages have corners of their own)
+            let pages = if self.sheets() || !self.page_lefts.is_empty() { self.page_tops.len() } else { 1 };
             for k in 0..pages {
-                let top = self.page_tops.get(k).or_else(|| self.page_offsets.get(k)).copied().unwrap_or(0.0);
+                let (page_left_mm, top, q) = self.page_corner(k);
                 if self.sheets() && (top < mi_ue - 0.01 || top >= mi_sita) {
                     continue;
                 }
-                let q = self.page_papers.get(k).copied().unwrap_or(paper::Paper::from_page(&self.pg));
                 let (band_top, band_bottom) = self.hf_band(k);
                 let y = (top + if footer { band_bottom } else { band_top }) * pxmm;
+                // The left edge of the page: the right page of a spread stands to the right
+                let page_left = page_left_mm * pxmm;
                 // Dashes of 6px with gaps of 3px, in the grey of the ruler's outline, as Euro-Office
                 // draws the line
                 let mut dx = 0.0f32;
                 let full = q.width_mm * pxmm;
                 while dx < full {
-                    paper = paper.child(div().absolute().left(px(dx)).top(px(y))
+                    paper = paper.child(div().absolute().left(px(page_left + dx)).top(px(y))
                         .w(px(6.0f32.min(full - dx))).h(px(1.0)).bg(rgb(0xCBCBCB)));
                     dx += 9.0;
                 }
@@ -1751,8 +1759,8 @@ impl Render for Writer {
                 let h = 17.0;
                 let label = self.hf_label(footer, k);
                 let w: f32 = 22.0 + label.chars().map(|c| if c.is_ascii() { 4.5 } else { 9.0 }).sum::<f32>();
-                let left = 2.0 * pxmm;
-                let covers_body = left + w > q.margin_mm * pxmm;
+                let left = page_left + 2.0 * pxmm;
+                let covers_body = 2.0 * pxmm + w > q.margin_mm * pxmm;
                 let below = footer == covers_body;
                 paper = paper.child(div().absolute().left(px(left))
                     .top(px(if below { y } else { y - h }))
@@ -1764,8 +1772,7 @@ impl Render for Writer {
             }
             if let Some((x, y, pt)) = self.hf_caret() {
                 let sz = pt * 96.0 / 72.0 * self.zoom;
-                let (page, _) = self.page_of_roll(y);
-                let left = self.page_papers.get(page).map(|q| q.margin_mm).unwrap_or(self.pg.left_mm);
+                let left = self.page_corner(self.hf_page.min(self.page_offsets.len().max(1) - 1)).2.margin_mm;
                 if self.caret_on {
                     paper = paper.child(div().absolute()
                         .left(px((left + x) * pxmm))

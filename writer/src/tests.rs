@@ -1500,6 +1500,37 @@ mod screen_note_tests {
         });
     }
 
+    /// In the spread the notes of a page stand at the corner of their own page: the left edge of
+    /// the page at the right is past the first page's width, and the notes are drawn from
+    /// `page_corner` (the same corner as the header lines of the page)
+    #[gpui::test]
+    fn the_notes_of_the_page_at_the_right_of_the_spread_stand_at_its_corner(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            let mut d = doc_with_footnote();
+            // Two pages: the mark is at the end of the second one
+            if let kumihan::Block::Para(p) = &mut d.blocks[0] {
+                p.runs[0].text = "いろはにほへとちりぬるを。".repeat(150);
+            }
+            this.native = false;
+            this.view_only = false;
+            this.set_doc(d);
+            this.lay();
+            this.run_cmd("multipage", cx);
+            assert!(this.multipage);
+            let with_notes: Vec<usize> = this.page_notes.iter().enumerate().filter(|(_, v)| !v.is_empty()).map(|(k, _)| k).collect();
+            assert!(!with_notes.is_empty(), "no page holds the note");
+            for k in 0..this.page_offsets.len() {
+                let (left, top, q) = this.page_corner(k);
+                assert_eq!((left, top), (this.page_lefts[k], this.page_tops[k]));
+                assert_eq!(q.height_mm, this.page_papers[k].height_mm);
+            }
+            // The second page is at the right of the first one, not under it
+            assert!(this.page_corner(1).0 > this.pg.w_mm && this.page_corner(1).1 == 0.0, "{:?}", this.page_corner(1));
+            assert!(with_notes.iter().any(|k| this.page_corner(*k).0 > 0.0), "{with_notes:?}");
+        });
+    }
+
     /// 脚注が無ければ今までどおり(画面の割り当ても空)
     #[gpui::test]
     fn no_footnotes_leaves_the_screen_empty_too(cx: &mut gpui::TestAppContext) {

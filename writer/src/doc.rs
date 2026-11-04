@@ -1395,6 +1395,17 @@ impl Writer {
         (top, bottom)
     }
 
+    /// The corner of page `k` in the roll and the paper it is made on: (x of the left edge, y of
+    /// the top edge, paper). The pages are stacked (the left edge is 0) or, in the spread, side by
+    /// side; what the page draws outside the sheet (header, footer, notes and the marks of the
+    /// header being edited) is placed from this corner
+    pub(crate) fn page_corner(&self, k: usize) -> (f32, f32, paper::Paper) {
+        let top = self.page_tops.get(k).or_else(|| self.page_offsets.get(k)).copied().unwrap_or(0.0);
+        let left = self.page_lefts.get(k).copied().unwrap_or(0.0);
+        let q = self.page_papers.get(k).copied().unwrap_or(paper::Paper::from_page(&self.pg));
+        (left, top, q)
+    }
+
     /// The label of the header or the footer of page `k` while it is edited, as Euro-Office
     /// words it: "Header", "First Page Header", and the number of the section when the document
     /// has more than one
