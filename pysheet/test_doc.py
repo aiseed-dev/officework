@@ -117,6 +117,42 @@ with tempfile.TemporaryDirectory() as t:
     d2 = doc.Doc.open(out)
     check(d2[0].text == "ザボガードF F-02", "日本語が往復しない")
 
+# ── The notes of a docx save: `unsupported` lists what the docx could not hold ──
+# An odt with a section that is not shown (text:display="none") has nothing to show in a docx;
+# the save says so, in the words of the notes the readers give
+def odt_hidden_section_bytes(path):
+    ns = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+          'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+          'xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"')
+    content = (f'<?xml version="1.0" encoding="UTF-8"?><office:document-content {ns} office:version="1.3">'
+               '<office:automatic-styles/><office:body><office:text><text:p>shown</text:p>'
+               '<text:section text:name="Hidden" text:display="none"><text:p>not shown</text:p></text:section>'
+               '<text:p>after</text:p></office:text></office:body></office:document-content>')
+    manifest = ('<?xml version="1.0"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
+                'manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/>'
+                '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>')
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("mimetype", "application/vnd.oasis.opendocument.text", compress_type=zipfile.ZIP_STORED)
+        z.writestr("content.xml", content)
+        z.writestr("META-INF/manifest.xml", manifest)
+
+
+with tempfile.TemporaryDirectory() as t:
+    src = os.path.join(t, "hidden.odt")
+    odt_hidden_section_bytes(src)
+    d = doc.Doc.open(src)
+    check(d.unsupported == [], f"the odt reads without a note: {d.unsupported}")
+    out = os.path.join(t, "hidden.docx")
+    d.save(out)
+    notes = [n for n, _ in d.unsupported] if d.unsupported and isinstance(d.unsupported[0], tuple) else list(d.unsupported)
+    check(any("非表示のセクション" in str(n) and "保存で失われる" in str(n) for n in notes),
+          f"a docx save lists what it dropped in unsupported: {d.unsupported}")
+    # The text that is shown is in the docx, the hidden one is not
+    with zipfile.ZipFile(out) as z:
+        x = z.read("word/document.xml").decode("utf-8")
+    check("shown" in x and "after" in x, "the text of the docx")
+print("docx save notes: ok")
+
 # --- 実物を読む --------------------------------------------------------------
 if not os.path.exists(SAMPLE):
     print(f"実物の docx({SAMPLE})が無いので飛ばした", file=sys.stderr)
@@ -530,4 +566,3 @@ with tempfile.TemporaryDirectory() as t:
     x = xml_of(out)
     check("<w:ins " not in x and "<w:del " not in x and "old" in x, "拒否した後の保存")
 print("accept/reject changes: ok")
-

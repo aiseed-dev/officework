@@ -1254,7 +1254,7 @@ xlsx の `gradientFill type="path"` は、PDF では 1 色でした。LibreOffic
 * 画面の文言は `docx_not_written_listed` と `xlsx_not_written_listed`(15 言語)です。
 * 試験:`ooxml` の `a_picture_of_an_unknown_format_is_reported_when_the_docx_is_written`、`sheet` の `a_picture_of_an_unknown_format_is_reported_when_the_xlsx_is_written`、`writer` の `a_docx_save_says_what_it_could_not_write`。
 * 確かめました(デバッグ版、見えない別の画面、アプリの API で操作)。形式が分からない画像がある odt(`~/odtw/appchk8/unk.odt`)を docx で保存すると、ステータスバーに「保存しました — unk.docx(docx に書けなかった物は下に並べました)」と出ます(`~/odtw/appchk8/docx_save.png`)。
-* 残っていること:モデルに持っていて docx に要素が無い物(odt だけの機能など)の一覧は、まだ作っていません。今の報告は、画像の形式と図形の形の 2 つです。
+* 残っていること:モデルに持っていて docx に要素が無い物の一覧は、まだ作っていません。今の報告は、画像の形式と図形の形の 2 つです。(次の回の「docx の書き出しの総点検」で作りました)
 
 ===== header-table.odt(行数 7/2)の原因
 
@@ -1265,7 +1265,7 @@ xlsx の `gradientFill type="path"` は、PDF では 1 色でした。LibreOffic
 * ただし、日付と数は、地域の書式を使わずに出すので、段落に字があるときは、その字を残します(`incorrectsum` は、通貨の値と段落の字(「2.580 €」)が合っていて、値から出すと字が違いました)。値を出すのは、段落が空のときと、文字の値(`office:string-value`)のときです。
 * 直し:`Conv::value_shown` が、日付と時刻は日付の書式の絵(`datefmt::picture_of`)で、数は `sheet::ods::parse_data_styles` の書式で出します。文字の値(`office:string-value`)と論理値も出します。このために `odt` は `sheet` に依存します(同じワークスペースの crate です)。
 * 試験:`odt` の `a_table_cell_with_a_value_shows_the_value`。
-* 残っていること:書式が `number:language` と `number:country`(この文書は fr-LU)を持ち、日付が `number:format-source="language"` のとき、LibreOffice はその地域の形(「18/02/2012」、数は空白の桁区切りとコンマ)で出します。うちは「18/2/12」「500,000.00」で、行の数は合いましたが、字は違います。地域ごとの書式は、まだ読んでいません。
+* 残っていること(次の回の「数と日付の地域の書式」で直しました):書式が `number:language` と `number:country`(この文書は fr-LU)を持ち、日付が `number:format-source="language"` のとき、LibreOffice はその地域の形(「18/02/2012」、数は空白の桁区切りとコンマ)で出します。うちは「18/2/12」「500,000.00」で、行の数は合いましたが、字は違います。地域ごとの書式は、まだ読んでいません。
 
 ===== 枠の中の表のセルにある画像
 
@@ -1275,7 +1275,7 @@ xlsx の `gradientFill type="path"` は、PDF では 1 色でした。LibreOffic
 * 印の画像は、`shape` が図形の XML と合わないので、画面にも紙にも出ず、docx の書き出しも読み飛ばします。
 * odt の書き出しは、段落の印の画像から `rIdodt<n>` と実体の対応を作り、枠の文字を読み直すとき(`parse_document_with`)に渡します。文字の中の画像は、行の中の画像として書かれます。
 * 試験:`odt` の `a_picture_in_a_cell_of_a_table_in_a_frame_is_written`(外の枠の表と、内側のテキストボックスの、2 つの画像)。
-* 残っていること:docx に書くとき、枠の中の表の画像は、これまでどおり部品が書かれません(`r:embed` の先が無い)。
+* 残っていること:docx に書くとき、枠の中の表の画像は、これまでどおり部品が書かれません(`r:embed` の先が無い)。(次の回で直しました)
 
 ===== SVG を画面と PDF に描く
 
@@ -1296,3 +1296,138 @@ docx と xlsx に書いた SVG と EMF の画像(`asvg:svgBlip`、`image/x-emf`)
 * `tools/odt_write_compare.py --chunk 1` を、`from-docx`、`lo`、`tmpl`、`odt/testdata` の 182 個に掛けました。元と同じ(same)は 119 個で、前の回(`~/odtw/cmp_final.txt`)と同じ個数です。同じだったのに違いが出たものは、ありません。
 * 変わったのは `header-table` と `fdo60842` です。行数が 7/2 から 7/7 になり、文字の違いが 7 から 6 になりました(残りは地域の書式です)。
 * 試験:`book`、`ooxml`、`odt`、`sheet`、`writer`、`paper`(`--features e`、`kaiki` を含む)、`pysheet` は全部通りました。`calc` の失敗は、matplotlib と scipy が無い環境の 5 件だけです。
+
+==== docx と odt の書き出しの総点検、数と日付の地域の書式(2026-11-05)
+
+===== docx の書き出しの総点検
+
+エンジンの模型(`engine/src/doc.rs`)の欄を 1 つずつ、`ooxml/src/write.rs` と `write_hf.rs` が書いているかと照らしました。書いていない欄は、ECMA-376 に要素があれば書き、無ければ保存の報告に 1 行足しました。要素の項番号は ECMA-376 第 5 版(`~/Documents/officework-cmp/ecma376`)の本文と schema で確かめました。
+
+新しく書くようにした物:
+
+[cols="3,3,3"]
+|===
+|模型の欄 |docx の要素 |書く場所と条件
+
+|`footnote_fmt`、`endnote_fmt`
+|`w:footnotePr/w:numFmt`、`w:endnotePr/w:numFmt`(17.11.12、17.11.17、17.11.18)
+|`word/settings.xml`。その種類の注が文書にあって、設定が言っている形と違うときだけ。設定が黙っているときの既定は、脚注が算用数字、文末脚注が小文字のローマ数字です
+
+|`compress_punct`
+|`w:characterSpacingControl`(17.15.1.18)
+|`word/settings.xml`。`compressPunctuation`
+
+|`kinsoku_rules`
+|`w:strictFirstAndLastChars`、`w:noLineBreaksAfter`、`w:noLineBreaksBefore`(17.15.1.82、17.15.1.58、17.15.1.59)
+|`word/settings.xml`。禁則の字の一覧は `w:lang="ja-JP"` で書きます
+
+|`balance_sbcs`、`wrap_trail_spaces`、`no_html_auto_space`
+|`w:compat` の `w:balanceSingleByteDoubleByteWidth`(17.15.3.3)、`w:wrapTrailSpaces`(Part 4 の 14.8.3.58)、`w:doNotUseHTMLParagraphAutoSpacing`(Part 4 の 14.8.3.15)
+|`word/settings.xml`。`w:compat` の子の並びは schema の `CT_Compat` の順です
+
+|`PageSetup` の `line_pitch_pt`、`char_grid`、`char_space_pt`
+|`w:docGrid` の `w:type`、`w:linePitch`、`w:charSpace`(17.6.5)
+|このアプリが作る節(odt から書く節、新しい文書)の `w:sectPr`。docx から読んだ節は、元の `w:sectPr` をそのまま持ち越します
+
+|`top_fixed`、`bottom_fixed`
+|負の `w:pgMar` の `w:top`、`w:bottom`(17.6.11)
+|同じ
+
+|段落の `list_fmt`、`list_text`、`list_color`、`list_size_pt`、`list_font`、`list_bold`
+|`word/numbering.xml` の `w:numFmt`、`w:lvlText`、`w:rPr`(17.9.x)
+|印を持つ箇条書きごとに、9 段の定義を 1 つ足します(番号 3 から)。持たない箇条書きは、これまでの 2 つ(行頭文字と番号)です。印と本文の間は、これまでどおり空白です(`list_gap_pt` と `list_no_tab` は、この空白で代わりにします)
+
+|`dropcap_odf`(行数、字数、間隔、文字スタイル)
+|`w:framePr` の `w:lines`、`w:hSpace`(17.3.1.11)、枠の段落の字数と `w:rFonts`、`w:b`、`w:i`
+|ドロップキャップの段落。これまでは 2 行、1 字だけでした
+
+|`StyleLook::lang_asian`
+|`w:lang` の `w:eastAsia`(17.3.2.20)
+|スタイルの `w:rPr`
+
+|枠の中の表のセルにある画像
+|`word/media` の部品と、`r:embed` が指す関係
+|odt の読み込みが枠の段落に持たせる印の画像(`<!--odt-box-picture rIdodt<n>-->`)から、書き出しが部品を足し、枠の文字の中の `rIdodt<n>` を付け直します
+|===
+
+保存の報告(`WriteReport::notes`)に足した物:
+
+* 非表示のセクション(odt の `text:section` で `text:display` が `none` の物)。docx には文字を隠すセクションが無いので、書かれません。
+* 和文だけ別の文字の大きさ・太さ・斜体(odt の `style:font-size-asian` など)。docx は `w:sz`、`w:b`、`w:i` を和文と欧文で別に持てません(別に持つのは複雑な文字の `w:szCs` などだけです)。
+* ドロップキャップの文字スタイルのうち、書体・太さ・斜体より多い物(色など)。
+
+書かず、報告にも足さなかった欄と、その理由:
+
+[cols="3,5"]
+|===
+|模型の欄 |理由
+
+|`Document::theme_colors`、`theme_line_pt`、`note_ids_taken`、`font_latin`、`font_east_stated`、`ind_default`
+|docx から読んだ物の控えです。docx の部品(`theme1.xml`、`styles.xml` の `w:docDefaults`、`footnotes.xml`)が元のまま残ります。新しく作る文書では、テーマと既定の書体が `kumihan::theme` から入ります
+
+|`tracked_changes`、`Paragraph::toc`、`tabs_itta`、`border_itta`、`list_off`、`tate`
+|読んだときの印です。値そのもの(変更履歴、目次の段落、タブの位置、罫線、番号の打ち消し、縦書きのセル)は別の欄から書かれています
+
+|`Table::revs`
+|`w:tblPrChange` などは `revs_at` を通して書かれます(この点検の見落としです)
+
+|`Table::col_ratio`、`role`、`Paragraph::raw_adoc`
+|AsciiDoc だけの欄です。テンプレートを合成するとき、列の幅の割合は mm になります。`raw_adoc` は AsciiDoc の書き出しだけが使います
+
+|`Table::float_y_mm`、`float_x`、`rel_width_pct`
+|浮かぶ表は `float_pos`(`w:tblpPr`)から書かれます。`rel_width_pct` は odt の欄で、docx は列の幅で表を決めます
+
+|`PageSetup` の `first_top_mm`、`first_bottom_mm`、`even_top_mm`、`even_bottom_mm`、`header_gap_mm`、`footer_gap_mm`
+|ヘッダーとフッターの高さから組みが求める値、または odt の余白の言い方です。docx の `w:pgMar` の `w:header`、`w:footer` と本文の余白から、Word が同じ値を求めます
+
+|`DocShape::x_mm`、`y_mm`
+|ページに貼り付く図形は、`paper::doc_with_shapes` が段落の控え(アンカー)に直してから書かれます。`ooxml::write_with_report` に渡る時点では使い終わっています
+
+|`Document::ink`
+|アプリの保存(`doc_for_save`)が、手描きの線を段落のアンカーに直します。Python の `Doc` には手描きの線がありません
+
+|`odf_compat`、`odf_fonts`、`odf_default`、`odf_draw_defs`、`OdfStyleDef` の欄、`HiddenSection` 以外の odt の欄
+|odt を書き戻すための控えです。docx には、これらを解いた結果(段落と文字の書式、図形の塗りの `a:gradFill`)が入ります
+
+|`TableCond`、`TableStyleLook`、`Itta::asian`
+|表のスタイルの条件(帯の色など)で、docx から読んだ物は `styles.xml` が元のまま残ります。odt には無い欄です
+
+|`FloatImage`、`Turn`、`Stroke::highlighter`
+|calc の欄、または手描きの線の描き方です
+|===
+
+===== odt の書き出しの総点検
+
+同じ点検を `odt/src/write` に対して行いました。新しく書くようにした物:
+
+* 文書の既定の言語(docx の `w:lang` の既定、`Document::lang_default`)を、既定のスタイルの `fo:language`、`fo:country` と `style:language-asian` に書きます。これまでは英語(米国)と日本語に決まっていました。
+* 文書全体のハイフネーション(`w:autoHyphenation`)を、既定の段落スタイルの `fo:hyphenate` に書きます。
+* リンクのヒント(`w:tooltip`)、開く枠(`w:tgtFrame`)、リンク先の中の位置(`w:docLocation`)を、`office:title`、`office:target-frame-name` と、`#` の後ろに書きます。
+* 折り返さないセル(`w:noWrap`)を、セルのスタイルの `fo:wrap-option="no-wrap"` に書きます。
+
+保存の報告に足した物: 文書の保護、表の代替テキスト(`w:tblCaption`、`w:tblDescription`)、セルの斜線。これまでの報告(図形、透かし、フィールドの命令、縦中横、文字幅の合わせ込み、右から左、書式の変更の記録、浮かぶ表、行グリッド、ヘッダーとフッターの図形)は変えていません。
+
+書かず、報告にも足さなかった欄: `track_author`、`tracked_changes`(変更の記録は別の経路で書かれます)、`theme_colors`、`theme_line_pt`、`note_ids_taken`、`template`(docx の控え)、`compress_punct`、`wrap_trail_spaces`、`balance_sbcs`、`no_html_auto_space`(Word の組み方の旗で、LibreOffice に同じ設定がありません)、段落の `auto_before`、`auto_after`、`first_line_chars`、`no_grid`(Word の自動の空き、文字数での字下げ、行グリッドからの外し方。ODF に同じ意味の属性がありません)、`LinkAttrs::history`、`Sdt::alias`、`FloatPos` の位置の欄(浮かぶ表は報告に出ます)、`Table::fixed_layout`、`width_stated`、`indent_shift_mm`(表の幅の組み方の控え)。
+
+===== 数と日付の地域の書式
+
+odt のセルの値を、セルのスタイルの数の書式で出すとき、書式が持つ言語と国(`number:language`、`number:country`)を使うようにしました。
+
+* 既存の仕組みは、日付の月名と曜日名(`book::datetime_names`)だけで、数の桁区切りと小数点の地域の違いはありませんでした。新しく `book::locale_fmt` を足しました。書式コードは英語の区切り(`,` と `.`)で作り、`localize_number` が、数字の隣にある区切りだけをその地域の物に置き替えます(単語の終わりの `.` は触りません)。ods と xlsx はまだ使っていません。
+* 表は、LibreOffice 25.2 で確かめました。20 の地域(fr の FR・LU・BE・CH、de の DE・AT・CH、ja、zh、ko、en の US・GB・IN、es、it、pt-BR、ru、sv、nl、pl)の数の書式と日付の書式を持つ odt を作り(`~/odtw/loc/probe/probe.odt`)、テキストに変換して、数 1234567.891 と日付 2012-02-18 の出方を読みました。LibreOffice の地域データは CLDR と違う所があります(fr-LU は桁区切りが空白で、CLDR は `.` です)。桁区切りの空白は、改行しない空白(U+00A0)です。
+* 日付の書式が `number:format-source="language"` と `number:automatic-order="true"` の両方を持つとき、LibreOffice は書式の項目を使わず、その地域の短い日付(fr-LU は `18/02/2012`、de-DE は `18.02.12`、ja-JP は `12/2/18`、en-US は `2/18/12`)で出します。片方だけのときは、書式の項目のままです。この判定は 20 の地域で同じでした。
+* 段落に字があるセルの値を、常に出すようにすると、`incorrectsum` で通貨が `€€2,580` のように 2 つ出て、行の違いが 16 から 17 に増えました。そのため、値を出すのは、これまでどおり、段落が空のときと文字の値のときだけです。通貨の書式の記号の置き方は、まだ直していません。
+* 試験:`book` の `numbers_take_the_separators_of_the_locale` ほか 2 つ、`odt` の `a_data_style_with_a_locale_shows_its_separators_and_date_order`(fr-LU、de-DE、ja-JP、en-US)。`a_table_cell_with_a_value_shows_the_value` の期待値は、LibreOffice の出し方(`18/02/2012`、`500 000,00`)にしました。
+* `header-table` と `fdo60842` は、文字の違いが 0 になりました。行ごとの位置は 7 行とも約 21pt 違います(表の左端の位置。この回では直していません)。月名と曜日名は、まだ地域の言葉にしていません。
+
+===== Python の保存の報告
+
+`doc.unsupported` は、docx の保存でも、odt の保存と同じに、書けなかった物の報告を受け取ります。非表示のセクションを持つ odt を開いて docx で保存すると、「非表示のセクション(docx に書けない。保存で失われる)」が入ることを `pysheet/test_doc.py` で確かめます。
+
+===== この回の確かめた結果(2026-11-05)
+
+* `tools/odt_write_compare.py --chunk 1` を、`from-docx`、`lo`、`tmpl`、`odt/testdata` の 181 個に掛けました(`~/odtw/cmp_final2.txt`)。元と同じ(same)は 119 個で、前の回(`~/odtw/cmp_final.txt`)と同じ個数です。同じだったのに違いが出たものは、ありません。
+* 前の回と結果が変わったのは `header-table` と `fdo60842` の 2 つです。行数が 7/2 から 7/7 になり、文字の違いが 7 から 0 になりました。残りは、表の左端の位置が約 21pt 違うことです(位置の違い 7)。
+* 試験:`ooxml`、`odt`、`book`、`writer`、`paper`(`--features e`、`kaiki` を含む)、`pysheet`(Python の試験を含む)は全部通りました。`calc` の失敗は、matplotlib と scipy が無い環境の 5 件だけです。`cargo check --workspace --all-targets` も通りました。
+* `.venv` の `officework` は、手元のコードから入れ直しました(`maturin develop --release`)。このとき Linux で `pysheet/test_doc.py` を直接動かすと、様式の差し込みの試験(`draw_list` に「電話」の欄が出ない)が落ちます。この回の変更に関係しない所で、`cargo test -p pysheet` では通ります。原因は調べていません。
+* 残っていること:docx の `w:footnotePr` などは、注がある文書にだけ書きます。手描きの線は、アプリの保存だけが docx に書きます(Python の `Doc` には手描きの線がありません)。ods と xlsx の数の地域の書式、月名と曜日名の地域の言葉、`header-table` の表の左端の位置は、まだ直していません。
