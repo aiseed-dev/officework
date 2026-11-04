@@ -19,7 +19,7 @@
 //! {"cmd":"fill_field","name":"氏名","value":"山田"} → 名前の付いた記入欄に入れる
 //! {"cmd":"open","path":"…"} / {"cmd":"save","path":"…"}
 //! {"cmd":"to_pdf","path":"…"}
-//! {"cmd":"set_style","id":"Text_20_body","space_after":20,"align":"center","size":14,"bold":true} → change what a named style of the document states (the keys that are not given stay)
+//! {"cmd":"set_style","id":"Text_20_body","space_after":20,"align":"center","size":14,"bold":true,"color":"112233","tab":300,"tab_kind":"right","border":true,"kinsoku":true} → change what a named style of the document states (the keys that are not given stay)
 //! {"cmd":"select","from":0,"to":4} → select the body text from one character to another (counted in characters) and show it
 //! ....
 //!
@@ -311,32 +311,45 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
                 return ops::err("その名前のスタイルがありません");
             };
             w.checkpoint(false);
-            let s = &mut w.doc.styles[i];
-            if let Some(v) = o.num("space_before") {
-                s.para.space_before_pt = Some(v as f32);
-            }
-            if let Some(v) = o.num("space_after") {
-                s.para.space_after_pt = Some(v as f32);
-            }
-            if let Some(a) = o.str("align") {
-                s.para.align = Some(match a.as_str() {
+            let mut e = kumihan::StyleEdit {
+                space_before_pt: o.num("space_before").map(|v| v as f32),
+                space_after_pt: o.num("space_after").map(|v| v as f32),
+                align: o.str("align").map(|a| match a.as_str() {
                     "center" => kumihan::Align::Center,
                     "right" => kumihan::Align::Right,
                     "justify" => kumihan::Align::Justify,
                     _ => kumihan::Align::Left,
-                });
+                }),
+                size_pt: o.num("size").map(|v| v as f32),
+                bold: o.bool("bold"),
+                color: o.str("color"),
+                kinsoku: o.bool("kinsoku"),
+                ..Default::default()
+            };
+            // One tab stop, in pt from the margin: "tab":300 (left), with "tab_kind":"right" and so on
+            if let Some(pos) = o.num("tab") {
+                let kind = match o.str("tab_kind").as_deref() {
+                    Some("center") => kumihan::TabKind::Center,
+                    Some("right") => kumihan::TabKind::Right,
+                    Some("decimal") => kumihan::TabKind::Decimal,
+                    _ => kumihan::TabKind::Left,
+                };
+                e.tab_stops = Some(vec![kumihan::TabStop { twips: (pos * 20.0).round() as i32, kind, leader: o.str("tab_leader").and_then(|l| l.chars().next()) }]);
             }
-            if let Some(v) = o.num("size") {
-                s.look.size_pt = Some(v as f32);
-                s.look.size_asian_pt = Some(v as f32);
+            // A box around the paragraphs of the style: "border":true (with "border_width" and
+            // "border_space" in pt), or "border":false to take it away
+            if let Some(on) = o.bool("border") {
+                e.border = Some(on.then(|| kumihan::ParaBorder {
+                    top: true,
+                    bottom: true,
+                    left: true,
+                    right: true,
+                    w_pt: o.num("border_width").map_or(0.75, |v| v as f32),
+                    space_pt: o.num("border_space").map_or(2.0, |v| v as f32),
+                    ..Default::default()
+                }));
             }
-            if let Some(b) = o.bool("bold") {
-                s.look.bold = Some(b);
-                s.look.bold_asian = Some(b);
-            }
-            if let Some(c) = o.str("color") {
-                s.look.color = Some(c.trim_start_matches('#').to_uppercase());
-            }
+            w.doc.styles[i].apply_edit(&e);
             w.dirty = true;
             w.lay();
             ok("")

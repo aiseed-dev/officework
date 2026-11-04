@@ -57,9 +57,46 @@ def odt_changes():
           "odt の変更をすべて拒否")
 
 
+def odt_style_edit():
+    # A style read from an odt can be changed; the file saved has the new definition and the
+    # paragraphs on it do not repeat it (the app's set_style makes the same change)
+    d = doc.Doc.open(ODT)
+    st = d.styles["Text body"]
+    st.font.size = 20
+    st.font.bold = True
+    d._d.set_style_look("Text body", color="112233", align="center", space_after=30)
+    check(d._d.style_look("Text body").get("size") == 20, "odt のスタイルの大きさ")
+    with tempfile.TemporaryDirectory() as t:
+        out_odt = os.path.join(t, "style.odt")
+        d.save(out_odt)
+        with zipfile.ZipFile(out_odt) as z:
+            styles = z.read("styles.xml").decode("utf-8")
+            content = z.read("content.xml").decode("utf-8")
+        i = styles.index('style:name="Text_20_body"')
+        defn = styles[i:styles.index("</style:style>", i)]
+        check('fo:font-size="20pt"' in defn and 'style:font-size-asian="20pt"' in defn, f"odt のスタイルの定義の大きさ: {defn}")
+        check('fo:font-weight="bold"' in defn and 'fo:color="#112233"' in defn, f"odt のスタイルの定義の太さと色: {defn}")
+        check('fo:text-align="center"' in defn and 'fo:margin-bottom="30pt"' in defn, f"odt のスタイルの定義の揃えと空き: {defn}")
+        check("112233" not in content, "段落が値を繰り返している")
+        e = doc.Doc.open(out_odt)
+        check(e._d.style_look("Text body").get("size") == 20, "odt のスタイルが往復しない")
+    # (A style of a docx stays closed)
+    if os.path.exists(os.path.join(HERE, "..", "sample", "報告書.docx")):
+        w = doc.Doc.open(os.path.join(HERE, "..", "sample", "報告書.docx"))
+        name = next(n for _, n, k in w._d.styles if k == "paragraph")
+        try:
+            w._d.set_style_look(name, size=30)
+        except ValueError:
+            pass
+        else:
+            check(False, "docx のスタイルを変えられた")
+
+
 if os.path.exists(ODT):
     odt_changes()
     print("odt tracked changes: ok")
+    odt_style_edit()
+    print("odt style edit: ok")
 else:
     print(f"odt の見本({ODT})が無いので飛ばした", file=sys.stderr)
 

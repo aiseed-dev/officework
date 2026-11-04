@@ -1205,11 +1205,15 @@ impl PyDoc {
     ///
     ///     d.set_style_look("注記", size=10.5)
     ///
-    /// **原本から読んだスタイルは変えられません。** 定義は据え置きで
+    /// **odt から読んだスタイルは変えられます。** 保存では、変えた定義だけを
+    /// styles.xml で差し替えます(アプリのスタイルの変更と同じ道です)。
+    /// 大きさ・太さ・斜体・書体は、欧文と和文の両方が変わります。
+    /// **docx から読んだスタイルは変えられません。** 定義は据え置きで
     /// 持ち越す決めなので、触ると原本の様式が崩れます。
     #[pyo3(signature = (name, *, bold=None, italic=None, underline=None,
                         strike=None, size=None, color=None, font=None,
-                        fill=None, clear=false))]
+                        fill=None, clear=false, align=None,
+                        space_before=None, space_after=None))]
     #[allow(clippy::too_many_arguments)]
     fn set_style_look(
         &self,
@@ -1223,16 +1227,59 @@ impl PyDoc {
         font: Option<String>,
         fill: Option<String>,
         clear: bool,
+        align: Option<&str>,
+        space_before: Option<f32>,
+        space_after: Option<f32>,
     ) -> PyResult<()> {
         let mut g = lock(&self.inner)?;
-        if g.doc.styles.iter().any(|s| s.name == name || s.id == name) {
-            return Err(PyValueError::new_err(format!(
-                "「{name}」は原本のスタイルです。定義は原本のまま持ち越すので変えられません"
-            )));
+        if let Some(s) = g.doc.styles.iter_mut().find(|s| s.name == name || s.id == name) {
+            if s.odf.is_none() {
+                return Err(PyValueError::new_err(format!(
+                    "「{name}」は原本のスタイルです。定義は原本のまま持ち越すので変えられません"
+                )));
+            }
+            if clear {
+                s.look = Default::default();
+            }
+            let align = match align {
+                None => None,
+                Some("left") => Some(kumihan::Align::Left),
+                Some("center") => Some(kumihan::Align::Center),
+                Some("right") => Some(kumihan::Align::Right),
+                Some("justify") => Some(kumihan::Align::Justify),
+                Some(a) => {
+                    return Err(PyValueError::new_err(format!(
+                        "align は left / center / right / justify: {a:?}"
+                    )))
+                }
+            };
+            // The same change the app's `set_style` makes
+            s.apply_edit(&kumihan::StyleEdit {
+                align,
+                space_before_pt: space_before,
+                space_after_pt: space_after,
+                size_pt: size,
+                bold,
+                italic,
+                underline,
+                strike,
+                color,
+                font,
+                ..Default::default()
+            });
+            if fill.is_some() {
+                s.look.fill = fill;
+            }
+            return Ok(());
         }
         let Some(s) = g.doc.styles_new.iter_mut().find(|s| s.name == name || s.id == name) else {
             return Err(PyValueError::new_err(format!("スタイル「{name}」がありません")));
         };
+        if align.is_some() || space_before.is_some() || space_after.is_some() {
+            return Err(PyValueError::new_err(
+                "align・space_before・space_after は odt から読んだスタイルだけに使えます",
+            ));
+        }
         if clear {
             s.look = Default::default();
         }
