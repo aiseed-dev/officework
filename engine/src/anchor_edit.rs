@@ -522,7 +522,16 @@ impl Document {
         }
         let hf = if footer { &mut self.footer } else { &mut self.header };
         let old = std::mem::replace(&mut hf.anchors[at], String::new());
-        hf.anchors[at] = edited_anchor(&old, e);
+        let new = edited_anchor(&old, e);
+        hf.anchors[at] = new.clone();
+        // A docx is written from the paragraphs of the part, which hold the same anchor
+        for p in &mut hf.paragraphs {
+            for k in 0..p.anchors.len() {
+                if p.anchors[k] == old {
+                    p.replace_anchor(k, new.clone());
+                }
+            }
+        }
         for im in hf.paragraphs.iter_mut().flat_map(|p| p.images.iter_mut()) {
             if let Some(s) = im.shape.as_ref().filter(|s| old.contains(s.as_str())) {
                 im.shape = Some(edited_anchor(s, e));
@@ -539,6 +548,7 @@ impl Document {
         let hf = if footer { &mut self.footer } else { &mut self.header };
         let old = hf.anchors.remove(at);
         for p in &mut hf.paragraphs {
+            p.anchors.retain(|a| *a != old);
             p.images.retain(|im| !im.shape.as_ref().is_some_and(|s| old.contains(s.as_str())));
         }
         true

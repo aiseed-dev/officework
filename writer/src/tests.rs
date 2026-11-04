@@ -4474,7 +4474,10 @@ mod doc_shape_tests {
         w.update(cx, |this, _cx| {
             let mut d = Document::plain("one\ntwo\nthree");
             d.header.anchors.push(docx_box(60.0, 5.0, 30.0, 10.0).replace(r#"relativeFrom="paragraph""#, r#"relativeFrom="page""#));
-            d.header.paragraphs = vec![kumihan::Paragraph::default()];
+            // (as a file is read: the part's paragraph holds the anchor, and the part holds a copy)
+            let mut hp = kumihan::Paragraph::default();
+            hp.anchors.push(d.header.anchors[0].clone());
+            d.header.paragraphs = vec![hp];
             this.native = false;
             this.view_only = false;
             this.set_doc(d);
@@ -4495,6 +4498,8 @@ mod doc_shape_tests {
             let after = kumihan::drawing_info(&this.doc.header.anchors[0]).expect("info");
             assert!((after.x_mm - before.x_mm - 10.0).abs() < 0.3 && (after.y_mm - before.y_mm - 4.0).abs() < 0.3, "{before:?} {after:?}");
             assert_eq!(this.undo_stack.len(), steps + 1);
+            // the paragraph of the part, which a docx is written from, holds the new place
+            assert_eq!(this.doc.header.paragraphs[0].anchors[0], this.doc.header.anchors[0]);
             // the panel closed: the press is not the drawing's
             this.hf_edit = None;
             this.refresh_hf_boxes();
