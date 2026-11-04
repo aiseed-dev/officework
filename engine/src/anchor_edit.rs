@@ -711,6 +711,21 @@ impl Paragraph {
             .map(|(i, _)| i)
     }
 
+    /// The pictures of the file that stand in the line and that no anchor draws: the pictures an
+    /// odt anchors as a character (a docx keeps the drawing of each one in `anchors`). A docx
+    /// written from the model has to make their drawings. Indexes into `images`
+    pub fn unanchored_inline_pictures(&self) -> Vec<usize> {
+        self.inline_slots()
+            .into_iter()
+            .filter(|s| !s.0)
+            .filter(|s| {
+                let im = &self.images[s.1];
+                im.shape.is_none() && im.tex.is_none() && !im.bytes.is_empty() && self.anchor_of_slot(*s).is_none()
+            })
+            .map(|s| s.1)
+            .collect()
+    }
+
     /// Where each anchor stands in the text, when it is the drawing of an image that stands in the
     /// line past the start of the paragraph: a docx writes it there. The others (`None`) are
     /// written first, as before

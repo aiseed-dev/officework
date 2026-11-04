@@ -19,6 +19,8 @@ pub(super) struct NewPart {
     pub name: String,
     pub xml: String,
     pub footer: bool,
+    /// The pictures of the part, for its own relationships
+    pub media: Vec<std::sync::Arc<Vec<u8>>>,
 }
 
 /// Whether the settings need `w:evenAndOddHeaders` (ECMA-376 17.15.1.35): the document or one
@@ -133,8 +135,10 @@ fn with_title_pg(sect: &str) -> String {
     format!("{}<w:titlePg/>{}", &sect[..at], &sect[at..])
 }
 
-fn has_content(h: &HeadFoot) -> bool {
-    !h.paragraphs.is_empty()
+/// Whether a part has something to write: paragraphs, or the blocks (a table) of a part that
+/// the model holds without a part of the package
+pub(super) fn has_content(h: &HeadFoot) -> bool {
+    !h.paragraphs.is_empty() || crate::write::hf_from_blocks(h)
 }
 
 /// Make the parts and the section properties. `None` when there is nothing to make: the
@@ -194,7 +198,8 @@ pub(super) fn plan(
                 break (name, rid);
             }
         };
-        parts.push(NewPart { rid: rid.clone(), name, xml: crate::write::hf_xml(h, footer, base), footer });
+        let (xml, media) = crate::write::hf_xml_media(h, footer, base);
+        parts.push(NewPart { rid: rid.clone(), name, xml, footer, media });
         rid
     };
     let blank = HeadFoot { paragraphs: vec![Paragraph::default()], ..Default::default() };

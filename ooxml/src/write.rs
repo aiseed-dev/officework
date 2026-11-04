@@ -1358,12 +1358,75 @@ pub(super) fn write_rpr(w: &mut Writer<Cursor<Vec<u8>>>, run: &kumihan::Run) {
     w.write_event(Event::End(BytesEnd::new("w:rPr"))).unwrap();
 }
 
+/// **The pictures of an odt**, made ready to be written. The odt reader keeps a floating picture
+/// as a drawing whose `r:embed` names a relationship that does not exist (`rIdodt3`), with the
+/// bytes in the paragraph's `images`; and a picture anchored as a character has bytes only, no
+/// drawing. A docx needs the picture as a part of the package and a drawing that names it, so
+/// each one is put in the list of pictures (the same list the pictures put in with the app go
+/// in, numbered by `imgn`) and its drawing is made or given the new relationship id.
+/// `None` when the paragraph has no such picture.
+fn odt_pictures(
+    p: &Paragraph,
+    imgn: &mut usize,
+    media: &mut Vec<std::sync::Arc<Vec<u8>>>,
+) -> Option<Paragraph> {
+    let floating = p.anchors.iter().any(|a| a.contains("r:embed=\"rIdodt"));
+    let inline = p.unanchored_inline_pictures();
+    if !floating && inline.is_empty() {
+        return None;
+    }
+    let mut q = p.clone();
+    if floating {
+        for k in 0..q.anchors.len() {
+            let a = q.anchors[k].clone();
+            let Some(at) = a.find("r:embed=\"rIdodt") else { continue };
+            let Some(im) = p.images.iter().find(|im| im.shape.as_deref() == Some(a.as_str())) else { continue };
+            *imgn += 1;
+            let n = *imgn;
+            media.push(im.bytes.clone());
+            let from = at + "r:embed=\"".len();
+            let to = from + a[from..].find('"').unwrap_or(0);
+            let new = format!("{}rIdJO{n}{}", &a[..from], &a[to..]);
+            for im in q.images.iter_mut().filter(|i| i.shape.as_deref() == Some(a.as_str())) {
+                im.shape = Some(new.clone());
+            }
+            q.anchors[k] = new;
+        }
+    }
+    for i in inline {
+        let im = &p.images[i];
+        *imgn += 1;
+        let n = *imgn;
+        media.push(im.bytes.clone());
+        let (cx, cy) = ((im.w_mm * 36000.0).round() as i64, (im.h_mm * 36000.0).round() as i64);
+        q.anchors.push(format!(
+            concat!(
+                r#"<w:r xmlns:r="{rns}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" "#,
+                r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" "#,
+                r#"xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+                r#"<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{cx}" cy="{cy}"/>"#,
+                r#"<wp:docPr id="{n}" name="picture {n}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+                r#"<pic:pic><pic:nvPicPr><pic:cNvPr id="{n}" name="picture {n}"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+                r#"<pic:blipFill><a:blip r:embed="rIdJO{n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+                r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>"#,
+                r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>"#,
+                r#"</wp:inline></w:drawing></w:r>"#
+            ),
+            rns = RNS_DOC, cx = cx, cy = cy, n = n
+        ));
+    }
+    Some(q)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
         imgn: &mut usize, media: &mut Vec<std::sync::Arc<Vec<u8>>>,
         cmts: &mut Vec<Comment>, bmn: &mut BmIds,
         trkn: &mut usize, author: &str, base: f32) {
         use quick_xml::events::{BytesEnd, BytesStart as BS, BytesText};
+        // The pictures of an odt have no part in the package yet
+        let with_pictures = odt_pictures(p, imgn, media);
+        let p = with_pictures.as_ref().unwrap_or(p);
         // **セルの中の表**を持つ段落は、表そのものを書きます
         if let Some(t) = p.nested.as_deref() {
             // The marks of the paragraph go around the table
@@ -2337,6 +2400,20 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
 
 /// ヘッダー・フッターの部品(headerN.xml / footerN.xml)の中身を作る。
 pub(super) fn hf_xml(hf: &kumihan::HeadFoot, footer: bool, base: f32) -> String {
+    hf_xml_media(hf, footer, base).0
+}
+
+/// A header or footer that the model holds without a part of the package (made from an odt, or
+/// added here) keeps its tables in `blocks`, and `paragraphs` has only the paragraphs at the top
+/// level. Such a part is written from its blocks. A part read from a docx is written from its
+/// paragraphs, as before (its blocks stand for the table that the part carries as it was read).
+pub(super) fn hf_from_blocks(hf: &kumihan::HeadFoot) -> bool {
+    hf.part.is_none() && !hf.blocks.is_empty()
+}
+
+/// [`hf_xml`] and the pictures the part holds (an odt's), numbered `rIdJO1`... in the relationships
+/// of the part itself
+pub(super) fn hf_xml_media(hf: &kumihan::HeadFoot, footer: bool, base: f32) -> (String, Vec<std::sync::Arc<Vec<u8>>>) {
     use quick_xml::events::{BytesEnd, BytesStart as BS};
     let root_name = if footer { "w:ftr" } else { "w:hdr" };
     let mut w = Writer::new(Cursor::new(Vec::new()));
@@ -2344,15 +2421,58 @@ pub(super) fn hf_xml(hf: &kumihan::HeadFoot, footer: bool, base: f32) -> String 
     root.push_attribute(("xmlns:w", W_NS));
     root.push_attribute(("xmlns:r", RNS_DOC));
     w.write_event(Event::Start(root)).unwrap();
-    // 画像の挿入・コメントはヘッダーには無い(集め先はここでは増えない)
+    // コメントはヘッダーには無い(集め先はここでは増えない)
     let (mut imgn, mut media, mut cmts, mut trkn) = (0usize, Vec::new(), Vec::new(), 0usize);
-    let mut bmn = BmIds::for_paras(&hf.paragraphs);
-    for p in &hf.paragraphs {
-        write_para(&mut w, p, &mut imgn, &mut media, &mut cmts, &mut bmn, &mut trkn, "", base);
+    if hf_from_blocks(hf) {
+        let paras: Vec<Paragraph> = hf
+            .blocks
+            .iter()
+            .flat_map(|b| match b {
+                Block::Para(p) => vec![p.clone()],
+                Block::Table(t) => t.all_paragraphs().into_iter().cloned().collect(),
+            })
+            .collect();
+        let mut bmn = BmIds::for_paras(&paras);
+        for b in &hf.blocks {
+            match b {
+                Block::Para(p) => write_para(&mut w, p, &mut imgn, &mut media, &mut cmts, &mut bmn, &mut trkn, "", base),
+                Block::Table(t) => write_table(&mut w, t, &mut imgn, &mut media, &mut cmts, &mut bmn, &mut trkn, "", base),
+            }
+        }
+    } else {
+        let mut bmn = BmIds::for_paras(&hf.paragraphs);
+        for p in &hf.paragraphs {
+            write_para(&mut w, p, &mut imgn, &mut media, &mut cmts, &mut bmn, &mut trkn, "", base);
+        }
     }
     w.write_event(Event::End(BytesEnd::new(root_name))).unwrap();
     let body = String::from_utf8(w.into_inner().into_inner()).unwrap();
-    strip_odf_marks(format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{body}"))
+    (strip_odf_marks(format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{body}")), media)
+}
+
+/// The relationships of a header or footer part that holds pictures, and the media files they
+/// name: `(path in the package, bytes)` for the relationships file and for each picture
+pub(super) fn hf_media_files(part: &str, media: &[std::sync::Arc<Vec<u8>>]) -> Vec<(String, Vec<u8>)> {
+    if media.is_empty() {
+        return Vec::new();
+    }
+    let file = part.rsplit('/').next().unwrap_or(part);
+    let stem = file.strip_suffix(".xml").unwrap_or(file);
+    let mut rels = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">",
+    );
+    let mut out = Vec::new();
+    for (i, m) in media.iter().enumerate() {
+        let n = i + 1;
+        let (ext, _) = image_kind(m);
+        rels.push_str(&format!(
+            r#"<Relationship Id="rIdJO{n}" Type="{RNS_DOC}/image" Target="media/{stem}_img{n}.{ext}"/>"#
+        ));
+        out.push((format!("word/media/{stem}_img{n}.{ext}"), m.to_vec()));
+    }
+    rels.push_str("</Relationships>");
+    out.insert(0, (format!("word/_rels/{file}.rels"), rels.into_bytes()));
+    out
 }
 
 /// The marks of the odt reader in a drawing (`odf="radial"` on `a:path`, which names the ODF
@@ -2642,13 +2762,13 @@ pub(super) fn write_document_full(doc: &Document) -> (String, Vec<std::sync::Arc
         };
         // A watermark lives in the header, so it needs the header reference
         // (a header that cannot be edited, one with a table, gets none)
-        let need_hdr = !doc.header.paragraphs.is_empty()
+        let need_hdr = super::write_hf::has_content(&doc.header)
             || (doc.watermark.as_deref().is_some_and(|t| !t.is_empty())
                 && !(doc.header.paragraphs.is_empty() && doc.header.part.is_some()));
         if need_hdr && own(&doc.header.part) && hf_ref(cur, "headerReference").is_none() {
             refs.push_str(r#"<w:headerReference w:type="default" r:id="rIdJOhdr"/>"#);
         }
-        if !doc.footer.paragraphs.is_empty()
+        if super::write_hf::has_content(&doc.footer)
             && own(&doc.footer.part)
             && hf_ref(cur, "footerReference").is_none()
         {
@@ -3291,13 +3411,20 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
             }
         }
     }
-    let hdr: Option<(String, String)> = (!keep_hdr && !hdr_src.paragraphs.is_empty()).then(|| (
-        hdr_src.part.clone().unwrap_or_else(|| "word/johdr1.xml".to_string()),
-        hf_xml(&hdr_src, false, doc.base_pt()),
+    // The pictures of the parts made here (an odt's): by the part's name
+    let mut hf_media: Vec<(String, Vec<std::sync::Arc<Vec<u8>>>)> = Vec::new();
+    let mut part_of = |hf: &kumihan::HeadFoot, footer: bool, name: String, base: f32| -> (String, String) {
+        let (xml, media) = hf_xml_media(hf, footer, base);
+        if !media.is_empty() {
+            hf_media.push((name.clone(), media));
+        }
+        (name, xml)
+    };
+    let hdr: Option<(String, String)> = (!keep_hdr && super::write_hf::has_content(&hdr_src)).then(|| part_of(
+        &hdr_src, false, hdr_src.part.clone().unwrap_or_else(|| "word/johdr1.xml".to_string()), doc.base_pt(),
     ));
-    let ftr: Option<(String, String)> = (!keep_ftr && !doc.footer.paragraphs.is_empty()).then(|| (
-        doc.footer.part.clone().unwrap_or_else(|| "word/joftr1.xml".to_string()),
-        hf_xml(&doc.footer, true, doc.base_pt()),
+    let ftr: Option<(String, String)> = (!keep_ftr && super::write_hf::has_content(&doc.footer)).then(|| part_of(
+        &doc.footer, true, doc.footer.part.clone().unwrap_or_else(|| "word/joftr1.xml".to_string()), doc.base_pt(),
     ));
 
     // The parts that are not the last section's own header and footer (the first page's, the
@@ -3340,7 +3467,7 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
             {
                 continue;
             }
-            extra.push((name, hf_xml(now, footer, base)));
+            extra.push(part_of(now, footer, name, base));
         }
     }
 
@@ -3511,7 +3638,8 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
     {
         let mut ct = orig_ct.unwrap_or_else(|| CONTENT_TYPES.to_string());
         let mut add = String::new();
-        for m in &new_media {
+        let hf_pics = hf_media.iter().map(|(_, m)| m).chain(new_hf.iter().map(|x| &x.media)).flatten();
+        for m in new_media.iter().chain(hf_pics) {
             let (ext, ty) = image_kind(m);
             let decl = format!(r#"<Default Extension="{ext}" ContentType="{ty}"/>"#);
             if !ct.contains(&format!("Extension=\"{ext}\"")) && !add.contains(&decl) {
@@ -3844,6 +3972,17 @@ pub fn write_with_theme<R: Read + Seek, W: Write + Seek>(
     for x in new_hf {
         zip.start_file(x.name.clone(), opts).map_err(|e| e.to_string())?;
         zip.write_all(x.xml.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    // The relationships and the pictures of the parts that hold pictures
+    let pic_parts = hf_media
+        .iter()
+        .map(|(n, m)| (n.as_str(), m.as_slice()))
+        .chain(new_hf.iter().filter(|x| !x.media.is_empty()).map(|x| (x.name.as_str(), x.media.as_slice())));
+    for (name, media) in pic_parts {
+        for (path, bytes) in hf_media_files(name, media) {
+            zip.start_file(path, opts).map_err(|e| e.to_string())?;
+            zip.write_all(&bytes).map_err(|e| e.to_string())?;
+        }
     }
     // コメントの部品
     if !cmts_out.is_empty() {

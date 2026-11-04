@@ -625,3 +625,73 @@ fn an_odt_with_shapes_saved_as_a_docx_reads_its_shapes_back() {
     let (back, _) = ooxml::read(std::io::Cursor::new(out.into_inner())).expect("read back");
     assert_eq!(places(&back), before);
 }
+
+fn odt_as_docx_zip(name: &str) -> (kumihan::Document, zip::ZipArchive<std::io::Cursor<Vec<u8>>>) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata").join(name);
+    let (d, _) = super::read(std::io::BufReader::new(std::fs::File::open(path).unwrap())).expect("odt");
+    let mut out = std::io::Cursor::new(Vec::new());
+    ooxml::write(&d, &mut out).expect("written");
+    (d, zip::ZipArchive::new(std::io::Cursor::new(out.into_inner())).unwrap())
+}
+
+fn zip_text(z: &mut zip::ZipArchive<std::io::Cursor<Vec<u8>>>, name: &str) -> String {
+    let mut s = String::new();
+    std::io::Read::read_to_string(&mut z.by_name(name).unwrap_or_else(|_| panic!("no {name}")), &mut s).unwrap();
+    s
+}
+
+/// The picture of an odt's header is a part of the docx: the drawing names a relationship of the
+/// header part, which names the media file (2026-11-04: the drawing named a relationship that
+/// did not exist and no picture was written)
+#[test]
+fn the_picture_of_an_odt_header_is_written_into_the_docx() {
+    let (_, mut z) = odt_as_docx_zip("header-picture.odt");
+    let hdr = zip_text(&mut z, "word/johdr1.xml");
+    assert!(hdr.contains(r#"r:embed="rIdJO1""#), "{hdr}");
+    let rels = zip_text(&mut z, "word/_rels/johdr1.xml.rels");
+    assert!(rels.contains(r#"Id="rIdJO1""#) && rels.contains("media/johdr1_img1.jpeg"), "{rels}");
+    assert!(z.by_name("word/media/johdr1_img1.jpeg").is_ok());
+    assert!(zip_text(&mut z, "[Content_Types].xml").contains(r#"Extension="jpeg""#));
+}
+
+/// The table of an odt's header is written to the header part, and the section refers to it
+#[test]
+fn the_table_of_an_odt_header_is_written_into_the_docx() {
+    let (_, mut z) = odt_as_docx_zip("header-table.odt");
+    let hdr = zip_text(&mut z, "word/johdr1.xml");
+    assert!(hdr.contains("<w:tbl>") && hdr.contains("<w:tc>"), "{hdr}");
+    assert!(zip_text(&mut z, "word/document.xml").contains(r#"<w:headerReference w:type="default" r:id="rIdJOhdr"/>"#));
+}
+
+/// The pictures of an odt's body are written too: the floating one, and the one anchored as a
+/// character, at its place in the text
+#[test]
+fn the_pictures_of_an_odt_body_are_written_into_the_docx() {
+    let (d, mut z) = odt_as_docx_zip("header-picture.odt");
+    let pictures = d.blocks.iter().filter_map(|b| if let Block::Para(p) = b { Some(p) } else { None }).map(|p| p.images.len()).sum::<usize>();
+    assert_eq!(pictures, 0, "the picture is in the header only");
+    // A picture in a paragraph of the body
+    let mut d = d;
+    let im = kumihan::InlineImage {
+        bytes: std::sync::Arc::new(vec![0x89, b'P', b'N', b'G', 0, 0, 0, 0]),
+        w_mm: 10.0,
+        h_mm: 5.0,
+        shape: None,
+        tex: None,
+        src: None,
+        off: 3,
+        fill: None,
+        parts: Vec::new(),
+        valign: Default::default(),
+    };
+    let Block::Para(mut p) = kumihan::Document::plain("abcdef").blocks.remove(0) else { panic!("a paragraph") };
+    p.images.push(im);
+    d.blocks.push(Block::Para(p));
+    let mut out = std::io::Cursor::new(Vec::new());
+    ooxml::write(&d, &mut out).expect("written");
+    z = zip::ZipArchive::new(std::io::Cursor::new(out.into_inner())).unwrap();
+    let body = zip_text(&mut z, "word/document.xml");
+    let at = body.find("<wp:inline").expect("the picture is written in the line");
+    assert!(body[..at].contains("abc") && body[at..].contains("def"), "the picture stands after the third character");
+    assert!(z.by_name("word/media/joimg1.png").is_ok());
+}
