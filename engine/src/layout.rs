@@ -469,6 +469,7 @@ pub(super) fn tokenize(
     }
     auto_space(p, &mut out, &mut kerns);
     fit_text(&mut out, &mut kerns);
+    inline_widths(p, &mut out, &mut kerns);
     // `w:wordWrap` off (ECMA-376 17.3.1.45): a line may break between any
     // two characters, so a word is as many tokens as it has letters
     if p.flags.break_in_word() {
@@ -486,6 +487,54 @@ pub(super) fn tokenize(
         out = parts;
     }
     (out, kerns)
+}
+
+/// **The width of a picture in the line** goes into the advance of the
+/// character before it, and is noted with the kerning like the automatic
+/// space, so the line breaks with the picture's width and the print starts a
+/// new stretch of text after that character. The picture is drawn at the
+/// right edge of the character ([`put_mid_images`]).
+fn inline_widths(p: &Paragraph, out: &mut [Tok], kerns: &mut std::collections::HashMap<usize, f32>) {
+    for im in p.images.iter().chain(p.images_new.iter()) {
+        if !is_mid_image(p, im) {
+            continue;
+        }
+        // The last character before the picture's place
+        let mut at: Option<(usize, Option<usize>)> = None;
+        for (ti, t) in out.iter().enumerate() {
+            match t {
+                Tok::One(_, _, _, _, _, o) | Tok::Space(_, _, _, _, _, o) => {
+                    if *o < im.off {
+                        at = Some((ti, None));
+                    }
+                }
+                Tok::Word(cs, ..) => {
+                    for (ci, (_, _, o)) in cs.iter().enumerate() {
+                        if *o < im.off {
+                            at = Some((ti, Some(ci)));
+                        }
+                    }
+                }
+            }
+        }
+        let Some((ti, ci)) = at else { continue };
+        let o = match (&mut out[ti], ci) {
+            (Tok::One(c, w, _, _, _, o) | Tok::Space(c, w, _, _, _, o), None) => {
+                // A line break drops the width
+                if *c == '\n' {
+                    continue;
+                }
+                *w += im.w_mm;
+                *o
+            }
+            (Tok::Word(cs, ..), Some(ci)) => {
+                cs[ci].1 += im.w_mm;
+                cs[ci].2
+            }
+            _ => continue,
+        };
+        *kerns.entry(o).or_insert(0.0) += im.w_mm;
+    }
 }
 
 /// **A run fit into a width** (`w:fitText`, ECMA-376 17.3.2.14, and
@@ -748,6 +797,74 @@ fn oku_gazou(sheet: &mut Sheet, im: &InlineImage, rect: [f32; 4]) {
             }
         }
         None => sheet.images.push((im.bytes.clone(), rect, im.fill)),
+    }
+}
+
+/// Whether a picture stands in the middle of the text: it has a place after
+/// the first character of the paragraph (the head ones are laid by
+/// [`atama_no_gazou_mm`], the floating ones by the paper side). Word draws an
+/// inline picture (`wp:inline`, ECMA-376 20.4.2.8) at its place in the line,
+/// as LibreOffice does a picture anchored as a character
+pub(super) fn is_mid_image(para: &Paragraph, im: &InlineImage) -> bool {
+    im.off != 0 && im.off != usize::MAX && para.runs.iter().any(|r| !r.text.is_empty())
+}
+
+/// The cell a picture follows: the last one whose byte offset is before the
+/// picture's. A line break cell cannot carry the picture (its width is
+/// dropped), so a picture right after a break gets no cell.
+fn mid_image_cell(im: &InlineImage, lines: &[Vec<Cell>]) -> Option<(usize, usize)> {
+    let mut best = None;
+    for (li, line) in lines.iter().enumerate() {
+        for (ci, c) in line.iter().enumerate() {
+            if c.off < im.off {
+                best = Some((li, ci));
+            }
+        }
+    }
+    best.filter(|&(li, ci)| lines[li][ci].ch != '\n')
+}
+
+/// **The pictures that stand in the lines of a paragraph**, per line: the
+/// index of the picture in `images` followed by `images_new`, and the index of
+/// the cell it follows. The width of the picture is in that cell's width
+/// (see [`tokenize`]), so the picture stands at the cell's right edge.
+pub(super) fn mid_images_by_line(para: &Paragraph, lines: &[Vec<Cell>]) -> Vec<Vec<(usize, usize)>> {
+    let mut out: Vec<Vec<(usize, usize)>> = vec![Vec::new(); lines.len()];
+    for (k, im) in para.images.iter().chain(para.images_new.iter()).enumerate() {
+        if !is_mid_image(para, im) {
+            continue;
+        }
+        if let Some((li, ci)) = mid_image_cell(im, lines) {
+            out[li].push((k, ci));
+        }
+    }
+    out
+}
+
+/// Put the pictures of one line on the sheet, each at the right edge of the
+/// cell it follows with its bottom on the baseline `y` (Word's rule for an
+/// inline picture). Pictures after the same cell stand side by side.
+pub(super) fn put_mid_images(sheet: &mut Sheet, para: &Paragraph, cells: &[Cell], mids: &[(usize, usize)], y: f32) {
+    let all: Vec<&InlineImage> = para.images.iter().chain(para.images_new.iter()).collect();
+    let mut done = vec![false; mids.len()];
+    for a in 0..mids.len() {
+        if done[a] {
+            continue;
+        }
+        let ci = mids[a].1;
+        let group: Vec<usize> = (a..mids.len()).filter(|&b| mids[b].1 == ci).collect();
+        let total: f32 = group.iter().map(|&b| all[mids[b].0].w_mm).sum();
+        let Some(c) = cells.get(ci) else { continue };
+        // The width is part of the cell; without it (a cell the layout
+        // narrowed) the pictures follow the cell
+        let end = c.x_mm + c.w_mm;
+        let mut x = if c.w_mm >= total - 0.01 { end - total } else { end };
+        for &b in &group {
+            let im = all[mids[b].0];
+            oku_gazou(sheet, im, [x, y - im.h_mm, im.w_mm, im.h_mm]);
+            x += im.w_mm;
+            done[b] = true;
+        }
     }
 }
 
@@ -1870,6 +1987,10 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         if let Some(r0) = rest.runs.first_mut() {
                             r0.text = r0.text[cap_len..].to_string();
                         }
+                        // The offsets of the pictures refer to the whole text, so the
+                        // pictures in the middle stay below the paragraph here
+                        rest.images.retain(|im| !is_mid_image(para, im));
+                        rest.images_new.retain(|im| !is_mid_image(para, im));
                         owned_rest = Some(rest);
                     }
                 }
@@ -1881,6 +2002,13 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                                       doc.hyphenate, &mut note_no, base, doc.compress_punct, moji,
                                       doc.wrap_trail_spaces, &doc.kinsoku_rules);
                 let gyou_kazu = gyou.len();
+                // The pictures that stand in the lines, per line; the others
+                // (after a line break, a paragraph with a drop cap) stay below
+                let mid_by_line = mid_images_by_line(para_eff, &gyou);
+                let mut mid_placed = vec![false; para_eff.images.len() + para_eff.images_new.len()];
+                for &(k, _) in mid_by_line.iter().flatten() {
+                    mid_placed[k] = true;
+                }
                 for (line_no, mut cells) in gyou.into_iter().enumerate() {
                     // 1行目だけ字下げのぶん右へ(行長は組み手が縮めている)
                     let indent_of = if line_no == 0 { first_mm } else { 0.0 };
@@ -1893,7 +2021,9 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                     // **絵が行より高ければ、行を絵の高さまで広げます。**
                     // Word と同じで、絵の下端が字のベースラインに乗り、
                     // はみ出す分は上へ伸びます。広げないと前の行に重なります
-                    let e_h = if line_no == 0 { atama_no_gazou_takasa(para_eff) } else { 0.0 };
+                    let all_im: Vec<&InlineImage> = para_eff.images.iter().chain(para_eff.images_new.iter()).collect();
+                    let e_h = (if line_no == 0 { atama_no_gazou_takasa(para_eff) } else { 0.0 })
+                        .max(mid_by_line[line_no].iter().map(|&(k, _)| all_im[k].h_mm).fold(0.0, f32::max));
                     let hikui = lh_of(para, frame, base, pfont.as_deref(), pitch);
                     // The picture stands on the baseline and its top is the
                     // line box's top, so the baseline moves down by what the
@@ -2026,6 +2156,8 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                     }
                     // 幅はもう詰めてあるので、ここは並べるだけ
                     narabe(&mut cells, x, gap);
+                    // The pictures that stand in this line, on its baseline
+                    put_mid_images(&mut sheet, para_eff, &cells, &mid_by_line[line_no], y);
                     // ルビ。同じ読みの連なりの上に、半分の大きさの行を置く。
                     // 基底より狭ければ中付き(字間を等配)、広ければ中央から
                     // はみ出す(v1 — 基底を広げる詰めはまだしない)
@@ -2238,10 +2370,11 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                 zen_ato = space_after_mm(para, base);
                 y += zen_ato;
                 // 画像は段落の下に置く。幅が行長を超えるなら比例で縮める
-                for im in para.images.iter().chain(para.images_new.iter()) {
+                for (k, im) in para.images.iter().chain(para.images_new.iter()).enumerate() {
                     // 頭の画像はもう1行目の中に置いてあります(floating ones,
-                    // off == usize::MAX, are placed by the paper side)
-                    if im.off == 0 || im.off == usize::MAX {
+                    // off == usize::MAX, are placed by the paper side); the
+                    // ones in the middle of the text stand in their lines
+                    if im.off == 0 || im.off == usize::MAX || mid_placed.get(k).copied().unwrap_or(false) {
                         continue;
                     }
                     let scale = if im.w_mm > measure { measure / im.w_mm } else { 1.0 };
@@ -3522,7 +3655,7 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
         /// 第2走で位置をずらして写す
         naka_hyou: Vec<(usize, Sheet, f32)>,
         /// Images: (line index, image, w, h, at the head of that line)
-        images: Vec<(usize, InlineImage, f32, f32, bool)>,
+        images: Vec<(usize, InlineImage, f32, f32, bool, Option<usize>)>,
         /// Floating drawings: (line index of their paragraph, anchor XML)
         anchors: Vec<(usize, String)>,
     }
@@ -3562,7 +3695,7 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
             let mut line_shade: Vec<Option<String>> = Vec::new();
             let mut hyou_no: Vec<(usize, Sheet, f32)> = Vec::new();
             // Images of the cell: (line they belong to, image, w, h, at the head)
-            let mut gazou: Vec<(usize, InlineImage, f32, f32, bool)> = Vec::new();
+            let mut gazou: Vec<(usize, InlineImage, f32, f32, bool, Option<usize>)> = Vec::new();
             // Floating drawings of the cell: (line of their paragraph, anchor XML)
             let mut ikari: Vec<(usize, String)> = Vec::new();
             // **セルの中の余白**。セル自身の `w:tcMar` が最優先で、次が表の
@@ -3681,6 +3814,12 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                     let saisho = ls.len();
                     let mut kore = break_para(para, m, inner, mk.as_deref(), hyphenate, notes, pbase, tsume, moji,
                                               doc.wrap_trail_spaces, &doc.kinsoku_rules);
+                    // The pictures that stand in the lines of the text
+                    let mids = mid_images_by_line(para, &kore);
+                    let mut mid_placed = vec![false; para.images.len() + para.images_new.len()];
+                    for &(k, _) in mids.iter().flatten() {
+                        mid_placed[k] = true;
+                    }
                     let saigo = kore.len().saturating_sub(1);
                     for (k, cs) in kore.drain(..).enumerate() {
                         let b0 = para0 + cs.iter().map(|c| c.off).min().unwrap_or(0);
@@ -3714,9 +3853,9 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                     // baseline and the line grows to it; the others follow
                     // the last line in a line of their own. Cells used to
                     // drop them (2026-09-19, the photo of Word's resume)
-                    for im in para.images.iter().chain(para.images_new.iter()) {
-                        if im.off == usize::MAX {
-                            continue; // floating: placed by the paper side
+                    for (ik, im) in para.images.iter().chain(para.images_new.iter()).enumerate() {
+                        if im.off == usize::MAX || mid_placed[ik] {
+                            continue; // floating: placed by the paper side; or standing in a line
                         }
                         // At its own size, wider than the cell or not:
                         // Word does not shrink it. The ring photo of Word's
@@ -3739,11 +3878,36 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                                 l.2 += ue;
                                 l.6 = (None, l.6.1 + ue, l.6.2, l.6.3);
                             }
-                            gazou.push((saisho, im.clone(), iw, ih, true));
+                            gazou.push((saisho, im.clone(), iw, ih, true, None));
                         } else {
-                            gazou.push((ls.len(), im.clone(), iw, ih, false));
+                            gazou.push((ls.len(), im.clone(), iw, ih, false, None));
                             line_shade.push(para.shade.clone());
                             ls.push((Vec::new(), para0, ih, (para.align, migi), pbase, hidari, (None, 0.0, 0.0, 0.0), 0, para0, para.keep_next == Some(true)));
+                        }
+                    }
+                    // The pictures in the lines: each line grows to the tallest, the
+                    // bottom of a picture on the baseline, as for a head picture
+                    // (the head picture's growth is already in the line)
+                    let all_im: Vec<&InlineImage> = para.images.iter().chain(para.images_new.iter()).collect();
+                    for (k, line_mids) in mids.iter().enumerate() {
+                        if line_mids.is_empty() {
+                            continue;
+                        }
+                        let tall = line_mids.iter().map(|&(i, _)| all_im[i].h_mm).fold(0.0, f32::max);
+                        let head_h = if k == 0 { atama_no_gazou_takasa(para) } else { 0.0 };
+                        if let Some(l) = ls.get_mut(saisho + k) {
+                            let pt = l.4;
+                            let moji_agari = crate::font::agari_em(pfont.as_deref())
+                                .map(|e| e * pt * PT_TO_MM)
+                                .unwrap_or(l.2 * 0.8);
+                            let ue = (tall - moji_agari).max(0.0) - (head_h - moji_agari).max(0.0);
+                            if ue > 0.0 {
+                                l.2 += ue;
+                                l.6 = (None, l.6.1 + ue, l.6.2, l.6.3);
+                            }
+                        }
+                        for &(i, ci) in line_mids {
+                            gazou.push((saisho + k, all_im[i].clone(), all_im[i].w_mm, all_im[i].h_mm, false, Some(ci)));
                         }
                     }
                     for a in &para.anchors {
@@ -4123,7 +4287,7 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                     _ => 0.0,
                 };
                 let mut ix = x0 + zure + sagari - atama_haba;
-                for (_, im, iw, ih, atama) in gazou.iter().filter(|g| g.0 == j) {
+                for (_, im, iw, ih, atama, _) in gazou.iter().filter(|g| g.0 == j && g.5.is_none()) {
                     let top = if *atama { yy - ih } else { yy - agari };
                     // A picture wider than the cell is cut at the cell's
                     // right edge: Word shows 96.7mm of the 101.6mm balloon
@@ -4151,6 +4315,28 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                 let mut cells = cells;
                 tsumeru(&mut cells, uti, tsume);
                 narabe(&mut cells, x0 + zure + sagari, aki);
+                // The pictures in this line stand at the right edge of the cell
+                // they follow, on the baseline
+                {
+                    let mut groups: Vec<(usize, Vec<&InlineImage>)> = Vec::new();
+                    for (_, im, _, _, _, ci) in gazou.iter().filter(|g| g.0 == j && g.5.is_some()) {
+                        let ci = ci.unwrap();
+                        match groups.iter_mut().find(|g| g.0 == ci) {
+                            Some(g) => g.1.push(im),
+                            None => groups.push((ci, vec![im])),
+                        }
+                    }
+                    for (ci, ims) in groups {
+                        let Some(c) = cells.get(ci) else { continue };
+                        let total: f32 = ims.iter().map(|im| im.w_mm).sum();
+                        let end = c.x_mm + c.w_mm;
+                        let mut ix = if c.w_mm >= total - 0.01 { end - total } else { end };
+                        for im in ims {
+                            oku_gazou(sheet, im, [ix, yy - im.h_mm, im.w_mm, im.h_mm]);
+                            ix += im.w_mm;
+                        }
+                    }
+                }
                 sheet.lines.push(Line { cells, y_mm: yy, from_body: false,
                                         x0_mm: x0 + zure + sagari, byte0: b0, cell: id,
                                         // **セルの中の段落も、頁の割り方の決めに乗ります**

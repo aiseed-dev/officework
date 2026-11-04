@@ -4964,6 +4964,93 @@ mod atama_no_gazou_tests {
 }
 
 #[cfg(test)]
+mod mid_image_tests {
+    use crate::{layout, Frame, Metrics};
+
+    fn pic(off: usize, w: f32, h: f32) -> crate::InlineImage {
+        crate::InlineImage { shape: None, bytes: std::sync::Arc::new(vec![1]), w_mm: w, h_mm: h,
+            tex: None, src: None, off, fill: None, parts: Vec::new() }
+    }
+
+    fn para(text: &str, imgs: Vec<crate::InlineImage>) -> crate::Paragraph {
+        let mut p = crate::Paragraph::default();
+        p.runs.push(crate::Run { text: text.into(), size_pt: None, font: None, fmt: Default::default() });
+        p.images_new = imgs;
+        p
+    }
+
+    /// **A picture in the middle of a paragraph stands in the line** at its
+    /// place in the text, with its bottom on the baseline, and the line grows
+    /// to it (ECMA-376 20.4.2.8; Word). It used to be drawn below the paragraph.
+    #[test]
+    fn a_picture_in_the_text_stands_in_the_line() {
+        let Ok((fam, _)) = crate::font::for_document(None) else { return };
+        let Ok(data) = crate::font::load(fam) else { return };
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 150.0, line_height_mm: 6.4, y0_mm: 24.0 };
+        let mut d = crate::Document::default();
+        // "あいう" is 9 bytes: the picture stands between う and え
+        d.push_para(para("あいうえお", vec![pic(9, 12.0, 15.0)]));
+        d.push_para(para("次の段落", vec![]));
+        let s = layout(&d, &m, &frame);
+        assert_eq!(s.images.len(), 1);
+        let (_, r, _) = &s.images[0];
+        let l0 = &s.lines[0];
+        let u = &l0.cells[2];
+        // right after う, before え, and the next letter moved right by its width
+        assert!((r[0] - (u.x_mm + u.w_mm - 12.0)).abs() < 0.01, "x {} cell {} {}", r[0], u.x_mm, u.w_mm);
+        let e = &l0.cells[3];
+        assert!((e.x_mm - (r[0] + 12.0)).abs() < 0.01, "え at {} picture ends {}", e.x_mm, r[0] + 12.0);
+        // bottom on the baseline
+        assert!((r[1] + r[3] - l0.y_mm).abs() < 0.01, "bottom {} baseline {}", r[1] + r[3], l0.y_mm);
+        // the next paragraph is not below a picture put under the paragraph
+        let gap = s.lines[1].y_mm - l0.y_mm;
+        assert!(gap < 15.0, "next line {gap}mm below: the picture was put under the paragraph");
+    }
+
+    /// The width counts when the line breaks: the picture pushes the letters
+    /// after it to the next line
+    #[test]
+    fn a_picture_in_the_text_takes_room_in_the_line() {
+        let Ok((fam, _)) = crate::font::for_document(None) else { return };
+        let Ok(data) = crate::font::load(fam) else { return };
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 50.0, line_height_mm: 6.4, y0_mm: 24.0 };
+        let mut d = crate::Document::default();
+        d.push_para(para("あいうえおかきくけこ", vec![pic(15, 30.0, 8.0)]));
+        let s = layout(&d, &m, &frame);
+        let ys: std::collections::BTreeSet<i64> = s.lines.iter().map(|l| (l.y_mm * 10.0) as i64).collect();
+        assert!(ys.len() >= 2, "the picture takes no room: {} lines", ys.len());
+        let (_, r, _) = &s.images[0];
+        assert!(r[0] + r[2] <= 50.0 + 0.5, "picture ends at {}", r[0] + r[2]);
+    }
+
+    /// Inside a table cell it stands in the line as well
+    #[test]
+    fn a_picture_in_the_text_of_a_cell_stands_in_the_line() {
+        let Ok((fam, _)) = crate::font::for_document(None) else { return };
+        let Ok(data) = crate::font::load(fam) else { return };
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 150.0, line_height_mm: 6.4, y0_mm: 24.0 };
+        let mut d = crate::Document::default();
+        let mut t = crate::Table::default();
+        let mut c = crate::Cellbox::default();
+        c.paragraphs.push(para("あいうえお", vec![pic(9, 10.0, 12.0)]));
+        t.rows = vec![vec![c]];
+        t.col_mm = vec![80.0];
+        t.row_mm = vec![0.0];
+        d.blocks.push(crate::Block::Table(t));
+        let s = layout(&d, &m, &frame);
+        assert_eq!(s.images.len(), 1);
+        let (_, r, _) = &s.images[0];
+        let l = s.lines.iter().find(|l| l.cells.len() == 5).expect("line");
+        assert!((r[0] - (l.cells[2].x_mm + l.cells[2].w_mm - 10.0)).abs() < 0.01);
+        assert!((r[1] + r[3] - l.y_mm).abs() < 0.01, "bottom {} baseline {}", r[1] + r[3], l.y_mm);
+        assert!((l.cells[3].x_mm - (r[0] + 10.0)).abs() < 0.01);
+    }
+}
+
+#[cfg(test)]
 mod block_kind_tests {
     use crate::{adoc, html_write, theme};
 
