@@ -76,12 +76,18 @@ pub(super) fn sect_xml_full(p: &PageSetup, title_pg: bool, page_start: Option<i3
     // The defaults are the 851 and 992 twips that Word writes
     let hdr = if (p.header_mm - kumihan::HEADER_MM).abs() < 0.01 { 851 } else { tw(p.header_mm) };
     let ftr = if (p.footer_mm - kumihan::FOOTER_MM).abs() < 0.01 { 992 } else { tw(p.footer_mm) };
+    // A margin that is fixed (the file gave it negative) is written negative again, which Word
+    // reads as the distance from the edge of the paper whatever the header is (ECMA-376 17.6.11)
+    let (top, bottom) = (
+        if p.top_fixed { -tw(p.top_mm) } else { tw(p.top_mm) },
+        if p.bottom_fixed { -tw(p.bottom_mm) } else { tw(p.bottom_mm) },
+    );
     let mut s = format!(
         concat!(
             r#"<w:sectPr><w:pgSz{} w:w="{}" w:h="{}"/>"#,
             r#"<w:pgMar w:top="{}" w:right="{}" w:bottom="{}" w:left="{}" w:header="{}" w:footer="{}" w:gutter="0"/>"#
         ),
-        orient, tw(p.w_mm), tw(p.h_mm), tw(p.top_mm), tw(p.right_mm), tw(p.bottom_mm), tw(p.left_mm), hdr, ftr,
+        orient, tw(p.w_mm), tw(p.h_mm), top, tw(p.right_mm), bottom, tw(p.left_mm), hdr, ftr,
     );
     let fmt = match p.page_fmt {
         NoteNumFmt::LowerRoman => Some("lowerRoman"),
@@ -105,6 +111,16 @@ pub(super) fn sect_xml_full(p: &PageSetup, title_pg: bool, page_start: Option<i3
     }
     if title_pg {
         s.push_str("<w:titlePg/>");
+    }
+    // The grid of lines and characters (`w:docGrid`, ECMA-376 17.6.5), the last of the
+    // properties a section is made of here. `w:charSpace` is in 1/4096 pt
+    if p.line_pitch_pt > 0.0 || p.char_grid {
+        let ty = if p.char_grid { "linesAndChars" } else { "lines" };
+        s.push_str(&format!(r#"<w:docGrid w:type="{ty}" w:linePitch="{}""#, (p.line_pitch_pt * 20.0).round() as i64));
+        if p.char_space_pt != 0.0 {
+            s.push_str(&format!(r#" w:charSpace="{}""#, (p.char_space_pt * 4096.0).round() as i64));
+        }
+        s.push_str("/>");
     }
     s.push_str("</w:sectPr>");
     s

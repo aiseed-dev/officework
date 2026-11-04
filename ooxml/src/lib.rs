@@ -32,6 +32,7 @@ mod revision;
 pub mod theme;
 mod write;
 mod write_hf;
+mod write_settings;
 
 pub use revision::DocxProps;
 pub use read::{gradient_fill, fill_rect_of, src_rect_of, foreign_shape, foreign_shape_with, foreign_shapes_in, shape_has_picture_fill, ink_anchor_run, ink_anchor_xml, shape_anchor_run, shape_anchor_xml, doc_shape_kind_lost, size_shares, parse_document_with, parse_document_xml, read, xml_has_tracked_changes, ForeignShape, Report};

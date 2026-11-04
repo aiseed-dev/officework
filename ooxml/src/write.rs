@@ -1395,6 +1395,35 @@ fn odt_pictures(
             }
             q.anchors[k] = new;
         }
+        // The pictures in the text of a box (a picture in a cell of a table the box holds): the
+        // text names each by `rIdodt<n>`, and the bytes stand on this paragraph as a marker
+        // picture (`<!--odt-box-picture rIdodt<n>-->`, see the odt reader's `body_xml`)
+        for k in 0..q.anchors.len() {
+            let mut a = q.anchors[k].clone();
+            let mut from = 0usize;
+            while let Some(rel) = a[from..].find("r:embed=\"rIdodt") {
+                let start = from + rel + "r:embed=\"".len();
+                let Some(len) = a[start..].find('"') else { break };
+                let rid = a[start..start + len].to_string();
+                let marker = format!("<!--odt-box-picture {rid}-->");
+                let Some(im) = p.images.iter().find(|im| im.shape.as_deref() == Some(marker.as_str())) else {
+                    from = start + len;
+                    continue;
+                };
+                let (n, blip) = add_picture(imgn, media, &im.bytes);
+                let plain = format!(r#"<a:blip r:embed="{rid}"/>"#);
+                if blip.contains("asvg:svgBlip") && a.contains(&plain) {
+                    // (the picture in the text has the png of its SVG and the SVG, as elsewhere)
+                    a = a.replacen(&plain, &blip, 1);
+                    from = 0;
+                    continue;
+                }
+                let new_rid = format!("rIdJO{n}");
+                a.replace_range(start..start + len, &new_rid);
+                from = start + new_rid.len();
+            }
+            q.anchors[k] = a;
+        }
     }
     for i in inline {
         let im = &p.images[i];
@@ -1439,29 +1468,49 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
         // ドロップキャップは Word の作法どおり
         // 「枠の段落(頭の1字・大きめ)+本文の段落」に割って書く
         if p.dropcap {
-            if let Some(ch) = p.runs.first().and_then(|r| r.text.chars().next()) {
+            // An odt says how many lines the capital covers, how many letters it takes and how
+            // far it stands from the text (`w:lines` and `w:hSpace` of `w:framePr`, ECMA-376
+            // 17.3.1.11); a docx's capital is one letter over two lines
+            let (lines, take, space_tw) = match &p.dropcap_odf {
+                Some(d) => (d.lines.max(2), d.length.max(1) as usize, (d.distance_mm * 1440.0 / 25.4).round() as i64),
+                None => (2, 1, 0),
+            };
+            let first_text = p.runs.first().map(|r| r.text.as_str()).unwrap_or("");
+            let cut: usize = first_text.chars().take(take).map(char::len_utf8).sum();
+            if cut > 0 {
+                let ch = &first_text[..cut];
                 let r0 = p.runs.first().unwrap();
-                let cap_pt = ((r0.pt(base) * 2.8 * 2.0).round() as i32).to_string();
-                let font_xml = r0.font.as_deref().map(|f| format!(
+                let cap_pt = ((r0.pt(base) * 1.4 * lines as f32 * 2.0).round() as i32).to_string();
+                // The character style the odt gives the capital: its face, weight and slant
+                let cap_style = p.dropcap_odf.as_ref().and_then(|d| d.style.as_ref());
+                let font = cap_style.and_then(|c| c.font.as_deref()).or(r0.font.as_deref());
+                let mut font_xml = font.map(|f| format!(
                     r#"<w:rFonts w:ascii="{f}" w:hAnsi="{f}" w:eastAsia="{f}"/>"#,
                     f = esc(f))).unwrap_or_default();
+                if cap_style.is_some_and(|c| c.fmt.bold) {
+                    font_xml.push_str("<w:b/>");
+                }
+                if cap_style.is_some_and(|c| c.fmt.italic) {
+                    font_xml.push_str("<w:i/>");
+                }
+                let hspace = if space_tw > 0 { format!(r#" w:hSpace="{space_tw}""#) } else { String::new() };
                 let _ = w.get_mut().write_all(format!(
                     concat!(
-                        r#"<w:p><w:pPr><w:framePr w:dropCap="drop" w:lines="2" "#,
+                        r#"<w:p><w:pPr><w:framePr w:dropCap="drop" w:lines="{lines}"{hspace} "#,
                         r#"w:wrap="around" w:vAnchor="text" w:hAnchor="text"/></w:pPr>"#,
                         r#"<w:r><w:rPr>{font}<w:sz w:val="{sz}"/></w:rPr>"#,
                         r#"<w:t xml:space="preserve">{t}</w:t></w:r></w:p>"#
                     ),
-                    font = font_xml, sz = cap_pt, t = esc(&ch.to_string())
+                    lines = lines, hspace = hspace, font = font_xml, sz = cap_pt, t = esc(ch)
                 ).as_bytes());
                 let mut rest = p.clone();
                 rest.dropcap = false;
                 if let Some(r) = rest.runs.first_mut() {
-                    r.text = r.text[ch.len_utf8()..].to_string();
+                    r.text = r.text[cut..].to_string();
                 }
-                // The text lost its first character: the marks shift with it
+                // The text lost its first characters: the marks shift with it
                 for m in &mut rest.bookmarks {
-                    m.off = m.off.saturating_sub(ch.len_utf8());
+                    m.off = m.off.saturating_sub(cut);
                 }
                 write_para(w, &rest, imgn, media, cmts, bmn, trkn, author, base);
                 return;
@@ -1627,7 +1676,10 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
                 // numbering it was read from; else the two this writer makes
                 let nid = match p.list_id {
                     Some(n) if ORIG_NUM.with(|c| c.get()) => n.to_string(),
-                    _ => (if p.list == ListKind::Number { "2" } else { "1" }).to_string(),
+                    _ => match ListSpec::of(p) {
+                        Some(spec) => (3 + list_spec_index(spec)).to_string(),
+                        None => (if p.list == ListKind::Number { "2" } else { "1" }).to_string(),
+                    },
                 };
                 id.push_attribute(("w:val", nid.as_str()));
                 w.write_event(Event::Empty(id)).unwrap();
@@ -2665,6 +2717,9 @@ thread_local! {
     /// two definitions this writer makes are all there are (1: bullets,
     /// 2: numbers), and a number from another file would name nothing.
     static ORIG_NUM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The lists with a mark of their own that the paragraphs written so far name (numId 3 and
+    /// after, in this order), for the numbering part this writer makes
+    static LIST_SPECS: std::cell::RefCell<Vec<ListSpec>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 pub(super) fn write_document_full(doc: &Document) -> (String, Vec<std::sync::Arc<Vec<u8>>>, Vec<Comment>) {
@@ -2840,6 +2895,68 @@ pub(super) fn write_document_full(doc: &Document) -> (String, Vec<std::sync::Arc
 /// 9段まで作ります。行頭文字は Word と同じ3つ(●・○・■)の繰り返し、
 /// 番号は 1. / 1) / (1) の繰り返しです。
 pub(crate) fn numbering_xml() -> String {
+    numbering_xml_with(&[])
+}
+
+/// The mark of a list level that a paragraph states (`w:numFmt`, `w:lvlText` and the
+/// properties of the run of the mark, ECMA-376 17.9.6 and 17.9.11), for a paragraph that the
+/// two default lists cannot show as it is
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ListSpec {
+    number: bool,
+    fmt: Option<kumihan::ListNumFmt>,
+    text: Option<String>,
+    color: Option<String>,
+    /// Half-points
+    size: Option<u32>,
+    font: Option<String>,
+    bold: bool,
+}
+
+impl ListSpec {
+    /// `None` when the default list of its kind shows the paragraph's mark as it is
+    pub(crate) fn of(p: &Paragraph) -> Option<ListSpec> {
+        let spec = ListSpec {
+            number: p.list == ListKind::Number,
+            fmt: p.list_fmt.filter(|f| *f != kumihan::ListNumFmt::Decimal),
+            text: p.list_text.clone().filter(|t| !t.is_empty()),
+            color: p.list_color.clone(),
+            size: p.list_size_pt.map(|v| (v * 2.0).round() as u32),
+            font: p.list_font.clone(),
+            bold: p.list_bold,
+        };
+        let plain = spec.fmt.is_none() && spec.text.is_none() && spec.color.is_none()
+            && spec.size.is_none() && spec.font.is_none() && !spec.bold;
+        (!plain).then_some(spec)
+    }
+}
+
+fn list_spec_index(spec: ListSpec) -> usize {
+    LIST_SPECS.with(|c| {
+        let mut v = c.borrow_mut();
+        match v.iter().position(|s| *s == spec) {
+            Some(i) => i,
+            None => {
+                v.push(spec);
+                v.len() - 1
+            }
+        }
+    })
+}
+
+fn num_fmt_name(f: kumihan::ListNumFmt) -> &'static str {
+    use kumihan::ListNumFmt as F;
+    match f {
+        F::Decimal => "decimal",
+        F::DecimalZero => "decimalZero",
+        F::UpperRoman => "upperRoman",
+        F::LowerRoman => "lowerRoman",
+        F::UpperLetter => "upperLetter",
+        F::LowerLetter => "lowerLetter",
+    }
+}
+
+pub(crate) fn numbering_xml_with(specs: &[ListSpec]) -> String {
     let mut s = String::from(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
@@ -2878,7 +2995,56 @@ pub(crate) fn numbering_xml() -> String {
         }
         s.push_str("</w:abstractNum>");
     }
-    for (nid, aid) in [(1, 1), (2, 2)] {
+    // One definition for each list that states its own mark; the number of a level in the text
+    // of the mark (`%1`) is the number of the level the mark stands at
+    for (i, spec) in specs.iter().enumerate() {
+        s.push_str(&format!(r#"<w:abstractNum w:abstractNumId="{}">"#, 3 + i));
+        for lv in 0..9usize {
+            let fmt = if spec.number { num_fmt_name(spec.fmt.unwrap_or_default()) } else { "bullet" };
+            let txt = match &spec.text {
+                Some(t) => {
+                    let mut out = String::new();
+                    let mut it = t.chars().peekable();
+                    while let Some(c) = it.next() {
+                        if c == '%' && it.peek().is_some_and(|d| d.is_ascii_digit()) {
+                            it.next();
+                            out.push_str(&format!("%{}", lv + 1));
+                        } else {
+                            out.push(c);
+                        }
+                    }
+                    out
+                }
+                None if spec.number => format!("%{}.", lv + 1),
+                None => ["●", "○", "■"][lv % 3].to_string(),
+            };
+            let mut rpr = String::new();
+            if let Some(f) = &spec.font {
+                let f = crate::read::esc(f);
+                rpr.push_str(&format!(r#"<w:rFonts w:ascii="{f}" w:hAnsi="{f}" w:eastAsia="{f}" w:hint="default"/>"#));
+            }
+            if spec.bold {
+                rpr.push_str("<w:b/>");
+            }
+            if let Some(c) = &spec.color {
+                rpr.push_str(&format!(r#"<w:color w:val="{}"/>"#, crate::read::esc(c.trim_start_matches('#'))));
+            }
+            if let Some(sz) = spec.size {
+                rpr.push_str(&format!(r#"<w:sz w:val="{sz}"/>"#));
+            }
+            let rpr = if rpr.is_empty() { String::new() } else { format!("<w:rPr>{rpr}</w:rPr>") };
+            s.push_str(&format!(
+                concat!(
+                    r#"<w:lvl w:ilvl="{lv}"><w:start w:val="1"/><w:numFmt w:val="{fmt}"/>"#,
+                    r#"<w:suff w:val="space"/><w:lvlText w:val="{txt}"/><w:lvlJc w:val="left"/>"#,
+                    r#"<w:pPr><w:ind w:left="{left}" w:hanging="0"/></w:pPr>{rpr}</w:lvl>"#,
+                ),
+                lv = lv, fmt = fmt, txt = crate::read::esc(&txt), left = 420 * lv, rpr = rpr,
+            ));
+        }
+        s.push_str("</w:abstractNum>");
+    }
+    for (nid, aid) in [(1, 1), (2, 2)].into_iter().chain((0..specs.len()).map(|i| (3 + i, 3 + i))) {
         s.push_str(&format!(
             r#"<w:num w:numId="{nid}"><w:abstractNumId w:val="{aid}"/></w:num>"#
         ));
@@ -3040,8 +3206,16 @@ fn style_look_xml_with(
     }
     // The language of Latin text (17.3.2.20), after the other properties of the run as the
     // schema orders them
-    if let Some(lang) = &l.lang {
-        r.push_str(&format!(r#"<w:lang w:val="{}"/>"#, esc(lang)));
+    // and the language of East Asian text (`w:eastAsia` of the same element)
+    if l.lang.is_some() || l.lang_asian.is_some() {
+        r.push_str("<w:lang");
+        if let Some(lang) = &l.lang {
+            r.push_str(&format!(r#" w:val="{}""#, esc(lang)));
+        }
+        if let Some(lang) = &l.lang_asian {
+            r.push_str(&format!(r#" w:eastAsia="{}""#, esc(lang)));
+        }
+        r.push_str("/>");
     }
     if !r.is_empty() {
         out.push_str(&format!("<w:rPr>{r}</w:rPr>"));
@@ -3358,6 +3532,7 @@ pub fn write_with_report<R: Read + Seek, W: Write + Seek>(
     dst: W,
 ) -> Result<WriteReport, String> {
     UNKNOWN_PICTURE.with(|c| c.set(false));
+    LIST_SPECS.with(|c| c.borrow_mut().clear());
     write_with_theme_inner(doc, original, theme, dst)?;
     let mut rep = WriteReport::default();
     if UNKNOWN_PICTURE.with(|c| c.replace(false)) {
@@ -3366,7 +3541,41 @@ pub fn write_with_report<R: Read + Seek, W: Write + Seek>(
     if doc.shapes.iter().any(|s| super::read::doc_shape_kind_lost(&s.look)) {
         rep.notes.push("図形の形(書けない種類。保存で失われる)".to_string());
     }
+    rep.notes.extend(unwritten_notes(doc));
     Ok(rep)
+}
+
+/// The notes for what the model holds and the docx has no element for. The audit that
+/// lists every field of the model against the writer is in `docs/sekkei/odf-bunseki.ja.adoc`
+fn unwritten_notes(doc: &Document) -> Vec<String> {
+    let mut notes = Vec::new();
+    // A section of an odt that is not shown (`text:section` with `text:display="none"`): a docx
+    // has no section that hides its text
+    if !doc.hidden_sections.is_empty() {
+        notes.push("非表示のセクション(docx に書けない。保存で失われる)".to_string());
+    }
+    // An odt gives the size, the weight and the slant of East Asian text apart from those of
+    // the other text; a docx has `w:sz`, `w:b` and `w:i` for both (only the complex scripts
+    // have their own, `w:szCs`)
+    let asian_apart = doc.styles.iter().any(|s| {
+        let l = &s.look;
+        l.size_asian_pt.is_some_and(|a| Some(a) != l.size_pt)
+            || l.bold_asian.is_some_and(|a| Some(a) != l.bold)
+            || l.italic_asian.is_some_and(|a| Some(a) != l.italic)
+    });
+    if asian_apart {
+        notes.push("和文だけ別の文字の大きさ・太さ・斜体(docx は和文と欧文で別に持てない。保存で失われる)".to_string());
+    }
+    // The character style of a drop cap: the face, weight and slant are written
+    let cap_more = doc.paragraphs().any(|p| {
+        p.dropcap_odf.as_ref().and_then(|d| d.style.as_ref()).is_some_and(|c| {
+            kumihan::CharFormat { bold: false, italic: false, ..c.fmt.clone() } != kumihan::CharFormat::default()
+        })
+    });
+    if cap_more {
+        notes.push("ドロップキャップの文字スタイル(書体・太さ・斜体だけが残る。保存で失われる)".to_string());
+    }
+    notes
 }
 
 fn write_with_theme_inner<R: Read + Seek, W: Write + Seek>(
@@ -3455,6 +3664,8 @@ fn write_with_theme_inner<R: Read + Seek, W: Write + Seek>(
         None => (doc, &[]),
     };
     let even_odd_now = super::write_hf::needs_even_odd(doc);
+    // Whether the settings have to say something the model holds (note numbering, kinsoku, …)
+    let model_settings = super::write_settings::needed(doc);
     let (body, new_media, cmts_out) = write_document_full(doc_body);
     let body = strip_odf_marks(body);
     SARA.with(|c| c.set(false));
@@ -3722,7 +3933,7 @@ fn write_with_theme_inner<R: Read + Seek, W: Write + Seek>(
              "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"),
             (ftr.as_ref().map(|(n, _)| n.as_str()),
              "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"),
-            ((doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some() || even_odd_now)
+            ((doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some() || even_odd_now || model_settings)
                 .then_some("word/settings.xml"),
              "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"),
             ((!cmts_out.is_empty()).then_some("word/comments.xml"),
@@ -3862,16 +4073,11 @@ fn write_with_theme_inner<R: Read + Seek, W: Write + Seek>(
         zip.write_all(crate::theme::font_table_xml().as_bytes()).map_err(|e| e.to_string())?;
     }
 
-    // **番号の定義。** 段落が `w:numPr` で指す先です
-    if iru_ban && !orig_has_num {
-        zip.start_file("word/numbering.xml", opts).map_err(|e| e.to_string())?;
-        zip.write_all(numbering_xml().as_bytes()).map_err(|e| e.to_string())?;
-    }
 
     // 本文の rels。原本の関係(既存の画像・ヘッダー等)は残し、
     // 挿した画像のぶん(rIdJO1〜)と、新しく作るヘッダー・フッターを足す
     if orig_rels.is_some() || !new_media.is_empty() || hdr.is_some() || ftr.is_some()
-        || doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some() || even_odd_now
+        || doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some() || even_odd_now || model_settings
         || !new_hf.is_empty()
         || !cmts_out.is_empty() || !orig_has_styles || !collect_links(doc).is_empty()
         || (iru_ban && !orig_has_num)
@@ -3969,7 +4175,7 @@ fn write_with_theme_inner<R: Read + Seek, W: Write + Seek>(
         // Checked by type, as the core properties above: `/word/settings.xml`
         // is the same part (Part 1 11.3.3, one relationship from the main
         // document)
-        if (doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some() || even_odd_now)
+        if (doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some() || even_odd_now || model_settings)
             && !rels.contains("relationships/settings\"")
         {
             add.push_str(&format!(
@@ -4074,7 +4280,7 @@ fn write_with_theme_inner<R: Read + Seek, W: Write + Seek>(
     }
     // 設定(settings.xml)。ページの色を見せる旗と、ハイフネーションの旗を
     // 織り込む。原本の settings は他の設定ごと生かす(丸ごと作り直さない)
-    if doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some() || even_odd_now
+    if doc.page_color.is_some() || doc.hyphenate || doc.protection.is_some() || even_odd_now || model_settings
         || orig_settings.is_some()
     {
         let mut st = orig_settings.unwrap_or_else(|| concat!(
@@ -4114,10 +4320,18 @@ fn write_with_theme_inner<R: Read + Seek, W: Write + Seek>(
         if even_odd_now {
             st = super::write_hf::settings_with_even_odd(&st);
         }
+        st = super::write_settings::with_model(&st, doc);
         zip.start_file("word/settings.xml", opts).map_err(|e| e.to_string())?;
         zip.write_all(st.as_bytes()).map_err(|e| e.to_string())?;
     }
 
+    // **番号の定義。** 段落が `w:numPr` で指す先です。ヘッダーなどの段落も書き終えた後で、
+    // 段落が持つ印ごとの定義を足して書きます
+    if iru_ban && !orig_has_num {
+        let specs = LIST_SPECS.with(|c| c.borrow().clone());
+        zip.start_file("word/numbering.xml", opts).map_err(|e| e.to_string())?;
+        zip.write_all(numbering_xml_with(&specs).as_bytes()).map_err(|e| e.to_string())?;
+    }
     zip.start_file("word/document.xml", opts).map_err(|e| e.to_string())?;
     zip.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
     zip.finish().map_err(|e| e.to_string())?;

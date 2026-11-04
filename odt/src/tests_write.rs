@@ -1294,6 +1294,51 @@ fn a_picture_in_a_cell_of_a_table_in_a_frame_is_written() {
     assert_eq!(pics, 2);
 }
 
+/// An odt with pictures in a table inside a frame, written as a docx: each picture is a part of
+/// the package, and the text of the frame names it by a relationship that exists
+#[test]
+fn a_picture_in_a_cell_of_a_table_in_a_frame_is_a_part_of_the_docx() {
+    use std::io::Read;
+    let body = FRAME_BODY.replace(
+        "<text:p>outer cell</text:p>",
+        r#"<text:p>outer cell</text:p><text:p><draw:frame text:anchor-type="as-char" svg:width="2cm" svg:height="1cm"><draw:image xlink:href="Pictures/a.png"/></draw:frame></text:p>"#,
+    );
+    let body = body.replace(
+        "<text:p>inner box</text:p>",
+        r#"<text:p>inner box</text:p><text:p><draw:frame text:anchor-type="as-char" svg:width="1cm" svg:height="1cm"><draw:image xlink:href="Pictures/b.png"/></draw:frame></text:p>"#,
+    );
+    let content = format!(
+        r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f" xmlns:table="tb" xmlns:draw="d" xmlns:svg="sv" xmlns:xlink="x"><office:automatic-styles/><office:body><office:text>{body}</office:text></office:body></office:document-content>"##
+    );
+    let a = b"\x89PNG\r\n\x1a\naaaa".to_vec();
+    let b = b"\x89PNG\r\n\x1a\nbbbb".to_vec();
+    let mut media = std::collections::BTreeMap::new();
+    media.insert("Pictures/a.png".to_string(), std::sync::Arc::new(a.clone()));
+    media.insert("Pictures/b.png".to_string(), std::sync::Arc::new(b.clone()));
+    let (d, _) = super::parse_with(&content, "<office:document-styles/>", "", "", media);
+    let mut out = std::io::Cursor::new(Vec::new());
+    ooxml::write_with_report(&d, None::<std::io::Cursor<Vec<u8>>>, None, &mut out).expect("docx");
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(out.into_inner())).unwrap();
+    let mut read = |name: &str| {
+        let mut v = Vec::new();
+        z.by_name(name).unwrap_or_else(|_| panic!("{name} in the package")).read_to_end(&mut v).unwrap();
+        v
+    };
+    let doc = String::from_utf8(read("word/document.xml")).unwrap();
+    let rels = String::from_utf8(read("word/_rels/document.xml.rels")).unwrap();
+    assert!(!doc.contains("rIdodt"), "a relationship that does not exist: {doc}");
+    // Both pictures are named by the text, each by a relationship to a part with its bytes
+    let mut found = Vec::new();
+    for part in doc.split("r:embed=\"").skip(1) {
+        let rid = &part[..part.find('"').unwrap()];
+        let at = rels.find(&format!("Id=\"{rid}\"")).unwrap_or_else(|| panic!("{rid} in {rels}"));
+        let tag = &rels[rels[..at].rfind('<').unwrap()..at + rels[at..].find("/>").unwrap()];
+        let target = tag.split("Target=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+        found.push(read(&format!("word/{target}")));
+    }
+    assert!(found.contains(&a) && found.contains(&b), "{} pictures found", found.len());
+}
+
 #[test]
 fn a_frame_keeps_its_own_border_and_padding_not_those_of_the_shapes() {
     let (_, bytes) = again(&frame_doc());

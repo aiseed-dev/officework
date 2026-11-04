@@ -5075,4 +5075,178 @@ mod even_odd_headers {
         let rep = crate::write_with_report(&pic(book::image_format::BLANK_PNG.to_vec()), None::<Cursor<Vec<u8>>>, None, &mut buf).expect("write");
         assert!(rep.notes.is_empty(), "{:?}", rep.notes);
     }
+
+    fn plain_para(text: &str) -> kumihan::Paragraph {
+        kumihan::Paragraph { line_spacing: 1.0, runs: vec![kumihan::Run { text: text.to_string(), size_pt: None, font: None, fmt: kumihan::CharFormat::default() }], ..Default::default() }
+    }
+
+    fn written_parts(doc: &kumihan::Document) -> (crate::WriteReport, std::collections::BTreeMap<String, String>, kumihan::Document) {
+        use std::io::Read;
+        let mut buf = Cursor::new(Vec::new());
+        let wrote = crate::write_with_report(doc, None::<Cursor<Vec<u8>>>, None, &mut buf).expect("written");
+        let bytes = buf.into_inner();
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes.clone())).expect("zip");
+        let mut parts = std::collections::BTreeMap::new();
+        for i in 0..zip.len() {
+            let mut f = zip.by_index(i).unwrap();
+            let name = f.name().to_string();
+            if name.ends_with(".xml") {
+                let mut t = String::new();
+                f.read_to_string(&mut t).unwrap();
+                parts.insert(name, t);
+            }
+        }
+        let (back, _) = crate::read(Cursor::new(bytes)).expect("reread");
+        (wrote, parts, back)
+    }
+
+    /// What the model says about the settings is written, and read back as it was:
+    /// the numbering of notes, the compression of punctuation, the characters that may not begin
+    /// or end a line, and the compatibility flags
+    #[test]
+    fn the_settings_of_the_model_are_written_for_a_docx_made_new() {
+        let doc = kumihan::Document {
+            blocks: vec![kumihan::Block::Para(plain_para("本文"))],
+            footnote_fmt: kumihan::NoteNumFmt::UpperRoman,
+            endnote_fmt: kumihan::NoteNumFmt::Decimal,
+            footnotes: vec![
+                kumihan::Footnote { id: "1".into(), endnote: false, ..Default::default() },
+                kumihan::Footnote { id: "2".into(), endnote: true, ..Default::default() },
+            ],
+            compress_punct: true,
+            balance_sbcs: true,
+            wrap_trail_spaces: true,
+            no_html_auto_space: true,
+            kinsoku_rules: kumihan::KinsokuRules { strict: true, no_start: Some("、。".into()), no_end: Some("（「".into()), ..Default::default() },
+            ..Default::default()
+        };
+        let (_, parts, back) = written_parts(&doc);
+        let st = parts.get("word/settings.xml").expect("a settings part");
+        assert_eq!(back.footnote_fmt, kumihan::NoteNumFmt::UpperRoman, "{st}");
+        assert_eq!(back.endnote_fmt, kumihan::NoteNumFmt::Decimal, "{st}");
+        assert!(back.compress_punct && back.balance_sbcs && back.wrap_trail_spaces && back.no_html_auto_space, "{st}");
+        assert_eq!(back.kinsoku_rules.no_start.as_deref(), Some("、。"));
+        assert_eq!(back.kinsoku_rules.no_end.as_deref(), Some("（「"));
+        assert!(back.kinsoku_rules.strict);
+        // The order of CT_Settings: strict, after, before, footnotePr, endnotePr, compat
+        let at = |t: &str| st.find(t).unwrap_or_else(|| panic!("{t} in {st}"));
+        assert!(at("<w:characterSpacingControl") < at("<w:strictFirstAndLastChars"));
+        assert!(at("<w:strictFirstAndLastChars") < at("<w:noLineBreaksAfter"));
+        assert!(at("<w:noLineBreaksAfter") < at("<w:noLineBreaksBefore"));
+        assert!(at("<w:noLineBreaksBefore") < at("<w:footnotePr"));
+        assert!(at("<w:footnotePr") < at("<w:endnotePr"));
+        assert!(at("<w:endnotePr") < at("<w:compat>"));
+        // Inside w:compat: balanceSingleByteDoubleByteWidth, wrapTrailSpaces, doNotUseHTMLParagraphAutoSpacing
+        assert!(at("<w:balanceSingleByteDoubleByteWidth") < at("<w:wrapTrailSpaces"));
+        assert!(at("<w:wrapTrailSpaces") < at("<w:doNotUseHTMLParagraphAutoSpacing"));
+    }
+
+    /// The settings of a package that already say it are not touched, and a document with the
+    /// defaults makes no settings part
+    #[test]
+    fn settings_that_say_it_already_are_left_as_they_are() {
+        let doc = kumihan::Document { blocks: vec![kumihan::Block::Para(plain_para("本文"))], ..Default::default() };
+        let (_, parts, _) = written_parts(&doc);
+        assert!(!parts.contains_key("word/settings.xml"), "settings made for nothing");
+        let st = r#"<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:characterSpacingControl w:val="compressPunctuation"/><w:compat><w:wrapTrailSpaces/></w:compat></w:settings>"#;
+        let d = kumihan::Document { compress_punct: true, wrap_trail_spaces: true, ..Default::default() };
+        assert_eq!(crate::write_settings::with_model(st, &d), st);
+        // A flag added to a `w:compat` that has others goes in its place
+        let st2 = r#"<w:settings xmlns:w="x"><w:compat><w:noLeading/><w:wrapTrailSpaces/><w:useFELayout/></w:compat></w:settings>"#;
+        let d = kumihan::Document { balance_sbcs: true, wrap_trail_spaces: true, no_html_auto_space: true, ..Default::default() };
+        let out = crate::write_settings::with_model(st2, &d);
+        let at = |t: &str| out.find(t).unwrap_or_else(|| panic!("{t} in {out}"));
+        assert!(at("<w:noLeading/>") < at("<w:balanceSingleByteDoubleByteWidth/>"));
+        assert!(at("<w:wrapTrailSpaces/>") < at("<w:doNotUseHTMLParagraphAutoSpacing/>"));
+        assert!(at("<w:doNotUseHTMLParagraphAutoSpacing/>") < at("<w:useFELayout/>"));
+    }
+
+    /// The grid of lines and characters and a margin that is fixed are written in the section of
+    /// a docx made from a model, and read back
+    #[test]
+    fn the_grid_and_fixed_margins_are_written_in_a_made_section() {
+        let mut doc = kumihan::Document { blocks: vec![kumihan::Block::Para(plain_para("本文"))], ..Default::default() };
+        doc.header.paragraphs = vec![plain_para("head")];
+        doc.page = Some(kumihan::PageSetup { line_pitch_pt: 18.0, char_grid: true, char_space_pt: 1.5, top_fixed: true, ..Default::default() });
+        let (_, parts, back) = written_parts(&doc);
+        let x = parts.get("word/document.xml").unwrap();
+        assert!(x.contains(r#"<w:docGrid w:type="linesAndChars" w:linePitch="360" w:charSpace="6144"/>"#), "{x}");
+        assert!(x.contains(r#"w:top="-"#), "{x}");
+        let pg = back.page.expect("page");
+        assert!(pg.char_grid && pg.top_fixed && (pg.line_pitch_pt - 18.0).abs() < 0.01 && (pg.char_space_pt - 1.5).abs() < 0.01, "{pg:?}");
+    }
+
+    /// A list that states its own mark (`list_fmt`, `list_text`, the colour, size and face of the
+    /// mark) gets a definition of its own in the numbering part, and the mark is read back
+    #[test]
+    fn a_list_with_its_own_mark_gets_its_own_numbering() {
+        let mut a = plain_para("一");
+        a.list = kumihan::ListKind::Bullet;
+        a.list_text = Some("○".into());
+        a.list_color = Some("FF0000".into());
+        a.list_size_pt = Some(14.0);
+        a.list_bold = true;
+        let mut b = plain_para("二");
+        b.list = kumihan::ListKind::Number;
+        b.list_fmt = Some(kumihan::ListNumFmt::UpperRoman);
+        b.list_text = Some("(%1)".into());
+        let mut c = plain_para("三");
+        c.list = kumihan::ListKind::Bullet;
+        let doc = kumihan::Document { blocks: vec![a, b, c].into_iter().map(kumihan::Block::Para).collect(), ..Default::default() };
+        let (_, parts, back) = written_parts(&doc);
+        let n = parts.get("word/numbering.xml").expect("numbering");
+        assert!(n.contains(r#"<w:abstractNum w:abstractNumId="3">"#) && n.contains(r#"<w:abstractNum w:abstractNumId="4">"#), "{n}");
+        assert!(n.contains(r#"<w:lvlText w:val="○"/>"#) && n.contains(r#"<w:color w:val="FF0000"/>"#) && n.contains(r#"<w:sz w:val="28"/>"#), "{n}");
+        assert!(n.contains(r#"<w:numFmt w:val="upperRoman"/>"#) && n.contains(r#"<w:lvlText w:val="(%1)"/>"#), "{n}");
+        let d = parts.get("word/document.xml").unwrap();
+        assert!(d.contains(r#"<w:numId w:val="3"/>"#) && d.contains(r#"<w:numId w:val="4"/>"#) && d.contains(r#"<w:numId w:val="1"/>"#), "{d}");
+        let ps: Vec<_> = back.paragraphs().collect();
+        assert_eq!(ps[0].list_text.as_deref(), Some("○"));
+        assert_eq!(ps[0].list_color.as_deref(), Some("FF0000"));
+        assert_eq!(ps[1].list_fmt, Some(kumihan::ListNumFmt::UpperRoman));
+        assert_eq!(ps[1].marker(0).as_deref(), Some("(I)"));
+    }
+
+    /// A drop cap of an odt keeps its lines, its letters, its distance and the face of its style
+    #[test]
+    fn a_drop_cap_of_an_odt_keeps_lines_letters_and_distance() {
+        let mut p = plain_para("桜の花が咲く");
+        p.dropcap = true;
+        p.dropcap_odf = Some(kumihan::DropCapOdf {
+            lines: 3, length: 2, distance_mm: 2.0,
+            style: Some(kumihan::DropCapStyle { name: "Cap".into(), fmt: kumihan::CharFormat { bold: true, ..Default::default() }, font: Some("Mincho".into()) }),
+        });
+        let doc = kumihan::Document { blocks: vec![kumihan::Block::Para(p)], ..Default::default() };
+        let (rep, parts, _) = written_parts(&doc);
+        let x = parts.get("word/document.xml").unwrap();
+        assert!(x.contains(r#"w:dropCap="drop" w:lines="3" w:hSpace="113""#), "{x}");
+        assert!(x.contains("<w:t xml:space=\"preserve\">桜の</w:t>") && x.contains("花が咲く") && !x.contains("桜の花"), "{x}");
+        assert!(x.contains(r#"w:ascii="Mincho""#) && x.contains("<w:b/>"), "{x}");
+        assert!(rep.notes.is_empty(), "{:?}", rep.notes);
+    }
+
+    /// What the docx has no element for is said in the notes: a hidden section, East Asian text set
+    /// apart from the other text, the format of a drop cap's style beyond its face and weight
+    #[test]
+    fn what_the_docx_cannot_hold_is_reported() {
+        let doc = kumihan::Document {
+            blocks: vec![kumihan::Block::Para(plain_para("本文"))],
+            hidden_sections: vec![kumihan::HiddenSection { name: "S".into(), display: "none".into(), ..Default::default() }],
+            ..Default::default()
+        };
+        let (rep, _, _) = written_parts(&doc);
+        assert!(rep.notes.iter().any(|n| n.contains("非表示のセクション") && n.contains("保存で失われる")), "{:?}", rep.notes);
+        let mut st = kumihan::StyleInfo { id: "a".into(), name: "a".into(), kind: "paragraph".into(), ..Default::default() };
+        st.look.size_pt = Some(10.5);
+        st.look.size_asian_pt = Some(12.0);
+        let doc = kumihan::Document { blocks: vec![kumihan::Block::Para(plain_para("本文"))], styles: vec![st], ..Default::default() };
+        let (rep, _, _) = written_parts(&doc);
+        assert!(rep.notes.iter().any(|n| n.contains("和文だけ別")), "{:?}", rep.notes);
+        let mut p = plain_para("桜");
+        p.dropcap = true;
+        p.dropcap_odf = Some(kumihan::DropCapOdf { lines: 2, length: 1, distance_mm: 0.0, style: Some(kumihan::DropCapStyle { name: "C".into(), fmt: kumihan::CharFormat { underline: true, ..Default::default() }, font: None }) });
+        let doc = kumihan::Document { blocks: vec![kumihan::Block::Para(p)], ..Default::default() };
+        let (rep, _, _) = written_parts(&doc);
+        assert!(rep.notes.iter().any(|n| n.contains("ドロップキャップ")), "{:?}", rep.notes);
+    }
 }
