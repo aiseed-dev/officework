@@ -328,11 +328,19 @@ fn parse_section(xml: &str, theme: &[String], want: &[u8]) -> Vec<CellFormat> {
                     .and_then(|v| v.parse::<f64>().ok())
                     .map(|d| (d * 100.0).round() as i32)
                     .unwrap_or(0);
-                fill.grad = Some(book::Gradient { center: None, alphas: Vec::new(),
+                let path = attr(&e, "type").filter(|t| t != "linear");
+                // The focus of a `path` gradient: the rectangle `left`, `top`, `right`, `bottom`
+                // (fractions of the cell, 0 when not stated), kept as the point in its middle
+                let at = |k: &str| attr(&e, k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+                let center = path.as_ref().map(|_| {
+                    let m = |a: f64, b: f64| (((a + b) / 2.0) * 1000.0).round().clamp(0.0, 1000.0) as u32;
+                    (m(at("left"), at("right")), m(at("top"), at("bottom")))
+                });
+                fill.grad = Some(book::Gradient { center, alphas: Vec::new(),
                     degree_c: deg,
                     stops: Vec::new(),
                     // 線形(既定)以外は型名ごと抱える
-                    path: attr(&e, "type").filter(|t| t != "linear"),
+                    path,
                 });
             }
             b"stop" if in_grad => {
@@ -844,6 +852,14 @@ fn fill_xml(f: &FillDef, gray125: bool) -> String {
         } else {
             format!(" degree=\"{}\"", g.degree_c as f64 / 100.0)
         };
+        // The focus of a `path` gradient, when it is not the top left corner (the default)
+        let focus = match (&g.path, g.center) {
+            (Some(_), Some((cx, cy))) if (cx, cy) != (0, 0) => {
+                let (fx, fy) = (cx as f64 / 1000.0, cy as f64 / 1000.0);
+                format!(" left=\"{fx}\" right=\"{fx}\" top=\"{fy}\" bottom=\"{fy}\"")
+            }
+            _ => String::new(),
+        };
         let stops: String = g
             .stops
             .iter()
@@ -854,7 +870,7 @@ fn fill_xml(f: &FillDef, gray125: bool) -> String {
                 )
             })
             .collect();
-        return format!("<fill><gradientFill{ty}{deg}>{stops}</gradientFill></fill>");
+        return format!("<fill><gradientFill{ty}{deg}{focus}>{stops}</gradientFill></fill>");
     }
     if let Some(p) = &f.pattern {
         // 柄。前景色と地の色は**書かれていた分だけ**書く
@@ -1502,6 +1518,30 @@ mod more_fmt_tests {
         assert!(back.bold, "触った印が付いていない");
         assert_eq!(back.fill_pattern.as_deref(), Some("darkTrellis"), "柄がべた塗りに化けた");
         assert_eq!(back.fill_bg.as_deref(), Some("00FF00"), "地の色が消えた");
+    }
+
+    #[test]
+    fn the_focus_of_a_path_gradient_is_kept() {
+        let mk = |center: Option<(u32, u32)>| CellFormat {
+            fill_grad: Some(book::Gradient { center, alphas: Vec::new(),
+                degree_c: 0,
+                stops: vec![(0, "FFFFFF".into()), (1000, "000000".into())],
+                path: Some("path".into()),
+            }),
+            ..Default::default()
+        };
+        for center in [Some((500, 500)), Some((1000, 250))] {
+            let f = mk(center);
+            let (xml, map) = build(std::slice::from_ref(&f), &[], None);
+            assert!(xml.contains(" left=\""), "the focus is not written: {xml}");
+            let back = &parse(&xml, &[])[map[&f]];
+            assert_eq!(back.fill_grad.as_ref().and_then(|g| g.center), center);
+        }
+        // The default focus, the top left corner, is not written and reads back as it was
+        let f = mk(Some((0, 0)));
+        let (xml, map) = build(std::slice::from_ref(&f), &[], None);
+        assert!(!xml.contains(" left=\""), "{xml}");
+        assert_eq!(parse(&xml, &[])[map[&f]].fill_grad.as_ref().and_then(|g| g.center), Some((0, 0)));
     }
 
     #[test]

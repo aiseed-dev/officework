@@ -1425,17 +1425,49 @@ fn clip_convex(subject: &[(f32, f32)], clip: &[(f32, f32)]) -> Vec<(f32, f32)> {
 
 /// **A cell's gradient fill** (ECMA-376 Part 1, 18.8.24 gradientFill), over
 /// the cell or its merged area. A linear one runs along its `degree` (0 is
-/// left to right, 90 top to bottom) through every stop. A path one keeps the
-/// mean of its first two colours, as before
+/// left to right, 90 top to bottom) through every stop. A `path` one goes out
+/// in rectangles from its focus, the point `left`/`top` of the cell (the middle
+/// of the cell is 0.5 and the top left corner 0, as `Gradient::center` holds
+/// them), to the farthest edges
 fn fill_gradient(ink: &mut Ink<'_>, x: f32, y: f32, w: f32, h: f32, g: &book::Gradient) {
     let stops: Vec<(f32, (f32, f32, f32))> = g
         .stops
         .iter()
         .filter_map(|(at, c)| hex_rgb(c).map(|rgb| (*at as f32 / 1000.0, rgb)))
         .collect();
-    if g.path.is_some() || stops.len() < 2 {
+    if stops.len() < 2 {
         if let Some(c) = gradation_iro(g) {
             ink.fill(x, y, w, h, c);
+        }
+        return;
+    }
+    let outline = vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h)];
+    if g.path.is_some() {
+        // The paper's y grows upward, the focus is counted from the top
+        let (fx, fy) = g.center.map_or((0.0, 0.0), |(a, b)| (a as f32 / 1000.0, b as f32 / 1000.0));
+        let c = (x + w * fx, y + h * (1.0 - fy));
+        // The rings are rectangles in the proportion of the half sides, which reach the farthest
+        // edges: the colour at a point is the larger of its distances along the two axes, each
+        // in the share of its half side. So the cell is cut into four wedges from the focus along
+        // the diagonals of that rectangle, and in each the colour runs along one axis
+        let (hx, hy) = (w * fx.max(1.0 - fx), h * fy.max(1.0 - fy));
+        let far = 4.0;
+        // (A hair wider than the diagonal, so that no seam of the paper shows between the wedges)
+        let ray = |sx: f32, sy: f32| (c.0 + sx * hx * far, c.1 + sy * hy * far * 1.02);
+        let ray2 = |sx: f32, sy: f32| (c.0 + sx * hx * far * 1.02, c.1 + sy * hy * far);
+        let first = stops[0].1;
+        let wedges: [(Vec<(f32, f32)>, (f32, f32)); 4] = [
+            (vec![c, ray(1.0, 1.0), ray(1.0, -1.0)], (c.0 + hx, c.1)),
+            (vec![c, ray(-1.0, 1.0), ray(-1.0, -1.0)], (c.0 - hx, c.1)),
+            (vec![c, ray2(1.0, 1.0), ray2(-1.0, 1.0)], (c.0, c.1 + hy)),
+            (vec![c, ray2(1.0, -1.0), ray2(-1.0, -1.0)], (c.0, c.1 - hy)),
+        ];
+        for (wedge, to) in wedges {
+            let piece = clip_convex(&outline, &wedge);
+            if piece.len() >= 3 {
+                let grad = pdfw::Grad { from: c, to, stops: stops.clone(), alphas: Vec::new(), shape: pdfw::GradShape::Linear };
+                ink.poly_grad(piece, first, 1.0, grad);
+            }
         }
         return;
     }
@@ -1446,7 +1478,7 @@ fn fill_gradient(ink: &mut Ink<'_>, x: f32, y: f32, w: f32, h: f32, g: &book::Gr
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
     let first = stops[0].1;
     ink.poly_grad(
-        vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h)],
+        outline,
         first,
         1.0,
         pdfw::Grad { from: (cx - dx * half, cy - dy * half), to: (cx + dx * half, cy + dy * half), stops, alphas: Vec::new(), shape: pdfw::GradShape::Linear },
@@ -4812,6 +4844,39 @@ mod zukei_tests {
         let gr = grads[0].grad.as_ref().unwrap();
         assert!(gr.to.0 > gr.from.0, "0 度が左から右でない");
         assert_eq!(gr.stops.len(), 2);
+    }
+
+    /// A `path` gradient of a cell goes out in rectangles from its focus: it is painted as
+    /// four wedges that start at the focus, and no longer as one flat colour
+    #[test]
+    fn a_path_gradient_of_a_cell_goes_out_from_its_focus() {
+        let mut g = Grid::default();
+        let mut f = book::CellFormat::default();
+        f.fill_grad = Some(book::Gradient { center: Some((500, 500)), alphas: Vec::new(),
+            degree_c: 0,
+            stops: vec![(0, "FF0000".into()), (1000, "0000FF".into())],
+            path: Some("path".into()),
+        });
+        g.set(book::Pos::new(0, 0), book::Cell { formula: None, value: book::Value::Text("x".into()), fmt: f.clone() });
+        let setup = PrintSetup { date1904: false, col_basis: book::ColBasis::default(), ..Default::default() };
+        let leaf = &sheet_leaves(&g, Paper::default(), &setup).expect("not laid out")[0];
+        let grads: Vec<&pdfw::Poly> = leaf.polys.iter().filter(|q| q.grad.is_some()).collect();
+        assert!(grads.len() >= 3, "{} wedges", grads.len());
+        let cw = setup.col_basis.print_col_mm(g.col_haba_mm(0, &setup.col_basis));
+        // Every wedge starts at the middle of the cell (or at a point on its axis) and ends at a side
+        let xs: Vec<f32> = grads.iter().flat_map(|q| q.points.iter().map(|p| p.0)).collect();
+        let (x0, x1) = (xs.iter().cloned().fold(f32::MAX, f32::min), xs.iter().cloned().fold(f32::MIN, f32::max));
+        assert!((x1 - x0 - cw).abs() < 0.5, "the wedges cover the cell: {} for {cw}", x1 - x0);
+        assert!(grads.iter().any(|q| {
+            let gr = q.grad.as_ref().unwrap();
+            (gr.to.0 - x1).abs() < 0.5 && gr.to.0 > gr.from.0 + 1.0
+        }), "no wedge goes from the middle to the right side");
+        // From the top left corner, the farthest edges are the right and the bottom
+        f.fill_grad.as_mut().unwrap().center = Some((0, 0));
+        g.set(book::Pos::new(0, 0), book::Cell { formula: None, value: book::Value::Text("x".into()), fmt: f });
+        let leaf = &sheet_leaves(&g, Paper::default(), &setup).expect("not laid out")[0];
+        let corner = leaf.polys.iter().filter(|q| q.grad.is_some()).filter_map(|q| q.grad.as_ref()).any(|gr| gr.to.0 > gr.from.0 + cw * 0.9);
+        assert!(corner, "no wedge goes across the whole cell");
     }
 
     /// **行末の空白で折り返さない。**
