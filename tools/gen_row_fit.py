@@ -122,8 +122,10 @@ def std_probes(out):
                 count = len(FONTS) * (1 + len(CELL_SIZES))
                 xfs = "".join(f'<xf numFmtId="0" fontId="{i + 1}" fillId="0" borderId="0" xfId="0" applyFont="1"' + (wrap or "/>")
                               for i in range(count))
-                # row 1 is the first font's 6pt cell; each next row is one font and size
-                order = [0] + [1 + f * (1 + len(CELL_SIZES)) + 1 + z for f in range(len(FONTS)) for z in range(len(CELL_SIZES))]
+                # row 1 is the first font's 6pt cell (xf 1); each next row is one font and size;
+                # xf k+1 has font k+1, so a font's xf is its index in the list plus 1 (and
+                # `s` below adds the default xf 0)
+                order = [0] + [f * (1 + len(CELL_SIZES)) + 1 + z for f in range(len(FONTS)) for z in range(len(CELL_SIZES))]
                 rows = "".join(f'<row r="{r + 1}"><c r="A{r + 1}" s="{x + 1}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c></row>'
                                for r, x in enumerate(order))
                 package(out / f"{kind}_{sk:02d}_{zk}.xlsx", std, zs, fonts, xfs, rows,
