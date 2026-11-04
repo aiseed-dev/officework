@@ -1190,4 +1190,53 @@ xlsx の `gradientFill type="path"` は、PDF では 1 色でした。LibreOffic
 * PDF(`paper/src/grid.rs` の `fill_gradient`)は、焦点から最も遠い辺までを半分の辺とする長方形の輪で塗ります。色は 2 つの軸の距離の割合の大きい方で決まるので、セルを焦点から 4 つのくさび形に切り、くさびごとに、1 つの軸の線形のグラデーションを付けます。くさびの境は、2% だけ重ねます。
 * Excel を開いていないので、Excel の見え方とは比べていません。ECMA-376 18.8.24 の書き方に従って作りました。
 * 試験:`paper` の `a_path_gradient_of_a_cell_goes_out_from_its_focus`、`sheet` の `the_focus_of_a_path_gradient_is_kept`。
-* 残っていること:画面(gpui)は、線形のグラデーションしか描けないので、`path` のセルは、画面では 2 色の線形のままです。
+* 画面(gpui)は線形のグラデーションしか描けないので、`path` のセルは、画面では 2 色の線形でした。次の「odt の書き出しの回帰と、画像の形式、見開き、セルのグラデーション」で直しました。
+
+==== odt の書き出しの回帰と、画像の形式、見開き、セルのグラデーション(2026-11-05)
+
+===== 7e53ee0d が 2 ページ 15 行から 1 ページ 9 行になった原因
+
+`tools/odt_write_compare.py` で、`7e53ee0d` の書き出しは、ページ数が 2/2 から 2/1、行数が 15/15 から 15/9、文字の違いが 0 から 13 になっていました。書き出しの報告に「図形・枠・画像(odt に書けない種類)」が出て、表紙の枠(表の中に、テキストボックスを持つセルがある)が消えていました。
+
+* 原因を調べるために、`04b13802` が疑わしい 22:52 以降のコミットを、`~/odtw` に `git archive` で取り出して 1 つずつ組み、`odt_odt` で書き出して比べました。`12a4de0c` までは出ず、`8805a090`(docx の画像とヘッダーの表)から出ました。`04b13802` は原因ではありませんでした。
+* 取り出した版を組むときは、ファイルの更新時刻を現在に直します。`git archive` はファイルの時刻をコミットの時刻にするので、組み直されず、前の版の実行ファイルがそのまま使われます(最初の 1 回は、これで全部の版が同じ結果になりました)。
+* 原因:`8805a090` から、ooxml の `write_para` は、odt から来た段落の画像に、行の中の図形の XML を足します。odt の読み込みは、枠の中の文字を、この関数で DrawingML の `w:txbxContent` にして持っています。表のセルに画像があると、その XML が `txbxContent` の中に入ります。odt の書き出し(`odt/src/write/draw.rs` の `anchor_xml`)は、アンカーの中に `<pic:pic` があれば、その図形を画像の枠と見て、対応する画像を探し、見つからないので `None` を返し、枠ごと捨てていました。
+* 直し:枠の文字(`txbxContent`)の外にある `<pic:pic` だけを、図形自身の画像と見ます。
+* 試験:`odt` の `a_cover_frame_that_holds_a_table_with_a_picture_and_a_text_box_stays_a_frame`(枠の中の表に、画像と、テキストボックスを持つセルがある odt を書き出して、枠が 2 つ残る)。直す前は落ち、直すと通ります。
+* 残っていること:枠の中の表のセルにある画像は、書き出した odt に入りません。枠の文字を DrawingML で持つとき、画像の実体がその文字の中に無いためです(`8805a090` より前からです)。
+
+===== 画像の形式
+
+画像の形式は、docx では png と jpeg だけを書いていました。ほかの形式は `bin` になり、Word は開けません。docx から読んだ emf と wmf は、odt には png の名前と形式で書かれていました。
+
+* 形式の判定を `book::image_format` の 1 か所にしました(先頭のバイトで、png、jpeg、gif、bmp、tiff、svg、emf、wmf、webp)。docx、odt、xlsx、ods、adoc と HTML の書き出しがこれを通ります。
+* docx と xlsx は、形式ごとに、部品の拡張子、`[Content_Types].xml` の宣言(emf は `image/x-emf`、wmf は `image/x-wmf`)、関係を書きます。
+* svg は、docx と xlsx に `asvg:svgBlip`(MS-ODRAWXML 2.3.3)で書きます。`a:blip` は、旧い読み手が描く画像の部品を指します。モデルに png が無い画像は、1 画素の透明な png を入れます。このため、このアプリで svg の画像を持つ docx を読み直すと、png の方を読み、画像は空に見えます。svg を描くことは、このアプリの画面と紙にまだありません。
+* odt と ods は、png、jpg、gif、bmp、tiff、svg、emf、wmf、webp を、先頭のバイトから書きます。判定できない物は、これまでどおり png として書きます。docx の判定できない物は `bin` のままです(docx の書き出しには保存の報告が無く、知らせる所がありません)。
+* xlsx のテンプレートに画像を入れる書き方(`fill`)は、png と jpeg だけを受けていました。ほかの形式も受けます。
+* 試験:`odt` の `every_picture_format_is_written_into_the_docx`(行の中)、`a_floating_picture_of_any_format_is_written_into_the_docx`(浮いた画像)、`a_picture_of_a_header_of_any_format_is_written_into_the_docx`(ヘッダー)、`every_picture_format_is_written_into_the_odt`。`sheet` の `every_picture_format_is_written_with_its_own_type`(xlsx)、`every_picture_format_is_written_into_the_ods_with_its_own_type`。`book` の `every_format_is_known_by_its_first_bytes`。
+* Word と Excel で svg と emf の画像が開くかは、確かめていません(開く許可が要ります)。
+
+===== 複数ページ(見開き)の注とヘッダー編集の印
+
+前の回に、見開きの注(脚注)とヘッダー編集の点線とラベルが、1 頁ずつの表示の座標のままと書きました。
+
+* 注は、紙の上端(`page_tops`)ではなく折る前の位置(`page_offsets`)と、最初の頁の用紙で置いていました。見開きの右の頁の注が左の頁の位置に出て、頁ごとの用紙の幅や余白も使っていませんでした。
+* 点線とラベルは、見開きでは最初の頁にだけ出て(見開きは紙を積む表示ではないため)、位置も左の端でした。
+* 直し:頁の左上の角と用紙を返す `Writer::page_corner` を作り、ヘッダーの行と同じように、注、点線、ラベルをその角から置きます。注の位置は、PDF と同じく、頁ごとの用紙の下余白の上です。点線とラベルは、見開きの頁すべてに出ます。
+* 確かめました(デバッグ版、見えない別の画面、アプリの API で操作)。脚注が 3 つある docx(`~/odtw/appchk6/t2.docx`)の「複数ページ」で、右の頁の脚注が右の頁の下に出ます(`~/odtw/appchk6/spread_fn.png`)。ヘッダーを編集すると、左と右のすべての頁に点線とラベルが出ます(`~/odtw/appchk6/spread_hf4.png`)。
+* 試験:`writer` の `the_notes_of_the_page_at_the_right_of_the_spread_stand_at_its_corner`。
+* 確かめられなかったこと:マウスとキーボードの入力は外から送れないので試していません。
+
+===== xlsx のセルの放射状のグラデーション(画面)
+
+* 画面の `path` のセルは、紙(PDF)と同じ、焦点から出る長方形の輪で描きます。`paper::grid::cell_gradient_leaf` が、PDF と同じ 4 つのくさび形を作り、`paper::e::egaku`(図形を描く vello_cpu の処理)が画素にして、セルの下地の上、文字の下に置きます。図形の放射状のグラデーション(`b42c3eb4`)と同じ仕組みです。絵はセルの大きさごとに覚えます。
+* 確かめました(`~/odtw/appchk6/t.xlsx`、`cell_grad.png`)。焦点が真ん中のセルは、真ん中が赤で、辺に向かって青になります。焦点が左上の角のセルは、斜めの境で、2 つの軸の色が合います。
+* 試験:`paper` の `a_path_gradient_of_a_cell_is_painted_from_its_focus`。
+
+===== この回の確かめた結果
+
+* `tools/odt_write_compare.py --chunk 1` を、`from-docx`、`lo`、`tmpl` の 168 個と `odt/testdata` の 13 個に掛けました。元と同じ(same)は 119 個です。同じだったのに違いが出たものは、ありません。
+* `7e53ee0d` は、ページ数 2/2、行数 15/15、文字の違い 0 に戻りました(22:52 と同じ。位置の違いは 3)。
+* 前の回(168 個)と比べて変わったのは、`7e53ee0d` だけです。`odt/testdata` の 13 個は今回から入れたので、前と比べていません。そのうち `header-table`(ヘッダーに表がある odt)は、行数が 7/2 で違います。ヘッダーの表のセルが空のまま書かれ、本文の表の行が「This text」に変わっています。今回の変更の前からの違いか、確かめていません。
+* 試験:`book`、`kumihan`、`ooxml`、`odt`、`sheet`、`writer`、`paper`(`--features e`、`kaiki` を含む)は全部通りました。`calc` の失敗は、matplotlib と scipy が無い環境の 5 件だけです。
