@@ -1472,6 +1472,117 @@ pub fn substitute(name: &str) -> Option<&'static Family> {
     candidates.iter().find_map(|c| resolve(c))
 }
 
+/// The kind of face LibreOffice stands in for a Western face that is not installed
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StandIn {
+    Serif,
+    Sans,
+    Mono,
+}
+
+/// Faces LibreOffice (through fontconfig) keeps replacing by the same metric-compatible face
+/// whatever family type the document declares and whatever its language is. Measured with
+/// LibreOffice 25.2.3.2 on odt files that name each of them (2026-11-05): the key is the name
+/// in the form of [`norm`], the values are tried in order.
+const ODF_METRIC_ALIASES: &[(&str, &[&str])] = &[
+    ("timesnewroman", &["Liberation Serif"]),
+    ("arial", &["Liberation Sans"]),
+    ("helvetica", &["Nimbus Sans", "Liberation Sans"]),
+    ("cambria", &["Caladea"]),
+    ("calibri", &["Carlito"]),
+    ("couriernew", &["Liberation Mono"]),
+    ("palatinolinotype", &["P052"]),
+    ("centuryschoolbook", &["C059"]),
+];
+
+/// The faces to try for a stand-in of this kind, for text in this script, in the order a
+/// machine of this OS knows them. On Linux fontconfig's default for the Latin scripts is DejaVu,
+/// which LibreOffice takes; Windows and macOS keep the lists of [`default_cands`] and
+/// [`serif_cands`].
+fn stand_in_cands(s: Script, k: StandIn) -> Vec<&'static str> {
+    let cjk = !matches!(s, Script::Cyrillic | Script::Vietnamese | Script::Latin);
+    match k {
+        StandIn::Serif => {
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+            if !cjk {
+                return vec!["DejaVu Serif", "Liberation Serif", "Noto Serif", "Nimbus Roman"];
+            }
+            serif_cands(s).to_vec()
+        }
+        StandIn::Sans => {
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+            if !cjk {
+                return vec!["DejaVu Sans", "Liberation Sans", "Noto Sans", "Nimbus Sans"];
+            }
+            default_cands(s).to_vec()
+        }
+        StandIn::Mono => {
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+            let own: &[&str] = match s {
+                Script::Japanese => &["Noto Sans Mono CJK JP", "IPAexゴシック", "IPAGothic"],
+                Script::Korean => &["Noto Sans Mono CJK KR", "NanumGothicCoding"],
+                Script::SimplifiedChinese => &["Noto Sans Mono CJK SC"],
+                Script::TraditionalChinese => &["Noto Sans Mono CJK TC"],
+                _ => &["DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Nimbus Mono PS"],
+            };
+            #[cfg(target_os = "macos")]
+            let own: &[&str] = match s {
+                Script::Japanese => &["Osaka-Mono", "Osaka－等幅"],
+                Script::Korean => &["AppleGothic"],
+                Script::SimplifiedChinese | Script::TraditionalChinese => &["PingFang SC"],
+                _ => &["Menlo", "Courier", "Courier New"],
+            };
+            #[cfg(target_os = "windows")]
+            let own: &[&str] = match s {
+                Script::Japanese => &["ＭＳ ゴシック", "MS Gothic", "BIZ UDGothic"],
+                Script::Korean => &["GulimChe", "Gulim"],
+                Script::SimplifiedChinese => &["NSimSun", "SimSun"],
+                Script::TraditionalChinese => &["MingLiU"],
+                _ => &["Consolas", "Courier New"],
+            };
+            let _ = cjk;
+            own.to_vec()
+        }
+    }
+}
+
+/// **The face LibreOffice draws an odt's Western text in when the face it names is not
+/// installed** (2026-11-05). `generic` and `pitch` are what the document declares for that face
+/// (`style:font-family-generic`, `style:font-pitch`), and `lang` is the language of the text
+/// (`None` is American English).
+///
+/// Measured with LibreOffice 25.2.3.2 on odt files that name a face that does not exist:
+///
+/// * A face that fontconfig keeps replacing by a metric-compatible one (Times New Roman,
+///   Arial, Helvetica, Cambria, Calibri, Courier New, ...) gets it whatever the document says.
+/// * A pitch of `fixed` gives a monospace face, whatever the family type is.
+/// * Otherwise `roman` gives a serif face, and any other type (or none) a sans-serif one.
+/// * The face is the default of the language: DejaVu for the Latin scripts on this machine,
+///   and a Noto CJK face for `ja`, `ko` and `zh`, which has the Latin letters at other widths.
+/// * The name of the face is not looked at at all: MS Mincho, Georgia and Garamond are
+///   no more serif than Zzyzx.
+///
+/// `None` when the face is installed, or when no face of the list is: the caller then goes the
+/// usual way ([`for_document`]).
+pub fn odf_stand_in(name: &str, generic: &str, pitch: &str, lang: Option<&str>) -> Option<&'static Family> {
+    if resolve(name).is_some() {
+        return None;
+    }
+    let key = norm(name);
+    if let Some((_, aite)) = ODF_METRIC_ALIASES.iter().find(|(n, _)| *n == key) {
+        return aite.iter().find_map(|c| resolve(c));
+    }
+    let s = script_of(lang.unwrap_or("en-US"));
+    let kind = if pitch == "fixed" {
+        StandIn::Mono
+    } else if generic == "roman" {
+        StandIn::Serif
+    } else {
+        StandIn::Sans
+    };
+    stand_in_cands(s, kind).into_iter().find_map(resolve)
+}
+
 /// 標準の書体の候補を、**この OS で見慣れた順に**並べたもの。
 ///
 /// 先に来た名前から探して、この機械にある最初の1つを使います。名前が
@@ -1942,6 +2053,62 @@ pub fn monospace() -> Option<&'static Family> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The stand-in for a Western face an odt names and the machine lacks follows the declared
+    /// family type, the pitch and the language, not the name (LibreOffice 25.2.3.2)
+    #[test]
+    fn the_stand_in_of_an_absent_odt_face_follows_its_declaration_and_language() {
+        let latin = |g: &str, p: &str| odf_stand_in("Zzyzx Absent", g, p, None);
+        if let (Some(serif), Some(sans)) = (latin("roman", ""), latin("swiss", "")) {
+            assert_ne!(serif.name, sans.name);
+            assert_eq!(read_generic(&serif.name), Some(Generic::Serif));
+            assert_eq!(read_generic(&sans.name), Some(Generic::SansSerif));
+        }
+        // Every type but roman is sans-serif, a missing one too
+        for g in ["swiss", "modern", "decorative", "script", "system", ""] {
+            assert_eq!(latin(g, "").map(|f| f.name.clone()), latin("swiss", "").map(|f| f.name.clone()));
+        }
+        // The pitch wins over the type
+        if let Some(m) = latin("roman", "fixed") {
+            assert!(m.name.to_lowercase().contains("mono") || m.name.to_lowercase().contains("courier"), "{}", m.name);
+            assert_eq!(latin("swiss", "fixed").map(|f| f.name.clone()), Some(m.name.clone()));
+        }
+        // The name is not looked at: a name that says Mincho is as sans-serif as any other
+        assert_eq!(
+            odf_stand_in("Some Mincho", "swiss", "", None).map(|f| f.name.clone()),
+            latin("swiss", "").map(|f| f.name.clone())
+        );
+        // A Japanese language takes a face that sets Japanese
+        for g in ["roman", "swiss"] {
+            if let Some(f) = odf_stand_in("Zzyzx Absent", g, "", Some("ja-JP")) {
+                assert!(f.covers(Script::Japanese), "{}", f.name);
+            }
+        }
+        if let (Some(a), Some(b)) = (
+            odf_stand_in("Zzyzx Absent", "roman", "", Some("ja-JP")),
+            odf_stand_in("Zzyzx Absent", "swiss", "", Some("ja-JP")),
+        ) {
+            assert_ne!(a.name, b.name);
+        }
+    }
+
+    /// Faces fontconfig keeps replacing by a metric-compatible face keep it, and a face that is
+    /// installed is not replaced at all
+    #[test]
+    fn a_metric_compatible_alias_or_an_installed_face_is_left_to_the_usual_way() {
+        for (name, to) in [("Calibri", "Carlito"), ("Cambria", "Caladea"), ("Times New Roman", "Liberation Serif")] {
+            if resolve(name).is_none() {
+                match (odf_stand_in(name, "swiss", "", Some("ja-JP")), resolve(to)) {
+                    (Some(f), Some(t)) => assert_eq!(f.name, t.name),
+                    (None, None) => {}
+                    (a, b) => panic!("{name}: {:?} {:?}", a.map(|f| &f.name), b.map(|f| &f.name)),
+                }
+            }
+        }
+        if let Some(f) = list().first() {
+            assert!(odf_stand_in(&f.name, "roman", "fixed", None).is_none());
+        }
+    }
 
     /// Excel's `#` in Yu Gothic, by name in any of its spellings
     #[test]

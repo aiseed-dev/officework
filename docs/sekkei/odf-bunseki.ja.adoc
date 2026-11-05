@@ -1498,7 +1498,7 @@ odt の表示と印刷を LibreOffice と同じにするための回です(第�
 | swiss、modern、decorative、script、system、系統なし | DejaVu Sans | Noto Sans CJK JP
 |===
 
-officework は、8 通りとも Noto Sans CJK JP です。書体を選ぶ処理は書体の名前だけで決めていて、odt の系統と言語が届いていません。直すには、読み込みが系統と言語を持ち、書体を選ぶ処理がそれを使うようにします。DejaVu は、この機械の fontconfig の既定です(別の機械では変わります)。この回では直していません。
+officework は、8 通りとも Noto Sans CJK JP です。書体を選ぶ処理は書体の名前だけで決めていて、odt の系統と言語が届いていません。直すには、読み込みが系統と言語を持ち、書体を選ぶ処理がそれを使うようにします。DejaVu は、この機械の fontconfig の既定です(別の機械では変わります)。直したのは同じ日の次の回です(下の「odt の欧文の書体」)。
 
 ==== 欧文と和文の間の空き(`style:text-autospace`)
 
@@ -1540,3 +1540,38 @@ LibreOffice は、Writer の表の計算式を、レイアウトのときに計�
 * 試験:`kumihan`(533)、`odt`(155)、`paper --features e --test kaiki` は全部通りました。`cargo check --workspace --all-targets` も通りました。
 * `tools/corpus_round_odf.py --kind odt`(168 個が比べられました。1 個は LibreOffice が開けません):直す前と後で、行の位置の違いの数が変わった文書は `incorrectsum` の 1 個だけで、6 件から 0 件に減りました。増えた文書はありません。読み手に見える違いの一覧では、「字が無い」が 55 から 54 文書、「数字・日付」が 13 から 12 文書に減り、ほかは同じです。`odt/testdata` の 13 個は、直した後の結果だけを取りました(同じ物は 4 個)。
 * `tools/odt_write_compare.py --chunk 1`(181 個):元と同じは 121 個から 122 個に増えました(`incorrectsum` が同じになりました)。同じだったのに違いが出たものは、ありません。
+
+=== odt の欧文の書体(2026-11-05 その 4)
+
+この機械に無い欧文の書体を、LibreOffice と同じ書体に置き換えるための回です。
+
+==== LibreOffice の選び方(LibreOffice 25.2.3.2 で実際に動かして確かめた)
+
+書体 `Zzyzx` のように無い名前を使った odt を作り、系統(`style:font-family-generic`)、ピッチ(`style:font-pitch`)、言語を変えて PDF にしました。どの書体で描かれたかは、PDF の字から読みました。
+
+* ピッチが `fixed` なら、系統に関係なく等幅の書体です(en は DejaVu Sans Mono、ja は Noto Sans Mono CJK JP)。
+* ピッチが `fixed` でなければ、系統が `roman` のときは明朝(セリフ)で、それ以外のとき(swiss、modern、decorative、script、system、系統の指定なし)はゴシック(サンセリフ)です。
+* 書体は言語の既定です。en、de、fr、es、ru、el は DejaVu、ja は Noto CJK JP、zh-CN は Noto CJK SC、zh-TW は Noto CJK TC です。
+* 書体の名前は見ません。MS Mincho、Georgia、Garamond、Verdana も、`Zzyzx` と同じ選ばれ方をします。
+* 名前を fontconfig が決まった書体に置き換える物は、系統や言語に関係なくそれになります。Times New Roman は Liberation Serif、Arial は Liberation Sans、Helvetica は Nimbus Sans、Cambria は Caladea、Calibri は Carlito、Courier New は Liberation Mono、Palatino Linotype は P052、Century Schoolbook は C059 です。
+* 宣言が無い書体名は、名前も見ず、Liberation Serif になります(Arial も)。
+* 東アジアの字の欄(`style:font-name-asian`)にも同じ決まりが当たります(roman は Noto Serif CJK、ほかは Noto Sans CJK、fixed は Noto Sans Mono CJK。言語は `style:language-asian`)。
+
+==== 直したこと
+
+* `kumihan::font::odf_stand_in` が、名前・系統・ピッチ・言語から置き換える書体を決めます。候補の並びは OS ごとにあり、Linux の欧文は DejaVu が先頭です。
+* odt を読むときに、系統が無い宣言(ピッチだけの宣言、何も書いていない宣言)も覚えるようにしました。保存するときの書き出しは、前と同じです。
+* `paper::resolve_run_fonts` が、odt のときだけ、無い書体の run を置き換え先の書体の名前にします。画面も紙も、ここを通ります。表示用の写しだけを変えるので、保存する odt には元の書体の名前が残ります。測る書体と描く書体が同じなので、幅と行の高さも置き換え先の書体で決まります。
+* docx と xlsx の道は変えていません。
+* 直さなかったこと:東アジアの字の欄(ＭＳ 明朝などは名前で別の書体に置き換える決まりが先にあり、変えると多くの文書が動くため)。アラビア語(LibreOffice は roman でも DejaVu Sans)とタイ語(Unifont)。ko は LibreOffice がこの機械の fontconfig で Noto CJK JP を選びますが、こちらは KR の書体を選びます。
+
+==== 確かめた結果
+
+* 試験:`kumihan`(535)、`odt`、`paper`の追加分、`paper --features e --test kaiki`、`cargo check --workspace --all-targets` は全部通りました。
+* 無い書体 `Zzyzx` の 42 通り(系統 7 × ピッチ 3 × 言語 2)は、LibreOffice と同じ書体になりました。名前のある 18 種類 × 系統 × 言語、宣言なしも同じです。
+* docx の `回覧`、`開催通知`、`議事録`、`操作手順書`、`送付状` は、変更の前後の PDF が 1 バイトも違いません。
+* `tools/odt_write_compare.py --chunk 1`(181 個):元と同じは 122 個のままです。
+* 基準の PDF は、1 個ずつ LibreOffice にかけて作り直しました。`tools/corpus_round_odf.py` は何個かをまとめて LibreOffice にかけるので、odt に埋め込まれた書体が同じ回の別の文書に移ります(`eeabf5c3` の PDF に、この機械に無い Meiryo UI が出ました)。この確認の数は、1 個ずつ作った基準で数えています。
+* 行の位置の違いの数(168 個、`tools/ms_compare.py` の `compare`):全部で 5622 件から 4819 件(803 件減)になりました。違いのある文書は 115 個から 111 個です。減った文書は 37 個(合わせて 838 件)で、0 件になった文書は 5 個です。変わらなかった文書は 123 個です。
+* まとめてかけた基準では、5693 件から 4974 件でした。
+* 増えた文書は 8 個です(合わせて 35 件)。`6aa5002e`(238 から 251)、`eeabf5c3`(12 から 17)、`11070231`(30 から 34)、`55bfa8c9`(1 から 5)、`b72b748c`(0 から 4)、`741ee369`(146 から 148)、`e22e6b47`(746 から 748)、`b49dc991`(3 から 4)です。書体は LibreOffice と同じになった文書が多く、`b72b748c` は書体の数も同じです。原因は、行の端にちょうど入るかどうかの 1 字の違い(`Tony` の幅が 0.1pt 狭いため、LibreOffice が入れる 1 字を入れられません)で、前は書体が違うために隠れていました。この回では直していません。

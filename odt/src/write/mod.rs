@@ -324,7 +324,7 @@ impl<'a> W<'a> {
         let (mine, other) = (find(asian), find(!asian));
         let kind = |f: Option<&kumihan::FontDecl>| f.map(|f| (f.generic.clone(), f.pitch.clone())).unwrap_or_default();
         let decl = match (mine, other) {
-            (Some(m), Some(o)) if asian && (m.generic != o.generic || m.pitch != o.pitch) => format!("{name}1"),
+            (Some(m), Some(o)) if asian && !m.generic.is_empty() && !o.generic.is_empty() && (m.generic != o.generic || m.pitch != o.pitch) => format!("{name}1"),
             _ => name.to_string(),
         };
         let (generic, pitch) = kind(mine);
@@ -738,7 +738,7 @@ impl W<'_> {
         // in `font`: it is not written as an East Asian face)
         // (An odt that declares the East Asian face on its own does say it: the declaration has
         // another family type than the Western one)
-        let own_decl = |f: &String| doc.odf_fonts.iter().any(|d| d.asian && &d.family == f);
+        let own_decl = |f: &String| doc.odf_fonts.iter().any(|d| d.asian && !d.generic.is_empty() && &d.family == f);
         if let Some(f) = doc.font.as_ref().filter(|f| doc.font != doc.font_latin || doc.font_latin.is_none() || own_decl(f) || doc.font_east_stated).filter(|f| !f.is_empty()) {
             let f = self.font(f, true);
             let _ = write!(t, r#" style:font-name-asian="{}""#, esc(&f));

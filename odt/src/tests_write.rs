@@ -845,6 +845,31 @@ fn the_declaration_of_a_face_its_language_and_kerning_come_back() {
 }
 
 #[test]
+fn a_declaration_with_a_pitch_or_no_family_type_is_kept_and_written_back_as_it_was() {
+    // LibreOffice picks the stand-in for a face that is missing by the pitch (fixed gives a
+    // monospace face) and takes a sans-serif face for a declaration that names no family type,
+    // so the layout needs those declarations as well. The East Asian slot has one of its own
+    let styles = r##"<office:font-face-decls><style:font-face style:name="Zzyzx" svg:font-family="Zzyzx" style:font-pitch="fixed"/><style:font-face style:name="Plain" svg:font-family="Plain"/><style:font-face style:name="Mincho" svg:font-family="Mincho" style:font-family-generic="roman" style:font-pitch="variable"/></office:font-face-decls><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="12pt" style:font-name="Zzyzx" style:font-name-asian="Mincho"/></style:default-style></office:styles>"##;
+    let d = from_parts(
+        r#"<text:p>abc <text:span text:style-name="P">def</text:span></text:p>"#,
+        r##"<style:style style:name="P" style:family="text"><style:text-properties style:font-name="Plain"/></style:style>"##,
+        styles,
+        "",
+    );
+    let find = |n: &str, asian: bool| d.odf_fonts.iter().find(|f| f.family == n && f.asian == asian).map(|f| (f.generic.as_str(), f.pitch.as_str()));
+    assert_eq!(find("Zzyzx", false), Some(("", "fixed")));
+    assert_eq!(find("Plain", false), Some(("", "")));
+    assert_eq!(find("Mincho", true), Some(("roman", "variable")));
+    // The face of the run is the name the file gave, not a stand-in
+    let kumihan::Block::Para(p) = &d.blocks[0] else { panic!("no paragraph") };
+    assert_eq!(p.runs.last().and_then(|r| r.font.as_deref()), Some("Plain"));
+    let (_, bytes) = again(&d);
+    let s = part(&bytes, "styles.xml");
+    assert!(s.contains(r#"style:name="Mincho" svg:font-family="Mincho" style:font-family-generic="roman""#), "{s}");
+    assert!(!s.contains("DejaVu") && !s.contains("Noto"), "a stand-in was saved: {s}");
+}
+
+#[test]
 fn a_table_keeps_its_relative_width_and_its_place_at_the_right() {
     let d = from_parts(
         r#"<table:table table:style-name="T1"><table:table-column table:style-name="C"/><table:table-row><table:table-cell><text:p>a</text:p></table:table-cell></table:table-row></table:table><text:p>b</text:p><table:table table:style-name="T2"><table:table-column table:style-name="C"/><table:table-row><table:table-cell><text:p>c</text:p></table:table-cell></table:table-row></table:table>"#,

@@ -3166,6 +3166,73 @@ fn face_pick(
     Some((hon, resolved, thickened))
 }
 
+/// **A face an odt names and this machine lacks is changed to the face LibreOffice draws it
+/// in** (2026-11-05): [`kumihan::font::odf_stand_in`] picks it by the family type and the pitch
+/// the document declares for the face and by the language of the run. The copy being printed or
+/// shown takes the name of that face, so that its widths and its line height are measured where
+/// the letters are drawn, as the face of any other run is; the document that is saved keeps the
+/// name it had. Only the Western slot is touched: a run with East Asian letters keeps the face of
+/// its own slot.
+fn odf_stand_ins(d: &mut kumihan::Document) {
+    use std::collections::HashMap;
+    let decls: Vec<kumihan::FontDecl> = d.odf_fonts.iter().filter(|f| !f.asian).cloned().collect();
+    if decls.is_empty() {
+        return;
+    }
+    let mut cache: HashMap<(String, Option<String>), Option<String>> = HashMap::new();
+    let mut swap = |name: &mut Option<String>, text: &str, lang: Option<&String>| {
+        let Some(n) = name.clone().filter(|_| !text.is_empty()) else { return };
+        if kumihan::font::east_asian_text(text, false) {
+            return;
+        }
+        let hit = cache.entry((n.clone(), lang.cloned())).or_insert_with(|| {
+            let decl = decls.iter().find(|f| f.family == n)?;
+            kumihan::font::odf_stand_in(&n, &decl.generic, &decl.pitch, lang.map(|l| l.as_str())).map(|f| f.name.clone())
+        });
+        if let Some(h) = hit {
+            *name = Some(h.clone());
+        }
+    };
+    let mut para = |p: &mut kumihan::Paragraph| {
+        for r in p.runs.iter_mut() {
+            let lang = r.fmt.lang.clone();
+            swap(&mut r.font, &r.text.clone(), lang.as_ref());
+        }
+        if let Some(dc) = p.dropcap_odf.as_mut().and_then(|x| x.style.as_mut()) {
+            let lang = dc.fmt.lang.clone();
+            swap(&mut dc.font, "A", lang.as_ref());
+        }
+    };
+    let mut blocks = |bs: &mut Vec<kumihan::Block>, para: &mut dyn FnMut(&mut kumihan::Paragraph)| {
+        for b in bs.iter_mut() {
+            match b {
+                kumihan::Block::Para(p) => para(p),
+                kumihan::Block::Table(t) => t.for_each_paragraph_mut(para),
+            }
+        }
+    };
+    blocks(&mut d.blocks, &mut para);
+    let mut part = |h: &mut kumihan::HeadFoot, para: &mut dyn FnMut(&mut kumihan::Paragraph)| {
+        h.paragraphs.iter_mut().for_each(&mut *para);
+        blocks(&mut h.blocks, para);
+    };
+    part(&mut d.header, &mut para);
+    part(&mut d.footer, &mut para);
+    for h in [&mut d.first_header, &mut d.first_footer, &mut d.even_header, &mut d.even_footer].into_iter().flatten() {
+        part(h, &mut para);
+    }
+    for h in d.sect_hf.values_mut() {
+        part(&mut h.header, &mut para);
+        part(&mut h.footer, &mut para);
+        for x in [&mut h.first_header, &mut h.first_footer, &mut h.even_header, &mut h.even_footer].into_iter().flatten() {
+            part(x, &mut para);
+        }
+    }
+    for f in d.footnotes.iter_mut() {
+        f.paragraphs.iter_mut().for_each(&mut para);
+    }
+}
+
 /// **run が名乗った書体を、この機械にある書体の名前に解決します**(2026-09-08)。
 /// 置き替えの決め方は kumihan::font の1か所(`for_document`)で、画面はその
 /// 名前で描き、紙はその名前の書体を埋めます。前は画面が gpui に選ばせ、紙は
@@ -3173,6 +3240,9 @@ fn face_pick(
 /// 返りは解決した書体(名前, 実体)の一覧(重複なし。文書の既定の書体は含まない)
 pub fn resolve_run_fonts(d: &mut kumihan::Document) -> Vec<(String, Vec<u8>)> {
     use std::collections::BTreeMap;
+    if d.odf_source {
+        odf_stand_ins(d);
+    }
     // **The key holds the weight.** A run names a family, not a face, so a
     // bold run and a plain one of the same family used to resolve to the
     // same face; the print then drew the bold one by stroking the regular
@@ -3606,6 +3676,52 @@ pub fn layout_doc(d: &kumihan::Document, opts: &DocOpts, run_fonts: &[(String, V
 
 #[cfg(test)]
 mod doc_pdf_tests {
+    /// **An odt's face that this machine lacks is drawn in the face LibreOffice stands in for
+    /// it**, chosen by the family type, the pitch and the language the document declares. The
+    /// printed copy takes the name; the document keeps its own. A docx goes the old way
+    #[test]
+    fn an_absent_odt_face_takes_the_stand_in_of_its_declaration() {
+        let decl = |g: &str, p: &str| kumihan::FontDecl { family: "Zzyzx Absent".into(), asian: false, generic: g.into(), pitch: p.into() };
+        let make = |g: &str, p: &str, lang: Option<&str>, odf: bool| {
+            let mut d = kumihan::Document::plain("The quick brown fox");
+            d.odf_source = odf;
+            d.odf_fonts = vec![decl(g, p)];
+            if let kumihan::Block::Para(para) = &mut d.blocks[0] {
+                for r in para.runs.iter_mut() {
+                    r.font = Some("Zzyzx Absent".into());
+                    r.fmt.lang = lang.map(String::from);
+                }
+            }
+            d
+        };
+        let face_of = |d: &kumihan::Document| match &d.blocks[0] {
+            kumihan::Block::Para(p) => p.runs[0].font.clone(),
+            _ => None,
+        };
+        for (g, p, lang) in [("roman", "", None), ("swiss", "", None), ("roman", "fixed", None), ("swiss", "", Some("ja-JP")), ("roman", "", Some("ja-JP"))] {
+            let want = kumihan::font::odf_stand_in("Zzyzx Absent", g, p, lang).map(|f| f.name.clone());
+            let doc = make(g, p, lang, true);
+            let mut copy = doc.clone();
+            let fonts = super::resolve_run_fonts(&mut copy);
+            if let Some(w) = want {
+                assert_eq!(face_of(&copy), Some(w.clone()), "{g} {p} {lang:?}");
+                // The face is in the list the layout measures with
+                assert!(fonts.iter().any(|(n, _)| *n == w), "{g} {p} {lang:?}: {w} is not listed");
+            }
+            // The document being saved is not touched
+            assert_eq!(face_of(&doc).as_deref(), Some("Zzyzx Absent"));
+        }
+        // Not an odt: the name is resolved the usual way, whatever the declaration says
+        let usual = {
+            let mut c = make("roman", "", None, false);
+            super::resolve_run_fonts(&mut c);
+            face_of(&c)
+        };
+        let mut c = make("swiss", "fixed", Some("ja-JP"), false);
+        super::resolve_run_fonts(&mut c);
+        assert_eq!(face_of(&c), usual);
+    }
+
     /// **A docx's page colour reaches every page** (`w:background`, ECMA-376
     /// 17.2.1): the pages the PDF, the PNG and the code screen are made from
     /// carried no colour, so only the writer's own PDF was painted

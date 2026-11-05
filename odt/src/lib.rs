@@ -1651,10 +1651,11 @@ impl Conv {
 
     fn face(&self, tp: &Props, asian: bool) -> Option<String> {
         let name = if asian { "style:font-name-asian" } else { "style:font-name" };
-        // The declaration of the face the slot names is kept (the first one of each slot)
+        // The declaration of the face the slot names is kept (the first one of each slot), also
+        // when it states no family type: LibreOffice then stands a sans-serif face in for it
         if let Some(n) = tp.get(name) {
             if let (Some((generic, pitch)), family) = (self.st.face_kinds.get(n.as_str()), self.st.font_family(n)) {
-                if !family.is_empty() && !generic.is_empty() {
+                if !family.is_empty() {
                     self.fonts.borrow_mut().entry((family.clone(), asian)).or_insert_with(|| (generic.clone(), pitch.clone()));
                 }
             }
