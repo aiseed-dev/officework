@@ -183,6 +183,8 @@ PYO3_PYTHON=$PWD/.venv/bin/python cargo build -q --release --bin officework
   ```bash
   cargo clean -p pyo3-build-config -p pyo3-ffi -p pyo3 -p pyo3-macros-backend -p pysheet
   ```
+- Debian の PC では、`DYLD_FALLBACK_LIBRARY_PATH` の代わりに `LD_LIBRARY_PATH=$PWD/.venv/lib` を
+  使います。Word と Excel は Windows 11 の仮想マシンのものを使います(`HIKITSUGI.adoc`「環境の注意」)。
 - 全部のテストは回しません。触った crate のテストと、workspace の check を回します。
 - calc のテストのうち 5 件は、`.venv` に matplotlib と scipy が無いと失敗します
   (`equation_tests`・`solver_tests`・`recalc_tests` の一部)。環境の問題なので、
