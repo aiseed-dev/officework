@@ -4083,6 +4083,11 @@ impl Document {
         self.run_at(range.start).map(|r| r.pt(base)).unwrap_or(base)
     }
 
+    /// The font name the run at the caret asks for (`None` when it states none)
+    pub fn font_at(&self, range: std::ops::Range<usize>) -> Option<String> {
+        self.run_at(range.start).and_then(|r| r.font.clone())
+    }
+
     /// 選択範囲にかかる段落の性質(箇条書き・インデント・行間)を変える。
     pub fn apply_para(&mut self, range: std::ops::Range<usize>, f: impl Fn(&mut Paragraph)) {
         let target = self.para_range(range);

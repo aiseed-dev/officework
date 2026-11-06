@@ -378,7 +378,7 @@ impl Render for Writer {
                     if id == "fontname" || id == "fontsize" {
                         let cid = id;
                         let text = if cid == "fontname" {
-                            self.font_name.to_string()
+                            self.font_now()
                         } else {
                             size_disp.clone()
                         };

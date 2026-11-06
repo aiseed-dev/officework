@@ -3067,6 +3067,17 @@ impl Writer {
     }
 
     /// カーソルの位置の字の大きさ(リボンの欄に出す物)。
+    /// The font name the ribbon shows: the face the document asks for at the caret (the name the
+    /// file has, also when this machine draws it in a stand-in), else the face the layout measures
+    /// with
+    pub(crate) fn font_now(&self) -> String {
+        self.doc
+            .font_at(self.ed.selection())
+            .map(|f| kumihan::font::plain_name(&f).to_string())
+            .filter(|f| !f.is_empty())
+            .unwrap_or_else(|| self.font_name.to_string())
+    }
+
     pub(crate) fn size_now(&self) -> f32 {
         self.doc.size_at_with(self.ed.selection(), self.base_pt())
     }
