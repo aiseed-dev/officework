@@ -2098,6 +2098,7 @@ impl Conv {
             _ => book::VAlign::Top,
         };
         cb.valign_itta = cp.contains_key("style:vertical-align");
+        cb.odf_formula = n.attr("table:formula").map(str::to_string);
         // Borders: the width of a side with all its lines, the number of lines, the colour
         let side = |k: &str| -> Option<Edge> {
             let v = cp.get(&format!("fo:border-{k}")).or_else(|| cp.get("fo:border"))?;

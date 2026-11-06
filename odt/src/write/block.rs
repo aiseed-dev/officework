@@ -797,7 +797,30 @@ impl W<'_> {
         let items = items_of_paras(&c.paragraphs);
         let body = self.items(items, "Standard");
         let body = if body.is_empty() { "<text:p/>".to_string() } else { body };
-        let mut x = format!(r#"<table:table-cell table:style-name="{style}" office:value-type="string""#);
+        // A formula cell of a Writer table keeps its formula; the value is the number its text
+        // shows (what the formula gave), so a reader that does not work formulas out still sees it
+        let formula = c.odf_formula.as_deref().filter(|f| !f.is_empty());
+        let number = formula.and_then(|_| {
+            let text = kumihan::paras_text(&c.paragraphs);
+            // Only a plain number (`1,278.5`, `-3`); a currency or a locale with other separators
+            // is not read, and the cell then holds the text
+            let t = text.trim();
+            let (int, frac) = t.split_once('.').unwrap_or((t, ""));
+            let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+            let int = int.strip_prefix('-').unwrap_or(int);
+            let groups_ok = !int.contains(',') || (int.split(',').skip(1).all(|g| g.len() == 3 && digits(g)) && digits(int.split(',').next().unwrap_or("")));
+            let int_plain: String = int.chars().filter(|c| *c != ',').collect();
+            (groups_ok && digits(&int_plain) && (frac.is_empty() && !t.ends_with('.') || digits(frac)))
+                .then(|| t.replace(',', "").parse::<f64>().ok())
+                .flatten()
+        });
+        let mut x = match number {
+            Some(v) => format!(r#"<table:table-cell table:style-name="{style}" office:value-type="float" office:value="{v}""#),
+            None => format!(r#"<table:table-cell table:style-name="{style}" office:value-type="string""#),
+        };
+        if let Some(f) = formula {
+            let _ = write!(x, r#" table:formula="{}""#, esc(f));
+        }
         if cols > 1 {
             let _ = write!(x, r#" table:number-columns-spanned="{cols}""#);
         }

@@ -1602,6 +1602,10 @@ pub struct Cellbox {
     /// Set for the empty cell that stands for the grid columns before or after
     /// a row (`w:gridBefore`, `w:gridAfter`); see [`RowPad`]
     pub row_pad: Option<RowPad>,
+    /// The formula of a cell of a Writer table (an odt's `table:formula`, as the file has it,
+    /// `ooow:sum <A1:B2>`). The text of the cell is what the formula gives; the formula is kept
+    /// so the saved file still has it
+    pub odf_formula: Option<String>,
 }
 
 /// **表スタイルのどの条件を効かせるか**(docx の `w:tblLook`)。
@@ -1894,6 +1898,7 @@ impl Default for Cellbox {
             hide_mark: false,
             no_wrap: None,
             row_pad: None,
+            odf_formula: None,
         }
     }
 }

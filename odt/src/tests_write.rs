@@ -2555,3 +2555,18 @@ fn the_alt_text_of_a_table_the_diagonals_of_a_cell_and_the_read_only_protection_
     assert!(rep.notes.is_empty(), "{:?}", rep.notes);
     assert!(!part(&bytes, "settings.xml").contains("LoadReadonly"));
 }
+
+#[test]
+fn the_formula_of_a_table_cell_is_written_back_with_its_value() {
+    let table = r#"<table:table table:name="T"><table:table-column table:number-columns-repeated="2"/><table:table-row><table:table-cell office:value-type="float" office:value="2"><text:p>2</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="3"><text:p>3</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell table:formula="ooow:sum &lt;A1:B1&gt;" office:value-type="float" office:value="0"><text:p>0</text:p></table:table-cell><table:table-cell table:formula="ooow:&lt;A1&gt;/0" office:value-type="float" office:value="0"><text:p>0</text:p></table:table-cell></table:table-row></table:table>"#;
+    let d = from_parts(table, "", "", "");
+    let (b, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    // the value is what the formula gives now; a faulty formula keeps its text
+    assert!(c.contains(r#"office:value-type="float" office:value="5" table:formula="ooow:sum &lt;A1:B1&gt;""#), "{c}");
+    assert!(c.contains(r#"table:formula="ooow:&lt;A1&gt;/0""#), "{c}");
+    let kumihan::Block::Table(t) = &b.blocks[0] else { panic!("a table") };
+    assert_eq!(t.rows[1][0].odf_formula.as_deref(), Some("ooow:sum <A1:B1>"));
+    assert_eq!(kumihan::paras_text(&t.rows[1][0].paragraphs), "5");
+    assert_eq!(t.rows[0][0].odf_formula, None);
+}

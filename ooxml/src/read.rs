@@ -5448,6 +5448,7 @@ pub(super) fn parse_document_rels_num(
                             hide_mark: std::mem::take(&mut b.cell_x.hide_mark),
                             no_wrap: std::mem::take(&mut b.cell_x.no_wrap),
                             row_pad: None,
+                            odf_formula: None,
                         });
                         cell_span = 0;
                         cell_vmerge = VMerge::None;
@@ -5484,6 +5485,7 @@ pub(super) fn parse_document_rels_num(
                                 ..Default::default()
                             },
                             row_pad: Some(kumihan::RowPad { after, w }),
+                            odf_formula: None,
                             ..Default::default()
                         };
                         if row_grid_before > 0 {
