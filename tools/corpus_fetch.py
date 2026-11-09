@@ -3,12 +3,12 @@
 
 Pages such as the form collections and application-form downloads of national and local
 government sites keep documents made with Word and Excel in one place. This tool pulls
-the links out of the page and downloads the files into `~/docx-corpus/<host name>/`
+the links out of the page and downloads the files into `/mnt/hdd2/officework/docx-corpus/<host name>/`
 (decided by the owner on 2026-09-09).
 
     python3 tools/corpus_fetch.py <URL of the index page> [URL …]
     python3 tools/corpus_fetch.py --out DIR URL …
-    python3 tools/corpus_fetch.py --ext xlsx --out ~/xlsx-corpus URL …
+    python3 tools/corpus_fetch.py --ext xlsx --out /mnt/hdd2/officework/xlsx-corpus URL …
 
 `--ext` is the extension to download (docx by default). Passing `xlsx` picks up both
 `.xlsx` and `.xlsm`. A list of what was downloaded is appended to `<directory>/目録.tsv`

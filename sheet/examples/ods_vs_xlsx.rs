@@ -1,7 +1,7 @@
 //! Read an xlsx and the ods LibreOffice made from it, and list where the two
 //! workbooks differ: sheets, cell values, formulas and merged cells.
 //!
-//!     cargo run -q -p sheet --example ods_vs_xlsx -- ~/xlsx-corpus ~/ods-corpus
+//!     cargo run -q -p sheet --example ods_vs_xlsx -- /mnt/hdd2/officework/xlsx-corpus /mnt/hdd2/officework/ods-corpus
 //!
 //! With `--fmt` it also counts, per property, the cells whose formatting
 //! differs (bold, fill, font, size, borders, alignment, wrapping, number

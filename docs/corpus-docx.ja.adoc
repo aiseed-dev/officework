@@ -1,7 +1,8 @@
 = 他人が書いた docx の目録(pydoc\\\\\\\_diff の突き合わせ用)
 
 `docs/corpus.ja.adoc`(xlsx)の作法をそのまま docx に当てた物。
-*現物はこの repo に置かない。* 置き場は `~/docx-corpus/`(既定)。
+*現物はこの repo に置かない。* 置き場は `/mnt/hdd2/officework/docx-corpus/`(既定)。
+`/mnt/hdd2/officework` が無い機械(Mac)では、`~/docx-corpus/` です(`tools/owdata.py`)。
 ここに残すのは**目録**(出所・大きさ・sha256 の頭・何を試すための1枚か)だけ。
 
 理由は xlsx と同じ二つ — *免許*(他人の docx を Apache/AGPL の木に入れると配れなくなる)と**個人情報**(実物の書類には人名が入る。
@@ -22,7 +23,7 @@ repo に入れたら消せない)。
 
 === 作り方(取り直す)
 
-    mkdir -p ~/docx-corpus && cd ~/docx-corpus cat > src.md <<'EOF' # 数式の見本
+    mkdir -p /mnt/hdd2/officework/docx-corpus && cd /mnt/hdd2/officework/docx-corpus cat > src.md <<'EOF' # 数式の見本
 
     インラインの数式 $a^2 + b^2 = c^2$ を含む段落です。
 
@@ -55,7 +56,7 @@ Word 本体の1枚が入れば、また別の癖が出る見込み。
 
 == 通し方
 
-    cd ~/dev/officework export PATH="$HOME/.local/node/bin:$PATH"          # node 24 export GENOFFICE=~/dev/genoffice                   # 向こうの木(tsx が要る) OFFICEWORK\_PYTHON=<.so を置いた木の python> \\ python3 tools/pydoc\_diff.py --roundtrip --corpus ~/docx-corpus
+    cd ~/dev/officework export PATH="$HOME/.local/node/bin:$PATH"          # node 24 export GENOFFICE=~/dev/genoffice                   # 向こうの木(tsx が要る) OFFICEWORK\_PYTHON=<.so を置いた木の python> \\ python3 tools/pydoc\_diff.py --roundtrip --corpus /mnt/hdd2/officework/docx-corpus
 
 == 第2便(2026-08-10。4枚。節と脚注)
 
@@ -126,7 +127,7 @@ PDF は 1頁目 A4 縦・2頁目 A4 横。
 
 SEKKEI.adoc の続き30で、岐阜労働局と千葉労働局の様式集から 45 枚を集めて
 Word と比べ始めました(`~/docx-corpus/jsite.mhlw.go.jp/`)。ここでは出所を
-広げて、あと 243 枚を集めました。置き場は同じ `~/docx-corpus/<ホスト名>/` で、
+広げて、あと 243 枚を集めました。置き場は同じ `/mnt/hdd2/officework/docx-corpus/<ホスト名>/` で、
 合わせて 288 枚です。PDF にするのと特徴を数えるのは 288 枚の全部に対して
 行い、特徴の表は新しい 243 枚だけで数えています。現物は repo に置きません。目録は
 `~/docx-corpus/目録.tsv` にあります(取った日、出所の URL、大きさ、sha256 の頭、

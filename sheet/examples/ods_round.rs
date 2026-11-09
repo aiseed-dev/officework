@@ -2,7 +2,7 @@
 //! written file back, and list what changed on the way: sheets, values,
 //! formulas, merged cells, column widths, row heights and cell formatting.
 //!
-//!     cargo run -q -p sheet --example ods_round -- ~/ods-corpus OUT_DIR
+//!     cargo run -q -p sheet --example ods_round -- /mnt/hdd2/officework/ods-corpus OUT_DIR
 //!
 //! With `--against`, nothing is written: each ods is compared with the file
 //! of the same name already in OUT_DIR (an ods another program saved).

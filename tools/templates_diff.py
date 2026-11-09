@@ -5,7 +5,7 @@ The folder holds `<guid>.docx` and `<guid>.ms.pdf` side by side (the PDF the
 real Word made, see `tools/ms_pdf.py`). Each docx is printed with officework's
 own converter and compared with `tools/ms_compare.py`.
 
-    .venv/bin/python tools/templates_diff.py ~/Documents/officework-cmp/templates/en-us out.tsv
+    .venv/bin/python tools/templates_diff.py /mnt/hdd2/officework/cmp/templates/en-us out.tsv
 
 The TSV holds one row per template, sorted with the largest difference first:
 kind, the first 8 letters of the GUID, Word's page count, ours, and how many

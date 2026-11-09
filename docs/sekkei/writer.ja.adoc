@@ -985,8 +985,8 @@ TOML。
 
 |sample/報告書.docx |17 |18,802 |本文 25 行 + 書式 4 行
 |sample/writer/04\_月次報告.docx |8 |268 |本文 30 行 + 書式 9 行
-|~/docx-corpus/pandoc-fn.docx |16 |1,088 |本文 5 行 + 書式 0 行
-|~/docx-corpus/lo-fn.docx |12 |994 |本文 7 行 + 書式 7 行
+|/mnt/hdd2/officework/docx-corpus/pandoc-fn.docx |16 |1,088 |本文 5 行 + 書式 0 行
+|/mnt/hdd2/officework/docx-corpus/lo-fn.docx |12 |994 |本文 7 行 + 書式 7 行
 |===
 
 **報告書.docx は 18,802 要素のうち 154 要素だけが本文**で、残りは見た目の仕掛けである(`styles.xml` が 9,060、`stylesWithEffects.xml` が 9,024 — Word が同じ物を2回書いている)。

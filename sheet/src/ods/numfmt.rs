@@ -2,7 +2,7 @@
 //! format codes the engine and xlsx use (`#,##0`, `yyyy/m/d`).
 //!
 //! The shapes handled here were checked against what LibreOffice 24.2 writes
-//! when it converts xlsx files to ods (the corpus in `~/ods-corpus` and a
+//! when it converts xlsx files to ods (the corpus in `/mnt/hdd2/officework/ods-corpus` and a
 //! few hundred codes written for the purpose). Where a rule comes from those
 //! files it says so.
 //!

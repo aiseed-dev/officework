@@ -11,7 +11,7 @@ Word・Excel との違いは、直す前に OOXML で確かめます。推測や
 
 ## 規約の置き場所
 
-`~/Documents/officework-cmp/ecma376/` に ECMA-376 第 5 版(2016 年)があります。
+`/mnt/hdd2/officework/cmp/ecma376/` に ECMA-376 第 5 版(2016 年)があります。
 
 | ファイル | 中身 |
 |---|---|

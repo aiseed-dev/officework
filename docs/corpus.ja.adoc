@@ -1,6 +1,7 @@
 = 他人が書いた xlsx の目録(pyoffice の突き合わせ用)
 
-*現物はこの repo に置かない。* 置き場は `~/xlsx-corpus/`(既定)。
+*現物はこの repo に置かない。* 置き場は `/mnt/hdd2/officework/xlsx-corpus/`(既定)。
+`/mnt/hdd2/officework` が無い機械(Mac)では、`~/xlsx-corpus/` です(`tools/owdata.py`)。
 ここに残すのは**目録**(出所・大きさ・sha256 の頭・何を試すための1枚か)と**突き合わせの結果**だけ。
 
 *置かない理由は2つ。*
@@ -8,7 +9,7 @@
 . *免許* — 他人の xlsx を Apache/AGPL のツリーに入れると配れなくなる。政府の統計は「出典を書けば使ってよい」形が多いが、**再配布と利用は別の話**で、目録から取り直せるなら現物を持ち歩く理由がない
 . *個人情報* — 実物の台帳には人名・口座・単価が入る。*repo に入れたら消せない*
 
-    # 取り直すcd ~/xlsx-corpus && curl -sSLO <目録の URL> # 通すcd ~/dev/officework OFFICEWORK\_PYTHON=<wheel を入れた仮想環境の python> \\ python3 tools/pyoffice\_diff.py ~/xlsx-corpus/\*.xlsx
+    # 取り直すcd /mnt/hdd2/officework/xlsx-corpus && curl -sSLO <目録の URL> # 通すcd ~/dev/officework OFFICEWORK\_PYTHON=<wheel を入れた仮想環境の python> \\ python3 tools/pyoffice\_diff.py ~/xlsx-corpus/\*.xlsx
 
 == 何を狙って集めるか
 
@@ -269,7 +270,7 @@ PDF を並べて、列の幅・行の高さ・改ページを合わせます。
 
 集める道具に拡張子の選択肢を足しました。
 
-    python3 tools/corpus_fetch.py --ext xlsx --out ~/xlsx-corpus <一覧のページの URL> …
+    python3 tools/corpus_fetch.py --ext xlsx --out /mnt/hdd2/officework/xlsx-corpus <一覧のページの URL> …
 
 1周させる道具は `tools/corpus_round_xlsx.py` です(docx 用の
 `tools/corpus_round.py` と同じ形)。

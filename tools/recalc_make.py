@@ -14,6 +14,7 @@ openpyxl を入れずに済ませるため XML を直に書いている。共有
 """
 import pathlib
 import zipfile
+import owdata
 
 NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -166,7 +167,7 @@ content_types = (
     f"</Types>"
 )
 
-out = pathlib.Path.home() / "xlsx-corpus" / "recalc_test.xlsx"
+out = owdata.corpus("xlsx") / "recalc_test.xlsx"
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("[Content_Types].xml", content_types)
     z.writestr("_rels/.rels", root_rels)

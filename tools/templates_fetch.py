@@ -18,7 +18,7 @@ every Japanese template, with or without an English twin (2026-10-16). Word's
 go to `templates/ja-jp/<GUID>.docx` and `templates/目録-ja.tsv`; Excel's to
 `templates/excel/ja-jp/<GUID>.xlsx` and `templates/excel/目録-ja.tsv`.
 
-The files land under `~/Documents/officework-cmp/templates/` (outside git; the
+The files land under `/mnt/hdd2/officework/cmp/templates/` (outside git; the
 templates are Microsoft's content and are used only for testing):
 
     templates/目録.tsv          GUID, kind, English title, Japanese title,
@@ -40,6 +40,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import owdata
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
@@ -59,7 +60,7 @@ KINDS = [
     "papers-and-reports", "meeting-minutes", "meeting-agendas",
 ]
 
-ROOT = os.path.expanduser("~/Documents/officework-cmp/templates")
+ROOT = str(owdata.cmp("templates"))
 LOCALE = {"en": "en-us", "ja": "ja-jp"}
 PAGE = "https://word.cloud.microsoft/create/{lang}/{kind}-templates/"
 # A kind that already names its page in full ("papers-and-reports")

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """**集めた xlsx を、officework と Excel の両方で PDF にして比べる1周。**
 
-`tools/corpus_fetch.py --ext xlsx` で落とした xlsx(既定 `~/xlsx-corpus/`)を
+`tools/corpus_fetch.py --ext xlsx` で落とした xlsx(既定 `/mnt/hdd2/officework/xlsx-corpus/`)を
 1枚ずつ、officework(`Book.open().to_pdf()`)と Excel(`tools/ms_pdf.py`)で
 PDF にし、`tools/ms_compare.py` で比べます。結果は出力先(既定
-`~/Documents/officework-cmp/corpus-xlsx/`)に `<名前>.ow.pdf` / `.ms.pdf` /
+`/mnt/hdd2/officework/cmp/corpus-xlsx/`)に `<名前>.ow.pdf` / `.ms.pdf` /
 `.diff.txt` と、まとめの `まとめ.tsv`(違いの多い順)を置きます。
 docx 用の `tools/corpus_round.py` と同じ形です。
 
@@ -36,6 +36,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import ms_compare  # noqa: E402
 import ms_pdf  # noqa: E402
+import owdata
 
 PY = os.path.join(ROOT, ".venv", "bin", "python")
 ENV = dict(os.environ, DYLD_FALLBACK_LIBRARY_PATH=os.path.expanduser("~/miniforge3/lib"))
@@ -82,8 +83,8 @@ def collect(corpus, only, limit):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--corpus", default=os.path.expanduser("~/xlsx-corpus"))
-    ap.add_argument("--out", default=os.path.expanduser("~/Documents/officework-cmp/corpus-xlsx"))
+    ap.add_argument("--corpus", default=str(owdata.corpus("xlsx")))
+    ap.add_argument("--out", default=str(owdata.cmp("corpus-xlsx")))
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--only", default=None)
     ap.add_argument("--redo-ms", action="store_true")

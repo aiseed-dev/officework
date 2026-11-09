@@ -14,7 +14,7 @@
 
 1. Excel と Word の用語(face/src/ribbon_ja.rs のリボンの言葉と、face/src/funcs.rs の
    関数の説明)
-2. 役所が公開している docx の本文(~/Documents/officework-cmp/corpus/ と corpus2/。
+2. 役所が公開している docx の本文(/mnt/hdd2/officework/cmp/corpus/ と corpus2/。
    500 枚ほど。普通の日本語の見本として使います)
 3. tools/kotoba_tsukau_tsuika.txt(発注者が「これは使う」と決めた言葉。1行1語)
 
@@ -40,13 +40,14 @@ import pathlib
 import re
 import sys
 import zipfile
+import owdata
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TSUKAU = ROOT / "tools" / "kotoba_tsukau.txt"
 TSUIKA = ROOT / "tools" / "kotoba_tsukau_tsuika.txt"
 CORPUS = [
-    pathlib.Path.home() / "Documents" / "officework-cmp" / "corpus",
-    pathlib.Path.home() / "Documents" / "officework-cmp" / "corpus2",
+    owdata.cmp("corpus"),
+    owdata.cmp("corpus2"),
 ]
 
 # 見る文書。利用者が読む物だけ(tools/kotoba_check.py から引き継ぎ)
@@ -168,7 +169,7 @@ def make_table():
             n_docx += 1
             counter.update(words_of(docx_text(f)))
     if n_docx == 0:
-        sys.exit("docx の集めが見つかりません(~/Documents/officework-cmp/corpus/)。--make はそこで回してください")
+        sys.exit("docx の集めが見つかりません(/mnt/hdd2/officework/cmp/corpus/)。--make はそこで回してください")
     with TSUKAU.open("w", encoding="utf-8") as f:
         f.write("# 使う言葉の表。tools/kotoba_list.py --make が作ります(手で直さない)。\n")
         f.write(f"# Excel と Word の用語(ribbon_ja / funcs)と、役所の docx {n_docx} 枚の本文から。\n")

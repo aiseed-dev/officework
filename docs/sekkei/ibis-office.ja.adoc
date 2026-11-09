@@ -2,7 +2,7 @@
 
 発注者が、officework と同じやり方で作られた Office として ibis-office を見つけました
 (2026-10-15「officework と同じやり方です」)。リポジトリを
-`~/Documents/officework-cmp/ibis-office` に clone し、コードを読んで比べました。
+`/mnt/hdd2/officework/cmp/ibis-office` に clone し、コードを読んで比べました。
 ビルドも実行もしていません。比べた版は 0.8.1(コミット 077d503、2026-10-12)です。
 
 == ibis-office とは

@@ -12,7 +12,7 @@
 配列数式・リッチテキストはまず入っていない(2026-08-09 第1便で分かった)。
 穴だと分かっている所を突く1枚を作るほうが、実物を10枚足すより速い。
 
-    python3 tools/corpus_make.py                  # ~/xlsx-corpus/ へ
+    python3 tools/corpus_make.py                  # /mnt/hdd2/officework/xlsx-corpus/ へ
     python3 tools/corpus_make.py --out DIR
     python3 tools/corpus_make.py --no-lo          # LibreOffice の焼き直しを飛ばす
 
@@ -25,6 +25,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import owdata
 
 try:
     from openpyxl import Workbook
@@ -280,7 +281,7 @@ def bake_with_libreoffice(out, names):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=os.path.expanduser("~/xlsx-corpus"))
+    ap.add_argument("--out", default=str(owdata.corpus("xlsx")))
     ap.add_argument("--no-lo", action="store_true", help="LibreOffice の焼き直しを飛ばす")
     a = ap.parse_args()
     out = pathlib.Path(a.out)

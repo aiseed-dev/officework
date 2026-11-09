@@ -14,7 +14,7 @@ Word の「新規」の一覧は、Microsoft の公開ギャラリー(`https://w
 
 == 置き場
 
-`~/Documents/officework-cmp/templates/` の下に、git の外で置きます(Microsoft の著作物なので配りません。試験に使うだけです)。
+`/mnt/hdd2/officework/cmp/templates/` の下に、git の外で置きます(Microsoft の著作物なので配りません。試験に使うだけです)。
 
 ----
 templates/

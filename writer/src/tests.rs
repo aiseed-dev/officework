@@ -1905,7 +1905,7 @@ mod paged_view_tests {
 
     #[gpui::test]
     fn the_paper_changes_per_section(cx: &mut gpui::TestAppContext) {
-        let f = std::path::PathBuf::from("/home/dev/docx-corpus/all3.docx");
+        let f = std::path::PathBuf::from("/mnt/hdd2/officework/docx-corpus/all3.docx");
         if !f.exists() {
             return;
         }

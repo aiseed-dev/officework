@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """**集めた docx を、officework と Word の両方で PDF にして比べる1周。**
 
-`tools/corpus_fetch.py` で落とした docx(既定 `~/docx-corpus/`)を1枚ずつ、
+`tools/corpus_fetch.py` で落とした docx(既定 `/mnt/hdd2/officework/docx-corpus/`)を1枚ずつ、
 officework(`Doc.open().to_pdf()`)と Word(`tools/ms_pdf.py`)で PDF にし、
 `tools/ms_compare.py` で比べます。結果は出力先(既定
-`~/Documents/officework-cmp/corpus/`)に `<名前>.ow.pdf` / `.ms.pdf` /
+`/mnt/hdd2/officework/cmp/corpus/`)に `<名前>.ow.pdf` / `.ms.pdf` /
 `.diff.txt` と、まとめの `まとめ.tsv`(違いの多い順)を置きます。
 
     .venv/bin/python tools/corpus_round.py [--corpus DIR] [--out DIR] [--limit N] [--only 名前]
@@ -24,6 +24,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import ms_compare  # noqa: E402
+import owdata
 
 PY = os.path.join(ROOT, ".venv", "bin", "python")
 
@@ -105,8 +106,8 @@ def pages(pdf):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--corpus", default=os.path.expanduser("~/docx-corpus"))
-    ap.add_argument("--out", default=os.path.expanduser("~/Documents/officework-cmp/corpus"))
+    ap.add_argument("--corpus", default=str(owdata.corpus("docx")))
+    ap.add_argument("--out", default=str(owdata.cmp("corpus")))
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--only", default=None)
     ap.add_argument("--redo-ms", action="store_true")

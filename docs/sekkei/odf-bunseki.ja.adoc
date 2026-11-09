@@ -13,7 +13,7 @@ PDF にして比べます。見る物は Word・Excel との分析(`chigai-bunse
 . ods だけに効かせる規則は `Book::print_as_libreoffice`(ods を読むと立つ)で分けます。Excel の規則を
   変えないためです。
 
-比べた ods は 49 個です(`~/ods-corpus`)。2026-10-17 の最初の結果は、見えない字が 22 文書で 13,850 件、
+比べた ods は 49 個です(`/mnt/hdd2/officework/ods-corpus`)。2026-10-17 の最初の結果は、見えない字が 22 文書で 13,850 件、
 字が無いが 10 文書で 2,064 件でした。
 
 == 分析した違い
@@ -137,7 +137,7 @@ Excel は欄いっぱいに並べる
 入れます。odt はほとんどをスタイルに書くので、読み込みの時にスタイルの継承を解いて(既定のスタイル、親、自分の順。
 % の字の大きさは親の大きさに対する割合)、段落と run に結果を直に持たせます。
 
-試験に使う文書は `~/odt-corpus` に 167 個あります。LibreOffice の試験文書 73 個、Collabora の見本 7 個、Word の
+試験に使う文書は `/mnt/hdd2/officework/odt-corpus` に 167 個あります。LibreOffice の試験文書 73 個、Collabora の見本 7 個、Word の
 テンプレート 89 個を LibreOffice で odt にした物です。`tools/corpus_round_odf.py --kind odt` で LibreOffice の PDF と比べます。
 
 読めるようになった物:
@@ -565,7 +565,7 @@ docx から保存したとき(`odf_source` が偽):
 
 比べた結果(2026-11-04。LibreOffice 25.2.3.2):
 
-* `tools/odt_write_compare.py` で `~/odt-corpus` の 169 個と `odt/testdata/` の 7 個(176 個)を比べました。元と全部同じ(字も位置も)になった物は 80 個から 90 個に増えました。
+* `tools/odt_write_compare.py` で `/mnt/hdd2/officework/odt-corpus` の 169 個と `odt/testdata/` の 7 個(176 個)を比べました。元と全部同じ(字も位置も)になった物は 80 個から 90 個に増えました。
   同じだった物が違うようになった物はありません。増えた10個は `04b85589`、`1907b7c8`、`22e8c367`、`371fe1a1`、`52ffe4b2`、`53429415`、`92233794`、`d36f11e1`、`tdf152015`、`tdf75221` です。
 * 名前つきスタイルの一覧を、元と書き出した物で比べました(段落、文字、箇条書き)。176 個すべてで、元のスタイルが全部あり、表示名、親、次のスタイル、アウトラインの水準が同じです。書き出しが足した物は、全体で 6 個です。
 * LibreOffice で fodt にした一覧も、8 個で同じでした。LibreOffice が自分で足す `Frame contents` と `Endnote Symbol` は、元の方に無く、書き出した物にあります。
@@ -834,9 +834,9 @@ Word と LibreOffice は、画像を文章の中のその位置に1文字とし�
 
 確かめたこと:
 
-* Word の PDF がある docx(`~/Documents/officework-cmp`、106 件)には、字の後ろに画像がある段落が 1 つもありません。そのため、Word の PDF との突き合わせはできていません。
+* Word の PDF がある docx(`/mnt/hdd2/officework/cmp`、106 件)には、字の後ろに画像がある段落が 1 つもありません。そのため、Word の PDF との突き合わせはできていません。
 * 画像を字の途中に入れた odt(段落 4 つ、表のセル 1 つ)を LibreOffice の PDF と並べました。画像の位置、行の高さ、折り返しの行は同じ並びです(字の幅は、LibreOffice が文書に無い書体を代わりの書体で出すので、少し違います)。同じ odt を LibreOffice で docx にして読んでも、同じ並びでした。
-* `~/odt-corpus` と `odt/testdata` で字の後ろに as-char の画像がある物は、`7e53ee0d` だけです。
+* `/mnt/hdd2/officework/odt-corpus` と `odt/testdata` で字の後ろに as-char の画像がある物は、`7e53ee0d` だけです。
 
 ==== グラデーションの透明度(2026-11-04)
 
@@ -850,7 +850,7 @@ Word と LibreOffice は、画像を文章の中のその位置に1文字とし�
 * 画面と PDF の描画は、色ごとの透明度を見ます。`pdfw::Grad` に `alphas`(0 から 1)を足しました。PDF は、色の影と同じ向きの灰色のグラデーションを、`/SMask`(`/Luminosity`)のソフトマスクとして、色のグラデーションを描く前に掛けます。画面(`paper/src/e.rs`)は、色ごとに `AlphaColor` の透明度を付けます。図形全体の透明度(`ShapeLook::alpha`)は、これに掛け合わせます。
 * docx の図形の透明度は、これまで図形の中でいちばん先の `a:alpha` を全体の透明度にしていました。グラデーションの色の透明度が全体にも掛かるので、塗りの色の `a:alpha`(塗りがグラデーションなら読まない)、塗りが無ければ線の `a:alpha` だけを読みます。
 * odt の図形の `draw:opacity`(塗り)と `svg:stroke-opacity`(線)を読みます。これまでは読まず、半透明の図形が不透明に出ていました。DrawingML の `a:srgbClr` の中の `a:alpha` にして、docx と同じ道で描きます。
-* 確かめました。docx の3つの図形(`~/odtw/grad/grad.docx`)の PDF は、LibreOffice の PDF と同じ見え方です。半透明の塗りと線の odt(`~/odtw/alpha/a.odt`)も、塗りの濃さは同じです。線は、うちは辺ごとに引くので、角で重なる所が少し濃く出ます。
+* 確かめました。docx の3つの図形(`/mnt/hdd2/officework/odtw/grad/grad.docx`)の PDF は、LibreOffice の PDF と同じ見え方です。半透明の塗りと線の odt(`/mnt/hdd2/officework/odtw/alpha/a.odt`)も、塗りの濃さは同じです。線は、うちは辺ごとに引くので、角で重なる所が少し濃く出ます。
 * odt から読んだ図形は、図形ごとの控えを持つので、`draw:opacity` はそのまま書き戻します。
 
 ==== ヘッダーとフッターをページの上で編集する(2026-11-04)
@@ -917,7 +917,7 @@ odt のグループ(`draw:g`)は、図形ごとに 1 つのアンカーで持ち
 ==== 確かめた結果(2026-11-04、この回の変更)
 
 * `tools/odt_write_compare.py --chunk 1` で 175 個(`odt-corpus` と `odt/testdata`)を、この回の変更の前と後で比べました。元と全部同じ物は 109 個のままで、どの物の結果も変わりませんでした。
-* 行の中の画像の置き方(`style:vertical-pos`、改行の後ろ、ドロップキャップ)は、LibreOffice 25.2 の PDF と並べて、画像の上端と下端の位置を測りました(`~/odtw/vp`)。ベースライン基準の 6 通りと `from-top` の 3 通りは、0.1mm の違いで一致しました。行に対する `middle` と `bottom` は、書体の足の深さの違いで 0.5mm から 1.1mm の違いが残ります。
+* 行の中の画像の置き方(`style:vertical-pos`、改行の後ろ、ドロップキャップ)は、LibreOffice 25.2 の PDF と並べて、画像の上端と下端の位置を測りました(`/mnt/hdd2/officework/odtw/vp`)。ベースライン基準の 6 通りと `from-top` の 3 通りは、0.1mm の違いで一致しました。行に対する `middle` と `bottom` は、書体の足の深さの違いで 0.5mm から 1.1mm の違いが残ります。
 * 画像のサイズと位置を測った試験は、`engine/src/tests.rs` の `mid_image_tests` にあります。
 
 ==== ヘッダーとフッターのラベル(2026-11-04)
@@ -936,8 +936,8 @@ Euro-Office の `CGraphics.DrawHeaderEdit` と `DrawFooterEdit`(`vendor/sdkjs/wo
 * 言葉:`ui/i18n` の `hf_header`、`hf_footer`、`hf_first_header`、`hf_first_footer`、`hf_odd_header`、`hf_odd_footer`、`hf_even_header`、`hf_even_footer`、`hf_section`(15 言語)です。日本語は Word に合わせて「最初のページのヘッダー」「奇数ページのヘッダー」「偶数ページのヘッダー」「ヘッダー -セクション 2-」とします。Euro-Office の日本語は「最初のページヘッダー」のように、助詞が入りません。ほかの言語は、Euro-Office の対訳にある「最初のページ」「奇数ページ」「偶数ページ」の言葉を、その言語の語順に直して使います。
 * 奇数頁と偶数頁の言葉は、下の「奇数頁と偶数頁のヘッダーとフッター」で模型が持つようになったので、出ます。「前と同じ」は、節ごとのヘッダーが前の節を引き継ぐ形を模型が持たないので、出しません。
 * アプリでの確認(デバッグ版、見えない別の画面。外からアプリの API で操作しました)。
-** グラデーション:3 つの図形の docx を開くと、2 番目と 3 番目の図形の透明な色の側が、紙の白に溶けて出ました。LibreOffice の PDF と同じ見え方です(`~/odtw/appchk2/grad1.png`)。
-** ヘッダーのラベル:先頭頁だけ別のヘッダーを持つ、節が 2 つの docx(`~/odtw/appchk2/hf.docx`)で `press id=edit-header` を送ると、1 頁目に「最初のページのヘッダー -セクション 1-」が出ました(`~/odtw/appchk2/hf1.png`)。2 頁目のラベルは、画面を送る API が無いので、画面では見ていません。`paper::page_hf_kinds` の試験で、3 つの節の docx が、頁ごとに節の番号 1、2、3 と、2 頁目だけ先頭頁と出ることを確かめました。
+** グラデーション:3 つの図形の docx を開くと、2 番目と 3 番目の図形の透明な色の側が、紙の白に溶けて出ました。LibreOffice の PDF と同じ見え方です(`/mnt/hdd2/officework/odtw/appchk2/grad1.png`)。
+** ヘッダーのラベル:先頭頁だけ別のヘッダーを持つ、節が 2 つの docx(`/mnt/hdd2/officework/odtw/appchk2/hf.docx`)で `press id=edit-header` を送ると、1 頁目に「最初のページのヘッダー -セクション 1-」が出ました(`/mnt/hdd2/officework/odtw/appchk2/hf1.png`)。2 頁目のラベルは、画面を送る API が無いので、画面では見ていません。`paper::page_hf_kinds` の試験で、3 つの節の docx が、頁ごとに節の番号 1、2、3 と、2 頁目だけ先頭頁と出ることを確かめました。
 ** 長くなったラベルは、左の余白より広くなり、本文の 1 行目の左端に少し重なります。Euro-Office も、ラベルをページの左端から、破線の下に重ねます。
 * 確かめられなかったこと:実際のマウスとキーボードの入力は、外から送れないので試していません。
 
@@ -960,7 +960,7 @@ ECMA-376 の決め(17.15.1.35、17.10.5、17.10.2)は次のとおりです。
 * 組み: どの部品を出すかは `paper::hf_part_of`(先頭頁、偶数頁、それ以外)と `paper::hf_of_part` の1か所で決めます。画面、紙、PDF の頁ごとのヘッダー・フッターと、編集中のラベルが、同じ関数を使います。偶数頁の頭の高さ(ヘッダーが高いときの本文の押し下げ)は、まだ既定の部品の高さで決めます。
 * ヘッダーの中の図形は、偶数頁用の部品の図形を偶数頁だけに、既定の部品の図形を奇数頁だけに出します(`w:evenAndOddHeaders` が真のとき)。頁の偶奇は、頁の並びの番号で見ます。節の途中で番号を振り直す文書では、図形の頁だけは文字と食い違うことがあります。
 * 書き出し: odt は、`style:header`、`style:header-left`、`style:header-first`(フッターも同じ)をマスターページに書きます。docx は、元のファイルの部品と `settings.xml` を持ち越すので、設定と参照はそのまま残ります。編集した先頭頁用・偶数頁用・前の節の部品は、元の部品の名前へ書き戻します(これまでは、最後の節の既定の部品だけでした)。元の部品が無い所(odt から docx へ書くときの先頭頁用・偶数頁用)は、まだ書けません。
-* 確かめました。LibreOffice 25.2 の PDF と並べて、4頁の文書(奇数頁と偶数頁のヘッダーとフッター、先頭頁用も付けたもの)で、頁ごとの文字が同じ順に並びました。docx(`~/odtw/eo/eo1.docx`、`eo2.docx`)と odt(`~/odtw/eo/eo.odt`)の両方です。docx を odt にすると、`style:header-left` と `style:header-first` が書かれ、LibreOffice の PDF も同じ並びです。odt を書き出して読み直した文書は、LibreOffice の PDF が元と同じでした。
+* 確かめました。LibreOffice 25.2 の PDF と並べて、4頁の文書(奇数頁と偶数頁のヘッダーとフッター、先頭頁用も付けたもの)で、頁ごとの文字が同じ順に並びました。docx(`/mnt/hdd2/officework/odtw/eo/eo1.docx`、`eo2.docx`)と odt(`/mnt/hdd2/officework/odtw/eo/eo.odt`)の両方です。docx を odt にすると、`style:header-left` と `style:header-first` が書かれ、LibreOffice の PDF も同じ並びです。odt を書き出して読み直した文書は、LibreOffice の PDF が元と同じでした。
 * Word で作った docx に、偶数頁用のヘッダーを持ち、設定が真の物は、手元に1つもありません(設定が真の 2 つは、ヘッダーもフッターも持たない)。`even` の参照だけを持つ 8 つは、設定が偽なので、使いません。Word の PDF との突き合わせはできていません。
 * 試験: `ooxml` の `even_odd_headers`、`odt` の `a_master_page_with_a_left_header_keeps_one_for_the_even_pages` と `the_left_pages_header_and_footer_come_back_the_same`、`paper` の `even_pages_show_the_even_header`、`writer` の `the_header_being_edited_is_the_one_of_the_page`。
 
@@ -974,7 +974,7 @@ ECMA-376 の決め(17.15.1.35、17.10.5、17.10.2)は次のとおりです。
 * ヘッダーを打つと、画面の頁ごとのヘッダーの行が前の状態のままになっていました。`hf_moto`(組むために持つ写し)にも反映します。ブロックを持つ部品(読み込んだ部品は持ちます)は、段落からブロックを作り直します。
 * ラベルの見た目は、Euro-Office の `CGraphics._DrawStringASCII` に合わせました。灰色(#E1E1E1)の箱に灰色(#CBCBCB)の枠、ページの左端から 2mm の所に、ヘッダーでは破線から下へ、フッターでは破線から上へ置きます。字は 9px の固定幅の書体で、ズームによらず同じ大きさ、左右に 10px、上下に 5px の余白です。破線の色も、Euro-Office のルーラーの枠の色(#CBCBCB)にしました。
 * Euro-Office の箱は不透明で、ラベルが左の余白より長いと、本文の1行目の左側を隠します。うちの日本語のラベルは長いので、余白より長い箱は、破線の反対側に出します。ヘッダーでは破線の上、フッターでは破線の下です。ヘッダー(フッター)の文字が破線のすぐ近くにあるときは、小さいズームで重なることがあります。
-* アプリでの確認(デバッグ版、見えない別の画面): `~/odtw/appchk3/hf_first_label_docx.png`(1頁目の「最初のページのヘッダー」のラベルと、その下の本文が読める)、`~/odtw/appchk3/hf_even_status_docx.png`(2頁目の「偶数ページのヘッダー」のラベル。2頁目の破線の内側を押すと、ステータスバーが「偶数ページのヘッダーを編集中」に変わった)、`~/odtw/appchk3/odt_even_pages.png`(odt の偶数頁が左頁用のヘッダーを出している)。
+* アプリでの確認(デバッグ版、見えない別の画面): `/mnt/hdd2/officework/odtw/appchk3/hf_first_label_docx.png`(1頁目の「最初のページのヘッダー」のラベルと、その下の本文が読める)、`/mnt/hdd2/officework/odtw/appchk3/hf_even_status_docx.png`(2頁目の「偶数ページのヘッダー」のラベル。2頁目の破線の内側を押すと、ステータスバーが「偶数ページのヘッダーを編集中」に変わった)、`/mnt/hdd2/officework/odtw/appchk3/odt_even_pages.png`(odt の偶数頁が左頁用のヘッダーを出している)。
 * 確かめられなかったこと: 実際のキーボードとマウスの入力は、外から送れないので試していません。`drag` の API(押す、動かす、離す)で、破線の内側のクリックを確かめました。docx は、設定の `docx_edit = "1"` が無いと見るだけで開きます。
 
 
@@ -991,7 +991,7 @@ odt の `style:drop-cap` と、図形と枠の `draw:gradient`・`draw:opacity` 
 ** 字の大きさは、LibreOffice の PDF から測った式 `((行数 - 1) × 行の送り + 0.88 × 本文の大きさ) / 0.66` で決めます。Liberation Serif の 12pt で、2 行は 37.0pt、3 行は 57.9pt で、LibreOffice と 0.1pt の違いに収まりました。
 ** 狭めるのは、最初の `style:lines` 行だけです(`break_para_with`)。docx のドロップキャップは、これまでの近似(2.8 倍の大きさで、段落ぜんたいを狭める)のままです。
 * odt の書き出しは、`dropcap_odf` の値をそのまま `style:drop-cap` に書きます。
-* LibreOffice 25.2 の PDF と並べました(`~/odtw/g3`)。3 行・1 字、2 行・1 字、3 行・2 字の 3 つの段落で、頭の字の位置と大きさ、続く行の折り返しが同じ並びです。続く行の字の位置は、2.7pt ほど右に出ます。本文の書体が違い、頭の字の幅が違うためです。
+* LibreOffice 25.2 の PDF と並べました(`/mnt/hdd2/officework/odtw/g3`)。3 行・1 字、2 行・1 字、3 行・2 字の 3 つの段落で、頭の字の位置と大きさ、続く行の折り返しが同じ並びです。続く行の字の位置は、2.7pt ほど右に出ます。本文の書体が違い、頭の字の幅が違うためです。
 * 残っていたこと(頭の字の文字スタイルと短い段落)は、下の「odt のドロップキャップの文字スタイルと短い段落」で直しました。
 
 グラデーション:
@@ -1001,7 +1001,7 @@ odt の `style:drop-cap` と、図形と枠の `draw:gradient`・`draw:opacity` 
 ** 向き: linear は `90 - 角度` 度(ODF の角度は反時計回りで上から下、DrawingML は時計回りで左から右)。axial は開始色が真ん中、終了色が両端です。radial、ellipsoid、square、rectangular は、開始色が外側で、DrawingML の円は中心が始まりなので、並びを逆にします(`draw:cx`、`draw:cy` は `a:fillToRect`)。
 * `draw:opacity-name` が指す `draw:opacity`(`loext:opacity-stop`、または `draw:start` と `draw:end`)は、色の並びと同じ位置にそろえて、色ごとの `a:alpha` にします。単色の塗り(`draw:fill="solid"`)に透明度のグラデーションが付いているときも、同じ道で、1色が透けていきます。スタイルの `draw:opacity` は、全部の色に掛けます。
 * 書き出しは、図形ごとの控えがあるので、`draw:gradient` と `draw:opacity` の名前と、`styles.xml` の定義(`odf_draw_defs`)をそのまま書き戻します。
-* LibreOffice 25.2 の PDF と並べました(`~/odtw/g3`)。linear(0 度と 45 度)、axial、3色と透明度のグラデーション、単色と透明度、枠の linear は、同じ見え方です。radial と rectangular は、うちの PDF と画面が線形のグラデーションしか描けず(`pdfw::Grad`)、docx の `a:path` と同じに、ならした1色で出ます。これは直していません。
+* LibreOffice 25.2 の PDF と並べました(`/mnt/hdd2/officework/odtw/g3`)。linear(0 度と 45 度)、axial、3色と透明度のグラデーション、単色と透明度、枠の linear は、同じ見え方です。radial と rectangular は、うちの PDF と画面が線形のグラデーションしか描けず(`pdfw::Grad`)、docx の `a:path` と同じに、ならした1色で出ます。これは直していません。
 * 試験: `odt` の `style_drop_cap_is_read_and_written_back`、`a_gradient_fill_and_its_opacity_become_a_gradfill`、`drop_caps_and_gradient_fills_come_back_the_same`(`odt/testdata/drop-cap.odt`、`gradient-fill.odt`)、`engine` の `dropcap_odf_tests`。
 
 ==== 幅を持たない表の列(2026-11-04)
@@ -1033,7 +1033,7 @@ odt を docx として保存すると、節の区切り(`w:sectPr`)が書かれ�
 * どれかの節が奇数頁と偶数頁で別のヘッダーを使うときは、`settings.xml` に `w:evenAndOddHeaders` を書きます(ECMA-376 17.15.1.35、文書全体の設定)。設定が真でも偶数頁用を持たない節は、既定の部品と同じ内容の偶数頁用を書き、全部の頁に同じヘッダーが出るようにします。
 * ヘッダーを持たない節は、前の節のヘッダーを引き継ぐ(17.10.5)ので、前の節がヘッダーを持つときは、空の部品を書いて引き継ぎを止めます。
 * docx から読んだ部品は、これまでどおり元の名前へ書き戻します。
-* 確かめました。節が 3 つの odt(1 つ目は既定・先頭頁・偶数頁のヘッダーとフッター、2 つ目はヘッダー無しで横向き、3 つ目は別のヘッダー、7 頁)で、LibreOffice 25.2 の PDF は odt と docx で、頁ごとの文字と用紙の向きが同じでした(`~/odtw/t1/three.odt`)。
+* 確かめました。節が 3 つの odt(1 つ目は既定・先頭頁・偶数頁のヘッダーとフッター、2 つ目はヘッダー無しで横向き、3 つ目は別のヘッダー、7 頁)で、LibreOffice 25.2 の PDF は odt と docx で、頁ごとの文字と用紙の向きが同じでした(`/mnt/hdd2/officework/odtw/t1/three.odt`)。
 * 試験: `odt` の `an_odt_saved_as_a_docx_keeps_the_header_parts_of_every_section` と `a_section_without_a_header_gets_an_empty_part_in_the_docx`。
 * 残っていること: ヘッダーの中の画像と、表の入ったヘッダーの表は、部品の中に書かれません(部品の段落だけを書くため)。
 
@@ -1047,7 +1047,7 @@ odt を docx として保存すると、節の区切り(`w:sectPr`)が書かれ�
 * 偶奇は頁の並びでなく、印字される番号で決めます。ECMA-376 17.15.1.35 は「節の頁番号の開始値(`w:pgNumType w:start`)から数えて、最初の頁が偶数か奇数かを決める」と書いています。LibreOffice も、頁番号の偏り(オフセット)を含めた番号で左頁と右頁を決めます。ヘッダーの文字を決める `paper::hf_part_of` は、これまでもこの番号で見ていました。
 * ヘッダーの中の図形と画像は、頁の並びの偶奇で出していたので、番号を振り直す文書では文字と食い違っていました。今は `paper::HfKind`(頁ごとの節の鍵、部品の種類、印字される番号)を使い、「その頁がその部品を見せるか」を `HfKind::shows` で決めます。文字、図形、画像、編集中の図形の枠が、`hf_part_of` の1か所の決めに従います。鏡映の置き方(`migi`)の偶奇も、同じ番号で見ます。
 * これまで、節ごとのヘッダーの図形は、どの節の頁でも出ていました。今は、その節の頁だけに出ます。
-* 確かめました。LibreOffice 25.2 の PDF と並べて、既定のヘッダーが 1 行、偶数頁用が 8 行の odt(140 行の本文、3 頁、`~/odtw/t2/hh2.odt`)で、頁ごとの本文の最初と最後の行が同じでした(54 行、47 行、39 行)。2 頁目の最初の行の位置の違いは 0.1pt でした。docx にした物は、LibreOffice の docx の読み込みと同じ 41、34、41、24 行でした。
+* 確かめました。LibreOffice 25.2 の PDF と並べて、既定のヘッダーが 1 行、偶数頁用が 8 行の odt(140 行の本文、3 頁、`/mnt/hdd2/officework/odtw/t2/hh2.odt`)で、頁ごとの本文の最初と最後の行が同じでした(54 行、47 行、39 行)。2 頁目の最初の行の位置の違いは 0.1pt でした。docx にした物は、LibreOffice の docx の読み込みと同じ 41、34、41、24 行でした。
 * 試験: `paper` の `a_taller_even_header_pushes_only_the_even_pages`(開始番号が 2 の文書では最初の頁が偶数頁になることを含む)と `the_shapes_of_the_header_follow_the_printed_number`。
 
 ==== 図形の放射状・四角形のグラデーション(2026-11-04)
@@ -1071,7 +1071,7 @@ LibreOffice 25.2 の PDF を画像にして、色の変わり方を測りまし�
 ** `shape`(外形に沿う)は、rect と同じに扱います。LibreOffice も同じです。
 * PDF:放射状のグラデーションは ShadingType 3(Radial)で、単位円の上に定義し、行列で楕円にします。クリップをかけてから行列を掛けるので、外形はずれません。色の透明度(ソフトマスク)も同じ形の放射状のグレーで作ります。
 * 画面:`vello_cpu` の放射状のブラシを、同じ行列で楕円にします。
-* LibreOffice 25.2 の PDF と比べました(`~/odtw/g4/pg.odt`、6 つの図形)。radial、square、rectangular(中心が真ん中のものと、25%・70% のもの)は、横・縦・斜めの 18 点で、色の差が 0.01 以内でした。ellipsoid は、縦と斜めが同じで、横の中心の近くが違います(`t` で最大 0.11)。LibreOffice は長い辺の側に色の変わらない部分を持ち、うちは縦横の比のまま楕円を大きくするためです。
+* LibreOffice 25.2 の PDF と比べました(`/mnt/hdd2/officework/odtw/g4/pg.odt`、6 つの図形)。radial、square、rectangular(中心が真ん中のものと、25%・70% のもの)は、横・縦・斜めの 18 点で、色の差が 0.01 以内でした。ellipsoid は、縦と斜めが同じで、横の中心の近くが違います(`t` で最大 0.11)。LibreOffice は長い辺の側に色の変わらない部分を持ち、うちは縦横の比のまま楕円を大きくするためです。
 * 試験:`paper` の `a_radial_gradient_is_painted_with_a_radial_shading`(pdfw)、`a_radial_gradient_goes_out_from_its_centre`(e)、`a_linear_gradient_runs_across_the_box` に足した放射状と四角形(grid)、`a_polygon_is_cut_by_a_convex_one`、`ooxml` の `the_centre_of_a_path_gradient_goes_round`。
 * 残っていたこと:セルの塗り(xlsx の `gradientFill type="path"`)は 1 色でした。次の「この回の変更」で、PDF には色の変わり方を出すようにしました。
 
@@ -1085,7 +1085,7 @@ LibreOffice 25.2 の PDF を画像にして、色の変わり方を測りまし�
 ** 頭の字は、段落の行数まで小さくなります(2 行の段落で行数 4 のとき、行数 2 のときと同じ大きさ)。段落は、その分も高くなりません。後ろの段落は、本文の行のすぐ下から始まります。
 ** 1 行の段落では、頭の字は本文と同じ大きさで、後ろに `style:distance` の空きが付きます(「S  hort one.」)。
 ** 頭の字を小さくすると、本文の幅が広がって行数が減ることがあるので、行数が落ち着くまで組み直します(`engine/src/layout.rs`)。
-* 頭の字の太さと色は、LibreOffice と同じに出ました(`~/odtw/g5/side.png` の左が LibreOffice、右がうち)。後ろの段落の位置は、LibreOffice の PDF と 2.6pt(本文の最初の行も同じ違い)を除いて同じでした。頭の字の幅は、太字のゴシックで 2.5pt ほど広く出ます。
+* 頭の字の太さと色は、LibreOffice と同じに出ました(`/mnt/hdd2/officework/odtw/g5/side.png` の左が LibreOffice、右がうち)。後ろの段落の位置は、LibreOffice の PDF と 2.6pt(本文の最初の行も同じ違い)を除いて同じでした。頭の字の幅は、太字のゴシックで 2.5pt ほど広く出ます。
 * 試験:`odt` の `the_character_style_of_a_drop_cap_comes_back`(`odt/testdata/drop-cap-style.odt`)、`engine` の `a_short_paragraph_shrinks_its_drop_cap`。
 
 ==== 番号と行頭文字の文字スタイル、ページ数の違いの原因(2026-11-04)
@@ -1113,11 +1113,11 @@ LibreOffice で、docx から作った odt を読んで書き直した odt を�
 ** `16da075b`(位置の違い 24 から 10)、`330a2987`(行数 53/50 から 53/53)、`6aa5002e`(行数 159/153 から 159/159)は、まだ違いが残りますが、減りました。
 ** `6418b60a` と `b1c069f4` は、行の数が合うようになり、行ごとの比べ方が進んだので、位置の違いの数が増えて見えます(行の文字の違いは 946 から 685、111 から 5 に減りました)。`6418b60a` の番号付きの見出しが、LibreOffice の PDF の「2.」「3.」でなく、うちでは「1.」になる違いは、前の回からあります。
 * アプリでの確認(デバッグ版、見えない別の画面。外からアプリの API で操作しました):
-** 偶数頁用のヘッダーが 8 行の docx(`~/odtw/appchk4/hh2.docx`)を開き、`select` で 2 頁目へ送りました。2 頁目は、偶数頁用のヘッダー 8 行の下から本文の 42 行目が始まり、1 頁目は 41 行、2 頁目は 34 行です(`~/odtw/appchk4/hh2_p2.png`)。
-** グラデーションの odt(`~/odtw/appchk4/pg.odt`)を開くと、radial、ellipsoid、square、rectangular、中心を動かした 2 つが、LibreOffice の PDF と同じ形で出ました(`~/odtw/appchk4/pg_odt.png`)。
+** 偶数頁用のヘッダーが 8 行の docx(`/mnt/hdd2/officework/odtw/appchk4/hh2.docx`)を開き、`select` で 2 頁目へ送りました。2 頁目は、偶数頁用のヘッダー 8 行の下から本文の 42 行目が始まり、1 頁目は 41 行、2 頁目は 34 行です(`/mnt/hdd2/officework/odtw/appchk4/hh2_p2.png`)。
+** グラデーションの odt(`/mnt/hdd2/officework/odtw/appchk4/pg.odt`)を開くと、radial、ellipsoid、square、rectangular、中心を動かした 2 つが、LibreOffice の PDF と同じ形で出ました(`/mnt/hdd2/officework/odtw/appchk4/pg_odt.png`)。
 * 確かめられなかったこと:
 ** 実際のマウスとキーボードの入力は、外から送れないので試していません。
-** 「複数ページ」(見開き)の表示は、頁を並べる別の処理(`kumihan::fold_pages`)を使います。偶数頁用のヘッダーの文書では、2 頁目のヘッダーが 1 頁目の下に出て、本文は右の頁の上から始まります(`~/odtw/appchk4/hh2_multi.png`)。今回の変更の前からか、後からかは確かめていません。次の「複数ページ(見開き)のヘッダーと、頁を作る用紙」で直しました。
+** 「複数ページ」(見開き)の表示は、頁を並べる別の処理(`kumihan::fold_pages`)を使います。偶数頁用のヘッダーの文書では、2 頁目のヘッダーが 1 頁目の下に出て、本文は右の頁の上から始まります(`/mnt/hdd2/officework/odtw/appchk4/hh2_multi.png`)。今回の変更の前からか、後からかは確かめていません。次の「複数ページ(見開き)のヘッダーと、頁を作る用紙」で直しました。
 ** odt から書いた docx(`pg.docx`)は、図形が出ませんでした(`wp:wrapTopAndBottom` の図形を docx の読み込みが置かないためと見ていましたが、原因は別でした)。次の「odt から書いた docx の図形が出なかった原因」で直しました。
 
 ==== 試験が止まったままになる原因(2026-11-04)
@@ -1136,11 +1136,11 @@ LibreOffice で、docx から作った odt を読んで書き直した odt を�
 
 ==== odt から書いた docx の図形が出なかった原因(2026-11-04)
 
-odt から書いた docx(`~/odtw/appchk4/pg.docx`)は、LibreOffice では図形が出て、うちでは画面にも PDF にも出ませんでした。単色の図形も出ませんでした。
+odt から書いた docx(`/mnt/hdd2/officework/odtw/appchk4/pg.docx`)は、LibreOffice では図形が出て、うちでは画面にも PDF にも出ませんでした。単色の図形も出ませんでした。
 
 * 原因は `wp:wrapTopAndBottom` や位置の書き方ではありませんでした。docx の読み込みが、図形の XML が使う名前空間の接頭辞を調べるとき(`ooxml/src/read.rs` の `ns_attrs`)、タグの外の字も見ていました。odt の図形の性質は、`a:ext` の中に字として入っています(`text:anchor-type="paragraph"` のような書き方)。この字の ` text:anchor-type=` を属性と読み、`text` と `draw` という解決できない接頭辞があると判断して、図形をすべて捨てていました(読み込みの報告に「画像・図形(接頭辞が解決できず、保存で失われる)」と出ていました)。
 * 直し:接頭辞も `xmlns:` の宣言も、タグの中だけから読みます(`xml_tags`)。
-* 確かめました。`pg.docx` は、LibreOffice の PDF と同じ位置に 7 つの図形が出ます(`~/odtw/sh/ours-1.png`)。
+* 確かめました。`pg.docx` は、LibreOffice の PDF と同じ位置に 7 つの図形が出ます(`/mnt/hdd2/officework/odtw/sh/ours-1.png`)。
 * 試験:`odt` の `an_odt_with_shapes_saved_as_a_docx_reads_its_shapes_back`(odt から docx、docx を読んで、図形の種類、位置、大きさが同じ)。
 
 ==== odt から書く docx の画像と、ヘッダー・フッターの表(2026-11-04)
@@ -1155,17 +1155,17 @@ odt から docx を書くと、次のものが書かれず、何も言われま�
 * 模型が部品の名前を持たないヘッダー・フッター(odt から読んだ、または編集で足した)で、表を持つときは、`blocks` から書きます(`hf_from_blocks`)。docx から読んだ部品は、これまでどおり段落から書き、元の部品を保ちます。
 * 段落を書くとき、`rIdodtN` を指す図形には、実体を画像の一覧に足して、関係の id を付け替えます。文字として置く画像は、行の中の位置に置く図形の XML を作ります(`odt_pictures`)。
 * ヘッダー・フッターの部品の画像は、その部品の関係のファイル(`word/_rels/johdr1.xml.rels`)と、`word/media/johdr1_img1.jpeg` に書きます。本文の画像は、これまでの `joimg` です。
-* 確かめました。ヘッダーに画像がある odt(LibreOffice の `fdo82165`)、表がある odt(`fdo60842`、`tdf103025`)、両方を持つ odt(`fdo47267-3`)を docx にして、LibreOffice で開くと、ヘッダーの画像と表が出ます(`~/odtw/hd/out/`)。
+* 確かめました。ヘッダーに画像がある odt(LibreOffice の `fdo82165`)、表がある odt(`fdo60842`、`tdf103025`)、両方を持つ odt(`fdo47267-3`)を docx にして、LibreOffice で開くと、ヘッダーの画像と表が出ます(`/mnt/hdd2/officework/odtw/hd/out/`)。
 * 試験:`odt` の `the_picture_of_an_odt_header_is_written_into_the_docx`、`the_table_of_an_odt_header_is_written_into_the_docx`、`the_pictures_of_an_odt_body_are_written_into_the_docx`(`odt/testdata/header-picture.odt`、`header-table.odt`)。
 * 残っていること:画像の形式は png と jpeg だけを書きます(ほかの形式は `bin` になり、Word は開けません)。ヘッダーの表の罫線と列の幅は、本文の表と同じ書き方で、`tdf103025` のように LibreOffice が違って見せるものがあります。
 
 ==== 複数ページ(見開き)のヘッダーと、頁を作る用紙(2026-11-04)
 
-「複数ページ」で、偶数頁用のヘッダーが 1 頁目の下に出て、2 頁目の本文は右の頁の上から始まっていました(`~/odtw/appchk4/hh2_multi.png`)。原因は 2 つでした。
+「複数ページ」で、偶数頁用のヘッダーが 1 頁目の下に出て、2 頁目の本文は右の頁の上から始まっていました(`/mnt/hdd2/officework/odtw/appchk4/hh2_multi.png`)。原因は 2 つでした。
 
 * ヘッダーとフッターの行は、紙面に入っていない物で、頁ごとの紙の上端(`page_tops`)に足して描きます。見開きでは `page_tops` が 1 つしかなく、2 頁目からは折る前の巻物の位置(`page_offsets`)で描いていました。直し:`kumihan::fold_pages` が、折った後の各頁の角(x と y)を返します。画面は `page_tops` と、新しい `page_lefts` に入れ、ヘッダーとフッターをその頁の角に描きます。
 * 画面の頁割り(`refresh_hf`)は、ファイルの余白だけの用紙(`self.pg`)で頁を割っていました。偶数頁用のヘッダーが高いときの本文の頭は、組む所(`paper::doc_laid`)が決めた用紙(`laid_page`)にあります。頁割りの用紙の上と下、先頭頁用、偶数頁用を、`laid_page` の物に替えました。紙(PDF)と同じ用紙で割るので、偶数頁の本文は、高いヘッダーの下から始まります。
-* 確かめました(デバッグ版、見えない別の画面、アプリの API で操作)。偶数頁用のヘッダーが 8 行の docx(`~/odtw/appchk5/hh2.docx`)の「複数ページ」で、1 頁目は 1 行のヘッダーの下に 41 行、右の 2 頁目は、8 行のヘッダーが右の頁の上にあり、その下から 42 行目から 34 行が出ます(`~/odtw/appchk5/multi2.png`)。1 頁ずつの表示(`single2.png`)は変わりません。
+* 確かめました(デバッグ版、見えない別の画面、アプリの API で操作)。偶数頁用のヘッダーが 8 行の docx(`/mnt/hdd2/officework/odtw/appchk5/hh2.docx`)の「複数ページ」で、1 頁目は 1 行のヘッダーの下に 41 行、右の 2 頁目は、8 行のヘッダーが右の頁の上にあり、その下から 42 行目から 34 行が出ます(`/mnt/hdd2/officework/odtw/appchk5/multi2.png`)。1 頁ずつの表示(`single2.png`)は変わりません。
 * 試験:`writer` の `each_page_of_the_spread_has_its_own_header_at_its_own_corner`。
 * 確かめられなかったこと:マウスとキーボードの入力は、外から送れないので試していません。見開きの注(脚注)の位置と、ヘッダーを編集するときの点線とラベルは、見開きの頁の角に合わせていません(`view.rs` の脚注と、ヘッダー編集の点線は、1 頁ずつの表示の座標のままです)。
 
@@ -1194,7 +1194,7 @@ xlsx の `gradientFill type="path"` は、PDF では 1 色でした。LibreOffic
 
 `tools/odt_write_compare.py` で、`7e53ee0d` の書き出しは、ページ数が 2/2 から 2/1、行数が 15/15 から 15/9、文字の違いが 0 から 13 になっていました。書き出しの報告に「図形・枠・画像(odt に書けない種類)」が出て、表紙の枠(表の中に、テキストボックスを持つセルがある)が消えていました。
 
-* 原因を調べるために、`04b13802` が疑わしい 22:52 以降のコミットを、`~/odtw` に `git archive` で取り出して 1 つずつ組み、`odt_odt` で書き出して比べました。`12a4de0c` までは出ず、`8805a090`(docx の画像とヘッダーの表)から出ました。`04b13802` は原因ではありませんでした。
+* 原因を調べるために、`04b13802` が疑わしい 22:52 以降のコミットを、`/mnt/hdd2/officework/odtw` に `git archive` で取り出して 1 つずつ組み、`odt_odt` で書き出して比べました。`12a4de0c` までは出ず、`8805a090`(docx の画像とヘッダーの表)から出ました。`04b13802` は原因ではありませんでした。
 * 取り出した版を組むときは、ファイルの更新時刻を現在に直します。`git archive` はファイルの時刻をコミットの時刻にするので、組み直されず、前の版の実行ファイルがそのまま使われます(最初の 1 回は、これで全部の版が同じ結果になりました)。
 * 原因:`8805a090` から、ooxml の `write_para` は、odt から来た段落の画像に、行の中の図形の XML を足します。odt の読み込みは、枠の中の文字を、この関数で DrawingML の `w:txbxContent` にして持っています。表のセルに画像があると、その XML が `txbxContent` の中に入ります。odt の書き出し(`odt/src/write/draw.rs` の `anchor_xml`)は、アンカーの中に `<pic:pic` があれば、その図形を画像の枠と見て、対応する画像を探し、見つからないので `None` を返し、枠ごと捨てていました。
 * 直し:枠の文字(`txbxContent`)の外にある `<pic:pic` だけを、図形自身の画像と見ます。
@@ -1220,14 +1220,14 @@ xlsx の `gradientFill type="path"` は、PDF では 1 色でした。LibreOffic
 * 注は、紙の上端(`page_tops`)ではなく折る前の位置(`page_offsets`)と、最初の頁の用紙で置いていました。見開きの右の頁の注が左の頁の位置に出て、頁ごとの用紙の幅や余白も使っていませんでした。
 * 点線とラベルは、見開きでは最初の頁にだけ出て(見開きは紙を積む表示ではないため)、位置も左の端でした。
 * 直し:頁の左上の角と用紙を返す `Writer::page_corner` を作り、ヘッダーの行と同じように、注、点線、ラベルをその角から置きます。注の位置は、PDF と同じく、頁ごとの用紙の下余白の上です。点線とラベルは、見開きの頁すべてに出ます。
-* 確かめました(デバッグ版、見えない別の画面、アプリの API で操作)。脚注が 3 つある docx(`~/odtw/appchk6/t2.docx`)の「複数ページ」で、右の頁の脚注が右の頁の下に出ます(`~/odtw/appchk6/spread_fn.png`)。ヘッダーを編集すると、左と右のすべての頁に点線とラベルが出ます(`~/odtw/appchk6/spread_hf4.png`)。
+* 確かめました(デバッグ版、見えない別の画面、アプリの API で操作)。脚注が 3 つある docx(`/mnt/hdd2/officework/odtw/appchk6/t2.docx`)の「複数ページ」で、右の頁の脚注が右の頁の下に出ます(`/mnt/hdd2/officework/odtw/appchk6/spread_fn.png`)。ヘッダーを編集すると、左と右のすべての頁に点線とラベルが出ます(`/mnt/hdd2/officework/odtw/appchk6/spread_hf4.png`)。
 * 試験:`writer` の `the_notes_of_the_page_at_the_right_of_the_spread_stand_at_its_corner`。
 * 確かめられなかったこと:マウスとキーボードの入力は外から送れないので試していません。
 
 ===== xlsx のセルの放射状のグラデーション(画面)
 
 * 画面の `path` のセルは、紙(PDF)と同じ、焦点から出る長方形の輪で描きます。`paper::grid::cell_gradient_leaf` が、PDF と同じ 4 つのくさび形を作り、`paper::e::egaku`(図形を描く vello_cpu の処理)が画素にして、セルの下地の上、文字の下に置きます。図形の放射状のグラデーション(`b42c3eb4`)と同じ仕組みです。絵はセルの大きさごとに覚えます。
-* 確かめました(`~/odtw/appchk6/t.xlsx`、`cell_grad.png`)。焦点が真ん中のセルは、真ん中が赤で、辺に向かって青になります。焦点が左上の角のセルは、斜めの境で、2 つの軸の色が合います。
+* 確かめました(`/mnt/hdd2/officework/odtw/appchk6/t.xlsx`、`cell_grad.png`)。焦点が真ん中のセルは、真ん中が赤で、辺に向かって青になります。焦点が左上の角のセルは、斜めの境で、2 つの軸の色が合います。
 * 試験:`paper` の `a_path_gradient_of_a_cell_is_painted_from_its_focus`。
 
 ===== この回の確かめた結果
@@ -1249,7 +1249,7 @@ xlsx の `gradientFill type="path"` は、PDF では 1 色でした。LibreOffic
 * xlsx も同じです。`sheet::xlsx::write_with_report` が、形式が分からない画像を返し、calc の保存が `notes` とステータスバーに出します。ods は前から `left_out` で返していました。
 * 画面の文言は `docx_not_written_listed` と `xlsx_not_written_listed`(15 言語)です。
 * 試験:`ooxml` の `a_picture_of_an_unknown_format_is_reported_when_the_docx_is_written`、`sheet` の `a_picture_of_an_unknown_format_is_reported_when_the_xlsx_is_written`、`writer` の `a_docx_save_says_what_it_could_not_write`。
-* 確かめました(デバッグ版、見えない別の画面、アプリの API で操作)。形式が分からない画像がある odt(`~/odtw/appchk8/unk.odt`)を docx で保存すると、ステータスバーに「保存しました — unk.docx(docx に書けなかった物は下に並べました)」と出ます(`~/odtw/appchk8/docx_save.png`)。
+* 確かめました(デバッグ版、見えない別の画面、アプリの API で操作)。形式が分からない画像がある odt(`/mnt/hdd2/officework/odtw/appchk8/unk.odt`)を docx で保存すると、ステータスバーに「保存しました — unk.docx(docx に書けなかった物は下に並べました)」と出ます(`/mnt/hdd2/officework/odtw/appchk8/docx_save.png`)。
 * 残っていること:モデルに持っていて docx に要素が無い物の一覧は、まだ作っていません。今の報告は、画像の形式と図形の形の 2 つです。(次の回の「docx の書き出しの総点検」で作りました)
 
 ===== header-table.odt(行数 7/2)の原因
@@ -1279,17 +1279,17 @@ xlsx の `gradientFill type="path"` は、PDF では 1 色でした。LibreOffic
 * `paper::compose_doc`(画面と紙が通る、組みの前の支度)が、表示用の写しの SVG を、見せる大きさの 300 dpi(1 辺は最大 3000 画素)の png に替えます。本文、表、ヘッダー、フッターの画像が対象です。文書は SVG を持ったままなので、保存は SVG を書き戻します。
 * xlsx と ods の画像は、PDF では `grid.rs` の所で同じに替え、calc の画面は gpui に SVG として描かせます。
 * 字を持つ SVG は、エンジンの既定の書体(日本語)で描きます。LibreOffice は SVG 内の書体の指定に従うので、書体は違って見えます。
-* LibreOffice と比べました。円、三角、塗り、字を持つ SVG だけを画像にした odt(`~/odtw/svg/svgonly.odt`)の PDF(`~/odtw/svg/lo/svgonly-1.png`、`~/odtw/svg/ours_svgonly-1.png`)は、大きさ、位置、図形が同じです。画面(`~/odtw/appchk8/svg.png`)も同じに出ます。
+* LibreOffice と比べました。円、三角、塗り、字を持つ SVG だけを画像にした odt(`/mnt/hdd2/officework/odtw/svg/svgonly.odt`)の PDF(`/mnt/hdd2/officework/odtw/svg/lo/svgonly-1.png`、`/mnt/hdd2/officework/odtw/svg/ours_svgonly-1.png`)は、大きさ、位置、図形が同じです。画面(`/mnt/hdd2/officework/odtw/appchk8/svg.png`)も同じに出ます。
 * docx と xlsx は、`a:blip` が旧い読み手用の png を指し、SVG は `asvg:svgBlip` にあります。読み込みは png の方を読むので、Word が書いた docx は、Word の png の絵が出ます。このアプリが書いた docx で、png が無い SVG は、1 画素の透明な png になるので、読み直すと空に見えます。
 * 試験:`paper` の `an_svg_is_drawn_to_the_size_of_its_box`、`the_svg_pictures_of_a_document_become_png_in_its_copy`。
 
 ===== Word と Excel の確認(まだしていません)
 
-docx と xlsx に書いた SVG と EMF の画像(`asvg:svgBlip`、`image/x-emf`)を Word と Excel が開くかは、Windows の仮想マシンが止まっているので確かめていません。仮想マシンが動くときに、`~/odtw` の docx と xlsx の画像で確かめます。確かめる物:svg を 1 つ持つ docx と xlsx、emf を 1 つ持つ docx と xlsx、形式が分からない画像(開けないことの確認)。
+docx と xlsx に書いた SVG と EMF の画像(`asvg:svgBlip`、`image/x-emf`)を Word と Excel が開くかは、Windows の仮想マシンが止まっているので確かめていません。仮想マシンが動くときに、`/mnt/hdd2/officework/odtw` の docx と xlsx の画像で確かめます。確かめる物:svg を 1 つ持つ docx と xlsx、emf を 1 つ持つ docx と xlsx、形式が分からない画像(開けないことの確認)。
 
 ===== この回の確かめた結果(2026-11-05)
 
-* `tools/odt_write_compare.py --chunk 1` を、`from-docx`、`lo`、`tmpl`、`odt/testdata` の 182 個に掛けました。元と同じ(same)は 119 個で、前の回(`~/odtw/cmp_final.txt`)と同じ個数です。同じだったのに違いが出たものは、ありません。
+* `tools/odt_write_compare.py --chunk 1` を、`from-docx`、`lo`、`tmpl`、`odt/testdata` の 182 個に掛けました。元と同じ(same)は 119 個で、前の回(`/mnt/hdd2/officework/odtw/cmp_final.txt`)と同じ個数です。同じだったのに違いが出たものは、ありません。
 * 変わったのは `header-table` と `fdo60842` です。行数が 7/2 から 7/7 になり、文字の違いが 7 から 6 になりました(残りは地域の書式です)。
 * 試験:`book`、`ooxml`、`odt`、`sheet`、`writer`、`paper`(`--features e`、`kaiki` を含む)、`pysheet` は全部通りました。`calc` の失敗は、matplotlib と scipy が無い環境の 5 件だけです。
 
@@ -1297,7 +1297,7 @@ docx と xlsx に書いた SVG と EMF の画像(`asvg:svgBlip`、`image/x-emf`)
 
 ===== docx の書き出しの総点検
 
-エンジンの模型(`engine/src/doc.rs`)の欄を 1 つずつ、`ooxml/src/write.rs` と `write_hf.rs` が書いているかと照らしました。書いていない欄は、ECMA-376 に要素があれば書き、無ければ保存の報告に 1 行足しました。要素の項番号は ECMA-376 第 5 版(`~/Documents/officework-cmp/ecma376`)の本文と schema で確かめました。
+エンジンの模型(`engine/src/doc.rs`)の欄を 1 つずつ、`ooxml/src/write.rs` と `write_hf.rs` が書いているかと照らしました。書いていない欄は、ECMA-376 に要素があれば書き、無ければ保存の報告に 1 行足しました。要素の項番号は ECMA-376 第 5 版(`/mnt/hdd2/officework/cmp/ecma376`)の本文と schema で確かめました。
 
 新しく書くようにした物:
 
@@ -1410,7 +1410,7 @@ docx と xlsx に書いた SVG と EMF の画像(`asvg:svgBlip`、`image/x-emf`)
 odt のセルの値を、セルのスタイルの数の書式で出すとき、書式が持つ言語と国(`number:language`、`number:country`)を使うようにしました。
 
 * 既存の仕組みは、日付の月名と曜日名(`book::datetime_names`)だけで、数の桁区切りと小数点の地域の違いはありませんでした。新しく `book::locale_fmt` を足しました。書式コードは英語の区切り(`,` と `.`)で作り、`localize_number` が、数字の隣にある区切りだけをその地域の物に置き替えます(単語の終わりの `.` は触りません)。ods と xlsx はまだ使っていません。
-* 表は、LibreOffice 25.2 で確かめました。20 の地域(fr の FR・LU・BE・CH、de の DE・AT・CH、ja、zh、ko、en の US・GB・IN、es、it、pt-BR、ru、sv、nl、pl)の数の書式と日付の書式を持つ odt を作り(`~/odtw/loc/probe/probe.odt`)、テキストに変換して、数 1234567.891 と日付 2012-02-18 の出方を読みました。LibreOffice の地域データは CLDR と違う所があります(fr-LU は桁区切りが空白で、CLDR は `.` です)。桁区切りの空白は、改行しない空白(U+00A0)です。
+* 表は、LibreOffice 25.2 で確かめました。20 の地域(fr の FR・LU・BE・CH、de の DE・AT・CH、ja、zh、ko、en の US・GB・IN、es、it、pt-BR、ru、sv、nl、pl)の数の書式と日付の書式を持つ odt を作り(`/mnt/hdd2/officework/odtw/loc/probe/probe.odt`)、テキストに変換して、数 1234567.891 と日付 2012-02-18 の出方を読みました。LibreOffice の地域データは CLDR と違う所があります(fr-LU は桁区切りが空白で、CLDR は `.` です)。桁区切りの空白は、改行しない空白(U+00A0)です。
 * 日付の書式が `number:format-source="language"` と `number:automatic-order="true"` の両方を持つとき、LibreOffice は書式の項目を使わず、その地域の短い日付(fr-LU は `18/02/2012`、de-DE は `18.02.12`、ja-JP は `12/2/18`、en-US は `2/18/12`)で出します。片方だけのときは、書式の項目のままです。この判定は 20 の地域で同じでした。
 * 段落に字があるセルの値を、常に出すようにすると、`incorrectsum` で通貨が `€€2,580` のように 2 つ出て、行の違いが 16 から 17 に増えました。そのため、値を出すのは、これまでどおり、段落が空のときと文字の値のときだけです。通貨の書式の記号の置き方は、まだ直していません。
 * 試験:`book` の `numbers_take_the_separators_of_the_locale` ほか 2 つ、`odt` の `a_data_style_with_a_locale_shows_its_separators_and_date_order`(fr-LU、de-DE、ja-JP、en-US)。`a_table_cell_with_a_value_shows_the_value` の期待値は、LibreOffice の出し方(`18/02/2012`、`500 000,00`)にしました。
@@ -1422,7 +1422,7 @@ odt のセルの値を、セルのスタイルの数の書式で出すとき、�
 
 ===== この回の確かめた結果(2026-11-05)
 
-* `tools/odt_write_compare.py --chunk 1` を、`from-docx`、`lo`、`tmpl`、`odt/testdata` の 181 個に掛けました(`~/odtw/cmp_final2.txt`)。元と同じ(same)は 119 個で、前の回(`~/odtw/cmp_final.txt`)と同じ個数です。同じだったのに違いが出たものは、ありません。
+* `tools/odt_write_compare.py --chunk 1` を、`from-docx`、`lo`、`tmpl`、`odt/testdata` の 181 個に掛けました(`/mnt/hdd2/officework/odtw/cmp_final2.txt`)。元と同じ(same)は 119 個で、前の回(`/mnt/hdd2/officework/odtw/cmp_final.txt`)と同じ個数です。同じだったのに違いが出たものは、ありません。
 * 前の回と結果が変わったのは `header-table` と `fdo60842` の 2 つです。行数が 7/2 から 7/7 になり、文字の違いが 7 から 0 になりました。残りは、表の左端の位置が約 21pt 違うことです(位置の違い 7)。
 * 試験:`ooxml`、`odt`、`book`、`writer`、`paper`(`--features e`、`kaiki` を含む)、`pysheet`(Python の試験を含む)は全部通りました。`calc` の失敗は、matplotlib と scipy が無い環境の 5 件だけです。`cargo check --workspace --all-targets` も通りました。
 * `.venv` の `officework` は、手元のコードから入れ直しました(`maturin develop --release`)。このとき Linux で `pysheet/test_doc.py` を直接動かすと、様式の差し込みの試験(`draw_list` に「電話」の欄が出ない)が落ちます。この回の変更に関係しない所で、`cargo test -p pysheet` では通ります。原因は調べていません。
@@ -1469,7 +1469,7 @@ Word に非表示のセクションはありません。文字を隠す要素は
 
 ===== この回の確かめた結果(2026-11-05 その 2)
 
-* `tools/odt_write_compare.py --chunk 1` を、`from-docx`、`lo`、`tmpl`、`odt/testdata` の 181 個に掛けました(`~/odtw/cmp_final3.txt`)。元と同じ(same)は 121 個で、前の回(`~/odtw/cmp_final2.txt`)の 119 個から 2 個増えました(`fdo60842` と `header-table`)。同じだったのに違いが出たものは、ありません。結果が変わったのは、この 2 個と `incorrectsum`(字の違いが 16 から 15)だけです。
+* `tools/odt_write_compare.py --chunk 1` を、`from-docx`、`lo`、`tmpl`、`odt/testdata` の 181 個に掛けました(`/mnt/hdd2/officework/odtw/cmp_final3.txt`)。元と同じ(same)は 121 個で、前の回(`/mnt/hdd2/officework/odtw/cmp_final2.txt`)の 119 個から 2 個増えました(`fdo60842` と `header-table`)。同じだったのに違いが出たものは、ありません。結果が変わったのは、この 2 個と `incorrectsum`(字の違いが 16 から 15)だけです。
 * 試験:`odt`、`book`、`sheet`、`ooxml`、`writer`、`paper`(`--features e`、`kaiki` を含む)、`pysheet`(Python の試験を含む)は全部通りました。`calc` の失敗は、matplotlib と scipy が無い環境の 5 件だけです(作業用の HOME で走らせました)。`cargo check --workspace --all-targets` も通りました。
 * 残っていること:ods と xlsx の区切りを Excel で確かめること(Mac の Excel が要ります)。表に無い言語の月名と曜日名。表の計算式のセル(`table:formula`)は、LibreOffice が開くたびに計算し直す値を、このアプリは持たないこと。表のタイトルと説明は、LibreOffice が読み書きしないので、LibreOffice では確かめていないこと。
 

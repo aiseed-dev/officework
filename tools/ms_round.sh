@@ -2,7 +2,7 @@
 # One round of the acceptance test: write the ten files and compare
 # officework's PDF of each with Word's or Excel's.
 #
-#   bash tools/ms_round.sh [output folder (default ~/Documents/officework-cmp/out)]
+#   bash tools/ms_round.sh [output folder (default /mnt/hdd2/officework/cmp/out, or ~/Documents/officework-cmp/out where that folder is missing)]
 #
 # 1. Write the ten files with test/write_docx_officework.py and
 #    write_xlsx_officework.py
@@ -19,7 +19,9 @@
 # `cd pysheet && ../.venv/bin/maturin develop --release`.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${1:-$HOME/Documents/officework-cmp/out}"
+DATA="${OFFICEWORK_DATA:-/mnt/hdd2/officework}"
+if [ -d "$DATA" ]; then DEF_OUT="$DATA/cmp/out"; else DEF_OUT="$HOME/Documents/officework-cmp/out"; fi
+OUT="${1:-$DEF_OUT}"
 PY="$ROOT/.venv/bin/python"
 mkdir -p "$OUT"
 rm -f "$OUT"/*.pdf "$OUT"/*.diff.txt "$OUT"/*.imgdiff.txt "$OUT"/*.imgdiff.png "$OUT"/*.rules.txt

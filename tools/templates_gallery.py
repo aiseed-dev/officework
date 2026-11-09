@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make the gallery web page from the template comparison.
 
-Reads `目録.tsv` and `結果.tsv` under `~/Documents/officework-cmp/templates/`,
+Reads `目録.tsv` and `結果.tsv` under `/mnt/hdd2/officework/cmp/templates/`,
 renders page 1 of Word's PDF and of ours at 60 dpi, and writes a static page:
 
     web/gallery/<GUID>-<locale>-word.png
@@ -23,9 +23,10 @@ import os
 import sys
 
 import pdfplumber
+import owdata
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROOT = os.path.expanduser("~/Documents/officework-cmp/templates")
+ROOT = str(owdata.cmp("templates"))
 OUT = os.path.join(REPO, "web", "gallery")
 LOCALES = ["en-us", "ja-jp"]
 LANG_OF = {"en-us": "en", "ja-jp": "ja"}

@@ -26,6 +26,7 @@ import subprocess
 import sys
 import zlib
 import zipfile
+import owdata
 
 NS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -255,7 +256,7 @@ def rebake(src: pathlib.Path, out_dir: pathlib.Path) -> pathlib.Path | None:
 
 
 if __name__ == "__main__":
-    dest = pathlib.Path.home() / "xlsx-corpus"
+    dest = owdata.corpus("xlsx")
     dest.mkdir(exist_ok=True)
     hand = dest / "media_hand.xlsx"
     build(hand)

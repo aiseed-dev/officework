@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print every collected Word template with Word and with officework, and compare.
 
-Reads `~/Documents/officework-cmp/templates/目録.tsv` (written by
+Reads `/mnt/hdd2/officework/cmp/templates/目録.tsv` (written by
 `tools/templates_fetch.py`) and, for both locales of every row:
 
 1. has the real Word save the docx as `<GUID>.ms.pdf` when that file is missing
@@ -41,10 +41,11 @@ import pdfplumber
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ms_pdf  # noqa: E402
+import owdata
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCX_PDF = os.path.join(REPO, "target", "release", "examples", "docx_pdf")
-ROOT = os.path.expanduser("~/Documents/officework-cmp/templates")
+ROOT = str(owdata.cmp("templates"))
 LOCALE = {"en": "en-us", "ja": "ja-jp"}
 TOL = 2.0  # how far apart two lines may sit and still count as the same line
 HEAD = 3   # how many characters at the start of a line have to agree

@@ -6,11 +6,11 @@ and compare the two PDFs.
                                               [--out DIR] [--only NAME]
                                               [--redo-lo]
 
-The files (default `~/ods-corpus/`, or `~/odt-corpus/` with `--kind odt`, the
+The files (default `/mnt/hdd2/officework/ods-corpus/`, or `/mnt/hdd2/officework/odt-corpus/` with `--kind odt`, the
 folders under it too) go to `tools/lo_pdf.py` for the reference PDFs and to
 `ops --example ods_pdf` (`paper --example odt_pdf`) for ours. Each pair is
 judged by `tools/pdf_eval.py`. The folder `--out` (default
-`~/Documents/officework-cmp/corpus-<kind>/`) gets `<name>.lo.pdf`,
+`/mnt/hdd2/officework/cmp/corpus-<kind>/`) gets `<name>.lo.pdf`,
 `<name>.ow.pdf` and `<name>.eval.json`, and the summary below is printed: what
 is found, how many documents it touches, by weight. What touches the most
 documents comes first.
@@ -31,6 +31,7 @@ import os
 import subprocess
 import sys
 from collections import defaultdict
+import owdata
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = os.path.join(ROOT, ".venv", "bin", "python")
@@ -49,8 +50,8 @@ def main() -> int:
     ap.add_argument("--exe", default="", help="the example to run instead of building it (to compare two builds)")
     a = ap.parse_args()
     kind = a.kind
-    a.corpus = a.corpus or os.path.expanduser(f"~/{kind}-corpus")
-    a.out = a.out or os.path.expanduser(f"~/Documents/officework-cmp/corpus-{kind}")
+    a.corpus = a.corpus or str(owdata.corpus(kind))
+    a.out = a.out or str(owdata.cmp(f"corpus-{kind}"))
     os.makedirs(a.out, exist_ok=True)
     files = sorted(glob.glob(os.path.join(a.corpus, "**", f"*.{kind}"), recursive=True))
     if a.only:

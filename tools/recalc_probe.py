@@ -6,9 +6,10 @@
 import json
 import subprocess
 import sys
+import owdata
 
 SIDECAR = sys.argv[1] if len(sys.argv) > 1 else "/home/dev/dev/officework/target/release/xlsx-sidecar"
-PATH = "/home/dev/xlsx-corpus/recalc_test.xlsx"
+PATH = str(owdata.corpus("xlsx") / "recalc_test.xlsx")
 
 p = subprocess.Popen([SIDECAR], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 seq = [0]

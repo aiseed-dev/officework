@@ -28,7 +28,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path.home() / "Documents/officework-cmp/templates"
+ROOT = owdata.cmp("templates")
 REPO = Path(__file__).resolve().parent.parent
 PY = REPO / ".venv/bin/python"
 APPS = {"word": (ROOT, ".docx"), "excel": (ROOT / "excel", ".xlsx")}
@@ -37,6 +37,7 @@ WEIGHTS = ("表示されない", "改ページ", "違う", "読みにくい")
 OW = """
 import sys
 from officework import doc, sheet
+import owdata
 src, out = sys.argv[1], sys.argv[2]
 if src.endswith(".docx"):
     doc.Doc.open(src).to_pdf(out)

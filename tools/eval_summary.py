@@ -13,8 +13,9 @@ import json
 import sys
 from collections import defaultdict
 from pathlib import Path
+import owdata
 
-ROOT = Path.home() / "Documents/officework-cmp/templates"
+ROOT = owdata.cmp("templates")
 WEIGHTS = ("表示されない", "改ページ", "違う", "読みにくい")
 
 

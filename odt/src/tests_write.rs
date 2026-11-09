@@ -211,7 +211,7 @@ fn same(name: &str) {
     }
 }
 
-/// Exploration: `ODT_RT_DIR=~/odt-corpus/lo cargo test -p odt --lib explore -- --ignored --nocapture`
+/// Exploration: `ODT_RT_DIR=/mnt/hdd2/officework/odt-corpus/lo cargo test -p odt --lib explore -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn explore() {

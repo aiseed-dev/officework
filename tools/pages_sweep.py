@@ -6,7 +6,7 @@ by the real Word, see `tools/ms_pdf.py`) is the input. Every docx that has a
 `.ms.pdf` next to it is printed with officework's own converter and the two page
 counts are written to a TSV.
 
-    python3 tools/pages_sweep.py ~/Documents/officework-cmp/corpus out.tsv
+    python3 tools/pages_sweep.py /mnt/hdd2/officework/cmp/corpus out.tsv
     python3 tools/pages_sweep.py CORPUS out.tsv --skip a.docx,b.docx
     python3 tools/pages_sweep.py CORPUS out.tsv --skip-file はずす.txt
 

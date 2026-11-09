@@ -4,7 +4,7 @@
     python3 tools/gen_table_styles.py [OfficeOpenXML-SpreadsheetMLStyles.zip]
 
 The source is presetTableStyles.xml in the SpreadsheetML styles package that
-comes with ECMA-376 (default: ~/Documents/officework-cmp/ecma376/). Only the
+comes with ECMA-376 (default: /mnt/hdd2/officework/cmp/ecma376/). Only the
 table styles are written (TableStyleLight1 to Dark11), not the PivotTable
 ones. Their dxfId counts from 1 (every one of them: no 0, and the largest is
 the number of dxfs).
@@ -21,8 +21,9 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+import owdata
 
-SRC = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home() / "Documents/officework-cmp/ecma376/OfficeOpenXML-SpreadsheetMLStyles.zip"
+SRC = Path(sys.argv[1]) if len(sys.argv) > 1 else owdata.cmp("ecma376", "OfficeOpenXML-SpreadsheetMLStyles.zip")
 OUT = Path(__file__).resolve().parent.parent / "book/src/table_styles.txt"
 
 

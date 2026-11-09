@@ -129,7 +129,7 @@
   docx_pdf を全部に掛けて Word の PDF と頁数を比べるだけの物)。回帰試験 `paper/tests/kaiki.rs` はこの Mac で通る
   (2026-09-09 に指紋を取り直した)
 * **2026-09-09 の中断点(雷で電源を落とした)。** (1) docx の Word 比較: 続き30(SEKKEI)。
-  ~/docx-corpus に 288 枚、Word の PDF は ~/Documents/officework-cmp/corpus/ に途中まで。
+  /mnt/hdd2/officework/docx-corpus に 288 枚、Word の PDF は ~/Documents/officework-cmp/corpus/ に途中まで。
   比較を回すときは `tools/corpus_round.py`(Word が閉じないと止まる形に直した)。
   (2) リボンの点検: 受け口に `press`(ボタンを id で押す)を足し、`tools/ribbon_press.py`
   で全ボタンを押す。文書の画面で1周した結果: 落ちる物なし、`fillparag`→`copystyle` の
@@ -206,6 +206,10 @@ Fable が触るので、Opus はそこを触らない。** それ以外の write
 
 == 環境の注意
 
+* **Debian の PC では、比較の材料と出力を `/mnt/hdd2/officework` に置きます**(2026-11-09 発注者)。
+  集めた文書は `docx-corpus`・`xlsx-corpus`・`odt-corpus`・`ods-corpus`・`docx-math`、比較の出力は `cmp`
+  (前の `~/Documents/officework-cmp`)、作業用のフォルダーは `odtw` です。ホームの直下には新しいフォルダーを
+  作りません。ツールは `tools/owdata.py` で場所を決めます。そのフォルダーが無い機械(Mac)では、前の場所を使います。
 * **この Mac(2026-09-08 から)**: Rust は `curl https://sh.rustup.rs | sh -s -- -y --profile minimal`
   でユーザー領域に入れた(sudo 不要)。GPUI の macOS の組み立てには Metal の
   ツールが要る — `xcodebuild -downloadComponent MetalToolchain`(無いと
