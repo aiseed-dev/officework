@@ -4088,7 +4088,18 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                     let inner = if tate { (pbase * PT_TO_MM).max(2.0) } else { (inner - hidari - migi).max(2.0) };
                     let mk_len = marker_cells(para, m, mk.as_deref(), pbase);
                     let saisho = ls.len();
-                    let mut kore = break_para(para, m, inner, mk.as_deref(), hyphenate, notes, pbase, tsume, moji,
+                    // LibreOffice 25.2.3.2 hangs no punctuation past the end of a line in a
+                    // table cell (an odt made by script: 14 full-width letters and a 。 in a
+                    // 14.2-letter cell break before the last letter, as the same text does
+                    // not in a body paragraph with a right margin, 2026-11-11)
+                    let no_hang;
+                    let para_br = if doc.odf_source && para.flags.overflow_on() {
+                        no_hang = Paragraph { flags: ParaFlags { overflow_punct: Some(false), ..para.flags }, ..para.clone() };
+                        &no_hang
+                    } else {
+                        para
+                    };
+                    let mut kore = break_para(para_br, m, inner, mk.as_deref(), hyphenate, notes, pbase, tsume, moji,
                                               doc.wrap_trail_spaces, &doc.kinsoku_rules);
                     // The pictures that stand in the lines of the text
                     let mids = mid_images_by_line(para, &kore);
