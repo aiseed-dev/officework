@@ -193,19 +193,24 @@ fn load_read_only(settings: &Node) -> bool {
 /// for an odt unless the setting is false (a file that came from a docx says false); checked
 /// with a paragraph indented 2cm and a tab stop at 5cm, whose text began at 7cm from the margin
 fn tabs_relative_to_indent(settings: &Node) -> bool {
-    fn find(n: &Node) -> Option<bool> {
+    bool_setting(settings, "TabsRelativeToIndent").unwrap_or(true)
+}
+
+/// A boolean config item of `settings.xml` by name, or None when the file does not hold it
+fn bool_setting(settings: &Node, name: &str) -> Option<bool> {
+    fn find(n: &Node, name: &str) -> Option<bool> {
         for c in n.nodes() {
-            if c.name == "config:config-item" && c.attr("config:name") == Some("TabsRelativeToIndent") {
+            if c.name == "config:config-item" && c.attr("config:name") == Some(name) {
                 let v: String = c.kids.iter().filter_map(|k| if let Kid::Text(t) = k { Some(t.as_str()) } else { None }).collect();
                 return Some(v.trim() != "false");
             }
-            if let Some(v) = find(c) {
+            if let Some(v) = find(c, name) {
                 return Some(v);
             }
         }
         None
     }
-    find(settings).unwrap_or(true)
+    find(settings, name)
 }
 
 /// The `draw:gradient` and `draw:opacity` of `styles.xml`, which a graphic style names
@@ -273,6 +278,11 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     }
     c.tabs_relative = tabs_relative_to_indent(&settings);
     c.doc.odf_compat = layout_settings(&settings);
+    // LibreOffice adds the space after a paragraph to the space before the next one unless
+    // `AddParaTableSpacing` is false (a file that came from a docx says false): the larger of the
+    // two then wins. Measured with LibreOffice 25.2.3.2: 2.86pt after and 2.86pt before leave
+    // 5.7pt with the setting true or missing, 2.9pt with it false
+    c.doc.no_html_auto_space = bool_setting(&settings, "AddParaTableSpacing").unwrap_or(true);
     // "Open file read-only" of the document properties is the nearest thing ODF has to the
     // read-only protection of a docx
     if load_read_only(&settings) {

@@ -529,6 +529,24 @@ fn tab_stops_count_from_the_margin_in_the_model_and_the_settings_say_so() {
     assert_eq!(p.tab_stops[0].twips, 2835);
 }
 
+/// LibreOffice 25.2.3.2 adds the space after a paragraph to the space before the next unless
+/// `AddParaTableSpacing` is false (2026-11-11)
+#[test]
+fn the_space_between_paragraphs_adds_up_unless_the_file_says_it_does_not() {
+    let content = r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f"><office:body><office:text><text:p>a</text:p></office:text></office:body></office:document-content>"##;
+    let setting = |v: &str| {
+        format!(
+            r##"<office:document-settings><office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="AddParaTableSpacing" config:type="boolean">{v}</config:config-item></config:config-item-set></office:settings></office:document-settings>"##
+        )
+    };
+    let (none, _) = super::parse_with_settings(content, "<x/>", "", "");
+    let (yes, _) = super::parse_with_settings(content, "<x/>", "", &setting("true"));
+    let (no, _) = super::parse_with_settings(content, "<x/>", "", &setting("false"));
+    // `no_html_auto_space` is the model's name for "the two spaces are added"
+    assert!(none.no_html_auto_space && yes.no_html_auto_space);
+    assert!(!no.no_html_auto_space);
+}
+
 #[test]
 fn double_lines_and_the_width_of_each_side_of_a_cell_come_back() {
     let d = built(
