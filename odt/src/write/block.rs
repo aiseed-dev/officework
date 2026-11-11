@@ -649,6 +649,14 @@ impl W<'_> {
         let covers = |r: usize, col: usize| -> bool {
             t.rows[r].iter().zip(&grid[r]).any(|(c, &g)| c.v_merge == VMerge::Continue && g <= col && col < g + span(c))
         };
+        // The formulas of a Writer table are kept only when every cell that held a value shows it
+        // as a plain number: the file writes no number format, so a currency or a date written
+        // as a value would show differently, and written as text it counts as 0 in a sum (the
+        // total of currency cells in `incorrectsum` came out as 0)
+        let keep_formulas = t.rows.iter().flatten().all(|c| {
+            let text = kumihan::paras_text(&c.paragraphs);
+            !c.odf_valued || plain_float(text.trim()).is_some() || (c.odf_formula.is_some() && text.starts_with("** "))
+        });
         for (ri, row) in t.rows.iter().enumerate() {
             let mut r = String::new();
             for (ci, c) in row.iter().enumerate() {
@@ -658,7 +666,7 @@ impl W<'_> {
                 } else {
                     1
                 };
-                r.push_str(&self.cell(t, c, ri, g, rows_spanned));
+                r.push_str(&self.cell(t, c, ri, g, rows_spanned, keep_formulas));
             }
             let used: usize = row.iter().map(span).sum();
             for _ in used..ncols {
@@ -705,7 +713,7 @@ impl W<'_> {
     }
 
     /// One cell and the covered cells that follow it
-    fn cell(&mut self, t: &Table, c: &Cellbox, ri: usize, col: usize, rows_spanned: usize) -> String {
+    fn cell(&mut self, t: &Table, c: &Cellbox, ri: usize, col: usize, rows_spanned: usize, keep_formulas: bool) -> String {
         let cols = span(c);
         if c.v_merge == VMerge::Continue {
             return "<table:covered-table-cell/>".repeat(cols);
@@ -799,7 +807,7 @@ impl W<'_> {
         let body = if body.is_empty() { "<text:p/>".to_string() } else { body };
         // A formula cell of a Writer table keeps its formula; the value is the number its text
         // shows (what the formula gave), so a reader that does not work formulas out still sees it
-        let formula = c.odf_formula.as_deref().filter(|f| !f.is_empty());
+        let formula = c.odf_formula.as_deref().filter(|f| !f.is_empty() && keep_formulas);
         let number = formula.and_then(|_| {
             let text = kumihan::paras_text(&c.paragraphs);
             // Only a plain number (`1,278.5`, `-3`); a currency or a locale with other separators
@@ -814,7 +822,10 @@ impl W<'_> {
                 .then(|| t.replace(',', "").parse::<f64>().ok())
                 .flatten()
         });
-        let mut x = match number {
+        // In a table whose formulas are kept, a cell that shows a plain number is written as a
+        // number, so that the formulas work on it (a string cell counts as 0 in a sum)
+        let operand = if keep_formulas && formula.is_none() { plain_float(kumihan::paras_text(&c.paragraphs).trim()) } else { None };
+        let mut x = match number.or(operand) {
             Some(v) => format!(r#"<table:table-cell table:style-name="{style}" office:value-type="float" office:value="{v}""#),
             None => format!(r#"<table:table-cell table:style-name="{style}" office:value-type="string""#),
         };
@@ -831,4 +842,11 @@ impl W<'_> {
         x.push_str(&"<table:covered-table-cell/>".repeat(cols - 1));
         x
     }
+}
+
+/// The number a text shows when writing the number gives the same text back (`12`, `-3.5`, not
+/// `1,278` or `3.50`)
+fn plain_float(t: &str) -> Option<f64> {
+    let v: f64 = t.parse().ok()?;
+    (v.is_finite() && format!("{v}") == t).then_some(v)
 }

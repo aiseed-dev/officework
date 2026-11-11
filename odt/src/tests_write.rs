@@ -2628,3 +2628,29 @@ fn the_formula_of_a_table_cell_is_written_back_with_its_value() {
     assert_eq!(kumihan::paras_text(&t.rows[1][0].paragraphs), "5");
     assert_eq!(t.rows[0][0].odf_formula, None);
 }
+
+#[test]
+fn a_table_with_currency_cells_does_not_keep_its_formulas() {
+    // A formula over cells that hold currency values: the file writes no number format, so the
+    // cells go back as text and the formula would sum them to 0 in LibreOffice
+    let table = r#"<table:table table:name="T"><table:table-column/><table:table-row><table:table-cell table:style-name="c1" office:value-type="currency" office:currency="EUR" office:value="2580"><text:p>2.580 €</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell table:style-name="c1" table:formula="ooow:sum &lt;A1:A1&gt;" office:value-type="currency" office:currency="EUR" office:value="0"><text:p>0 €</text:p></table:table-cell></table:table-row></table:table>"#;
+    let styles = r##"<number:currency-style style:name="n1"><number:number number:min-integer-digits="1" number:grouping="true" number:decimal-places="0"/><number:text> </number:text><number:currency-symbol>€</number:currency-symbol></number:currency-style><style:style style:name="c1" style:family="table-cell" style:data-style-name="n1"/>"##;
+    let content = format!(
+        r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f" xmlns:table="tb" xmlns:number="n" xmlns:draw="d" xmlns:svg="sv" xmlns:loext="l" xmlns:xlink="x"><office:automatic-styles>{styles}</office:automatic-styles><office:body><office:text>{table}</office:text></office:body></office:document-content>"##
+    );
+    let d = super::parse(&content, "<office:document-styles/>", "").0;
+    let (_, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert!(!c.contains("table:formula"), "{c}");
+    assert!(c.contains("2,580 €") || c.contains("2.580 €") || c.contains("2 580 €"), "{c}");
+}
+
+#[test]
+fn the_number_cells_of_a_table_with_formulas_are_written_as_numbers() {
+    let table = r#"<table:table table:name="T"><table:table-column/><table:table-row><table:table-cell office:value-type="float" office:value="2"><text:p>2</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell table:formula="ooow:sum &lt;A1:A1&gt;" office:value-type="float" office:value="0"><text:p>0</text:p></table:table-cell></table:table-row></table:table>"#;
+    let d = from_parts(table, "", "", "");
+    let (_, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains(r#"office:value-type="float" office:value="2""#), "{c}");
+    assert!(c.contains(r#"table:formula="ooow:sum &lt;A1:A1&gt;""#), "{c}");
+}

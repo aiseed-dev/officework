@@ -1606,6 +1606,10 @@ pub struct Cellbox {
     /// `ooow:sum <A1:B2>`). The text of the cell is what the formula gives; the formula is kept
     /// so the saved file still has it
     pub odf_formula: Option<String>,
+    /// The cell of a Writer table holds a value (`office:value-type` is a number, a currency
+    /// amount, a date or the like), which the file writes back only as the text it shows, with no
+    /// number format; the formulas of its table keep working only when no cell is like that
+    pub odf_valued: bool,
 }
 
 /// **表スタイルのどの条件を効かせるか**(docx の `w:tblLook`)。
@@ -1899,6 +1903,7 @@ impl Default for Cellbox {
             no_wrap: None,
             row_pad: None,
             odf_formula: None,
+            odf_valued: false,
         }
     }
 }
