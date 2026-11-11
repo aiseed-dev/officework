@@ -3182,9 +3182,10 @@ fn odf_stand_ins(d: &mut kumihan::Document) {
     }
     let decls = d.odf_fonts.clone();
     let mut cache: HashMap<(String, Option<String>, bool), Option<String>> = HashMap::new();
-    let mut swap = |name: &mut Option<String>, text: &str, lang: Option<&String>| {
-        let Some(n) = name.clone().filter(|_| !text.is_empty()) else { return };
-        let ea = kumihan::font::east_asian_text(text, false);
+    let mut swap = |name: &mut Option<String>, text: &str, lang: Option<&String>, asian_mark: bool| {
+        let Some(n) = name.clone() else { return };
+        // A run with no text (the mark of an empty paragraph) has the slot its mark was read in
+        let ea = if text.is_empty() { asian_mark } else { kumihan::font::east_asian_text(text, false) };
         let hit = cache.entry((n.clone(), lang.cloned(), ea)).or_insert_with(|| {
             let decl = decls.iter().find(|f| f.family == n && f.asian == ea)?;
             // An East Asian run that states no language is set as Japanese
@@ -3198,11 +3199,17 @@ fn odf_stand_ins(d: &mut kumihan::Document) {
     let mut para = |p: &mut kumihan::Paragraph| {
         for r in p.runs.iter_mut() {
             let lang = r.fmt.lang.clone();
-            swap(&mut r.font, &r.text.clone(), lang.as_ref());
+            let asian = r.fmt.itta.asian;
+            swap(&mut r.font, &r.text.clone(), lang.as_ref(), asian);
+        }
+        if let Some(m) = p.mark.as_mut() {
+            let lang = m.fmt.lang.clone();
+            let asian = m.fmt.itta.asian;
+            swap(&mut m.font, "", lang.as_ref(), asian);
         }
         if let Some(dc) = p.dropcap_odf.as_mut().and_then(|x| x.style.as_mut()) {
             let lang = dc.fmt.lang.clone();
-            swap(&mut dc.font, "A", lang.as_ref());
+            swap(&mut dc.font, "A", lang.as_ref(), false);
         }
     };
     let mut blocks = |bs: &mut Vec<kumihan::Block>, para: &mut dyn FnMut(&mut kumihan::Paragraph)| {
