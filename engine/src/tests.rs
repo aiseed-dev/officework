@@ -5727,6 +5727,8 @@ mod bookmark_edit_tests {
         assert!(!odf.uax14_joins(Some('4'), '-', '5') && !odf.uax14_joins(Some('4'), '-', '-'));
         assert!(odf.uax14_joins(Some('b'), '-', '5') && odf.uax14_joins(None, '-', '5'));
         assert!(odf.uax14_joins(Some('b'), ' ', '%') && odf.uax14_joins(Some('b'), ' ', '℃'));
+        // a hyphen after a space begins a word and takes it along; after a letter it still may end a line
+        assert!(odf.uax14_joins(Some(' '), '-', 'G') && !odf.uax14_joins(Some('b'), '-', 'G'));
         assert!(!odf.uax14_joins(Some('b'), ' ', 'a'));
     }
 

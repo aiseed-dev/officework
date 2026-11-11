@@ -2495,6 +2495,12 @@ impl KinsokuRules {
         if a == '-' && (b.is_ascii_digit() || b == '-') && before.is_some_and(|c| c.is_ascii_digit()) {
             return false;
         }
+        // A hyphen that follows a space begins a word ("Alpha -Gamma"), and LibreOffice does
+        // not break after it, where UAX #14 allows it before a letter (checked in its PDFs,
+        // 2026-11-06)
+        if a == '-' && before == Some(' ') {
+            return true;
+        }
         // LibreOffice never breaks a line after a slash, though UAX #14 allows
         // it before letters and ideographs ("licenses/permits" and "山/天" stay
         // whole in its PDFs; checked 2026-11-03)

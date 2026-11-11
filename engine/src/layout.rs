@@ -1135,10 +1135,14 @@ pub(super) fn break_para_with(para: &Paragraph, m: &Metrics, measure: f32, marke
     // not counted at the end of a line (LibreOffice breaks the line between the
     // two characters and the space stays out), so a character fits there
     // without it
+    // The letter spacing (`fo:letter-spacing`) of the last character of a line is not counted
+    // either: with 12pt characters and 1pt spacing, LibreOffice sets 10 on a line 129.5pt wide,
+    // where 10 advances are 130pt (checked in its PDFs, 2026-11-06)
+    let spacing_gap = |f: &CharFormat| -> f32 { if kin.uax14 { (f.spacing_pt * PT_TO_MM).max(0.0) } else { 0.0 } };
     let tail_gap = |t: &Tok| -> f32 {
         match t {
-            Tok::One(.., o) | Tok::Space(.., o) => auto_gaps.get(o).copied().unwrap_or(0.0),
-            Tok::Word(cs, ..) => cs.last().and_then(|c| auto_gaps.get(&c.2)).copied().unwrap_or(0.0),
+            Tok::One(_, _, _, f, _, o) | Tok::Space(_, _, _, f, _, o) => auto_gaps.get(o).copied().unwrap_or(0.0) + spacing_gap(f),
+            Tok::Word(cs, _, f, _) => cs.last().and_then(|c| auto_gaps.get(&c.2)).copied().unwrap_or(0.0) + spacing_gap(f),
         }
     };
     // **The width of the text a tab carries to its stop.** A centre or a
