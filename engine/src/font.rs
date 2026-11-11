@@ -1495,6 +1495,16 @@ const ODF_METRIC_ALIASES: &[(&str, &[&str])] = &[
     ("centuryschoolbook", &["C059"]),
 ];
 
+/// Faces fontconfig (40-nonlatin.conf) gives the default family `serif` when nothing else asks
+/// for a kind. LibreOffice 25.2.3.2 draws one of them in the serif face of the language
+/// (Noto Serif CJK JP) when the document gives it the family type `system`, none or
+/// `decorative`: the Western face and the East Asian face of a Word file both named
+/// `ＭＳ 明朝` were all in Noto Serif CJK, where `ＭＳ Ｐ明朝` gets the sans-serif one
+/// (measured 2026-11-11 with the face declared `system`; declared `swiss` or `roman` the
+/// declaration decides, as for any face)
+const ODF_SERIF_ALIASES: &[&str] =
+    &["ＭＳ 明朝", "Kochi Mincho", "Sazanami Mincho", "SimSun", "NanumMyeongjo", "UnBatang", "Baekmuk Batang"];
+
 /// The faces to try for a stand-in of this kind, for text in this script, in the order a
 /// machine of this OS knows them. On Linux fontconfig's default for the Latin scripts is DejaVu,
 /// which LibreOffice takes; Windows and macOS keep the lists of [`default_cands`] and
@@ -1573,9 +1583,10 @@ pub fn odf_stand_in(name: &str, generic: &str, pitch: &str, lang: Option<&str>) 
         return aite.iter().find_map(|c| resolve(c));
     }
     let s = script_of(lang.unwrap_or("en-US"));
+    let named_serif = !matches!(generic, "roman" | "swiss" | "modern") && ODF_SERIF_ALIASES.iter().any(|a| norm(a) == key);
     let kind = if pitch == "fixed" {
         StandIn::Mono
-    } else if generic == "roman" {
+    } else if generic == "roman" || named_serif {
         StandIn::Serif
     } else {
         StandIn::Sans
@@ -2089,6 +2100,22 @@ mod tests {
             odf_stand_in("Zzyzx Absent", "swiss", "", Some("ja-JP")),
         ) {
             assert_ne!(a.name, b.name);
+        }
+    }
+
+    /// A face fontconfig names `serif` by default is drawn in the serif face when the document
+    /// declares it `system`, and by the declaration when it declares `swiss` (2026-11-11)
+    #[test]
+    fn a_face_fontconfig_calls_serif_follows_that_only_without_a_declared_kind() {
+        let ja = Some("ja-JP");
+        let (sys, swiss, plain) = (
+            odf_stand_in("ＭＳ 明朝", "system", "", ja),
+            odf_stand_in("ＭＳ 明朝", "swiss", "", ja),
+            odf_stand_in("ＭＳ Ｐ明朝", "system", "", ja),
+        );
+        if let (Some(a), Some(b), Some(c)) = (sys, swiss, plain) {
+            assert_ne!(a.name, b.name);
+            assert_eq!(b.name, c.name);
         }
     }
 

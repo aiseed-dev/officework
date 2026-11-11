@@ -3171,23 +3171,25 @@ fn face_pick(
 /// the document declares for the face and by the language of the run. The copy being printed or
 /// shown takes the name of that face, so that its widths and its line height are measured where
 /// the letters are drawn, as the face of any other run is; the document that is saved keeps the
-/// name it had. Only the Western slot is touched: a run with East Asian letters keeps the face of
-/// its own slot.
+/// name it had. A run with East Asian letters takes the declaration of the East Asian slot and
+/// the Asian language, and a run of Western letters those of the Western slot (2026-11-11:
+/// LibreOffice 25.2.3.2 draws a missing `ＭＳ Ｐ明朝` and `ＭＳ ゴシック` in the Noto CJK faces,
+/// with line heights of 15.2pt at 10.5pt, where the Ume faces gave 13.6pt).
 fn odf_stand_ins(d: &mut kumihan::Document) {
     use std::collections::HashMap;
-    let decls: Vec<kumihan::FontDecl> = d.odf_fonts.iter().filter(|f| !f.asian).cloned().collect();
-    if decls.is_empty() {
+    if d.odf_fonts.is_empty() {
         return;
     }
-    let mut cache: HashMap<(String, Option<String>), Option<String>> = HashMap::new();
+    let decls = d.odf_fonts.clone();
+    let mut cache: HashMap<(String, Option<String>, bool), Option<String>> = HashMap::new();
     let mut swap = |name: &mut Option<String>, text: &str, lang: Option<&String>| {
         let Some(n) = name.clone().filter(|_| !text.is_empty()) else { return };
-        if kumihan::font::east_asian_text(text, false) {
-            return;
-        }
-        let hit = cache.entry((n.clone(), lang.cloned())).or_insert_with(|| {
-            let decl = decls.iter().find(|f| f.family == n)?;
-            kumihan::font::odf_stand_in(&n, &decl.generic, &decl.pitch, lang.map(|l| l.as_str())).map(|f| f.name.clone())
+        let ea = kumihan::font::east_asian_text(text, false);
+        let hit = cache.entry((n.clone(), lang.cloned(), ea)).or_insert_with(|| {
+            let decl = decls.iter().find(|f| f.family == n && f.asian == ea)?;
+            // An East Asian run that states no language is set as Japanese
+            let lang = lang.map(|l| l.as_str()).or(if ea { Some("ja-JP") } else { None });
+            kumihan::font::odf_stand_in(&n, &decl.generic, &decl.pitch, lang).map(|f| f.name.clone())
         });
         if let Some(h) = hit {
             *name = Some(h.clone());
