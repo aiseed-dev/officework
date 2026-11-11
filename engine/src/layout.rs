@@ -2312,7 +2312,14 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                                 sheet.anchors_at.push((a.clone(), indent_mm, y));
                             }
                         }
-                        y += if gazou_dake { e_h.max(hikui) } else { hikui };
+                        // A line of an object alone in an ODF paragraph with a proportional
+                        // line spacing under 100% is the object's height times the factor
+                        // (LibreOffice 25.2: 28.35pt, 22.65pt and 14.15pt for 100%, 80% and
+                        // 50% with a 1.0cm picture, and the same ratios with 1.224cm and
+                        // 2.0cm pictures; checked in its PDFs on 2026-11-11). Over 100% it adds
+                        // a part that depends on the face, which is not done here
+                        let gazou_mm = if doc.odf_source && para.line_pt.is_none() && para.spacing() < 1.0 { e_h * para.spacing() } else { e_h };
+                        y += if gazou_dake { gazou_mm.max(hikui) } else { hikui };
                         continue;
                     }
                     // 揃え。**行の幅と行長の差を、どこに置くか**の話でしかない

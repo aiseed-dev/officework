@@ -1628,6 +1628,29 @@ mod table_layout_tests {
         assert!(xs[1][0] + 4.0 <= end + 0.01, "picture is not before the text");
     }
 
+    /// An ODF line of a picture alone under a proportional spacing of less than 100% is the
+    /// picture's height times the factor (LibreOffice 25.2, checked 2026-11-11); a docx's is not
+    #[test]
+    fn an_odf_picture_line_shrinks_with_the_proportional_spacing() {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 };
+        let text_y = |odf: bool, spacing: f32| {
+            let pic = crate::InlineImage { shape: None,
+                bytes: std::sync::Arc::new(vec![0x89, b'P', b'N', b'G']),
+                w_mm: 20.0, h_mm: 20.0, tex: None, src: None, off: 0, fill: None, parts: Vec::new(), valign: Default::default() };
+            let mut d = Document::plain("後の本文");
+            d.odf_source = odf;
+            d.blocks.insert(0, Block::Para(Paragraph { images_new: vec![pic], line_spacing: spacing, ..Default::default() }));
+            let s = layout(&d, &m, &frame);
+            s.lines.iter().find(|l| l.text().contains('後')).expect("no text line").y_mm
+        };
+        let full = text_y(true, 0.0);
+        assert!((full - text_y(true, 0.8) - 4.0).abs() < 0.05, "{full} {}", text_y(true, 0.8));
+        assert!((full - text_y(true, 0.5) - 10.0).abs() < 0.05);
+        assert!((text_y(false, 0.0) - text_y(false, 0.8)).abs() < 0.05);
+    }
+
     /// The pictures inside an inline drawn shape are placed in its box
     #[test]
     fn the_pictures_in_an_inline_shape_are_placed_in_its_box() {
