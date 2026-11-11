@@ -2046,7 +2046,14 @@ impl OdfLayers {
                 r.fmt.strike = ck.and_then(|l| l.strike).or(lk.strike).or(dl.strike).unwrap_or(false);
             }
             if r.fmt.color.is_none() && !r.fmt.itta.color {
-                r.fmt.color = ck.and_then(|l| l.color.clone()).or_else(|| lk.color.clone()).or_else(|| dl.color.clone());
+                // The nearest layer that states a colour or the automatic colour; the automatic
+                // one stops the colour of the layers below (`style:use-window-font-color`, which
+                // LibreOffice draws black), the default style's too
+                let said = |l: &&crate::doc::StyleLook| l.color.is_some() || l.color_auto;
+                if let Some(l) = ck.filter(said).or(Some(lk).filter(said)).or(Some(dl).filter(said)) {
+                    r.fmt.color = l.color.clone();
+                    r.fmt.itta.color = l.color.is_none();
+                }
             }
             if r.size_pt.is_none() {
                 let west = || ck.and_then(|l| l.size_pt).or(lk.size_pt).or(dl.size_pt);
