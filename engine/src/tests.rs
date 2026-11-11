@@ -1500,6 +1500,34 @@ mod table_layout_tests {
         assert!((less - 12.36 * 0.9).abs() < 0.01, "0.9 lines: {less}");
     }
 
+    /// An ODF line stands on the baseline of the faces its characters are set in, not of the face
+    /// the paragraph style names (LibreOffice 25.2, checked 2026-11-11 with a title in a missing
+    /// face that it sets in DejaVu Serif); a docx's line keeps the face of the style
+    #[test]
+    fn an_odf_line_takes_its_baseline_from_the_face_of_its_characters() {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 100.0, line_height_mm: 6.0, y0_mm: 20.0 };
+        let dip = |odf: bool, style_font: &str, run_font: &str| {
+            let mut d = Document::plain("");
+            d.odf_source = odf;
+            d.font = Some(style_font.into());
+            d.blocks = vec![Block::Para(Paragraph {
+                runs: vec![Run { text: "字".into(), size_pt: Some(40.0), font: Some(run_font.into()), fmt: Default::default() }],
+                ..Default::default()
+            })];
+            let s = layout(&d, &m, &frame);
+            s.lines.iter().find(|l| l.text().contains('字')).expect("no line").dip_mm
+        };
+        // Hiragino Sans W3 has its own table (agari 1.03em); the style's face has none
+        let (hira, other) = ("Hiragino Sans W3", "Liberation Serif");
+        if crate::font::agari_em(Some(other)).is_none_or(|a| (a - 1.03).abs() < 0.02) {
+            return;
+        }
+        assert!((dip(true, other, hira) - dip(true, hira, hira)).abs() < 0.001);
+        assert!((dip(false, other, hira) - dip(false, hira, hira)).abs() > 0.1);
+    }
+
     /// A table's own bottom edge (`w:tblBorders`) is drawn and laid out at
     /// its own width and colour
     #[test]

@@ -2445,7 +2445,28 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         + cells.iter().map(|c| c.off).min().unwrap_or(0);
                     let size_pt = cells.iter().map(|c| c.size_pt).fold(0.0f32, f32::max);
                     let size_pt = if size_pt > 0.0 { size_pt } else { base * para_scale(para) };
-                    let dip_mm = dip_of(para, frame, base, pfont.as_deref(), size_pt, pitch);
+                    // **An ODF line stands on the baseline of its tallest ascent**, taken from the
+                    // faces the characters are set in, not from the face of the paragraph style.
+                    // LibreOffice 25.2 sets "TITLE" of a style that names the missing Century
+                    // Gothic in DejaVu Serif, whose ascent is 0.928em, and puts the first baseline
+                    // 44.55pt below the top at 48pt (0.928em), where the Noto Sans CJK JP that the
+                    // name finds here gave 1.16em and a baseline 10.7pt lower (checked in its PDFs
+                    // on 2026-11-11)
+                    let (dip_size, dip_font) = if doc.odf_source {
+                        cells
+                            .iter()
+                            .filter(|c| c.size_pt > 0.0 && !c.ch.is_control())
+                            .filter_map(|c| {
+                                let f = c.font.clone().or_else(|| pfont.clone());
+                                let up = crate::font::agari_em(f.as_deref())? * c.size_pt;
+                                Some((up, c.size_pt, f))
+                            })
+                            .max_by(|a, b| a.0.total_cmp(&b.0))
+                            .map_or((size_pt, pfont.clone()), |(_, sz, f)| (sz, f))
+                    } else {
+                        (size_pt, pfont.clone())
+                    };
+                    let dip_mm = dip_of(para, frame, base, dip_font.as_deref(), dip_size, pitch);
                     sheet.lines.push(Line { cells, y_mm: y, from_body: true, x0_mm: x,
                                             para0: para_byte0, keep_next: para.keep_next == Some(true), keep_lines: para.keep_lines == Some(true), widow: para.widow_control != Some(false), byte0,
                                             cell: None, dip_mm,
