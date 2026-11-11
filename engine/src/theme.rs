@@ -1939,16 +1939,22 @@ impl OdfLayers {
             }
         }
         blocks(self, &mut doc.blocks);
-        paras(self, &mut doc.header.paragraphs);
-        paras(self, &mut doc.footer.paragraphs);
-        for h in [&mut doc.first_header, &mut doc.first_footer].into_iter().flatten() {
-            paras(self, &mut h.paragraphs);
+        // A header or footer of an odt is made of blocks; its paragraphs are a copy of them, and
+        // both get the styles (the blocks are what is measured and drawn)
+        fn part(l: &OdfLayers, h: &mut crate::doc::HeadFoot) {
+            paras(l, &mut h.paragraphs);
+            blocks(l, &mut h.blocks);
+        }
+        part(self, &mut doc.header);
+        part(self, &mut doc.footer);
+        for h in [&mut doc.first_header, &mut doc.first_footer, &mut doc.even_header, &mut doc.even_footer].into_iter().flatten() {
+            part(self, h);
         }
         for s in doc.sect_hf.values_mut() {
-            paras(self, &mut s.header.paragraphs);
-            paras(self, &mut s.footer.paragraphs);
-            for h in [&mut s.first_header, &mut s.first_footer].into_iter().flatten() {
-                paras(self, &mut h.paragraphs);
+            part(self, &mut s.header);
+            part(self, &mut s.footer);
+            for h in [&mut s.first_header, &mut s.first_footer, &mut s.even_header, &mut s.even_footer].into_iter().flatten() {
+                part(self, h);
             }
         }
         for n in &mut doc.footnotes {

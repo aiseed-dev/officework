@@ -720,6 +720,7 @@ mod list_tests {
         let sty = |_: Option<&str>| HfStyle {
             size_pt: Some(9.0),
             para: StyleParaLook { space_before_pt: Some(8.0), space_after_pt: Some(0.0), line_spacing: Some(1.0), ..Default::default() },
+            ..Default::default()
         };
         let soko = hf_push_mm(&hf, &pg, Some("x"), Some("x"), 10.0, true, &sty) / PT_TO_MM;
         // 21.6 + 8 + 9 × the face's line height; the face here is the
@@ -729,6 +730,40 @@ mod list_tests {
         // Without the style the paragraph is the line alone, and the margin wins
         let hadaka = hf_push_mm(&hf, &pg, Some("x"), Some("x"), 10.0, true, &|_| HfStyle { size_pt: Some(9.0), ..Default::default() }) / PT_TO_MM;
         assert!((hadaka - 36.0).abs() < 0.05, "スタイルが無いのに押した: {hadaka}pt");
+    }
+
+    /// **An odt's header is as tall as LibreOffice 25.2 makes it** (measured): the space before
+    /// and the line of every paragraph, the space after of every paragraph but the last, the
+    /// lines but the last scaled by the proportional spacing and the last one natural (below
+    /// 100% every line is scaled). One 9pt paragraph with 6pt after at 108% is 10.5pt, two are
+    /// 27.8pt, two at 150% with 6pt before and after 44.3pt
+    #[test]
+    fn the_header_of_an_odt_is_as_tall_as_libreoffice_makes_it() {
+        let pg = PageSetup { top_mm: 20.0, header_mm: 20.0, bottom_mm: 20.0, footer_mm: 20.0, ..Default::default() };
+        let hf_of = |n: usize, before: f32, after: f32, ls: f32| {
+            let mut hf = HeadFoot::default();
+            for _ in 0..n {
+                hf.paragraphs.push(Paragraph {
+                    runs: vec![Run { text: "x".into(), size_pt: Some(9.0), font: Some("DejaVu Sans".into()), fmt: Default::default() }],
+                    space_before_pt: before,
+                    before_itta: true,
+                    space_after_pt: after,
+                    after_itta: true,
+                    line_spacing: ls,
+                    ..Default::default()
+                });
+            }
+            hf
+        };
+        let sty = |_: Option<&str>| HfStyle { odf: true, ..Default::default() };
+        let em = crate::font::okuri_em(Some("DejaVu Sans")).unwrap_or(1.164);
+        let nat = 9.0 * em;
+        let h = |hf: &HeadFoot| (hf_push_mm(hf, &pg, None, None, 12.0, false, &sty) - 20.0) / PT_TO_MM;
+        assert!((h(&hf_of(1, 0.0, 6.0, 1.08)) - nat).abs() < 0.05);
+        assert!((h(&hf_of(2, 0.0, 6.0, 1.08)) - (nat * 1.08 + 6.0 + nat)).abs() < 0.05);
+        assert!((h(&hf_of(1, 6.0, 6.0, 1.08)) - (6.0 + nat)).abs() < 0.05);
+        assert!((h(&hf_of(2, 6.0, 6.0, 1.5)) - (6.0 + nat * 1.5 + 6.0 + 6.0 + nat)).abs() < 0.05);
+        assert!((h(&hf_of(2, 0.0, 0.0, 0.8)) - 2.0 * nat * 0.8).abs() < 0.05);
     }
 
     /// **A header that holds nothing takes no room, and neither does a

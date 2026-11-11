@@ -3085,6 +3085,8 @@ fn hf_little_doc(hf: &HeadFoot, base_pt: f32, moto: Option<&Document>, num: &str
             ind_default: d.ind_default.clone(),
             odf_source: d.odf_source,
             odf_default: d.odf_default.clone(),
+            odf_compat: d.odf_compat.clone(),
+            no_html_auto_space: d.no_html_auto_space,
             ..Default::default()
         },
         None => Document { size_pt: Some(base_pt), ..Default::default() },
@@ -3117,6 +3119,15 @@ fn hf_little_doc(hf: &HeadFoot, base_pt: f32, moto: Option<&Document>, num: &str
         }
     }
     doc
+}
+
+/// **The part with the styles of an ODF document put under its paragraphs**, for
+/// [`hf_push_mm`]: the paragraphs of an odt hold what their own properties say, and their
+/// style's size, face and spacing come with the composing that the part gets when it is laid
+/// out (2026-11-11).
+pub fn hf_composed(hf: &HeadFoot, base_pt: f32, moto: &Document) -> HeadFoot {
+    let d = hf_little_doc(hf, base_pt, Some(moto), "1", "1");
+    HeadFoot { blocks: d.blocks, ..hf.clone() }
 }
 
 /// **The faces the runs of the document's headers and footers will be laid
@@ -3176,6 +3187,7 @@ fn hf_blocks_sheet(
     base_pt: f32,
     moto: Option<&Document>,
 ) -> (Sheet, f32) {
+    let odf = moto.is_some_and(|d| d.odf_source);
     let doc = hf_little_doc(hf, base_pt, moto, &pg.page_fmt.label(page_no), &total.to_string());
     let size_mm = base_pt * PT_TO_MM;
     let frame = Frame { measure_mm: pg.measure_mm(), line_height_mm: LINE_MM, y0_mm: 0.0 };
@@ -3203,9 +3215,14 @@ fn hf_blocks_sheet(
         // number box in the header table of Word's business report stands
         // 16.5mm tall on its line and was pushed off the top of the paper
         // (2026-10-16)
+        //
+        // An odt's header starts at its top edge, where the space before its first
+        // paragraph is: the text of a paragraph with 6pt before stands 6pt lower (measured in
+        // LibreOffice 25.2)
         let atama = out
             .iter()
             .map(|l| l.y_mm)
+            .chain(odf.then_some(0.0))
             .chain(sheet.images.iter().map(|(_, r, _)| r[1] + BASE_UP_MM))
             .chain(sheet.inline_shapes.iter().map(|(_, r)| r[1] + BASE_UP_MM))
             .fold(f32::INFINITY, f32::min);
@@ -3235,6 +3252,9 @@ pub struct HfStyle {
     /// The style's spacing before and after and its line spacing
     /// (`w:pPr/w:spacing`, ECMA-376 17.3.1.33)
     pub para: StyleParaLook,
+    /// The document is an ODF file: a header or footer is as tall as LibreOffice makes it
+    /// (see `hf_push_mm`)
+    pub odf: bool,
 }
 
 pub fn hf_push_mm(
@@ -3272,21 +3292,43 @@ pub fn hf_push_mm(
     // 751.25pt down the page and the body has to end above it. We let the
     // text run to 755.1pt, 3.8pt into the footer, where Word sends the
     // paragraph to the next page (2026-09-23)
-    let dan = |p: &Paragraph| -> f32 {
+    let dan = |p: &Paragraph, last: bool| -> f32 {
         let st = style(p.style_id.as_deref());
         let pt = p.runs.iter().filter_map(|r| r.size_pt).fold(0.0f32, f32::max);
         let pt = if pt > 0.0 { pt } else { st.size_pt.unwrap_or(base_pt) };
         let hankaku = p.runs.iter().all(|r| r.text.is_ascii());
         let sizen = pt * if hankaku && latin.is_some() { em_latin } else { em };
+        // **ODF: the line's natural height comes from the face the letters are drawn in**
+        // (the run's face once the stand-in is applied), the biggest of the runs; the mark of
+        // an empty paragraph stands for it
+        let sizen = if st.odf {
+            let mut nat: Option<f32> = None;
+            for r in p.runs.iter().filter(|r| !r.text.is_empty()) {
+                let e = crate::font::okuri_em(r.font.as_deref().or(font)).unwrap_or(em);
+                let h = r.size_pt.unwrap_or(pt) * e;
+                nat = Some(nat.map_or(h, |n: f32| n.max(h)));
+            }
+            nat.unwrap_or_else(|| {
+                let (mf, ms) = p.mark.as_ref().map_or((None, None), |m| (m.font.as_deref(), m.size_pt));
+                let e = crate::font::okuri_em(mf.or_else(|| p.runs.first().and_then(|r| r.font.as_deref())).or(font)).unwrap_or(em);
+                ms.unwrap_or(pt) * e
+            })
+        } else {
+            sizen
+        };
         let gyou = match p.line_pt.or(if p.line_spacing > 0.0 { None } else { st.para.line_pt }) {
             Some((v, true)) => v,
             Some((v, false)) => v.max(sizen),
             None => {
                 let bai = if p.line_spacing > 0.0 { p.line_spacing } else { st.para.line_spacing.unwrap_or(1.0) };
-                sizen * bai
+                // **ODF: the last line of the part is its natural height** when the proportional
+                // spacing is over 100% (below it every line is scaled); the lines before it are scaled (measured in
+                // LibreOffice 25.2: one 9pt paragraph at 108% is 10.5pt, two with 6pt after are
+                // 27.8pt, two at 150% with 6pt before and after 44.3pt)
+                if st.odf && last && bai >= 1.0 { sizen } else { sizen * bai }
             }
         };
-        let mae = if p.before_itta || p.space_before_pt > 0.0 {
+            let mae = if p.before_itta || p.space_before_pt > 0.0 {
             p.space_before_pt
         } else {
             st.para.space_before_pt.unwrap_or(0.0)
@@ -3296,6 +3338,8 @@ pub fn hf_push_mm(
         } else {
             st.para.space_after_pt.unwrap_or(0.0)
         };
+        // **ODF: the space after the last paragraph is not counted**
+        let ato = if st.odf && last { 0.0 } else { ato };
         (mae + gyou + ato) * PT_TO_MM
     };
     let kyori = if footer { pg.footer_mm } else { pg.header_mm };
@@ -3306,17 +3350,20 @@ pub fn hf_push_mm(
     // Word's business plan template taller and cost the file a page
     // (2026-09-21)
     if !hf.blocks.is_empty() {
+        let n = hf.blocks.len();
         let takasa: f32 = hf
             .blocks
             .iter()
-            .map(|b| match b {
+            .enumerate()
+            .map(|(i, b)| match b {
                 Block::Table(t) => t.row_mm.iter().sum::<f32>(),
-                Block::Para(p) => dan(p),
+                Block::Para(p) => dan(p, i + 1 == n),
             })
             .sum();
-        return yohaku.max(kyori + takasa + gap);
+            return yohaku.max(kyori + takasa + gap);
     }
-    let takasa: f32 = hf.paragraphs.iter().map(dan).sum();
+    let n = hf.paragraphs.len();
+    let takasa: f32 = hf.paragraphs.iter().enumerate().map(|(i, p)| dan(p, i + 1 == n)).sum();
     yohaku.max(kyori + takasa + gap)
 }
 

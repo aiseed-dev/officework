@@ -3567,9 +3567,17 @@ pub fn layout_doc(d: &kumihan::Document, opts: &DocOpts, run_fonts: &[(String, V
         if para.line_spacing.is_none() && para.line_pt.is_none() {
             para.line_spacing = d.line_spacing;
         }
-        kumihan::HfStyle { size_pt: d.style_pt(id), para }
+        kumihan::HfStyle { size_pt: d.style_pt(id), para, odf: d.odf_source }
     };
     let raw = page;
+    // An odt's header or footer is measured with the styles under its paragraphs
+    let push = |hf: &kumihan::HeadFoot, pg: &kumihan::PageSetup, footer: bool| -> f32 {
+        if d.odf_source && !hf.blocks.is_empty() {
+            kumihan::hf_push_mm(&kumihan::hf_composed(hf, base_pt, d), pg, d.font.as_deref(), d.font_latin.as_deref(), base_pt, footer, &sty)
+        } else {
+            kumihan::hf_push_mm(hf, pg, d.font.as_deref(), d.font_latin.as_deref(), base_pt, footer, &sty)
+        }
+    };
     // **Page 1 is pushed by the first section's header, not the last one's.**
     //
     // `Document::header` comes from the sectPr at the end of the body, which
@@ -3587,15 +3595,15 @@ pub fn layout_doc(d: &kumihan::Document, opts: &DocOpts, run_fonts: &[(String, V
         Some(s) => (&s.header, &s.footer),
         None => (&d.header, &d.footer),
     };
-    page.top_mm = kumihan::hf_push_mm(hd, &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, false, &sty);
-    page.bottom_mm = kumihan::hf_push_mm(ft, &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, true, &sty);
+    page.top_mm = push(hd, &raw, false);
+    page.bottom_mm = push(ft, &raw, true);
     let (title_pg, fh, ff) = match &sect0 {
         Some(s) => (s.title_pg, s.first_header.as_ref(), s.first_footer.as_ref()),
         None => (d.title_pg, d.first_header.as_ref(), d.first_footer.as_ref()),
     };
     if title_pg {
-        page.first_top_mm = Some(kumihan::hf_push_mm(fh.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, false, &sty));
-        page.first_bottom_mm = Some(kumihan::hf_push_mm(ff.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, true, &sty));
+        page.first_top_mm = Some(push(fh.unwrap_or(&kara), &raw, false));
+        page.first_bottom_mm = Some(push(ff.unwrap_or(&kara), &raw, true));
     }
     // The even pages of a section that differs its odd and even pages are pushed by the even
     // part, page by page (ECMA-376 17.6.11: the body starts below the header of its page)
@@ -3604,8 +3612,8 @@ pub fn layout_doc(d: &kumihan::Document, opts: &DocOpts, run_fonts: &[(String, V
         None => (d.even_odd, d.even_header.as_ref(), d.even_footer.as_ref()),
     };
     if even_odd {
-        page.even_top_mm = Some(kumihan::hf_push_mm(eh.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, false, &sty));
-        page.even_bottom_mm = Some(kumihan::hf_push_mm(ef.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, true, &sty));
+        page.even_top_mm = Some(push(eh.unwrap_or(&kara), &raw, false));
+        page.even_bottom_mm = Some(push(ef.unwrap_or(&kara), &raw, true));
     }
     // **行送りはエンジンの1つを見ます**(画面と紙と PDF で同じ)
     let line_mm = kumihan::LINE_MM;
@@ -3661,23 +3669,23 @@ pub fn layout_doc(d: &kumihan::Document, opts: &DocOpts, run_fonts: &[(String, V
             None => (&d.header, &d.footer),
         };
         let raw = *pg;
-        pg.top_mm = kumihan::hf_push_mm(h, &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, false, &sty);
-        pg.bottom_mm = kumihan::hf_push_mm(f, &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, true, &sty);
+        pg.top_mm = push(h, &raw, false);
+        pg.bottom_mm = push(f, &raw, true);
         let (title_pg, fh, ff) = match hfs.get(i).and_then(|x| x.as_ref()) {
             Some(s) => (s.title_pg, s.first_header.as_ref(), s.first_footer.as_ref()),
             None => (d.title_pg, d.first_header.as_ref(), d.first_footer.as_ref()),
         };
         if title_pg {
-            pg.first_top_mm = Some(kumihan::hf_push_mm(fh.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, false, &sty));
-            pg.first_bottom_mm = Some(kumihan::hf_push_mm(ff.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, true, &sty));
+            pg.first_top_mm = Some(push(fh.unwrap_or(&kara), &raw, false));
+            pg.first_bottom_mm = Some(push(ff.unwrap_or(&kara), &raw, true));
         }
         let (even_odd, eh, ef) = match hfs.get(i).and_then(|x| x.as_ref()) {
             Some(s) => (s.even_odd, s.even_header.as_ref(), s.even_footer.as_ref()),
             None => (d.even_odd, d.even_header.as_ref(), d.even_footer.as_ref()),
         };
         if even_odd {
-            pg.even_top_mm = Some(kumihan::hf_push_mm(eh.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, false, &sty));
-            pg.even_bottom_mm = Some(kumihan::hf_push_mm(ef.unwrap_or(&kara), &raw, d.font.as_deref(), d.font_latin.as_deref(), base_pt, true, &sty));
+            pg.even_top_mm = Some(push(eh.unwrap_or(&kara), &raw, false));
+            pg.even_bottom_mm = Some(push(ef.unwrap_or(&kara), &raw, true));
         }
     }
     Ok(LaidDoc { sheet, page, font: bytes, family: family.name.clone(), page_labels })
