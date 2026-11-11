@@ -547,6 +547,20 @@ fn the_space_between_paragraphs_adds_up_unless_the_file_says_it_does_not() {
     assert!(!no.no_html_auto_space);
 }
 
+/// LibreOffice 25.2.3.2: the automatic colour of a style replaces the colour of the styles it
+/// is based on, and a colour stated in a nearer style replaces the automatic one (2026-11-11)
+#[test]
+fn the_automatic_colour_of_a_style_stops_the_colour_it_inherits() {
+    let styles = r##"<style:style style:name="Red" style:family="paragraph"><style:text-properties fo:color="#ff0000"/></style:style><style:style style:name="Auto" style:family="paragraph" style:parent-style-name="Red"><style:text-properties style:use-window-font-color="true"/></style:style><style:style style:name="Blue" style:family="paragraph" style:parent-style-name="Auto"><style:text-properties fo:color="#0000ff"/></style:style>"##;
+    let d = built(r#"<text:p text:style-name="Red">a</text:p><text:p text:style-name="Auto">b</text:p><text:p text:style-name="Blue">c</text:p>"#, "", styles);
+    let flat = kumihan::theme::flatten_odf(&d);
+    let ps = paras_of(&flat);
+    let colour = |i: usize| ps[i].runs[0].fmt.color.clone();
+    assert_eq!(colour(0).as_deref(), Some("FF0000"));
+    assert_eq!(colour(1), None);
+    assert_eq!(colour(2).as_deref(), Some("0000FF"));
+}
+
 #[test]
 fn double_lines_and_the_width_of_each_side_of_a_cell_come_back() {
     let d = built(

@@ -1652,7 +1652,16 @@ impl Conv {
     fn look(&self, base: &Props, stack: &[Props]) -> Props {
         let mut p = base.clone();
         for s in stack {
+            // The automatic colour and a stated colour replace each other (see `Styles::props_of`)
+            if s.get("style:use-window-font-color").is_some_and(|v| v == "true") {
+                p.remove("fo:color");
+            } else if s.contains_key("fo:color") {
+                p.remove("style:use-window-font-color");
+            }
             for (k, v) in s {
+                if k == "fo:color" && s.get("style:use-window-font-color").is_some_and(|v| v == "true") {
+                    continue;
+                }
                 let v = if matches!(k.as_str(), "fo:font-size" | "style:font-size-asian" | "style:font-size-complex") {
                     percent_of(v, p.get(k))
                 } else {

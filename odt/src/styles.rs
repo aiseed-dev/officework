@@ -328,7 +328,22 @@ impl Styles {
                     out.remove("fo:line-height");
                 }
             }
+            // The automatic colour (`style:use-window-font-color`) and a stated colour are one
+            // item of LibreOffice's: the nearer style that states either replaces the farther
+            // one's. In one style the automatic colour wins (LibreOffice 25.2.3.2, a paragraph
+            // style over a red parent: automatic gives black, a colour gives that colour, both
+            // in one style give black)
+            if group == "text" {
+                if g.get("style:use-window-font-color").is_some_and(|v| v == "true") {
+                    out.remove("fo:color");
+                } else if g.contains_key("fo:color") {
+                    out.remove("style:use-window-font-color");
+                }
+            }
             for (k, v) in g {
+                if group == "text" && k == "fo:color" && g.get("style:use-window-font-color").is_some_and(|v| v == "true") {
+                    continue;
+                }
                 if own && !s.auto && (k.starts_with("fo:margin") || k.starts_with("style:wrap") || k.starts_with("style:number-wrapped") || k.starts_with("style:horizontal-") || k.starts_with("style:vertical-")) {
                     continue;
                 }

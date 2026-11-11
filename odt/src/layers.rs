@@ -24,6 +24,7 @@ impl Conv {
         let weight = |k: &str| tp.get(k).map(|v| v == "bold" || v.parse::<u32>().is_ok_and(|n| n >= 600));
         let slant = |k: &str| tp.get(k).map(|v| v == "italic" || v == "oblique");
         let on = |k: &str| tp.get(k).map(|v| v != "none");
+        let auto_colour = tp.get("style:use-window-font-color").is_some_and(|v| v == "true");
         StyleLook {
             bold: weight("fo:font-weight"),
             bold_asian: weight("style:font-weight-asian"),
@@ -33,7 +34,10 @@ impl Conv {
             strike: on("style:text-line-through-style"),
             size_pt: tp.get("fo:font-size").and_then(|v| len_pt(v)),
             size_asian_pt: tp.get("style:font-size-asian").and_then(|v| len_pt(v)),
-            color: tp.get("fo:color").and_then(|v| color_of(v)),
+            // The automatic colour wins over a colour stated in the same style, and stops the
+            // colour of the styles it is based on (LibreOffice 25.2.3.2)
+            color: if auto_colour { None } else { tp.get("fo:color").and_then(|v| color_of(v)) },
+            color_auto: auto_colour,
             font: self.face_raw(tp, true),
             font_latin: self.face_raw(tp, false),
             lang: lang_tag(tp, false),

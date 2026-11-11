@@ -587,6 +587,9 @@ impl W<'_> {
         }
         if let Some(c) = &f.color {
             put("fo:color", hex(c));
+        } else if layered && f.itta.color {
+            // A run that turns off the colour of its styles
+            put("style:use-window-font-color", "true".into());
         }
         if let Some(c) = f.highlight.as_deref().and_then(highlight) {
             put("fo:background-color", c);
