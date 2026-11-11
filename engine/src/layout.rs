@@ -1857,6 +1857,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
     // The space after the paragraph above (mm), kept so that the next
     // paragraph's space before overlaps it instead of adding to it
     // ([`space_between_mm`])
+    let mut first_para_of_doc = true;
     let mut zen_ato = 0.0f32;
     // **横に字を流す浮かぶ表**の占める所(下端 y, 左 x, 右 x。mm)。この下端より上の
     // 段落は、表の横の幅で組む(Word の「文字列の折り返し」)
@@ -1941,7 +1942,14 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                 // (操作手順書と議事録の見出しが Word より 9.9pt 上にあった)。
                 // 頁が自然に変わった所では、紙に割る側(paper)が行の箱の上端を
                 // 頁の頭に合わせるので、空きは落ちます。これも Word と同じです
-                let mae_mm = space_between_mm(std::mem::take(&mut zen_ato), space_before_mm(para, base), !doc.no_html_auto_space);
+                let mut mae_mm = space_between_mm(std::mem::take(&mut zen_ato), space_before_mm(para, base), !doc.no_html_auto_space);
+                // `AddParaTableSpacingAtStart` false: the space before the first paragraph of a
+                // page is not added, the first page's too (LibreOffice 25.2.3.2: a paragraph
+                // with 12pt before sits at the top margin plus its line, 67.5pt instead of 79.9pt)
+                if first_para_of_doc && !doc.space_at_page_start() {
+                    mae_mm = 0.0;
+                }
+                first_para_of_doc = false;
                 y += mae_mm;
                 // **段落の背景色の始まり**を覚えます。終わりは行を積んだ
                 // 後に分かるので、そこで四角にします
@@ -2496,7 +2504,8 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                                             // space. At a page boundary the space above belongs to
                                             // the page before, and Word puts this paragraph's own
                                             // space on the new page
-                                            before_mm: if line_no == 0 { space_before_mm(para, base) } else { 0.0 },
+                                            // (an odt with `AddParaTableSpacingAtStart` false keeps no space at the top of a page)
+                                            before_mm: if line_no == 0 && doc.space_at_page_start() { space_before_mm(para, base) } else { 0.0 },
                                             head: if line_no == 0 { marker_len } else { 0 } });
                     y += lh_of(para, frame, base, pfont.as_deref(), pitch) + down_extra;
                 }

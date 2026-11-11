@@ -4349,6 +4349,13 @@ impl Document {
         self.size_pt.unwrap_or(DEFAULT_PT)
     }
 
+    /// Whether the space before the first paragraph of a page is added: an odt says no with
+    /// `AddParaTableSpacingAtStart` false in its settings, any other document yes
+    pub fn space_at_page_start(&self) -> bool {
+        !self.odf_source
+            || !self.odf_compat.as_ref().is_some_and(|c| c.iter().any(|(n, _, v)| n == "AddParaTableSpacingAtStart" && v == "false"))
+    }
+
     /// 段落の「自動」の空き(pt)。[`Paragraph::auto_before`] を見てください
     pub fn auto_space_pt(&self) -> f32 {
         if self.no_html_auto_space { 5.0 } else { 14.0 }

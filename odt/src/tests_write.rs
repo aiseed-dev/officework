@@ -561,6 +561,23 @@ fn the_automatic_colour_of_a_style_stops_the_colour_it_inherits() {
     assert_eq!(colour(2).as_deref(), Some("0000FF"));
 }
 
+/// LibreOffice 25.2.3.2 drops the space before the first paragraph of a page when
+/// `AddParaTableSpacingAtStart` is false (2026-11-11)
+#[test]
+fn the_space_at_the_top_of_a_page_follows_the_settings() {
+    let content = r##"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:style="s" xmlns:fo="f"><office:body><office:text><text:p>a</text:p></office:text></office:body></office:document-content>"##;
+    let setting = |v: &str| {
+        format!(
+            r##"<office:document-settings><office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="AddParaTableSpacingAtStart" config:type="boolean">{v}</config:config-item></config:config-item-set></office:settings></office:document-settings>"##
+        )
+    };
+    let (none, _) = super::parse_with_settings(content, "<x/>", "", "");
+    let (yes, _) = super::parse_with_settings(content, "<x/>", "", &setting("true"));
+    let (no, _) = super::parse_with_settings(content, "<x/>", "", &setting("false"));
+    assert!(none.space_at_page_start() && yes.space_at_page_start());
+    assert!(!no.space_at_page_start());
+}
+
 #[test]
 fn double_lines_and_the_width_of_each_side_of_a_cell_come_back() {
     let d = built(
