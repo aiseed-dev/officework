@@ -1670,6 +1670,27 @@ fn drop_break_over_empty(sheet: &mut Sheet, y: f32) {
 /// text square, so Word is using some other face for them.
 const GRID_YURUSU_PT: f32 = 0.1;
 
+/// **The height of a line that holds only a picture, in an odt** (mm), for a picture `pic_mm`
+/// high, a line of `line_mm` (the natural line height of the paragraph's face times the
+/// proportional line spacing `factor`). Measured in LibreOffice 25.2.3.2's PDFs (2026-11-11), a
+/// 3cm picture alone in a paragraph:
+///
+/// * Under 100% the line is the picture's height times the factor (1.0cm: 28.35pt at 100%,
+///   22.65pt at 80%, 14.15pt at 50%).
+/// * Over 100% the line is the picture plus `(factor - 1)` times the natural line height of
+///   the paragraph's face at its size: Liberation Serif 12pt (13.79pt natural) at 150% adds
+///   6.9pt, 28pt (32.2pt) at 200% adds 32.2pt, 10pt at 108% adds 0.9pt; Noto Sans CJK JP
+///   (1.448 em) 12pt adds 1.35pt, 8.7pt and 17.4pt at 108%, 150% and 200%.
+pub(super) fn odf_picture_line_mm(pic_mm: f32, line_mm: f32, factor: f32) -> f32 {
+    if factor < 1.0 {
+        pic_mm * factor
+    } else if factor > 1.0 {
+        pic_mm + line_mm * (1.0 - 1.0 / factor)
+    } else {
+        pic_mm
+    }
+}
+
 /// `pitch` は行グリッドの行送り(pt。0 で無し)。`exact` の段落は
 /// グリッドを見ません(その高さで固定)。`atLeast` は下限を当てた後に切り上げます。
 /// ただし **`atLeast` で値が 0 の段落は合わせません**(2026-09-09、Word の PDF で
@@ -2318,7 +2339,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         // 50% with a 1.0cm picture, and the same ratios with 1.224cm and
                         // 2.0cm pictures; checked in its PDFs on 2026-11-11). Over 100% it adds
                         // a part that depends on the face, which is not done here
-                        let gazou_mm = if doc.odf_source && para.line_pt.is_none() && para.spacing() < 1.0 { e_h * para.spacing() } else { e_h };
+                        let gazou_mm = if doc.odf_source && para.line_pt.is_none() { odf_picture_line_mm(e_h, hikui, para.spacing()) } else { e_h };
                         y += if gazou_dake { gazou_mm.max(hikui) } else { hikui };
                         continue;
                     }
@@ -4130,7 +4151,16 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                                     .map(|e| e * pt * PT_TO_MM)
                                     .unwrap_or(l.2 * 0.8);
                                 let ue = (ih - moji_agari).max(0.0);
-                                l.2 += ue;
+                                if doc.odf_source && l.0.is_empty() && ih > 0.0 && im.valign == ImgVAlign::Baseline {
+                                    // A line of a picture alone is the picture's height and no
+                                    // more: LibreOffice 25.2.3.2 puts the next paragraph of the
+                                    // cell right under a 16.5cm picture, where the line also had
+                                    // the descent of its 45pt face (2026-11-11)
+                                    let sp = if para.line_pt.is_none() { para.spacing() } else { 1.0 };
+                                    l.2 = odf_picture_line_mm(ih, plh, sp) + l.6.2 + l.6.3;
+                                } else {
+                                    l.2 += ue;
+                                }
                                 l.6 = (None, l.6.1 + ue, l.6.2, l.6.3);
                             }
                             gazou.push((saisho, im.clone(), iw, ih, true, None));
@@ -4189,7 +4219,10 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                 // 載せていたので、36 段落のセルが先頭の行を 1 頁ぶん高くしていた。
                 // 足りない分は下の `nobasu` が最後の行に足す
                 if cell.v_merge != VMerge::Start {
-                    takasa = takasa.max(naka.max(iu_row) + pad[0] + pad[2]);
+                    // An odt's `style:min-row-height` counts the cell's padding in
+                    // (LibreOffice 25.2.3.2: a 2cm minimum row with 1.27cm of bottom padding
+                    // stays 2cm); a docx's `w:trHeight` is a floor for the content alone
+                    takasa = takasa.max(if doc.odf_source { (naka + pad[0] + pad[2]).max(iu_row) } else { naka.max(iu_row) + pad[0] + pad[2] });
                     naka_max = naka_max.max(naka);
                 }
             }
@@ -4886,5 +4919,23 @@ mod kaigyou_tests {
         assert_eq!(texts, vec!["一行目", "続き", "二行目"], "{texts:?}");
         let first = &sheet.lines.iter().find(|l| l.from_body).unwrap().cells;
         assert!(first.last().is_some_and(|c| c.ch == '\n' && c.w_mm == 0.0));
+    }
+}
+
+#[cfg(test)]
+mod odf_picture_line_tests {
+    use super::odf_picture_line_mm;
+
+    /// The line of a picture alone in an odt, as LibreOffice 25.2.3.2 sets it (2026-11-11)
+    #[test]
+    fn a_picture_line_follows_the_proportional_spacing() {
+        let pt = 25.4 / 72.0;
+        // Under 100%: the picture's height times the factor
+        assert!((odf_picture_line_mm(28.35 * pt, 0.0, 0.8) - 22.68 * pt).abs() < 0.01);
+        // Over 100%: Liberation Serif 12pt, natural line 13.79pt, at 150% adds 6.9pt
+        let natural = 13.79 * pt;
+        let got = odf_picture_line_mm(85.04 * pt, natural * 1.5, 1.5);
+        assert!((got - 91.94 * pt).abs() < 0.02, "{got}");
+        assert_eq!(odf_picture_line_mm(10.0, 5.0, 1.0), 10.0);
     }
 }
