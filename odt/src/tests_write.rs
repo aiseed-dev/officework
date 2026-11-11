@@ -1008,6 +1008,15 @@ fn contextual_spacing_stays_a_property_of_the_paragraph() {
     assert_eq!(spaces(&d), [(6.0, 0.0), (0.0, 6.0), (0.0, 0.0)]);
 }
 
+/// LibreOffice's files of before ODF 1.3 write the property as `loext:contextual-spacing`, and
+/// LibreOffice 25.2 cuts the space between such paragraphs (tdf75221, checked 2026-11-11)
+#[test]
+fn contextual_spacing_in_the_loext_namespace_counts_too() {
+    let style = INFO.replace("style:contextual-spacing", "loext:contextual-spacing");
+    let d = built(r#"<text:p text:style-name="Info">a</text:p><text:p text:style-name="Info">b</text:p><text:p>c</text:p>"#, "", &style);
+    assert_eq!(spaces(&d), [(6.0, 0.0), (0.0, 6.0), (0.0, 0.0)]);
+}
+
 #[test]
 fn contextual_spacing_goes_through_an_odt_and_follows_an_edit() {
     let d = built(r#"<text:p text:style-name="Info">a</text:p><text:p text:style-name="Info">b</text:p>"#, "", INFO);

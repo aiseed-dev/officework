@@ -726,7 +726,12 @@ impl Conv {
         // the property and the named style it is compared by (LibreOffice compares the named
         // paragraph styles); the layout cuts the space (`theme::compose`), so an edit between
         // two such paragraphs changes the spacing with it
-        let flagged = pp.get("style:contextual-spacing").map(String::as_str) == Some("true");
+        // LibreOffice's own files of before ODF 1.3 write it as `loext:contextual-spacing`, and it
+        // reads both (checked on 2026-11-11 with tdf75221: no space between the paragraphs of
+        // the style Text body, whose margins are 0.25cm)
+        let flagged = ["style:contextual-spacing", "loext:contextual-spacing"]
+            .iter()
+            .any(|k| pp.get(*k).map(String::as_str) == Some("true"));
         if flagged {
             p.contextual_spacing = Some(true);
         }
