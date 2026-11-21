@@ -1905,7 +1905,8 @@ impl Conv {
                 t.rows.push(cells.clone());
                 t.row_mm.push(h.unwrap_or(0.0));
                 t.row_exact.push(exact && h.is_some());
-                t.row_keep.push(false);
+                // `fo:keep-together` "always" on a row: it does not break across pages
+                t.row_keep.push(rp.get("fo:keep-together").map(String::as_str) == Some("always"));
             }
         }
         t.header_row = heads > 0;

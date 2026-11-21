@@ -4756,6 +4756,10 @@ pub struct Sheet {
     /// **頁の境で割らない表の行**((表の番号, 行)。docx の `w:cantSplit`)。
     /// 頁割りがこれを見て、入り切らない行を丸ごと次の紙へ送る(2026-09-09)
     pub keep_rows: Vec<(usize, usize)>,
+    /// The sheet is laid out from an ODF file: a table row breaks across pages between the
+    /// lines of its cells (and between the rows of a table inside it), as LibreOffice does,
+    /// unless it is in `keep_rows`; a docx row that fits a page goes to the next one whole
+    pub odf_source: bool,
     /// 表のセルの当たり判定(クリックでセルを選ぶため)
     pub cell_boxes: Vec<CellBox>,
     /// 置いた画像(実体, [x, 上端y, 幅, 高さ] mm)。画面も紙もこれを見る。

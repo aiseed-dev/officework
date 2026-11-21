@@ -680,16 +680,42 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
         let soko = cur.height_mm - cur.bottom_mm - reserve - hh - asi;
         let hako = line
             .cell
+            // An ODF row breaks between the lines of its cells (LibreOffice's "allow row to
+            // break across pages"), so its lines are judged one by one, unless the row stays
+            // whole (`keep_rows`). After a hard page break the row is placed by its box as before
+            .filter(|(t, ri, _)| forced || !sheet.odf_source || sheet.keep_rows.contains(&(*t, *ri)))
             .and_then(|(t, ri, _)| waku.get(&(t, ri)))
             .copied()
             .or(gazou_hako)
             .filter(|(a, b)| b - a < soko - cur.top_mm);
+        // An ODF row that stays whole (`fo:keep-together` "always") and is taller than a page
+        // starts a page of its own when the page already holds something, and is broken from
+        // there (LibreOffice 25.2.3.2: the row begins at the top of the next page)
+        let tall_top: Option<f32> = match line.cell {
+            // (A table inside a cell is numbered from `usize::MAX / 2`; only the tables of the body start pages)
+            Some((t, ri, _)) if sheet.odf_source && !forced && t < usize::MAX / 2 && sheet.keep_rows.contains(&(t, ri)) => {
+                let in_row = |j: usize| matches!(sheet.lines[j].cell, Some((tt, rr, _)) if tt == t && rr == ri);
+                match waku.get(&(t, ri)) {
+                    Some(&(a, b))
+                        if b - a >= soko - cur.top_mm
+                            && !order[..oi].iter().any(|&j| in_row(j))
+                            // A row with a table inside it breaks between that table's rows
+                            && !sheet.lines.iter().any(|k| k.cell.is_some_and(|c| c.0 >= usize::MAX / 2) && k.y_mm > a && k.y_mm < b)
+                            && order[..oi].iter().any(|&j| pages[j] == offsets.len() && sheet.lines[j].y_mm < a) =>
+                    {
+                        Some(a)
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
         // 箱の下端は字の足を含まないので、足の分(asi)を引いて同じ物差しに乗せる
         let mite = match hako {
             Some((_, b)) => b - offsets.last().unwrap() - asi,
             None => y_roll,
         };
-        if forced || mite > soko {
+        if forced || tall_top.is_some() || mite > soko {
             // 次のページへ。行の紙面上の高さは(余白ぶんを除いて)そのまま続ける
             let si = sect_no(line.y_mm);
             let first_here = si != sect_now;
@@ -801,6 +827,59 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
                     hiku.extend(kumi);
                 }
             }
+            // **An ODF row moves to the next page whole when the first line of any of its
+            // cells does not fit** (LibreOffice, "allow row to break across pages", checked on
+            // small odt files: a cell whose first line is too tall for the page's foot takes the
+            // lines that the other cells already put there with it, whatever the order in which
+            // the cells' lines come). A row that has this page to itself is broken as it is.
+            if sheet.odf_source && !forced {
+                if let Some((t, ri, _)) = line.cell {
+                    let in_row = |j: usize| matches!(sheet.lines[j].cell, Some((tt, rr, _)) if tt == t && rr == ri);
+                    let col_of = |j: usize| sheet.lines[j].cell.map(|c| c.2);
+                    let page_lines: Vec<usize> = order[..oi].iter().copied().filter(|&j| pages[j] == ima_page).collect();
+                    let placed: Vec<usize> = page_lines.iter().copied().filter(|&j| in_row(j)).collect();
+                    if !placed.is_empty() && placed.len() < page_lines.len() {
+                        let here: std::collections::BTreeSet<_> = placed.iter().map(|&j| col_of(j)).collect();
+                        // Does the line stand below the page's foot, as `mite > soko` says
+                        // of the line being placed?
+                        let over = |j: usize| {
+                            let l = &sheet.lines[j];
+                            let ji = l.cells.iter().map(|c| c.size_pt).fold(0.0f32, f32::max);
+                            let asi = if ji > 0.0 { ji * 0.28 * 25.4 / 72.0 } else { kumihan::LINE_MM - kumihan::BASE_UP_MM };
+                            l.y_mm - offsets.last().unwrap() > cur.height_mm - cur.bottom_mm - reserve - hh - asi
+                        };
+                        // The first line (in the order of placing) of each cell that has none here
+                        let mut firsts: Vec<(Option<usize>, usize)> = Vec::new();
+                        let mut seen = std::collections::BTreeSet::new();
+                        for &j in order.iter().filter(|&&j| in_row(j)) {
+                            let c = col_of(j);
+                            if !here.contains(&c) && seen.insert(c) {
+                                // Only a first line that stands no lower than the bottom of the line
+                                // that overflows is looked at. A cell whose text starts further down
+                                // (after a picture, say) is not: where its first line stands in a row
+                                // that breaks is not known here
+                                let l = &sheet.lines[li];
+                                let ji = l.cells.iter().map(|x| x.size_pt).fold(0.0f32, f32::max);
+                                let asi = if ji > 0.0 { ji * 0.28 * 25.4 / 72.0 } else { kumihan::LINE_MM - kumihan::BASE_UP_MM };
+                                if sheet.lines[j].y_mm <= l.y_mm + asi {
+                                    firsts.push((c, j));
+                                }
+                            }
+                        }
+                        // Lines of a picture alone do not count. With them counted, the pages of a
+                        // menu brochure (9fd05068) differed from LibreOffice's in 34 places, not
+                        // 11. Why LibreOffice breaks that row is not examined
+                        let has_text = placed.iter().any(|&j| !sheet.lines[j].cells.is_empty());
+                        if has_text && firsts.iter().any(|&(_, j)| over(j)) {
+                            for j in placed {
+                                if !hiku.contains(&j) {
+                                    hiku.push(j);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             // **A page keeps the space the paragraph at its top asks for**
             // (`w:spacing w:before`, ECMA-376 17.3.1.33), whether the page
             // was broken by hand or filled up by itself. Word's business
@@ -808,7 +887,7 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
             // its body section and the 6pt above every `Heading 2` that
             // opens a page of its own; without them our text sat 8pt and
             // 6pt high (2026-09-22)
-            let mut atama = hako.map(|(a, _)| a + kumihan::BASE_UP_MM).unwrap_or(line.y_mm);
+            let mut atama = hako.map(|(a, _)| a).or(tall_top).map(|a| a + kumihan::BASE_UP_MM).unwrap_or(line.y_mm);
             // **The space belongs to the paragraph that starts the page**,
             // which is the line pulled down to keep a paragraph whole when
             // there is one, not the line whose overflow broke the page
@@ -859,7 +938,7 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
             // the row under it below the footer of the page before
             // (2026-09-23)
             let mut kiri = line.y_mm;
-            if let Some((a, _)) = hako {
+            if let Some(a) = hako.map(|(a, _)| a).or(tall_top) {
                 kiri = kiri.min(a);
             }
             for &j in &hiku {
@@ -938,6 +1017,116 @@ mod tests {
         };
         assert!(of(1) > 1, "the case this test is for does not arise: the row fits on page 1");
         assert_eq!(of(0), of(1), "the empty cell stayed behind its row");
+    }
+
+    /// A table in a document with `n_before` plain lines in front of it, laid out and paginated;
+    /// the result is the page of every line of every cell, as (cell, text, page)
+    fn rows_on_pages(odf: bool, n_before: usize, keep: bool, cells: &[(usize, Option<f32>)]) -> Vec<(usize, String, usize)> {
+        let para = |t: &str, size: Option<f32>| kumihan::Paragraph {
+            runs: vec![kumihan::Run { text: t.into(), size_pt: size, font: None, fmt: Default::default() }],
+            ..Default::default()
+        };
+        let mut d = kumihan::Document::default();
+        d.odf_source = odf;
+        for _ in 0..n_before {
+            d.push_para(para("body", None));
+        }
+        // Each cell is (number of lines, size of its first line)
+        let cellbox = |c: usize, n: usize, size: Option<f32>| kumihan::Cellbox {
+            paragraphs: (0..n).map(|i| para(&format!("c{c}l{i}"), if i == 0 { size } else { None })).collect(),
+            ..Default::default()
+        };
+        d.blocks.push(kumihan::Block::Table(kumihan::Table {
+            col_mm: vec![40.0; cells.len()],
+            rows: vec![cells.iter().enumerate().map(|(c, (n, sz))| cellbox(c, *n, *sz)).collect()],
+            row_mm: vec![0.0],
+            row_exact: vec![false],
+            row_keep: vec![keep],
+            ..Default::default()
+        }));
+        let (sheet, page, _) = doc_to_sheet(&d, None).expect("not laid out");
+        let pg = paginate_full(&sheet, Paper::from_page(&page));
+        let mut out = Vec::new();
+        for (i, l) in sheet.lines.iter().enumerate() {
+            if let Some((_, _, c)) = l.cell {
+                let t: String = l.cells.iter().map(|x| x.ch).collect();
+                if !t.is_empty() {
+                    out.push((c, t, pg.pages[i]));
+                }
+            }
+        }
+        out
+    }
+
+    /// The number of lines in front of a table that leaves room for `room` lines on the page
+    fn lines_before(room: usize) -> usize {
+        let one = rows_on_pages(true, 0, false, &[(1, None)]);
+        assert_eq!(one[0].2, 1);
+        // The page holds `per_page` plain lines (found by laying out, not assumed)
+        let mut d = kumihan::Document::default();
+        for _ in 0..200 {
+            d.push_para(kumihan::Paragraph {
+                runs: vec![kumihan::Run { text: "body".into(), size_pt: None, font: None, fmt: Default::default() }],
+                ..Default::default()
+            });
+        }
+        let (sheet, page, _) = doc_to_sheet(&d, None).expect("not laid out");
+        let pg = paginate_full(&sheet, Paper::from_page(&page));
+        let per_page = pg.pages.iter().filter(|&&p| p == 1).count();
+        per_page - room
+    }
+
+    /// An ODF row breaks between the lines of its cells, as LibreOffice does when "allow row to
+    /// break across pages" is on; the same row in a docx that fits a page goes to the next one
+    #[test]
+    fn an_odf_row_breaks_between_lines_and_a_docx_row_moves_whole() {
+        let n = lines_before(3);
+        let odf = rows_on_pages(true, n, false, &[(8, None), (8, None)]);
+        assert!(odf.iter().any(|(_, _, p)| *p == 1) && odf.iter().any(|(_, _, p)| *p == 2), "{odf:?}");
+        // Both cells give the same lines to the first page
+        let on1 = |c: usize| odf.iter().filter(|(cc, _, p)| *cc == c && *p == 1).count();
+        assert_eq!(on1(0), on1(1));
+        let docx = rows_on_pages(false, n, false, &[(8, None), (8, None)]);
+        assert!(docx.iter().all(|(_, _, p)| *p == 2), "{docx:?}");
+    }
+
+    /// `fo:keep-together="always"` keeps an ODF row whole
+    #[test]
+    fn an_odf_row_that_keeps_together_moves_whole() {
+        let n = lines_before(3);
+        let rows = rows_on_pages(true, n, true, &[(8, None), (8, None)]);
+        assert!(rows.iter().all(|(_, _, p)| *p == 2), "{rows:?}");
+    }
+
+    /// A row taller than a page, kept together, starts at the top of a page; one that may break
+    /// begins where it is (LibreOffice 25.2.3.2)
+    #[test]
+    fn a_kept_row_taller_than_a_page_starts_a_page() {
+        let n = lines_before(5);
+        let kept = rows_on_pages(true, n, true, &[(70, None), (3, None)]);
+        assert!(kept.iter().filter(|(c, _, _)| *c == 0).map(|(_, _, p)| *p).min() == Some(2), "{kept:?}");
+        let loose = rows_on_pages(true, n, false, &[(70, None), (3, None)]);
+        assert!(loose.iter().filter(|(c, _, _)| *c == 0).map(|(_, _, p)| *p).min() == Some(1), "{loose:?}");
+    }
+
+    /// When the first line of one cell does not fit at the foot of the page, the lines that the
+    /// other cells already put there go to the next page with it (LibreOffice 25.2.3.2, whichever
+    /// of the cells comes first)
+    #[test]
+    fn a_first_line_that_does_not_fit_takes_the_row_to_the_next_page() {
+        // The first line of cell 1 is tall and does not fit in the room of one line; cell 0
+        // has lines that would
+        for tall in [1usize, 0] {
+            let mut cells = [(3usize, None), (3usize, None)];
+            cells[tall] = (2, Some(28.0));
+            let n = lines_before(1);
+            let rows = rows_on_pages(true, n, false, &cells);
+            assert!(rows.iter().all(|(_, _, p)| *p == 2), "tall cell {tall}: {rows:?}");
+        }
+        // The first lines all fit and only the later ones do not: the row breaks between lines
+        let n = lines_before(3);
+        let rows = rows_on_pages(true, n, false, &[(6, None), (6, None)]);
+        assert!(rows.iter().any(|(_, _, p)| *p == 1) && rows.iter().any(|(_, _, p)| *p == 2), "{rows:?}");
     }
 
     /// The print works a `REF` out again and leaves the document information

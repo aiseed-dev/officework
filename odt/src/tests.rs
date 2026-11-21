@@ -63,6 +63,19 @@ fn a_table_gives_its_columns_spans_and_borders() {
     assert_eq!(t.rows[0][0].shade.as_deref(), Some("FF0000"));
 }
 
+/// `fo:keep-together` "always" on a table row keeps it whole across a page break; "auto" and
+/// a row without the property do not
+#[test]
+fn a_row_that_keeps_together_does_not_break_across_pages() {
+    let d = doc(
+        r#"<table:table><table:table-column/><table:table-row table:style-name="K"><table:table-cell><text:p>a</text:p></table:table-cell></table:table-row><table:table-row table:style-name="A"><table:table-cell><text:p>b</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>c</text:p></table:table-cell></table:table-row></table:table>"#,
+        r##"<style:style style:name="K" style:family="table-row"><style:table-row-properties fo:keep-together="always"/></style:style><style:style style:name="A" style:family="table-row"><style:table-row-properties fo:keep-together="auto"/></style:style>"##,
+    );
+    let Block::Table(t) = &d.blocks[0] else { panic!("not a table") };
+    assert_eq!(t.row_keep, vec![true, false, false]);
+    assert!(d.odf_source);
+}
+
 #[test]
 fn the_page_and_its_header_come_from_the_master_page() {
     let styles = r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="1cm" fo:margin-bottom="2cm" fo:margin-left="2.5cm" fo:margin-right="3cm"/><style:header-style><style:header-footer-properties fo:min-height="0.5cm" fo:margin-bottom="0.3cm"/></style:header-style></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"><style:header><text:p>H<text:page-number/></text:p></style:header></style:master-page></office:master-styles></office:document-styles>"##;
