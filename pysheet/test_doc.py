@@ -153,6 +153,34 @@ with tempfile.TemporaryDirectory() as t:
     check("shown" in x and "after" in x, "the text of the docx")
 print("docx save notes: ok")
 
+# ── Markdown: `Document.open("x.md")` and `doc.save("x.md")` (docs/sekkei/markdown.ja.adoc) ──
+MD_SRC = ("# 報告\n\n本文は **太字** と [リンク](http://example.com) を持つ。\n\n---\n\n"
+          "1. 一つ目\n   - 入れ子\n2. 二つ目\n\n| 項目 | 金額 |\n| --- | ---: |\n| 机 | 12,000 |\n")
+with tempfile.TemporaryDirectory() as t:
+    src = os.path.join(t, "報告.md")
+    with open(src, "w", encoding="utf-8") as f:
+        f.write(MD_SRC)
+    d = doc.Doc.open(src)
+    check(d.unsupported == [], f"a Markdown file reads without a note: {d.unsupported}")
+    check(d.paragraphs[0].text == "報告" and d.paragraphs[0].style == "heading1",
+          f"the heading is a heading: {d.paragraphs[0].text!r} {d.paragraphs[0].style!r}")
+    out = os.path.join(t, "out.md")
+    d.save(out)
+    with open(out, encoding="utf-8") as f:
+        back = f.read()
+    check(back == MD_SRC, f"the Markdown changes in the round trip: {back!r}")
+    # A docx (a new document with a colour) saved as Markdown lists what it could not hold
+    d2 = doc.Doc()
+    d2.add_paragraph("見出しの後の本文")
+    d2.paragraphs[0].runs[0].color = "FF0000"
+    out2 = os.path.join(t, "from_docx.md")
+    d2.save(out2)
+    notes = [n for n, _ in d2.unsupported]
+    check(any("文字の色" in n for n in notes), f"a colour is listed when saved as Markdown: {d2.unsupported}")
+    with open(out2, encoding="utf-8") as f:
+        check("見出しの後の本文" in f.read(), "the text of the docx is in the Markdown")
+print("markdown: ok")
+
 # --- 実物を読む --------------------------------------------------------------
 if not os.path.exists(SAMPLE):
     print(f"実物の docx({SAMPLE})が無いので飛ばした", file=sys.stderr)

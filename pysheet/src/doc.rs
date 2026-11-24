@@ -387,6 +387,21 @@ impl PyDoc {
                 })),
             });
         }
+        // **A Markdown file is a document** (docs/sekkei/markdown.ja.adoc): read by the engine's
+        // reader into the same model as an `.adoc`
+        if is_md(path) {
+            let src = String::from_utf8(bytes)
+                .map_err(|e| PyIOError::new_err(format!("{path}: UTF-8 として読めない: {e}")))?;
+            return Ok(PyDoc {
+                inner: Arc::new(Mutex::new(Inner {
+                    doc: kumihan::md::read(&src),
+                    original: None,
+                    unsupported: Vec::new(),
+                    made_from: None,
+                    odt_source: false,
+                })),
+            });
+        }
         // **An odt is read into the same model** (the odt crate), with its tracked
         // changes (`changes`, `accept_all_changes`…). `save("x.odt")` writes an odt
         if is_odt(path) {
@@ -516,6 +531,27 @@ impl PyDoc {
         if is_adoc(path) {
             return std::fs::write(path, kumihan::adoc::write(&g.doc))
                 .map_err(|e| PyIOError::new_err(format!("{path}: 書けない: {e}")));
+        }
+        // **`.md` is Markdown**: what Markdown cannot hold is added to `unsupported`, as for an
+        // odt. A picture with no file name is written next to the text (`images/図1.png`)
+        if is_md(path) {
+            let dir = std::path::Path::new(path).parent().unwrap_or(std::path::Path::new("."));
+            for (rel, bytes) in kumihan::adoc::assign_image_paths(&mut g.doc) {
+                let to = dir.join(&rel);
+                if let Some(d) = to.parent() {
+                    std::fs::create_dir_all(d).map_err(|e| PyIOError::new_err(format!("{path}: 書けない: {e}")))?;
+                }
+                std::fs::write(&to, bytes.as_slice()).map_err(|e| PyIOError::new_err(format!("{path}: 書けない: {e}")))?;
+            }
+            let (text, lost) = kumihan::md::write(&g.doc);
+            std::fs::write(path, text).map_err(|e| PyIOError::new_err(format!("{path}: 書けない: {e}")))?;
+            for n in lost {
+                match g.unsupported.iter_mut().find(|(k, _)| *k == n) {
+                    Some((_, c)) => *c += 1,
+                    None => g.unsupported.push((n, 1)),
+                }
+            }
+            return Ok(());
         }
         // **`.png` なら絵にします**(2026-08-29)。頁ごとに1枚で、
         // 2枚目からは名前に `-2`・`-3` が付きます
@@ -3464,6 +3500,11 @@ fn align_of(v: &str) -> Option<kumihan::Align> {
 /// Whether the path ends in `.odt` (case does not matter)
 fn is_odt(path: &str) -> bool {
     std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("odt"))
+}
+
+/// Whether the path ends in `.md` (case does not matter)
+fn is_md(path: &str) -> bool {
+    std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("md"))
 }
 
 /// Whether the path ends in `.adoc` (case does not matter)
