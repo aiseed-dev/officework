@@ -966,3 +966,41 @@ fn a_formula_cell_of_a_table_shows_the_value_of_its_formula() {
     assert_eq!(shown(2, 2), "** Expression is faulty **");
     assert_eq!(shown(2, 3), "** Expression is faulty **");
 }
+
+/// A heading outside a list is numbered by `text:outline-style` unless its style says it has no
+/// list style; the number is made from the levels (checked against LibreOffice 25.2: levels I, 1,
+/// a with a suffix, display-levels, a start value, restarts and skipped levels)
+#[test]
+fn headings_take_their_numbers_from_the_outline_style() {
+    let content = r##"<office:document-content><office:automatic-styles><style:style style:name="No" style:family="paragraph"><style:paragraph-properties/></style:style></office:automatic-styles><office:body><office:text><text:h text:outline-level="1">A</text:h><text:h text:outline-level="2">B</text:h><text:h text:outline-level="3">C</text:h><text:h text:outline-level="3">D</text:h><text:h text:outline-level="2">E</text:h><text:h text:outline-level="3">F</text:h></office:text></office:body></office:document-content>"##;
+    let styles = r##"<office:document-styles><office:styles><text:outline-style style:name="Outline"><text:outline-level-style text:level="1" style:num-format="I" style:num-suffix=". "><style:list-level-properties/></text:outline-level-style><text:outline-level-style text:level="2" style:num-format="1" style:num-suffix=". "><style:list-level-properties/></text:outline-level-style><text:outline-level-style text:level="3" style:num-format="a" style:num-suffix=") " text:display-levels="1"><style:list-level-properties/></text:outline-level-style></text:outline-style></office:styles></office:document-styles>"##;
+    let d = super::parse(content, styles, "").0;
+    assert_eq!(d.outline_num.len(), 3);
+    assert_eq!(d.outline_num[2].fmt, Some(kumihan::ListNumFmt::LowerLetter));
+    let paras: Vec<&kumihan::Paragraph> = d.blocks.iter().filter_map(|b| if let Block::Para(p) = b { Some(p) } else { None }).collect();
+    assert!(paras.iter().all(|p| p.outline_num));
+    // The number of a level from the counts of the levels (the layout keeps the counts)
+    let label = |counts: [u32; 10], lv| kumihan::outline_label(&d.outline_num, &counts, lv).unwrap();
+    assert_eq!(label([2, 0, 0, 0, 0, 0, 0, 0, 0, 0], 1), "II. ");
+    assert_eq!(label([2, 1, 0, 0, 0, 0, 0, 0, 0, 0], 2), "1. ");
+    assert_eq!(label([2, 1, 3, 0, 0, 0, 0, 0, 0, 0], 3), "c) ");
+}
+
+#[test]
+fn an_outline_level_shows_the_levels_it_displays_and_its_start_value() {
+    use kumihan::{ListNumFmt, OutlineLevel};
+    let level = |display_levels, start, fmt, suffix: &str| OutlineLevel { fmt: Some(fmt), suffix: suffix.into(), display_levels, start, ..Default::default() };
+    let levels = vec![level(1, 1, ListNumFmt::Decimal, "."), level(2, 1, ListNumFmt::UpperLetter, "."), level(3, 5, ListNumFmt::LowerRoman, ")")];
+    // Each displayed level in its own format, joined by a dot, with the suffix of the level
+    assert_eq!(kumihan::outline_label(&levels, &[2, 3, 4, 0, 0, 0, 0, 0, 0, 0], 3).as_deref(), Some("2.C.iv)"));
+    // A level not used yet counts as its first (LibreOffice: a level 2 heading under no level 1
+    // one shows 1.A.)
+    assert_eq!(kumihan::outline_label(&levels, &[0, 1, 0, 0, 0, 0, 0, 0, 0, 0], 2).as_deref(), Some("1.A."));
+    // A level with no format shows no number
+    let mut none = levels.clone();
+    none[0].fmt = None;
+    assert_eq!(kumihan::outline_label(&none, &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 1), None);
+    // `loext:num-list-format` wins when the file has it
+    none[1].format = Some("[%1%/%2%]".into());
+    assert_eq!(kumihan::outline_label(&none, &[1, 2, 0, 0, 0, 0, 0, 0, 0, 0], 2).as_deref(), Some("[1/B]"));
+}

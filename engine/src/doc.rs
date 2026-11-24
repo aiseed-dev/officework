@@ -719,6 +719,74 @@ impl ListNumFmt {
     }
 }
 
+/// One level of the outline numbering of an odt (`text:outline-level-style` of
+/// `text:outline-style`, ODF 1.3 19.806, 20.370): how the headings of that level are numbered.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OutlineLevel {
+    /// `style:num-format`; `None` for a level that shows no number (the empty format)
+    pub fmt: Option<ListNumFmt>,
+    /// `style:num-prefix` and `style:num-suffix`
+    pub prefix: String,
+    pub suffix: String,
+    /// `text:display-levels`: how many levels the number shows, this one and those above it
+    pub display_levels: u8,
+    /// `text:start-value`
+    pub start: u32,
+    /// `loext:num-list-format` (`%1%.%2%. `), which LibreOffice writes and prefers when it is there
+    pub format: Option<String>,
+    /// `text:label-followed-by="space"`: a space follows the number
+    pub space: bool,
+}
+
+impl OutlineLevel {
+    pub fn start_value(&self) -> u32 {
+        self.start.max(1)
+    }
+}
+
+/// The number shown before a heading of `level` (1 to 10), when `counts` holds the number each
+/// level has now (0 for a level not yet used). LibreOffice shows each displayed level in the
+/// format of that level, joined by a dot, with the prefix and the suffix of this level around
+/// them; `loext:num-list-format` replaces that when the file has it. `None` when the level shows
+/// no number.
+pub fn outline_label(levels: &[OutlineLevel], counts: &[u32; 10], level: usize) -> Option<String> {
+    let def = levels.get(level.checked_sub(1)?)?;
+    def.fmt?;
+    let show = |k: usize| -> String {
+        let n = counts[k - 1].max(1) as usize;
+        levels.get(k - 1).and_then(|d| d.fmt).unwrap_or_default().moji(n)
+    };
+    if let Some(t) = def.format.as_deref() {
+        let mut out = String::new();
+        let mut it = t.chars().peekable();
+        while let Some(c) = it.next() {
+            if c == '%' {
+                let digits: String = it.clone().take_while(|d| d.is_ascii_digit()).collect();
+                let after = it.clone().nth(digits.len());
+                if !digits.is_empty() && after == Some('%') {
+                    for _ in 0..=digits.len() {
+                        it.next();
+                    }
+                    if let Ok(k) = digits.parse::<usize>() {
+                        if (1..=10).contains(&k) {
+                            out.push_str(&show(k));
+                        }
+                    }
+                    continue;
+                }
+            }
+            out.push(c);
+        }
+        if def.space {
+            out.push(' ');
+        }
+        return Some(out);
+    }
+    let from = level.saturating_sub(def.display_levels.max(1) as usize - 1).max(1);
+    let nums: Vec<String> = (from..=level).map(show).collect();
+    Some(format!("{}{}{}{}", def.prefix, nums.join("."), def.suffix, if def.space { " " } else { "" }))
+}
+
 /// 箇条書きの種類。docx の `w:numPr` に対応する。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ListKind {
@@ -933,6 +1001,10 @@ pub struct Paragraph {
     /// whether the mark is bold. The mark takes them instead of the text's
     pub list_font: Option<String>,
     pub list_bold: bool,
+    /// **The heading takes its number from the outline numbering of the document**
+    /// ([`Document::outline_num`]): an odt heading outside a list whose style does not say it has
+    /// no list style (`style:list-style-name=""`)
+    pub outline_num: bool,
     /// 左のインデント段数。1段 = 全角2文字ぶん(日本の書類の慣習)。
     ///
     /// **段数なので、1文字や3文字は表せません。** 箇条書きの深さでもあり
@@ -2721,6 +2793,10 @@ pub struct Document {
     /// **The faces an odt declares** (`style:font-face`), for the slots the text uses them in.
     /// Saving an odt writes them back; a face that is not here is declared by its name only
     pub odf_fonts: Vec<FontDecl>,
+    /// **The outline numbering of an odt** (`text:outline-style`), one entry per level (up to
+    /// 10). Empty for a file that has none, and for a docx. The headings that
+    /// [`Paragraph::outline_num`] marks are numbered by it, counted in the layout
+    pub outline_num: Vec<OutlineLevel>,
     /// **The drawing resources an odt defines** in its styles (gradients, hatches, fill images,
     /// line ends, dashes), which the graphic styles of its shapes name. Saving an odt writes
     /// them back, so that a shape keeps its fill and its line

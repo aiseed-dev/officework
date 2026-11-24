@@ -33,10 +33,10 @@ use std::io::{Read, Seek};
 use std::sync::Arc;
 
 use kumihan::{
-    Align, Block, CharFormat, Cellbox, Document, Footnote, FootnoteRef, HeadFoot, InlineImage, ListKind, ListNumFmt, PageSetup, Paragraph,
+    Align, Block, CharFormat, Cellbox, Document, Footnote, FootnoteRef, HeadFoot, InlineImage, ListKind, ListNumFmt, OutlineLevel, PageSetup, Paragraph,
     ParaStyle, Run, TabKind, TabStop, Table, VMerge, PAGES_MARK, PAGE_MARK,
 };
-use styles::{len_mm, len_pt, len_twips, Props, Styles};
+use styles::{len_mm, len_pt, len_twips, ListLevel, Props, Styles};
 use xml::{Kid, Node};
 
 #[derive(Debug, Default)]
@@ -265,6 +265,7 @@ fn parse_with(content: &str, styles: &str, meta: &str, settings: &str, media: BT
     st.add(&content);
     let mut c = Conv::new(st);
     c.doc.odf_source = true;
+    c.doc.outline_num = outline_levels(&c.st);
     for xml in [styles_src, content_src] {
         c.data_codes.extend(sheet::ods::parse_data_styles(xml));
     }
@@ -703,6 +704,14 @@ impl Conv {
         if let Some(has_mark) = list {
             self.list_props(&mut p, ctx, &sname, &pp, has_mark);
         }
+        // A heading outside a list is numbered by the outline numbering, unless its style says
+        // that it has no list style (`style:list-style-name=""`)
+        if list.is_none() && n.name == "text:h" && !self.st.outline.is_empty() {
+            let named = self.st.find("paragraph", &sname, |s| s.list_style.clone());
+            if named.as_deref().is_none_or(|l| l == self.st.outline_name) {
+                self.outline_props(&mut p, n, &sname, &pp);
+            }
+        }
         // Content
         let mut col = Collector::default();
         self.inline(n, &tp, &mut col, &mut Vec::new());
@@ -828,7 +837,9 @@ impl Conv {
             p.border_itta = true;
         }
         if let Some(nm) = &layer_named {
-            self.unlayer_para(&mut p, &sname, nm, list.is_some(), line_fixed);
+            // (The number of an outline level gives the indents as a list level does)
+            let in_list = list.is_some() || p.outline_num;
+            self.unlayer_para(&mut p, &sname, nm, in_list, line_fixed);
         }
         let mut out: Vec<Block> = self.track(p, events).into_iter().map(Block::Para).collect();
         out.append(&mut self.extra);
@@ -1008,6 +1019,18 @@ impl Conv {
         }
     }
 
+    /// The number of a heading comes from the level of the outline numbering (the layout counts
+    /// it); the level gives the indents and the look of the number as a list level does
+    fn outline_props(&mut self, p: &mut Paragraph, n: &Node, style: &str, pp: &Props) {
+        let level = n.attr("text:outline-level").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).clamp(1, 10);
+        let Some(lv) = self.st.outline.iter().find(|l| l.level == level).cloned() else { return };
+        p.outline_num = true;
+        self.level_props(p, &lv, style, pp);
+        // The number is followed by a tab unless the level says a space or nothing
+        // (`text:label-followed-by`): the text then comes right behind it
+        p.list_no_tab = matches!(lv.props.get("text:label-followed-by").map(String::as_str), Some("space" | "nothing"));
+    }
+
     fn list_props(&mut self, p: &mut Paragraph, ctx: &Ctx, style: &str, pp: &Props, has_mark: bool) {
         let Some((lname, level)) = ctx.lists.last().cloned() else { return };
         // A paragraph style may name its own list style
@@ -1042,6 +1065,12 @@ impl Conv {
             // A paragraph of the item with no mark of its own lines up with the text
             p.list = ListKind::None;
         }
+        self.level_props(p, &lv, style, pp);
+    }
+
+    /// The indents of a list level (or of a level of the outline numbering) for a paragraph that
+    /// stands at it, and the look of its mark
+    fn level_props(&mut self, p: &mut Paragraph, lv: &ListLevel, style: &str, pp: &Props) {
         // The indents of the level, unless the paragraph says its own
         let (left, first) = (
             lv.props.get("fo:margin-left").and_then(|v| len_twips(v)),
@@ -2959,6 +2988,27 @@ fn border_edge(v: &str, line_width: Option<&str>) -> Edge {
         }
     }
     Edge { on: on && w > 0.0, pt: w, lines, rgb }
+}
+
+/// The levels of the outline numbering, in order from level 1; a level the file leaves out shows
+/// no number
+fn outline_levels(st: &Styles) -> Vec<OutlineLevel> {
+    let top = st.outline.iter().map(|l| l.level).max().unwrap_or(0).min(10);
+    (1..=top)
+        .map(|k| {
+            let Some(l) = st.outline.iter().find(|l| l.level == k) else { return OutlineLevel::default() };
+            let fmt = l.attrs.get("style:num-format").filter(|f| !f.is_empty()).map(|f| num_fmt(f));
+            OutlineLevel {
+                fmt,
+                prefix: l.attrs.get("style:num-prefix").cloned().unwrap_or_default(),
+                suffix: l.attrs.get("style:num-suffix").cloned().unwrap_or_default(),
+                display_levels: l.attrs.get("text:display-levels").and_then(|v| v.parse().ok()).unwrap_or(1),
+                start: l.attrs.get("text:start-value").and_then(|v| v.parse().ok()).unwrap_or(1),
+                format: l.attrs.get("loext:num-list-format").cloned(),
+                space: l.props.get("text:label-followed-by").is_some_and(|v| v == "space"),
+            }
+        })
+        .collect()
 }
 
 fn num_fmt(v: &str) -> ListNumFmt {

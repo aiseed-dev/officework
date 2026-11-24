@@ -96,6 +96,9 @@ pub struct MasterPage {
 
 #[derive(Debug, Default)]
 pub struct Styles {
+    /// The levels of `text:outline-style` (the numbering of the headings), and its name
+    pub outline: Vec<ListLevel>,
+    pub outline_name: String,
     styles: BTreeMap<(String, String), Style>,
     defaults: BTreeMap<String, Style>,
     pub lists: BTreeMap<String, Vec<ListLevel>>,
@@ -166,6 +169,8 @@ impl Styles {
                         self.styles.insert((s.family.clone(), s.name.clone()), s);
                     }
                     "text:outline-style" if part == "office:styles" && !builtin => {
+                        self.outline = read_list(n);
+                        self.outline_name = n.attr("style:name").unwrap_or("Outline").to_string();
                         if let Some(name) = n.attr("style:name") {
                             let key = ("list".to_string(), name.to_string());
                             if !self.nodes.contains_key(&key) {
@@ -491,7 +496,7 @@ fn read_list(n: &Node) -> Vec<ListLevel> {
     let mut out = Vec::new();
     for l in n.nodes() {
         let kind = match l.name.as_str() {
-            "text:list-level-style-number" => "number",
+            "text:list-level-style-number" | "text:outline-level-style" => "number",
             "text:list-level-style-bullet" => "bullet",
             "text:list-level-style-image" => "image",
             _ => continue,

@@ -1837,6 +1837,8 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
     // 段落番号は「何番目の箇条書きか」で決まる。段落の位置ではない。
     // レベル(インデント)ごとに数え、浅い番号が進んだら深い数えは振り出しへ
     let mut counters: Vec<usize> = Vec::new();
+    // The number each outline level has now (an odt's outline numbering of the headings)
+    let mut outline_counts = [0u32; 10];
     // **普通の段落を挟んだ後の番号の続き具合。** docx の箇条書き(`list_id`
     // あり)は、同じ `numId` なら間に段落を挟んでも番号が続きます(Word の
     // 約束。手順書の「1. 2. 3.」の間の説明文)。AsciiDoc の箇条書き
@@ -2065,10 +2067,28 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         } else {
                             list_interrupted = true;
                         }
-                        // **註記は印を紙にも出します。** 読むときに
-                        // `NOTE: ` を字から外しているので、ここで戻さないと
-                        // 紙の上では普通の段落と見分けが付きません
-                        admon_heading(para.style_id.as_deref()).map(str::to_string)
+                        match (para.outline_num, para.style) {
+                            (true, ParaStyle::Heading(lv)) if !doc.outline_num.is_empty() => {
+                                // A heading counts one more in its level, the levels above it
+                                // that were not used yet count as their first, and the levels
+                                // below start again (checked with LibreOffice 25.2: a level 3
+                                // heading after a level 1 one shows 1.1.1)
+                                let lv = (lv as usize).clamp(1, 10);
+                                let start = |k: usize| doc.outline_num.get(k - 1).map_or(1, OutlineLevel::start_value);
+                                for k in 1..lv {
+                                    if outline_counts[k - 1] == 0 {
+                                        outline_counts[k - 1] = start(k);
+                                    }
+                                }
+                                outline_counts[lv - 1] = if outline_counts[lv - 1] == 0 { start(lv) } else { outline_counts[lv - 1] + 1 };
+                                outline_counts[lv..].fill(0);
+                                outline_label(&doc.outline_num, &outline_counts, lv)
+                            }
+                            // **註記は印を紙にも出します。** 読むときに
+                            // `NOTE: ` を字から外しているので、ここで戻さないと
+                            // 紙の上では普通の段落と見分けが付きません
+                            _ => admon_heading(para.style_id.as_deref()).map(str::to_string),
+                        }
                     }
                     _ => {
                         let tsuzuku = para.list_id.is_some() && para.list_id == last_list_id;
