@@ -407,6 +407,8 @@ def 大文字にする(段落):
 |image:../../face/icons/show-left.svg[,16,16] Left Panel |link:commands/表示/左パネル.adoc[左パネル] | |— |— |—
 |image:../../face/icons/show-right.svg[,16,16] Right Panel |link:commands/表示/右パネル.adoc[右パネル] | |— |— |—
 |image:../../face/icons/macros.svg[,16,16] Macros |link:commands/表示/マクロ.adoc[マクロ] | |— |— |—
+|image:../../face/icons/macros-record.svg[,16,16] Record macro |link:commands/表示/マクロを記録する.adoc[マクロを記録する] | |— |— |—
+|image:../../face/icons/macros-pause.svg[,16,16] Pause recording |link:commands/表示/記録を一時停止する.adoc[記録を一時停止する] | |— |— |—
 |image:../../face/icons/sheet-view.svg[,16,16] Sheet View |シートの表示 |❌ |画面の表示の切り替えです |— |—
 |image:../../face/icons/view-normal.svg[,16,16] Normal |標準 |❌ |画面の表示の切り替えです |— |—
 |image:../../face/icons/view-pagebreak.svg[,16,16] Page Break Preview |改ページ プレビュー |❌ |画面の表示の切り替えです |— |—
@@ -416,8 +418,6 @@ def 大文字にする(段落):
 |image:../../face/icons/show-gridlines.svg[,16,16] Gridlines |link:commands/表示/枠線表示.adoc[枠線表示] |✅ |s.show_gridlines |— |ws.sheet_view.showGridLines
 |image:../../face/icons/show-headings.svg[,16,16] Headings |link:commands/左パネル/見出し.adoc[見出し] |❌ |行と列の見出しの出し入れです。画面だけの表示です |— |—
 |image:../../face/icons/show-zeros.svg[,16,16] Show zeros |0を表示する |❌ |画面の表示です。0 を隠しても、xlsx には 0 が残ります |— |—
-|image:../../face/icons/macros-record.svg[,16,16] Record macro |link:commands/表示/マクロを記録する.adoc[マクロを記録する] | |— |— |—
-|image:../../face/icons/macros-pause.svg[,16,16] Pause recording |link:commands/表示/記録を一時停止する.adoc[記録を一時停止する] | |— |— |—
 |===
 
 == クイックアクセス

@@ -722,6 +722,9 @@ pub const WRITER: &[Tab] = &[
         t("show-left", "Left Panel", "show-left"),
         t("show-right", "Right Panel", "show-right"),
         c("macros", "Macros", "macros"),
+        // The recorder of the document: the writer records block operations
+        c("macros-record", "Record macro", "macros-record"),
+        c("macros-pause", "Pause recording", "macros-pause"),
     ]},
     // Euro-Office's Plugins tab. Only the user's own ribbon buttons (the
     // `officework.ribbon` entries of the binder) stand here, so it has no

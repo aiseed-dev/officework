@@ -106,6 +106,9 @@ mod menu_run_tests {
         "open", "save", "pdf", "plug-macros", "insimage", "text-from-file",
         "inschart",
         "insequation",
+        // Not a window, but pressed twice it writes a macro into the folder of the
+        // document (here the folder of the samples)
+        "macros-record",
     ];
 
     /// AI の宛先は共有の設定(~/.config/officework/ai.txt)。触る試験が並走すると

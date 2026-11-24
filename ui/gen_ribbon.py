@@ -755,8 +755,11 @@ EXTRA_CMDS = {
         ("View", 'show-toolbar', "show-statusbar", "Status Bar", "show-statusbar", "t"),
         ("View", 'show-statusbar', "show-left", "Left Panel", "show-left", "t"),
         ("View", 'show-left', "show-right", "Right Panel", "show-right", "t"),
-        # Euro-Office's View tab ends with the Macros button (btnMacros in ViewTab.js)
+        # Euro-Office's View tab ends with the Macros button (btnMacros in ViewTab.js),
+        # the record button (Stop while recording) and the pause button
         ("View", 'show-right', "macros", "Macros", "macros", "c"),
+        ("View", 'macros', "macros-record", "Record macro", "macros-record", "c"),
+        ("View", 'macros-record', "macros-pause", "Pause recording", "macros-pause", "c"),
     ],
     "calc": [
         # Added by hand earlier and never written here (ribbon_gen_check drift)
