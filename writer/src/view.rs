@@ -23,6 +23,10 @@ const SEL_DROP_PIC: f32 = -0.10;
 
 impl Render for Writer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The macros dialog's code follows a caret that moved
+        if let Some(d) = self.macro_dlg.as_mut() {
+            d.settle();
+        }
         let us = self.ui_scale;
         let me: Entity<Writer> = cx.entity();
         // 編集領域の高さを実測しておく(キャレット追従・スクロールの止めに使う)。

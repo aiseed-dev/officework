@@ -577,6 +577,9 @@ impl Calc {
     }
     pub(crate) fn a_doc_home(&mut self, _: &ui::DocHome, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.doc_edge(false, false);
+            }
             cx.notify();
             return;
         }
@@ -593,6 +596,9 @@ impl Calc {
     }
     pub(crate) fn a_doc_end(&mut self, _: &ui::DocEnd, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.doc_edge(true, false);
+            }
             cx.notify();
             return;
         }
@@ -675,6 +681,9 @@ impl Calc {
     // 1px 動かすほうへ回す(2026-08-13 発注者)。選んでいなければ従来どおり
     pub(crate) fn a_word_left(&mut self, _: &ui::WordLeft, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.word_move(false, false);
+            }
             cx.notify();
             return;
         }
@@ -686,6 +695,9 @@ impl Calc {
     }
     pub(crate) fn a_word_right(&mut self, _: &ui::WordRight, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.word_move(true, false);
+            }
             cx.notify();
             return;
         }
@@ -697,6 +709,9 @@ impl Calc {
     }
     pub(crate) fn a_sel_word_left(&mut self, _: &ui::SelectWordLeft, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.word_move(false, true);
+            }
             cx.notify();
             return;
         }
@@ -709,6 +724,9 @@ impl Calc {
         cx: &mut Context<Self>,
     ) {
         if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.word_move(true, true);
+            }
             cx.notify();
             return;
         }
@@ -753,9 +771,7 @@ impl Calc {
     pub(crate) fn a_page_up(&mut self, _: &ui::PageUp, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
             if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
-                for _ in 0..p.view.max(1) {
-                    p.move_line(false, false);
-                }
+                p.page(false, false);
             }
             cx.notify();
             return;
@@ -766,9 +782,7 @@ impl Calc {
     pub(crate) fn a_page_down(&mut self, _: &ui::PageDown, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
             if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
-                for _ in 0..p.view.max(1) {
-                    p.move_line(true, false);
-                }
+                p.page(true, false);
             }
             cx.notify();
             return;
@@ -903,8 +917,7 @@ impl Calc {
         // .py では字下げ(空白4つ)。Python は字下げが構文なので、
         // タブ文字ではなく空白で入れる
         if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
-            p.ed.insert("    ");
-            p.follow();
+            p.indent(false);
             cx.notify();
             return;
         }
@@ -923,6 +936,9 @@ impl Calc {
     /// Shift+Tab = 左へ(Tab の逆)。関数の引数の小窓では前の欄へ戻ります。
     pub(crate) fn a_shift_tab(&mut self, _: &ui::ShiftTab, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.indent(true);
+            }
             cx.notify();
             return;
         }

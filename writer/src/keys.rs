@@ -637,6 +637,9 @@ impl Writer {
     }
     pub(crate) fn word_left(&mut self, _: &ui::WordLeft, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.word_move(false, false);
+            }
             cx.notify();
             return;
         }
@@ -645,6 +648,9 @@ impl Writer {
     }
     pub(crate) fn word_right(&mut self, _: &ui::WordRight, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.word_move(true, false);
+            }
             cx.notify();
             return;
         }
@@ -653,6 +659,9 @@ impl Writer {
     }
     pub(crate) fn select_word_left(&mut self, _: &ui::SelectWordLeft, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.word_move(false, true);
+            }
             cx.notify();
             return;
         }
@@ -661,6 +670,9 @@ impl Writer {
     }
     pub(crate) fn select_word_right(&mut self, _: &ui::SelectWordRight, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.word_move(true, true);
+            }
             cx.notify();
             return;
         }
@@ -919,11 +931,25 @@ impl Writer {
         cx.notify();
     }
     pub(crate) fn doc_home(&mut self, _: &ui::DocHome, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.doc_edge(false, false);
+            }
+            cx.notify();
+            return;
+        }
         self.ed.move_to(0, false);
         self.follow_caret();
         cx.notify();
     }
     pub(crate) fn doc_end(&mut self, _: &ui::DocEnd, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.doc_edge(true, false);
+            }
+            cx.notify();
+            return;
+        }
         let n = self.ed.text().len();
         self.ed.move_to(n, false);
         self.follow_caret();
@@ -935,8 +961,7 @@ impl Writer {
     pub(crate) fn a_tab(&mut self, _: &ui::Tab, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
             if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
-                p.ed.insert("    ");
-                p.follow();
+                p.indent(false);
             }
             cx.notify();
             return;
@@ -953,6 +978,9 @@ impl Writer {
     }
     pub(crate) fn a_shift_tab(&mut self, _: &ui::ShiftTab, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.indent(true);
+            }
             cx.notify();
             return;
         }
@@ -1016,9 +1044,7 @@ impl Writer {
     pub(crate) fn page_up(&mut self, _: &ui::PageUp, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
             if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
-                for _ in 0..p.view.max(1) {
-                    p.move_line(false, false);
-                }
+                p.page(false, false);
             }
             cx.notify();
             return;
@@ -1029,9 +1055,7 @@ impl Writer {
     pub(crate) fn page_down(&mut self, _: &ui::PageDown, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
             if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
-                for _ in 0..p.view.max(1) {
-                    p.move_line(true, false);
-                }
+                p.page(true, false);
             }
             cx.notify();
             return;

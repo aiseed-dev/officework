@@ -93,11 +93,44 @@ pub enum Act {
     Cancel,
     /// A press on the grip at the bottom right corner
     Resize(f32, f32),
-    /// The mouse moved while the grip is held
+    /// A press on an edge or a corner of the window: which one (`EDGE_*`
+    /// bits) and where the pointer is
+    Edge(u8, f32, f32),
+    /// A press on the title bar
+    MoveWin(f32, f32),
+    /// The mouse moved while a grab is held
     Drag(f32, f32),
     DragEnd,
+    /// A press in the code: byte offset in the text, shift held, click count
+    Place { off: usize, extend: bool, clicks: usize },
+    /// The mouse moved over the code with the button down (offset)
+    PlaceTo(usize),
+    /// The wheel over the code: lines down, unscaled px to the right
+    Wheel(f32, f32),
+    /// The scroll bars: where the pointer is along the track (0..1)
+    VBar(f32),
+    HBar(f32),
     Noop,
 }
+
+/// What the mouse holds while the button is down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Grab {
+    /// The title bar: pointer and window position at the press
+    Move { mx: f32, my: f32, x: f32, y: f32 },
+    /// An edge or a corner: pointer, position and size at the press
+    Size { edge: u8, mx: f32, my: f32, x: f32, y: f32, w: f32, h: f32 },
+    /// A drag selection in the code
+    Select,
+    /// The scroll bar thumbs
+    VBar,
+    HBar,
+}
+
+pub const EDGE_L: u8 = 1;
+pub const EDGE_T: u8 = 2;
+pub const EDGE_R: u8 = 4;
+pub const EDGE_B: u8 = 8;
 
 /// What the application has to do after [`MacroDialog::act`].
 #[derive(Clone, Debug, PartialEq)]
@@ -138,8 +171,11 @@ pub struct MacroDialog {
     /// Size in logical px before the UI scale (810 x 512 at first)
     pub w: f32,
     pub h: f32,
-    /// A resize in progress: (mouse x, mouse y, width, height) at the press
-    pub drag: Option<(f32, f32, f32, f32)>,
+    /// What the mouse holds (a move, a resize, a selection, a scroll bar)
+    pub grab: Option<Grab>,
+    /// Where the window is, in px of the application window, once it was
+    /// moved or resized; `None` keeps it in the middle
+    pub pos: Option<(f32, f32)>,
     pub running: bool,
     /// Where the window was drawn the last time (set by the drawing)
     pub top_left: std::cell::Cell<(f32, f32)>,
@@ -209,7 +245,8 @@ impl MacroDialog {
             msg: None,
             w: W0,
             h: H0,
-            drag: None,
+            grab: None,
+            pos: None,
             running: false,
             top_left: std::cell::Cell::new((0.0, 0.0)),
             last: std::cell::Cell::new((1.0, 1600.0, 1000.0)),
@@ -264,11 +301,33 @@ impl MacroDialog {
             return None;
         }
         let i = self.sel?;
+        let lines = self.view_lines();
         let it = self.items.get_mut(i)?;
         if it.readonly {
             return None;
         }
+        it.edit.view = it.edit.fit(lines);
         Some(&mut it.edit)
+    }
+
+    /// The code of the selected item, for the mouse (reading and selecting is
+    /// allowed on an installed macro too).
+    fn code_any(&mut self) -> Option<&mut PyEdit> {
+        if self.error.is_some() {
+            return None;
+        }
+        let i = self.sel?;
+        let lines = self.view_lines();
+        let it = self.items.get_mut(i)?;
+        it.edit.view = it.edit.fit(lines);
+        Some(&mut it.edit)
+    }
+
+    /// Called before each drawing: the code follows a caret that moved.
+    pub fn settle(&mut self) {
+        if let Some(p) = self.code_any() {
+            p.settle();
+        }
     }
 
     /// The editor that takes the typing now (never absent: an empty one stands in).
@@ -660,12 +719,61 @@ impl MacroDialog {
                 }
             },
             Act::Cancel => fx.push(Eff::Close),
-            Act::Resize(x, y) => self.drag = Some((x, y, self.w, self.h)),
+            Act::Resize(x, y) => return self.act(Act::Edge(EDGE_R | EDGE_B, x, y)),
+            Act::Edge(edge, x, y) => {
+                let (x0, y0) = self.top_left.get();
+                self.pos = Some((x0, y0));
+                self.grab = Some(Grab::Size { edge, mx: x, my: y, x: x0, y: y0, w: self.w, h: self.h });
+            }
+            Act::MoveWin(x, y) => {
+                let (x0, y0) = self.top_left.get();
+                self.pos = Some((x0, y0));
+                self.grab = Some(Grab::Move { mx: x, my: y, x: x0, y: y0 });
+            }
             Act::Drag(x, y) => {
                 let (us, vw, vh) = self.last.get();
                 self.drag_to(x, y, us, (vw - 8.0) / us, (vh - 8.0) / us);
             }
-            Act::DragEnd => self.drag = None,
+            Act::DragEnd => self.grab = None,
+            Act::Place { off, extend, clicks } => {
+                self.ai_menu = false;
+                self.focus = Focus::Code;
+                if let Some(p) = self.code_any() {
+                    match clicks {
+                        0 | 1 => p.place(off, extend),
+                        2 => p.select_word(off),
+                        _ => p.select_line(off),
+                    }
+                    self.grab = Some(Grab::Select);
+                }
+            }
+            Act::PlaceTo(off) => {
+                if let Some(p) = self.code_any() {
+                    p.place(off, true);
+                }
+            }
+            Act::Wheel(lines, dx) => {
+                if let Some(p) = self.code_any() {
+                    if lines != 0.0 {
+                        p.scroll_lines(lines);
+                    }
+                    if dx != 0.0 {
+                        p.scroll_x_by(dx);
+                    }
+                }
+            }
+            Act::VBar(f) => {
+                self.grab = Some(Grab::VBar);
+                if let Some(p) = self.code_any() {
+                    p.scroll_to_frac(f);
+                }
+            }
+            Act::HBar(f) => {
+                self.grab = Some(Grab::HBar);
+                if let Some(p) = self.code_any() {
+                    p.scroll_x_to_frac(f);
+                }
+            }
         }
         fx
     }
@@ -697,11 +805,46 @@ impl MacroDialog {
         }
     }
 
-    /// Mouse move while the grip is held.
+    /// Mouse move while a move or a resize is held.
     pub fn drag_to(&mut self, x: f32, y: f32, us: f32, max_w: f32, max_h: f32) {
-        if let Some((x0, y0, w0, h0)) = self.drag {
-            self.w = (w0 + (x - x0) / us).clamp(MIN_W, max_w.max(MIN_W));
-            self.h = (h0 + (y - y0) / us).clamp(MIN_H, max_h.max(MIN_H));
+        match self.grab {
+            Some(Grab::Move { mx, my, x: x0, y: y0 }) => {
+                let (vw, vh, w, h) = {
+                    let (_, vw, vh) = self.last.get();
+                    (vw, vh, self.w * us, self.h * us)
+                };
+                self.pos = Some((
+                    (x0 + x - mx).clamp(0.0, (vw - w).max(0.0)),
+                    (y0 + y - my).clamp(0.0, (vh - h).max(0.0)),
+                ));
+            }
+            Some(Grab::Size { edge, mx, my, x: x0, y: y0, w: w0, h: h0 }) => {
+                let (dx, dy) = ((x - mx) / us, (y - my) / us);
+                // A window cannot go out through the left or the top of the application
+                let (mut w, mut h) = (w0, h0);
+                if edge & EDGE_R != 0 {
+                    w = w0 + dx;
+                }
+                if edge & EDGE_L != 0 {
+                    w = w0 - dx;
+                }
+                if edge & EDGE_B != 0 {
+                    h = h0 + dy;
+                }
+                if edge & EDGE_T != 0 {
+                    h = h0 - dy;
+                }
+                let room_w = if edge & EDGE_L != 0 { w0 + x0 / us } else { max_w.min((self.last.get().1 - x0) / us) };
+                let room_h = if edge & EDGE_T != 0 { h0 + y0 / us } else { max_h.min((self.last.get().2 - y0) / us) };
+                w = w.clamp(MIN_W, room_w.max(MIN_W));
+                h = h.clamp(MIN_H, room_h.max(MIN_H));
+                let nx = if edge & EDGE_L != 0 { x0 + (w0 - w) * us } else { x0 };
+                let ny = if edge & EDGE_T != 0 { y0 + (h0 - h) * us } else { y0 };
+                self.w = w;
+                self.h = h;
+                self.pos = Some((nx, ny));
+            }
+            _ => {}
         }
     }
 
@@ -892,7 +1035,7 @@ impl MacroDialog {
             None => "null".into(),
         };
         format!(
-            "{{\"items\":[{}],\"sel\":{},\"code\":{},\"out\":{},\"error\":{},\"running\":{},\"ai_ready\":{},\"modal\":{},\"w\":{},\"h\":{}}}",
+            "{{\"items\":[{}],\"sel\":{},\"code\":{},\"out\":{},\"error\":{},\"running\":{},\"ai_ready\":{},\"modal\":{},\"w\":{},\"h\":{},\"x\":{},\"y\":{},\"top\":{},\"cursor\":{},\"selection\":{}}}",
             items.join(","),
             self.sel.map(|n| n.to_string()).unwrap_or_else(|| "null".into()),
             sel,
@@ -902,7 +1045,12 @@ impl MacroDialog {
             self.ai_ready,
             self.modal(),
             self.w,
-            self.h
+            self.h,
+            self.top_left.get().0,
+            self.top_left.get().1,
+            self.selected().map(|i| i.edit.top).unwrap_or(0),
+            self.selected().map(|i| i.edit.ed.cursor()).unwrap_or(0),
+            q(self.selected().map(|i| &i.edit.ed.text()[i.edit.ed.selection()]).unwrap_or(""))
         )
     }
 }
@@ -977,42 +1125,315 @@ fn separator_h(look: &Look) -> gpui::Div {
     div().w_full().h(px(1.0)).flex_none().bg(look.border)
 }
 
-fn code_lines(look: &Look, p: &PyEdit, us: f32, font: SharedString, err: Option<usize>, shown: usize, readonly: bool) -> AnyElement {
-    let lines = p.lines();
-    let (crow, ccol) = p.caret();
-    let last = (p.top + shown).min(lines.len());
-    let mut body = div().flex().flex_col().flex_1().min_h(px(0.0)).overflow_hidden().font_family(font).text_size(px(us * 12.5));
-    for (i, line) in lines[p.top.min(lines.len())..last].iter().enumerate() {
-        let row = p.top + i;
-        let bad = err == Some(row);
-        let mut ln = div().flex().flex_row().items_start().h(px(us * 18.0)).flex_none();
-        ln = ln.child(
-            div()
-                .w(px(us * 38.0))
-                .flex_none()
-                .pr_2()
-                .text_color(if bad { look.danger } else if row == crow { look.accent } else { look.dim })
-                .child(SharedString::from(format!("{:>3}", row + 1))),
-        );
-        let mut text = (*line).to_string();
-        if row == crow && !readonly {
-            let at = ccol.min(text.len());
-            text.insert(at, '|');
-        }
-        let mut code = div().flex().flex_row().whitespace_nowrap().overflow_hidden();
-        for (frag, tok) in colorize(&text) {
-            let c = if look.dark && tok == crate::pyedit::Tok::Plain { look.fg } else { tok_color(tok) };
-            code = code.child(div().flex_none().text_color(c).child(SharedString::from(frag)));
-        }
-        ln = ln.child(code);
-        if bad {
-            ln = ln.bg(rgb(0xFBE3E1));
-        } else if row == crow && !readonly {
-            ln = ln.bg(look.hover);
-        }
-        body = body.child(ln);
+/// Where the pointer is in the text: window px to a byte offset.
+type Locate = std::rc::Rc<dyn Fn(&mut gpui::Window, f32, f32) -> usize>;
+
+fn code_font(family: &SharedString) -> gpui::Font {
+    gpui::Font {
+        family: family.clone(),
+        features: Default::default(),
+        fallbacks: None,
+        weight: gpui::FontWeight::NORMAL,
+        style: gpui::FontStyle::Normal,
     }
-    body.into_any_element()
+}
+
+/// The runs of a line: one per colour. They always add up to the line.
+fn code_runs(line: &str, font: &gpui::Font, dark: bool, fg: Rgba) -> Vec<gpui::TextRun> {
+    let mut v: Vec<gpui::TextRun> = Vec::new();
+    let mut total = 0;
+    for (frag, tok) in colorize(line) {
+        let c = if dark && tok == crate::pyedit::Tok::Plain { fg } else { tok_color(tok) };
+        total += frag.len();
+        v.push(gpui::TextRun { len: frag.len(), font: font.clone(), color: c.into(), background_color: None, underline: None, strikethrough: None });
+    }
+    if total != line.len() {
+        v = vec![gpui::TextRun { len: line.len(), font: font.clone(), color: fg.into(), background_color: None, underline: None, strikethrough: None }];
+    }
+    v
+}
+
+/// The code area: line numbers, the text with its colours, the selection, the
+/// caret and the two scroll bars. The text is drawn by hand (a canvas) so that
+/// the caret, the selection and the mouse use the widths the font really has.
+/// Returns the element and the function that turns a pointer position into an
+/// offset in the text.
+fn code_view<V: gpui::Render>(
+    look: &Look,
+    p: &PyEdit,
+    us: f32,
+    font: SharedString,
+    err: Option<usize>,
+    readonly: bool,
+    cx: &mut Context<V>,
+    send: impl Fn(&mut V, Act, &mut Context<V>) + Clone + 'static,
+) -> (AnyElement, Locate) {
+    use crate::pyedit::{GUTTER, LINE_H};
+    let sc = p.sc.clone();
+    let text: std::rc::Rc<str> = std::rc::Rc::from(p.ed.text());
+    let (top, view_rows) = (p.top, p.view.max(1));
+    let (crow, ccol) = p.caret();
+    let sel = p.ed.selection();
+    let fnt = code_font(&font);
+    let size = us * 12.5;
+    let (fg, dim, accent, danger, hover, bg, dark) = (look.fg, look.dim, look.accent, look.danger, look.hover, look.bg, look.dark);
+
+    // ---- the pointer to an offset ----
+    let locate: Locate = {
+        let (sc, text, fnt) = (sc.clone(), text.clone(), fnt.clone());
+        std::rc::Rc::new(move |window: &mut gpui::Window, x: f32, y: f32| -> usize {
+            let [bx, by, _, _] = sc.bounds.get();
+            let rows = text.split('\n').count();
+            let r = top as isize + ((y - by) / (us * LINE_H)).floor() as isize;
+            let row = r.clamp(0, rows as isize - 1) as usize;
+            let mut st = 0;
+            for l in text.split('\n').take(row) {
+                st += l.len() + 1;
+            }
+            let line = text[st..].split('\n').next().unwrap_or("");
+            // A pointer above or below the lines still lands on the line it is nearest to
+            let dx = x - bx - us * GUTTER + sc.hx.get() * us;
+            if line.is_empty() || dx <= 0.0 {
+                return st;
+            }
+            let run = gpui::TextRun { len: line.len(), font: fnt.clone(), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+            let shaped = window.text_system().shape_line(SharedString::from(line.to_string()), gpui::px(size), &[run], None);
+            st + shaped.closest_index_for_x(gpui::px(dx)).min(line.len())
+        })
+    };
+
+    // ---- the drawing ----
+    let canvas = {
+        let (sc, text, fnt) = (sc.clone(), text.clone(), fnt.clone());
+        gpui::canvas(
+            {
+                let sc = sc.clone();
+                move |b: gpui::Bounds<gpui::Pixels>, _, _| {
+                    sc.bounds.set([f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)]);
+                    sc.rows.set((f32::from(b.size.height) / (us * LINE_H)).floor() as usize);
+                }
+            },
+            move |b: gpui::Bounds<gpui::Pixels>, _, window, cx| {
+                let lh = gpui::px(us * LINE_H);
+                let fsz = gpui::px(size);
+                let lines: Vec<&str> = text.split('\n').collect();
+                let mut starts = Vec::with_capacity(lines.len());
+                let mut at = 0;
+                for l in &lines {
+                    starts.push(at);
+                    at += l.len() + 1;
+                }
+                let shape = |window: &mut gpui::Window, line: &str, runs: &[gpui::TextRun]| {
+                    window.text_system().shape_line(SharedString::from(line.to_string()), fsz, runs, None)
+                };
+                let (bw, bh) = (f32::from(b.size.width), f32::from(b.size.height));
+                let room = ((bw - us * GUTTER) / us - 10.0).max(10.0);
+                sc.view_w.set(room);
+                // How wide the text is: all of it when it is short, else what shows
+                let (from, to) = if lines.len() <= 2000 { (0, lines.len()) } else { (top, (top + view_rows + 2).min(lines.len())) };
+                let mut widest = 0.0f32;
+                for l in &lines[from..to] {
+                    if !l.is_empty() {
+                        let r = [gpui::TextRun { len: l.len(), font: fnt.clone(), color: gpui::black(), background_color: None, underline: None, strikethrough: None }];
+                        widest = widest.max(f32::from(shape(window, l, &r).width) / us);
+                    }
+                }
+                sc.content_w.set(widest + 12.0);
+                // The caret into view sideways
+                if sc.reveal.replace(false) && crow >= top && crow < lines.len() {
+                    let l = lines[crow];
+                    let cx_ = if l.is_empty() {
+                        0.0
+                    } else {
+                        let r = [gpui::TextRun { len: l.len(), font: fnt.clone(), color: gpui::black(), background_color: None, underline: None, strikethrough: None }];
+                        f32::from(shape(window, l, &r).x_for_index(ccol.min(l.len()))) / us
+                    };
+                    let hx = sc.hx.get();
+                    if cx_ < hx {
+                        sc.hx.set((cx_ - 20.0).max(0.0));
+                    } else if cx_ > hx + room - 8.0 {
+                        sc.hx.set(cx_ - room + 24.0);
+                    }
+                }
+                let max_hx = (sc.content_w.get() - room).max(0.0);
+                if sc.hx.get() > max_hx {
+                    sc.hx.set(max_hx);
+                }
+                let hx = sc.hx.get() * us;
+                let ox = f32::from(b.origin.x);
+                let oy = f32::from(b.origin.y);
+                let rows_on = ((bh / (us * LINE_H)).ceil() as usize + 1).min(lines.len().saturating_sub(top));
+                let sel_color = gpui::Hsla::from(Rgba { a: 0.30, ..accent });
+                let text_x = ox + us * GUTTER - hx;
+                for i in 0..rows_on {
+                    let row = top + i;
+                    let line = lines[row];
+                    let y = oy + i as f32 * us * LINE_H;
+                    let origin = gpui::point(gpui::px(text_x), gpui::px(y));
+                    // Backgrounds: the error line, the caret's line
+                    if err == Some(row) {
+                        window.paint_quad(gpui::fill(gpui::Bounds { origin: gpui::point(b.origin.x, gpui::px(y)), size: gpui::size(b.size.width, lh) }, rgb(0xFBE3E1)));
+                    } else if row == crow && !readonly && sel.is_empty() {
+                        window.paint_quad(gpui::fill(gpui::Bounds { origin: gpui::point(b.origin.x, gpui::px(y)), size: gpui::size(b.size.width, lh) }, hover));
+                    }
+                    let runs = code_runs(line, &fnt, dark, fg);
+                    let shaped = if line.is_empty() { None } else { Some(shape(window, line, &runs)) };
+                    let xf = |i: usize| -> f32 { shaped.as_ref().map(|s| f32::from(s.x_for_index(i.min(line.len())))).unwrap_or(0.0) };
+                    // The selection (a line break inside it shows as a little more)
+                    let (ls, le) = (starts[row], starts[row] + line.len());
+                    if sel.start < le + 1 && sel.end > ls && sel.start != sel.end {
+                        let a = sel.start.max(ls) - ls;
+                        let e = sel.end.min(le) - ls;
+                        let x1 = xf(a);
+                        let mut x2 = xf(e);
+                        if sel.end > le {
+                            x2 += us * 5.0;
+                        }
+                        if x2 > x1 {
+                            window.paint_quad(gpui::fill(
+                                gpui::Bounds { origin: gpui::point(gpui::px(text_x + x1), gpui::px(y)), size: gpui::size(gpui::px(x2 - x1), lh) },
+                                sel_color,
+                            ));
+                        }
+                    }
+                    if let Some(s) = &shaped {
+                        let _ = s.paint(origin, lh, gpui::TextAlign::Left, None, window, cx);
+                    }
+                    if row == crow && !readonly {
+                        let x = text_x + xf(ccol);
+                        window.paint_quad(gpui::fill(
+                            gpui::Bounds { origin: gpui::point(gpui::px(x), gpui::px(y + 1.0)), size: gpui::size(gpui::px((us * 1.5).max(1.0)), gpui::px(us * LINE_H - 2.0)) },
+                            fg,
+                        ));
+                    }
+                }
+                // The numbers cover whatever the sideways scroll pushed under them
+                window.paint_quad(gpui::fill(gpui::Bounds { origin: b.origin, size: gpui::size(gpui::px(us * GUTTER), b.size.height) }, bg));
+                for i in 0..rows_on {
+                    let row = top + i;
+                    let y = oy + i as f32 * us * LINE_H;
+                    let n = format!("{}", row + 1);
+                    let c = if err == Some(row) { danger } else if row == crow { accent } else { dim };
+                    let run = [gpui::TextRun { len: n.len(), font: fnt.clone(), color: c.into(), background_color: None, underline: None, strikethrough: None }];
+                    let s = shape(window, &n, &run);
+                    let x = ox + us * (GUTTER - 8.0) - f32::from(s.width);
+                    let _ = s.paint(gpui::point(gpui::px(x), gpui::px(y)), lh, gpui::TextAlign::Left, None, window, cx);
+                }
+            },
+        )
+        .absolute()
+        .size_full()
+    };
+
+    // ---- the scroll bars ----
+    let n_lines = text.split('\n').count();
+    let mut area = div()
+        .id("md-code")
+        .relative()
+        .flex_1()
+        .min_h(px(0.0))
+        .overflow_hidden()
+        .bg(look.bg)
+        .child(canvas);
+    {
+        let (locate2, s1, s2) = (locate.clone(), send.clone(), send.clone());
+        area = area
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |v, e: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    let off = locate2(window, f32::from(e.position.x), f32::from(e.position.y));
+                    s1(v, Act::Place { off, extend: e.modifiers.shift, clicks: e.click_count }, cx);
+                    cx.notify();
+                }),
+            )
+            .on_scroll_wheel(cx.listener(move |v, e: &gpui::ScrollWheelEvent, _, cx| {
+                // The platforms already turn a notch into the user's number of lines
+                // (3 usually) and a shift + wheel into a sideways move; a touch pad
+                // sends pixels
+                let (dy, dx) = match e.delta {
+                    gpui::ScrollDelta::Lines(l) => (-l.y, -l.x * 20.0),
+                    gpui::ScrollDelta::Pixels(p) => (-f32::from(p.y) / (us * LINE_H), -f32::from(p.x) / us),
+                };
+                // A platform that did not turn shift + wheel into a sideways move
+                let (dy, dx) = if e.modifiers.shift && dx == 0.0 { (0.0, dy * 13.0) } else { (dy, dx) };
+                s2(v, Act::Wheel(dy, dx), cx);
+                cx.notify();
+            }));
+    }
+    let thumb = look.dim;
+    let track_w = us * 10.0;
+    if n_lines > view_rows {
+        let f0 = p.top as f32 / n_lines as f32;
+        let f1 = ((p.top + view_rows) as f32 / n_lines as f32).min(1.0);
+        let s = send.clone();
+        let sc3 = sc.clone();
+        area = area.child(
+            div()
+                .id("md-vbar")
+                .absolute()
+                .top(px(0.0))
+                .bottom(px(0.0))
+                .right(px(0.0))
+                .w(px(track_w))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(us * 2.0))
+                        .right(px(us * 2.0))
+                        .top(gpui::relative(f0))
+                        .h(gpui::relative(f1 - f0))
+                        .rounded_sm()
+                        .bg(gpui::Hsla::from(Rgba { a: 0.45, ..thumb })),
+                )
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |v, e: &gpui::MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        let [_, by, _, bh] = sc3.bounds.get();
+                        s(v, Act::VBar(((f32::from(e.position.y) - by) / bh.max(1.0)).clamp(0.0, 1.0)), cx);
+                        cx.notify();
+                    }),
+                ),
+        );
+    }
+    let (cw, vw) = (sc.content_w.get(), sc.view_w.get());
+    if vw > 0.0 && cw > vw {
+        let f0 = sc.hx.get() / cw;
+        let f1 = ((sc.hx.get() + vw) / cw).min(1.0);
+        let s = send.clone();
+        let sc4 = sc.clone();
+        area = area.child(
+            div()
+                .id("md-hbar")
+                .absolute()
+                .left(px(us * GUTTER))
+                .right(px(track_w))
+                .bottom(px(0.0))
+                .h(px(track_w))
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(us * 2.0))
+                        .bottom(px(us * 2.0))
+                        .left(gpui::relative(f0))
+                        .w(gpui::relative(f1 - f0))
+                        .rounded_sm()
+                        .bg(gpui::Hsla::from(Rgba { a: 0.45, ..thumb })),
+                )
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |v, e: &gpui::MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        let [bx, _, bw, _] = sc4.bounds.get();
+                        let x0 = bx + us * GUTTER;
+                        s(v, Act::HBar(((f32::from(e.position.x) - x0) / (bw - us * GUTTER - track_w).max(1.0)).clamp(0.0, 1.0)), cx);
+                        cx.notify();
+                    }),
+                ),
+        );
+    }
+    (area.into_any_element(), locate)
 }
 
 fn text_box(look: &Look, us: f32, ed: &Editor, multi: bool, h: f32, placeholder: &str) -> AnyElement {
@@ -1123,7 +1544,11 @@ pub fn view<V: gpui::Render>(
     let font: SharedString = mono_family().into();
     let w = (d.w * us).min(view.0 - 8.0).max(200.0);
     let h = (d.h * us).min(view.1 - 8.0).max(200.0);
-    let (x0, y0) = ((view.0 - w) / 2.0, ((view.1 - h) / 2.0).max(0.0));
+    // In the middle until it is moved or resized
+    let (x0, y0) = match d.pos {
+        Some((px_, py_)) => (px_.clamp(0.0, (view.0 - w).max(0.0)), py_.clamp(0.0, (view.1 - h).max(0.0))),
+        None => ((view.0 - w) / 2.0, ((view.1 - h) / 2.0).max(0.0)),
+    };
     d.top_left.set((x0, y0));
     d.last.set((us, view.0, view.1));
     let left_w = (w * 0.30).max(us * 230.0);
@@ -1247,6 +1672,7 @@ pub fn view<V: gpui::Render>(
         bar = bar.child(icon_button(look, us, id, icon, c, tip, on, cx, act, send.clone()));
     }
 
+    let mut locate: Option<Locate> = None;
     let mut right = div().flex().flex_col().flex_1().min_w(px(0.0)).h_full().overflow_hidden().child(bar).child(separator_h(look));
     if let Some(err) = &d.error {
         right = right.child(
@@ -1257,17 +1683,18 @@ pub fn view<V: gpui::Render>(
                 .child(SharedString::from(crate::tf!("macro_dlg_cant_read", err.clone()).to_string())),
         );
     } else if let Some(it) = d.selected() {
-        let shown = d.view_lines();
         let err_line = d.out.as_ref().and_then(|o| o.err_line);
+        let (area, loc) = code_view(look, &it.edit, us, font.clone(), err_line, it.readonly, cx, send.clone());
+        locate = Some(loc);
         let code = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h(px(0.0))
-            .px(px(us * 6.0))
+            .pl(px(us * 6.0))
             .py(px(us * 4.0))
             .bg(look.bg)
-            .child(code_lines(look, &it.edit, us, font.clone(), err_line, shown, it.readonly));
+            .child(area);
         right = right.child(code);
         if it.readonly {
             right = right.child(div().px(px(us * 12.0)).py(px(us * 2.0)).text_size(px(us * 11.0)).text_color(look.dim).child(SharedString::from(crate::t!("macro_dlg_installed").to_string())));
@@ -1311,7 +1738,16 @@ pub fn view<V: gpui::Render>(
         .font_weight(gpui::FontWeight::BOLD)
         .text_color(look.fg)
         .relative()
+        .id("md-title")
         .child(SharedString::from(crate::t!("macro_title").to_string()))
+        .on_mouse_down(gpui::MouseButton::Left, {
+            let s = s.clone();
+            cx.listener(move |v, e: &gpui::MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                s(v, Act::MoveWin(f32::from(e.position.x), f32::from(e.position.y)), cx);
+                cx.notify();
+            })
+        })
         .child(
             div()
                 .id("md-close")
@@ -1351,25 +1787,31 @@ pub fn view<V: gpui::Render>(
         .gap(px(us * 8.0))
         .child(dlg_button(look, us, "md-save", crate::t!("macro_save"), true, cx, Act::Save, send.clone()))
         .child(dlg_button(look, us, "md-cancel", crate::t!("macro_dlg_cancel"), false, cx, Act::Cancel, send.clone()));
-    let grip = div()
-        .id("md-grip")
-        .absolute()
-        .right(px(0.0))
-        .bottom(px(0.0))
-        .w(px(us * 14.0))
-        .h(px(us * 14.0))
-        .cursor(gpui::CursorStyle::ResizeUpLeftDownRight)
-        .text_size(px(us * 10.0))
-        .text_color(look.dim)
-        .child("◢")
-        .on_mouse_down(gpui::MouseButton::Left, {
-            let s = s.clone();
+    // Every edge and every corner takes the pointer to resize (Euro-Office's
+    // window is resizable on all sides)
+    let edge = |id: &'static str, mask: u8, cursor: gpui::CursorStyle, cx: &mut Context<V>| -> gpui::Stateful<gpui::Div> {
+        let s = s.clone();
+        div().id(id).absolute().cursor(cursor).on_mouse_down(
+            gpui::MouseButton::Left,
             cx.listener(move |v, e: &gpui::MouseDownEvent, _, cx| {
                 cx.stop_propagation();
-                s(v, Act::Resize(f32::from(e.position.x), f32::from(e.position.y)), cx);
+                s(v, Act::Edge(mask, f32::from(e.position.x), f32::from(e.position.y)), cx);
                 cx.notify();
-            })
-        });
+            }),
+        )
+    };
+    let t = us * 5.0;
+    let c = us * 10.0;
+    let handles = vec![
+        edge("md-e-l", EDGE_L, gpui::CursorStyle::ResizeLeftRight, cx).left(px(0.0)).top(px(c)).bottom(px(c)).w(px(t)),
+        edge("md-e-r", EDGE_R, gpui::CursorStyle::ResizeLeftRight, cx).right(px(0.0)).top(px(c)).bottom(px(c)).w(px(t)),
+        edge("md-e-t", EDGE_T, gpui::CursorStyle::ResizeUpDown, cx).top(px(0.0)).left(px(c)).right(px(c)).h(px(t)),
+        edge("md-e-b", EDGE_B, gpui::CursorStyle::ResizeUpDown, cx).bottom(px(0.0)).left(px(c)).right(px(c)).h(px(t)),
+        edge("md-c-tl", EDGE_T | EDGE_L, gpui::CursorStyle::ResizeUpLeftDownRight, cx).top(px(0.0)).left(px(0.0)).w(px(c)).h(px(c)),
+        edge("md-c-br", EDGE_B | EDGE_R, gpui::CursorStyle::ResizeUpLeftDownRight, cx).bottom(px(0.0)).right(px(0.0)).w(px(c)).h(px(c)),
+        edge("md-c-tr", EDGE_T | EDGE_R, gpui::CursorStyle::ResizeUpRightDownLeft, cx).top(px(0.0)).right(px(0.0)).w(px(c)).h(px(c)),
+        edge("md-c-bl", EDGE_B | EDGE_L, gpui::CursorStyle::ResizeUpRightDownLeft, cx).bottom(px(0.0)).left(px(0.0)).w(px(c)).h(px(c)),
+    ];
 
     let mut win = div()
         .absolute()
@@ -1399,7 +1841,7 @@ pub fn view<V: gpui::Render>(
         )
         .child(separator_h(look))
         .child(footer)
-        .child(grip);
+        .children(handles);
 
     // The AI menu: one item, "create from description"
     if d.ai_menu {
@@ -1497,10 +1939,35 @@ pub fn view<V: gpui::Render>(
         .inset_0()
         .bg(gpui::rgba(0x00000033))
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .when(d.drag.is_some(), |r| {
+        // The sheet or the page behind does not scroll
+        .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+        .when(d.grab.is_some(), |r| {
             let (s1, s2) = (s.clone(), s.clone());
-            r.on_mouse_move(cx.listener(move |v, e: &gpui::MouseMoveEvent, _, cx| {
-                s1(v, Act::Drag(f32::from(e.position.x), f32::from(e.position.y)), cx);
+            let grab = d.grab;
+            let loc = locate.clone();
+            let sc = d.selected().map(|i| i.edit.sc.clone());
+            r.on_mouse_move(cx.listener(move |v, e: &gpui::MouseMoveEvent, window, cx| {
+                let (x, y) = (f32::from(e.position.x), f32::from(e.position.y));
+                // The button was let go where this window could not see it
+                if e.pressed_button != Some(gpui::MouseButton::Left) {
+                    s1(v, Act::DragEnd, cx);
+                    cx.notify();
+                    return;
+                }
+                let act = match (grab, &loc, &sc) {
+                    (Some(Grab::Select), Some(l), _) => Act::PlaceTo(l(window, x, y)),
+                    (Some(Grab::VBar), _, Some(sc)) => {
+                        let [_, by, _, bh] = sc.bounds.get();
+                        Act::VBar(((y - by) / bh.max(1.0)).clamp(0.0, 1.0))
+                    }
+                    (Some(Grab::HBar), _, Some(sc)) => {
+                        let [bx, _, bw, _] = sc.bounds.get();
+                        let x0 = bx + us * crate::pyedit::GUTTER;
+                        Act::HBar(((x - x0) / (bw - us * crate::pyedit::GUTTER - us * 10.0).max(1.0)).clamp(0.0, 1.0))
+                    }
+                    _ => Act::Drag(x, y),
+                };
+                s1(v, act, cx);
                 cx.notify();
             }))
             .on_mouse_up(
@@ -1744,5 +2211,93 @@ mod tests {
         assert_eq!(c.items.len(), 2);
         let w = MacroDialog::open(false, Some(b), false);
         assert_eq!(w.items.len(), 1, "writer has no functions list");
+    }
+
+    /// A dialog the way the drawing leaves it: 1600 x 1000 window, the dialog in the middle.
+    fn on_screen() -> MacroDialog {
+        let d = MacroDialog::open(true, None, false);
+        d.last.set((1.0, 1600.0, 1000.0));
+        d.top_left.set((395.0, 244.0));
+        d
+    }
+
+    #[test]
+    fn the_title_bar_moves_the_window_and_it_stays_inside() {
+        let mut d = on_screen();
+        d.act(Act::MoveWin(500.0, 250.0));
+        d.act(Act::Drag(600.0, 300.0));
+        assert_eq!(d.pos, Some((495.0, 294.0)));
+        assert_eq!((d.w, d.h), (W0, H0), "a move does not change the size");
+        d.act(Act::Drag(-5000.0, -5000.0));
+        assert_eq!(d.pos, Some((0.0, 0.0)), "it cannot leave through the left or the top");
+        d.act(Act::Drag(9000.0, 9000.0));
+        assert_eq!(d.pos, Some((1600.0 - W0, 1000.0 - H0)), "nor through the right or the bottom");
+        d.act(Act::DragEnd);
+        assert_eq!(d.grab, None);
+    }
+
+    #[test]
+    fn every_edge_and_corner_resizes_from_its_own_side() {
+        // The right and bottom edges keep the top left corner
+        let mut d = on_screen();
+        d.act(Act::Edge(EDGE_R, 1205.0, 400.0));
+        d.act(Act::Drag(1255.0, 999.0));
+        assert_eq!((d.w, d.h, d.pos), (W0 + 50.0, H0, Some((395.0, 244.0))), "only the width changes");
+        // The left edge keeps the right edge where it is
+        let mut d = on_screen();
+        d.act(Act::Edge(EDGE_L, 395.0, 400.0));
+        d.act(Act::Drag(345.0, 400.0));
+        assert_eq!((d.w, d.pos), (W0 + 50.0, Some((345.0, 244.0))));
+        // ... down to the least width, and the window stops there
+        d.act(Act::Drag(2000.0, 400.0));
+        assert_eq!(d.w, MIN_W);
+        assert_eq!(d.pos.unwrap().0, 395.0 + (W0 - MIN_W));
+        // The top edge keeps the bottom edge
+        let mut d = on_screen();
+        d.act(Act::Edge(EDGE_T, 800.0, 244.0));
+        d.act(Act::Drag(800.0, 200.0));
+        assert_eq!((d.h, d.pos), (H0 + 44.0, Some((395.0, 200.0))));
+        // A corner moves two sides; the old grip is the bottom right one
+        let mut d = on_screen();
+        d.act(Act::Edge(EDGE_T | EDGE_L, 395.0, 244.0));
+        d.act(Act::Drag(375.0, 214.0));
+        assert_eq!((d.w, d.h, d.pos), (W0 + 20.0, H0 + 30.0, Some((375.0, 214.0))));
+        let mut d = on_screen();
+        d.act(Act::Resize(1205.0, 756.0));
+        d.act(Act::Drag(1225.0, 776.0));
+        assert_eq!((d.w, d.h, d.pos), (W0 + 20.0, H0 + 20.0, Some((395.0, 244.0))));
+    }
+
+    #[test]
+    fn a_resize_cannot_push_the_window_out_of_the_application() {
+        let mut d = on_screen();
+        d.act(Act::Edge(EDGE_L, 395.0, 400.0));
+        d.act(Act::Drag(-3000.0, 400.0));
+        let (x, _) = d.pos.unwrap();
+        assert!(x >= 0.0, "left edge stays on screen: {x}");
+        assert!(x + d.w <= 1600.0);
+        let mut d = on_screen();
+        d.act(Act::Edge(EDGE_R | EDGE_B, 1205.0, 756.0));
+        d.act(Act::Drag(9000.0, 9000.0));
+        assert!(395.0 + d.w <= 1600.0 && 244.0 + d.h <= 1000.0, "{} {}", d.w, d.h);
+    }
+
+    #[test]
+    fn the_mouse_acts_reach_the_code_and_a_text_window_takes_them_away() {
+        let dir = tmp("mouse");
+        std::fs::write(dir.join("pyproject.toml"), "[project]\nname = \"t\"\nversion = \"0.1.0\"\n").unwrap();
+        let mut d = MacroDialog::open(false, Some(dir), false);
+        d.act(Act::Add(Kind::Macro));
+        d.editor_mut().insert("alpha beta\nsecond");
+        d.act(Act::Place { off: 7, extend: false, clicks: 2 });
+        assert_eq!(&d.editor_ref().text()[d.editor_ref().selection()], "beta");
+        assert_eq!(d.grab, Some(Grab::Select));
+        d.act(Act::PlaceTo(14));
+        assert_eq!(&d.editor_ref().text()[d.editor_ref().selection()], "beta\nsec");
+        d.act(Act::DragEnd);
+        // While the rename window is open the code does not take the mouse
+        d.act(Act::Rename);
+        d.act(Act::Place { off: 0, extend: false, clicks: 1 });
+        assert_eq!(d.grab, None);
     }
 }

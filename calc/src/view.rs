@@ -91,6 +91,7 @@ impl EntityInputHandler for Calc {
             && self.name_edit.is_none() && self.fn_dlg.is_none()
             && self.fn_args.is_none() && self.pick_filter.is_none()
             && !self.chat_focus
+            && self.macro_dlg.is_none()
             && !self.edit_armed && !self.editing()
             && handler::marked_range_utf16(self).is_none()
         {
@@ -120,6 +121,7 @@ impl EntityInputHandler for Calc {
             && self.name_edit.is_none() && self.fn_dlg.is_none()
             && self.fn_args.is_none() && self.pick_filter.is_none()
             && !self.chat_focus
+            && self.macro_dlg.is_none()
             && !self.edit_armed && !self.editing()
             && handler::marked_range_utf16(self).is_none()
         {
@@ -420,6 +422,10 @@ impl Calc {
 
 impl Render for Calc {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The macros dialog's code follows a caret that moved
+        if let Some(d) = self.macro_dlg.as_mut() {
+            d.settle();
+        }
         // **Register the sheet's fonts before drawing with them.** GPUI keeps
         // the answer to a family lookup, a failed one too, and adding fonts
         // later does not clear it; a family asked for before it is added
