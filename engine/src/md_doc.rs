@@ -715,7 +715,7 @@ impl<'a> Writer<'a> {
         }
         // ---- pictures
         if let Some(im) = p.images_new.first().or_else(|| p.images.first()) {
-            if p.runs.iter().all(|r| r.text.is_empty()) {
+            if p.runs.iter().all(|r| r.text.is_empty()) || sid == crate::adoc::IMAGE_MISSING {
                 list.reset();
                 let alt = p.raw_adoc.as_deref().and_then(image_alt).unwrap_or_default();
                 if let Some(tex) = &im.tex {

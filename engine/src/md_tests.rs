@@ -433,3 +433,36 @@ fn emphasis_next_to_cjk_punctuation_in_cells_and_headings() {
     }
     assert!(write(&d3).0.contains("**「重要」**"), "{}", write(&d3).0);
 }
+
+#[test]
+fn pictures_are_loaded_from_the_folder_of_the_file() {
+    let dir = std::env::temp_dir().join(format!("md_pics_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("img")).unwrap();
+    // A 2 x 1 PNG header is enough for the size
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+    png.extend_from_slice(&[0, 0, 0, 96, 0, 0, 0, 48]);
+    png.extend_from_slice(&[8, 6, 0, 0, 0]);
+    std::fs::write(dir.join("img/my pic.png"), &png).unwrap();
+    let src = "![a pic](img/my%20pic.png)\n\n![gone](img/none.png)\n\n![web](https://example.com/x.png)\n";
+    let mut d = read(src);
+    let notes = crate::adoc::load_images(&mut d, &dir, 150.0, None);
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes[1].contains("ネットワーク"), "{notes:?}");
+    let ps: Vec<_> = d.paragraphs().collect();
+    let im = &ps[0].images_new[0];
+    assert_eq!(im.bytes.len(), png.len());
+    assert!((im.w_mm - 96.0 * 25.4 / 96.0).abs() < 0.01 && (im.h_mm - 12.7).abs() < 0.01);
+    assert_eq!(ps[1].runs[0].text, "[図: gone]");
+    assert_eq!(ps[2].runs[0].text, "[図: web]");
+    // The paths are still written back
+    let (text, lost) = write(&d);
+    assert!(lost.is_empty(), "{lost:?}");
+    assert_eq!(text, src);
+    // The same for AsciiDoc
+    let mut a = crate::adoc::parse("image::img/none.png[]\n\nimage::img/my pic.png[a]\n").unwrap();
+    let n = crate::adoc::load_images(&mut a, &dir, 150.0, None);
+    assert!(!n.is_empty());
+    assert_eq!(crate::adoc::write(&a), "image::img/none.png[]\n\nimage::img/my pic.png[a]\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -205,6 +205,13 @@ fn write_para(out: &mut String, p: &Paragraph, doc: &Document, in_quote: bool) {
         out.push('\n');
         return;
     }
+    // A picture that could not be loaded shows its description as text; the picture is written
+    if p.style_id.as_deref() == Some(IMAGE_MISSING) {
+        if let Some(src) = p.images_new.first().and_then(|i| i.src.as_ref()) {
+            out.push_str(&format!("image::{src}[]\n\n"));
+            return;
+        }
+    }
     if p.page_break_before {
         out.push_str("<<<\n\n");
     }
@@ -998,6 +1005,154 @@ pub fn assign_image_paths(doc: &mut Document) -> Vec<(String, std::sync::Arc<Vec
         out.push((name, im.bytes.clone()));
     });
     out
+}
+
+/// The style name of a picture paragraph whose file could not be shown: the paragraph holds
+/// the description as text, and the writers still write the picture it stands for
+pub const IMAGE_MISSING: &str = "画像の代わりの文字";
+
+/// The size in pixels of a PNG, JPEG or GIF, read from its head
+fn pixel_size(b: &[u8]) -> Option<(u32, u32)> {
+    if b.starts_with(&[0x89, b'P', b'N', b'G']) {
+        let w = u32::from_be_bytes(b.get(16..20)?.try_into().ok()?);
+        let h = u32::from_be_bytes(b.get(20..24)?.try_into().ok()?);
+        return Some((w, h));
+    }
+    if b.starts_with(b"GIF8") {
+        let w = u16::from_le_bytes(b.get(6..8)?.try_into().ok()?) as u32;
+        let h = u16::from_le_bytes(b.get(8..10)?.try_into().ok()?) as u32;
+        return Some((w, h));
+    }
+    if b.starts_with(&[0xFF, 0xD8]) {
+        let mut i = 2usize;
+        while i + 9 < b.len() {
+            if b[i] != 0xFF {
+                return None;
+            }
+            let marker = b[i + 1];
+            if marker == 0xFF || (0xD0..=0xD9).contains(&marker) || marker == 0x01 {
+                i += 2;
+                continue;
+            }
+            let len = u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize;
+            if matches!(marker, 0xC0..=0xC3) {
+                let h = u16::from_be_bytes([b[i + 5], b[i + 6]]) as u32;
+                let w = u16::from_be_bytes([b[i + 7], b[i + 8]]) as u32;
+                return Some((w, h));
+            }
+            i += 2 + len;
+        }
+    }
+    None
+}
+
+/// `%20` and the like in a path written in a URL
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
+}
+
+/// **Loads the pictures a text file names** (`image::img/x.png[]`, `![a](img/x.png)`) from the
+/// folder of the file, so that they are shown and embedded when the document is saved as docx or
+/// odt. A relative path is taken from `dir`. Nothing is fetched from the network: an address
+/// that starts with `http://` or `https://` is left as it is and reported.
+///
+/// A picture that cannot be shown (a missing file, an address, a format the screen cannot draw)
+/// keeps its path, so that it is written back, and its paragraph shows the description as text
+/// (style [`IMAGE_MISSING`]). The return value is one note for each such picture.
+///
+/// `measure_mm` is the width of the text; a wider picture is made smaller in proportion. `svg`
+/// turns an SVG into a PNG, at three times its size (the pixels of the PNG and its width and
+/// height are returned); without it an SVG is reported like any other format that cannot be shown.
+pub fn load_images(
+    doc: &mut Document,
+    dir: &std::path::Path,
+    measure_mm: f32,
+    svg: Option<&dyn Fn(&[u8]) -> Result<(Vec<u8>, u32, u32), String>>,
+) -> Vec<String> {
+    let mut notes: Vec<String> = Vec::new();
+    let mut load = |p: &mut Paragraph| {
+        let Some(im) = p.images_new.first().filter(|i| i.bytes.is_empty() && i.tex.is_none()) else { return };
+        let Some(src) = im.src.clone() else { return };
+        let alt = p.raw_adoc.as_deref().and_then(|r| {
+            let rest = r.trim().strip_prefix("image::")?;
+            let open = rest.find('[')?;
+            rest[open + 1..].strip_suffix(']').map(str::to_string)
+        });
+        let shown = alt.clone().filter(|a| !a.is_empty()).unwrap_or_else(|| src.rsplit('/').next().unwrap_or(&src).to_string());
+        let lower = src.to_ascii_lowercase();
+        let result: Result<(Vec<u8>, f32, f32), String> = if lower.starts_with("http://") || lower.starts_with("https://") {
+            Err(format!("ネットワークの絵は読み込みません: {src}"))
+        } else if lower.starts_with("data:") {
+            Err("data: の絵は読み込みません".to_string())
+        } else {
+            let path = std::path::Path::new(&src);
+            let path = if path.is_absolute() { path.to_path_buf() } else { dir.join(percent_decode(&src)) };
+            match std::fs::read(&path) {
+                Err(e) => Err(format!("絵を読み込めません: {src}({e})")),
+                Ok(bytes) => {
+                    if book::image_format::is_svg(&bytes) {
+                        match svg {
+                            Some(f) => f(&bytes).map(|(png, w, h)| (png, w as f32 / 3.0 * 25.4 / 96.0, h as f32 / 3.0 * 25.4 / 96.0)),
+                            None => Err(format!("SVG の絵は表示できません: {src}")),
+                        }
+                    } else {
+                        match pixel_size(&bytes) {
+                            Some((w, h)) if w > 0 && h > 0 => Ok((bytes, w as f32 * 25.4 / 96.0, h as f32 * 25.4 / 96.0)),
+                            _ => Err(format!("この形式の絵は表示できません: {src}")),
+                        }
+                    }
+                }
+            }
+        };
+        match result {
+            Ok((bytes, mut w, mut h)) => {
+                if measure_mm > 0.0 && w > measure_mm {
+                    h *= measure_mm / w;
+                    w = measure_mm;
+                }
+                let im = &mut p.images_new[0];
+                im.bytes = std::sync::Arc::new(bytes);
+                im.w_mm = w;
+                im.h_mm = h;
+            }
+            Err(note) => {
+                notes.push(note);
+                if p.runs.iter().all(|r| r.text.is_empty()) && p.style_id.is_none() {
+                    p.style_id = Some(IMAGE_MISSING.to_string());
+                    p.runs.push(Run { text: format!("[図: {shown}]"), size_pt: None, font: None, fmt: CharFormat::default() });
+                }
+            }
+        }
+    };
+    for b in &mut doc.blocks {
+        match b {
+            Block::Para(p) => load(p),
+            Block::Table(t) => {
+                for row in &mut t.rows {
+                    for c in row.iter_mut() {
+                        for p in &mut c.paragraphs {
+                            load(p);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    notes
 }
 
 /// 文書の中の画像を、出てくる順に1つずつ渡します(表の中も見ます)。

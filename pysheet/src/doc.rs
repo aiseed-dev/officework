@@ -314,6 +314,13 @@ struct PyDoc {
     inner: Arc<Mutex<Inner>>,
 }
 
+/// Loads the pictures a `.md` or `.adoc` file names, from the folder of the file; the return
+/// value lists the ones that could not be loaded (and why)
+fn load_pictures(doc: &mut kumihan::Document, path: &str) -> Vec<String> {
+    let dir = std::path::Path::new(path).parent().map(|d| d.to_path_buf()).unwrap_or_default();
+    kumihan::adoc::load_images(doc, &dir, 160.0, None)
+}
+
 #[pymethods]
 impl PyDoc {
     /// 空の文書。
@@ -375,13 +382,15 @@ impl PyDoc {
         if is_adoc(path) {
             let src = String::from_utf8(bytes)
                 .map_err(|e| PyIOError::new_err(format!("{path}: UTF-8 として読めない: {e}")))?;
-            let (doc, notes) = kumihan::adoc::parse_full(&src)
+            let (mut doc, notes) = kumihan::adoc::parse_full(&src)
                 .map_err(|e| PyIOError::new_err(format!("{path}: adoc として読めない: {e}")))?;
+            // Pictures the text names are loaded from its folder (nothing is fetched from the network)
+            let pics = load_pictures(&mut doc, path);
             return Ok(PyDoc {
                 inner: Arc::new(Mutex::new(Inner {
                     doc,
                     original: None,
-                    unsupported: notes.into_iter().map(|n| { let k = ledger_count(&n); (n, k) }).collect(),
+                    unsupported: notes.into_iter().map(|n| { let k = ledger_count(&n); (n, k) }).chain(pics.into_iter().map(|n| (n, 1))).collect(),
                     made_from: None,
                     odt_source: false,
                 })),
@@ -392,11 +401,13 @@ impl PyDoc {
         if is_md(path) {
             let src = String::from_utf8(bytes)
                 .map_err(|e| PyIOError::new_err(format!("{path}: UTF-8 として読めない: {e}")))?;
+            let mut doc = kumihan::md::read(&src);
+            let pics = load_pictures(&mut doc, path);
             return Ok(PyDoc {
                 inner: Arc::new(Mutex::new(Inner {
-                    doc: kumihan::md::read(&src),
+                    doc,
                     original: None,
-                    unsupported: Vec::new(),
+                    unsupported: pics.into_iter().map(|n| (n, 1)).collect(),
                     made_from: None,
                     odt_source: false,
                 })),
