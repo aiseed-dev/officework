@@ -397,7 +397,7 @@ fn split_sentences(s: &str) -> Vec<String> {
 
 /// この run の**次に来る字**(囲みの外の字を見るため)
 /// run の並び → インラインの印つきの1行
-fn runs_text(runs: &[Run], doc: &Document) -> String {
+pub(crate) fn runs_text(runs: &[Run], doc: &Document) -> String {
     #[derive(Clone, Copy, PartialEq, Debug)]
     enum Span {
         Bold,

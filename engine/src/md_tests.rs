@@ -1,0 +1,351 @@
+//! Tests of the Markdown reader and writer (`md_doc.rs`)
+
+use crate::doc::{Block, Document, ParaStyle, Paragraph};
+use crate::md::{read, write};
+
+/// Everything of a document that Markdown can say, as text: two documents with the same
+/// fingerprint are the same document for `.md`
+fn fingerprint(d: &Document) -> String {
+    fn para(p: &Paragraph, out: &mut String) {
+        out.push_str(&format!(
+            "P {:?} sid={:?} list={:?} lt={:?} ind={} raw={:?} align={:?} imgs={:?}\n",
+            p.style,
+            p.style_id,
+            p.list,
+            p.list_text,
+            p.indent,
+            p.raw_adoc,
+            p.align,
+            p.images_new.iter().map(|i| i.src.clone()).collect::<Vec<_>>()
+        ));
+        for r in &p.runs {
+            let f = &r.fmt;
+            out.push_str(&format!(
+                "  [{}{}{}{} link={:?} note={:?}] {:?}\n",
+                if f.bold { "B" } else { "" },
+                if f.italic { "I" } else { "" },
+                if f.strike { "S" } else { "" },
+                f.style_id.as_deref().map(|_| "M").unwrap_or(""),
+                f.link,
+                f.footnote.as_ref().map(|n| n.id.clone()),
+                r.text
+            ));
+        }
+    }
+    let mut out = String::new();
+    for b in &d.blocks {
+        match b {
+            Block::Para(p) => para(p, &mut out),
+            Block::Table(t) => {
+                out.push_str(&format!("T header={}\n", t.header_row));
+                for row in &t.rows {
+                    out.push_str("  row\n");
+                    for c in row {
+                        for p in &c.paragraphs {
+                            para(p, &mut out);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for f in &d.footnotes {
+        out.push_str(&format!("NOTE {}\n", f.id));
+        for p in &f.paragraphs {
+            para(p, &mut out);
+        }
+    }
+    out
+}
+
+/// read, write, read: the same document; and the text is then stable
+fn round_trip(src: &str) -> (String, Vec<String>) {
+    let d1 = read(src);
+    let (text, lost) = write(&d1);
+    let d2 = read(&text);
+    assert_eq!(fingerprint(&d1), fingerprint(&d2), "the document changed\n--- written ---\n{text}");
+    let (text2, _) = write(&d2);
+    assert_eq!(text, text2, "the second writing differs");
+    (text, lost)
+}
+
+const README: &str = "# officework
+
+A Python-first office suite. See [the manual](docs/manual.md) or **ask** *us*.
+
+## Install
+
+```bash
+pip install officework
+python -m officework --help
+```
+
+1. Download it
+2. Run `officework`
+3. Open a file
+
+> Note: this is a draft.
+
+---
+
+## Licence
+
+- AGPL-3.0
+- Commercial licences on request
+";
+
+const AI_REPORT: &str = "# Quarterly report
+
+## Summary
+
+Sales rose 12% (see [^1]) while costs stayed flat[^2].
+
+| Region | Sales | Change |
+|:-------|------:|:------:|
+| East   | 120   | +12%   |
+| West   | 90    | **-3%** |
+
+### Tasks
+
+- [x] Collect the numbers
+- [ ] Review the **draft**
+  - [x] Check the tables
+- Plain item
+
+```python
+total = sum(x for x in rows)
+print(f\"{total:,}\")
+```
+
+Visit <https://example.com/report> for more. ~~Old figure~~ replaced.
+
+[^1]: Source: internal ledger.
+[^2]: Costs include rent.
+    Second line of the note.
+";
+
+const JAPANESE: &str = "# 議事録
+
+令和7年度の会議について、次の通り記録する。
+行を折っても文はつながる。
+
+## 決定事項
+
+1. 予算を承認する
+2. 日程を **来月** に変更する
+   - 理由:会場の都合
+   - 担当:総務課
+
+| 項目 | 金額 |
+|---|---:|
+| 机 | 12,000 |
+| 椅子 | 8,000 |
+
+以上
+";
+
+const NESTED: &str = "- a
+  - b
+    - c
+      1. one
+      2. two
+  - d
+- e
+
+1. first
+   - inner bullet
+2. second
+
+Between.
+
+5. five
+6. six
+";
+
+#[test]
+fn readme_round_trips() {
+    let (text, lost) = round_trip(README);
+    assert!(lost.is_empty(), "{lost:?}");
+    assert!(text.contains("# officework\n"));
+    assert!(text.contains("```bash\npip install officework"));
+    assert!(text.contains("\n---\n"));
+}
+
+#[test]
+fn ai_report_round_trips() {
+    let (text, lost) = round_trip(AI_REPORT);
+    assert!(lost.is_empty(), "{lost:?}");
+    assert!(text.contains("| East | 120 | +12% |"));
+    assert!(text.contains("---: | :---:") || text.contains(":---:"));
+    assert!(text.contains("[^1]: Source: internal ledger."));
+    assert!(text.contains("- [x] Collect the numbers"));
+    assert!(text.contains("  - [x] Check the tables"));
+}
+
+#[test]
+fn japanese_round_trips() {
+    let (text, _) = round_trip(JAPANESE);
+    // The lines of a Japanese paragraph join with no space
+    assert!(text.contains("記録する。行を折っても文はつながる。"), "{text}");
+    assert!(text.contains("| 項目 | 金額 |"));
+}
+
+#[test]
+fn nested_lists_round_trip() {
+    let (text, _) = round_trip(NESTED);
+    assert!(text.contains("- a\n  - b\n    - c\n      1. one\n      2. two\n  - d\n- e\n"), "{text}");
+    // A list that starts at 5 keeps its numbers
+    assert!(text.contains("5. five\n6. six"), "{text}");
+}
+
+/// Euro-Office turns every heading of a `.md` file into plain text. Here they stay headings.
+#[test]
+fn headings_survive() {
+    let d = read("# One\n\n## Two\n\n### Three\n\n###### Six\n\nSetext\n======\n");
+    let levels: Vec<_> = d.paragraphs().filter_map(|p| if let ParaStyle::Heading(n) = p.style { Some(n) } else { None }).collect();
+    // The deepest heading of the model is the fifth
+    assert_eq!(levels, vec![1, 2, 3, 5, 1]);
+    let (text, _) = write(&d);
+    assert!(text.starts_with("# One\n\n## Two\n\n### Three\n\n"), "{text}");
+    assert!(text.contains("\n# Setext\n"), "{text}");
+    assert!(!text.contains("===") && !text.contains("\n---"), "no underlined headings: {text}");
+}
+
+/// Euro-Office writes a rule straight after a paragraph, and the paragraph becomes a heading.
+/// Here the rule has a blank line before and after it.
+#[test]
+fn a_rule_after_a_paragraph_survives() {
+    let d = read("Some text\n\n---\n\nMore text\n");
+    let (text, lost) = write(&d);
+    assert!(lost.is_empty());
+    assert_eq!(text, "Some text\n\n---\n\nMore text\n");
+    let d2 = read(&text);
+    let kinds: Vec<_> = d2.paragraphs().map(|p| (p.style, p.style_id.clone())).collect();
+    assert_eq!(kinds[0], (ParaStyle::Body, None));
+    assert_eq!(kinds[1].1.as_deref(), Some("横の区切り線"));
+    assert_eq!(kinds[2], (ParaStyle::Body, None));
+    // A paragraph whose text is made of dashes is not written as a rule or an underline
+    let mut d3 = read("x\n");
+    if let Block::Para(p) = &mut d3.blocks[0] {
+        p.runs[0].text = "---".into();
+    }
+    let (t3, _) = write(&d3);
+    assert_eq!(t3, "\\---\n");
+    assert_eq!(fingerprint(&read(&t3)), fingerprint(&d3));
+}
+
+#[test]
+fn special_characters_are_escaped() {
+    let src = "A \\* star, \\_under\\_, snake_case, \\[bracket\\], \\`tick\\`, 1\\. no list, \\# no head, a \\\\ slash.\n";
+    let (text, _) = round_trip(src);
+    assert!(text.contains("snake_case"), "{text}");
+    for line in ["\\* star", "\\[bracket\\]", "\\`tick\\`"] {
+        assert!(text.contains(line), "{line} in {text}");
+    }
+    let d = read(src);
+    let plain: String = d.paragraphs().next().unwrap().runs.iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(plain, "A * star, _under_, snake_case, [bracket], `tick`, 1. no list, # no head, a \\ slash.");
+}
+
+#[test]
+fn what_markdown_cannot_hold_is_listed() {
+    let mut d = read("# T\n\nColoured text.\n");
+    if let Block::Para(p) = &mut d.blocks[1] {
+        p.runs[0].fmt.color = Some("FF0000".into());
+        p.runs[0].fmt.underline = true;
+        p.runs[0].size_pt = Some(20.0);
+        p.align = crate::doc::Align::Center;
+    }
+    let (text, lost) = write(&d);
+    assert_eq!(text, "# T\n\nColoured text.\n");
+    for what in ["文字の色", "下線", "字の大きさ", "段落の揃え"] {
+        assert!(lost.iter().any(|l| l == what), "{what} in {lost:?}");
+    }
+}
+
+#[test]
+fn a_table_with_merged_cells_is_listed() {
+    let mut d = read("| A | B |\n|---|---|\n| 1 | 2 |\n");
+    if let Block::Table(t) = &mut d.blocks[0] {
+        t.rows[1][0].col_span = 2;
+        t.rows[1].pop();
+    }
+    let (text, lost) = write(&d);
+    assert!(text.contains("| 1 |  |"), "{text}");
+    assert!(lost.iter().any(|l| l == "セルの結合"), "{lost:?}");
+}
+
+#[test]
+fn reference_links_become_links() {
+    let d = read("See [the docs][d] and [Site].\n\n[d]: http://x.test/docs\n[site]: http://y.test\n");
+    let links: Vec<_> = d.paragraphs().flat_map(|p| p.runs.iter()).filter_map(|r| r.fmt.link.clone()).collect();
+    assert_eq!(links, vec!["http://x.test/docs", "http://y.test"]);
+    let (text, _) = write(&d);
+    assert_eq!(text, "See [the docs](http://x.test/docs) and [Site](http://y.test).\n");
+}
+
+#[test]
+fn footnotes_are_numbered_in_order_of_the_marks() {
+    let (text, _) = round_trip("A[^b] then B[^a].\n\n[^a]: Note a.\n[^b]: Note b.\n");
+    assert!(text.contains("A[^1] then B[^2]."), "{text}");
+    assert!(text.contains("[^1]: Note b.\n[^2]: Note a."), "{text}");
+}
+
+#[test]
+fn images_are_pictures() {
+    let (text, _) = round_trip("![a logo](img/logo.png)\n\nText with ![inline](x.png) picture.\n");
+    assert!(text.starts_with("![a logo](img/logo.png)\n"), "{text}");
+    assert!(text.contains("![inline](x.png)"), "{text}");
+}
+
+#[test]
+fn hard_breaks_and_quotes_round_trip() {
+    let (text, _) = round_trip("line one  \nline two\n\n> quoted\n> text\n>\n> second\n\n- item  \n  more\n");
+    assert!(text.contains("\\\n"), "{text}");
+    assert!(text.contains("> quoted text\n>\n> second"), "{text}");
+}
+
+#[test]
+fn code_with_fences_and_dashes() {
+    let src = "```text\n----\n```inner\n```\n\n    indented code\n";
+    let (text, _) = round_trip(src);
+    assert!(text.contains("````text") || text.contains("```text"), "{text}");
+}
+
+/// The Markdown files of the repository are read, written and read again
+#[test]
+fn the_files_of_the_repository_round_trip() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if p.is_dir() {
+                if !matches!(name.as_str(), "target" | "vendor" | ".git" | ".venv" | "node_modules" | ".claude") {
+                    walk(&p, out);
+                }
+            } else if name.ends_with(".md") {
+                out.push(p);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(&root, &mut files);
+    let mut n = 0;
+    for path in files {
+        let rel = path.display().to_string();
+        let Ok(src) = std::fs::read_to_string(&path) else { continue };
+        let d1 = read(&src);
+        let (text, _) = write(&d1);
+        let d2 = read(&text);
+        let (a, b) = (fingerprint(&d1), fingerprint(&d2));
+        if a != b {
+            let (la, lb): (Vec<_>, Vec<_>) = (a.lines().collect(), b.lines().collect());
+            let k = la.iter().zip(&lb).position(|(x, y)| x != y).unwrap_or(0);
+            panic!("{rel}: first difference at line {k}\n  read:    {:?}\n  re-read: {:?}\n--- written ---\n{text}", la.get(k), lb.get(k));
+        }
+        n += 1;
+    }
+    assert!(n > 0, "no file was found");
+}

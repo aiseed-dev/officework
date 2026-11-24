@@ -23,6 +23,8 @@
 //! Emoji codes and LaTeX are not parsed.
 
 /// Which syntaxes of the extension set are on
+pub use crate::md_doc::{read, write};
+
 #[derive(Clone, Copy, Default)]
 pub struct Ext {
     pub fenced: bool,

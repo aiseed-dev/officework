@@ -1,0 +1,1382 @@
+//! **Markdown as a document**: [`read`] turns a `.md` file into the document model, and
+//! [`write`] turns a document back into Markdown (docs/sekkei/markdown.ja.adoc).
+//!
+//! The reader gives each Markdown element the shape that the AsciiDoc reader (`adoc.rs`) gives the
+//! same meaning: a heading is a `Heading(n)` paragraph, a bullet is a paragraph with
+//! `ListKind::Bullet` and `indent` for the depth, a code block is the run of `コードの塊`
+//! paragraphs between two `塊の区切り` lines, a rule is a `横の区切り線` line, a task item is a
+//! `チェック` line, and so on. Both readers share the constructors where there is one (the
+//! code block and the rule are made by the AsciiDoc reader itself).
+
+use crate::doc::{
+    Align as DAlign, Block as DBlock, Cellbox, CharFormat, Document, Footnote, FootnoteRef, InlineImage, ListKind,
+    ParaStyle, Paragraph, Run, Table,
+};
+use crate::md::{Align, Block, Ext, Inline, Item};
+
+/// The style name of an inline code run (the same as the AsciiDoc reader's)
+const MONO: &str = crate::adoc::MONO;
+/// The paragraph style name of a task item
+const TASK: &str = "チェック";
+/// The deepest heading the model has (the AsciiDoc reader stops at the same level)
+const MAX_HEADING: u8 = 5;
+
+// ---------------------------------------------------------------------------------------------
+// Reading
+// ---------------------------------------------------------------------------------------------
+
+/// A Markdown file as a document. GitHub's dialect is the default: tables, task items,
+/// strike-through, fenced code, and footnotes.
+pub fn read(src: &str) -> Document {
+    let parsed = crate::md::parse_doc(src, Ext::document());
+    let mut r = Reader { doc: Document::default(), notes: parsed.notes, fresh: 0 };
+    let mut out = Vec::new();
+    r.blocks(&parsed.blocks, 0, &mut out);
+    r.doc.blocks = out;
+    r.doc
+}
+
+struct Reader {
+    doc: Document,
+    /// The footnote definitions of the file
+    notes: Vec<(String, Vec<Block>)>,
+    /// The number of footnotes made so far (their ids are `adoc1`, `adoc2`, ...)
+    fresh: usize,
+}
+
+/// The state of the inline run being flattened
+#[derive(Clone, Default)]
+struct Fmt {
+    bold: bool,
+    italic: bool,
+    strike: bool,
+    mono: bool,
+    link: Option<String>,
+}
+
+impl Reader {
+    fn blocks(&mut self, blocks: &[Block], depth: u8, out: &mut Vec<DBlock>) {
+        for b in blocks {
+            self.block(b, depth, out);
+        }
+    }
+
+    fn block(&mut self, b: &Block, depth: u8, out: &mut Vec<DBlock>) {
+        match b {
+            Block::Heading(n, inl) => {
+                let mut p = Paragraph { style: ParaStyle::Heading((*n).min(MAX_HEADING)), ..Default::default() };
+                p.runs = self.runs(inl);
+                out.push(DBlock::Para(p));
+            }
+            Block::Para(inl) => self.para(inl, out),
+            Block::Quote(inner) => {
+                let mut tmp = Vec::new();
+                self.blocks(inner, 0, &mut tmp);
+                for b in tmp {
+                    if let DBlock::Para(mut p) = b {
+                        // A quote holds text; a code block or a rule inside it keeps its own shape
+                        if p.style == ParaStyle::Body && p.style_id.is_none() {
+                            p.style = ParaStyle::Quote;
+                        }
+                        out.push(DBlock::Para(p));
+                    } else {
+                        out.push(b);
+                    }
+                }
+            }
+            Block::Code { lang, text } => out.extend(code_block(lang, text)),
+            Block::Rule => out.extend(adoc_fragment("'''")),
+            Block::List { ordered, start, items } => {
+                for (k, item) in items.iter().enumerate() {
+                    self.item(*ordered, *start + k as u32, item, depth, out);
+                }
+            }
+            Block::Table { aligns, head, rows } => out.push(DBlock::Table(self.table(aligns, head, rows))),
+        }
+    }
+
+    /// A paragraph. One that holds only pictures becomes a picture paragraph for each of them
+    fn para(&mut self, inl: &[Inline], out: &mut Vec<DBlock>) {
+        let only_images = !inl.is_empty() && inl.iter().all(|i| matches!(i, Inline::Image { .. } | Inline::Soft | Inline::Break));
+        if only_images && inl.iter().any(|i| matches!(i, Inline::Image { .. })) {
+            for i in inl {
+                if let Inline::Image { alt, url } = i {
+                    out.push(DBlock::Para(image_para(url, alt)));
+                }
+            }
+            return;
+        }
+        out.push(DBlock::Para(Paragraph { runs: self.runs(inl), ..Default::default() }));
+    }
+
+    fn item(&mut self, ordered: bool, number: u32, item: &Item, depth: u8, out: &mut Vec<DBlock>) {
+        let mut rest = item.blocks.as_slice();
+        let mut head = Paragraph::default();
+        let mut head_runs = Vec::new();
+        if let Some(Block::Para(inl)) = rest.first() {
+            head_runs = self.runs(inl);
+            rest = &rest[1..];
+        }
+        // Further paragraphs of the item stay in it, after a line break (a numbered list keeps its numbers)
+        while let Some(Block::Para(inl)) = rest.first() {
+            head_runs.push(run("\n", CharFormat::default()));
+            head_runs.extend(self.runs(inl));
+            rest = &rest[1..];
+        }
+        match item.task {
+            Some(checked) => {
+                // The AsciiDoc reader keeps a task item as its source line and names the paragraph
+                // (the text keeps its marks, `*bold*`, the way the AsciiDoc reader keeps the line)
+                let text = crate::adoc::runs_text(&head_runs, &self.doc).replace('\n', " ");
+                let line = format!("{} [{}] {}", "*".repeat(depth as usize + 1), if checked { "x" } else { " " }, text);
+                head.style_id = Some(TASK.to_string());
+                head.raw_adoc = Some(format!("{line}\n"));
+                head.runs = vec![run(&line, CharFormat::default())];
+            }
+            None => {
+                head.list = if ordered { ListKind::Number } else { ListKind::Bullet };
+                head.indent = depth;
+                if ordered && number != 1 {
+                    // An explicit number, the way the AsciiDoc reader keeps `7.`
+                    head.list_text = Some(format!("{number}."));
+                }
+                head.runs = head_runs;
+            }
+        }
+        out.push(DBlock::Para(head));
+        // Lists inside the item go one level deeper; any other block follows the item
+        for b in rest {
+            match b {
+                Block::List { .. } => self.block(b, depth + 1, out),
+                other => self.block(other, 0, out),
+            }
+        }
+    }
+
+    fn table(&mut self, aligns: &[Align], head: &[Vec<Inline>], rows: &[Vec<Vec<Inline>>]) -> Table {
+        let mut t = Table { header_row: true, ..Default::default() };
+        let mut push_row = |r: &mut Reader, cells: Vec<&Vec<Inline>>| {
+            let mut row = Vec::new();
+            for (c, inl) in cells.into_iter().enumerate() {
+                let align = match aligns.get(c) {
+                    Some(Align::Center) => DAlign::Center,
+                    Some(Align::Right) => DAlign::Right,
+                    _ => DAlign::Left,
+                };
+                let p = Paragraph { runs: r.runs(inl), line_spacing: 1.0, align, ..Default::default() };
+                row.push(Cellbox { paragraphs: vec![p], ..Default::default() });
+            }
+            t.rows.push(row);
+        };
+        push_row(self, head.iter().collect());
+        for r in rows {
+            push_row(self, r.iter().collect());
+        }
+        t
+    }
+
+    // ---- inline ----
+
+    fn runs(&mut self, inl: &[Inline]) -> Vec<Run> {
+        let mut out = Vec::new();
+        self.flatten(inl, &Fmt::default(), &mut out);
+        // A soft line break is a space, unless a wide character is next to it (the rule of the
+        // AsciiDoc reader, which joins the lines of a Japanese paragraph with no space)
+        join_soft(&mut out);
+        out.retain(|r| !(r.text.is_empty() && r.fmt.footnote.is_none()));
+        // Blanks at the ends of an emphasised run are not emphasised. Markdown cannot say it
+        // (`** a **` is not emphasis), so the writer puts them outside the marks, and reading
+        // the same text must give the same runs.
+        let mut spread: Vec<Run> = Vec::new();
+        for r in out {
+            let emph = r.fmt.bold || r.fmt.italic || r.fmt.strike;
+            let core = r.text.trim_matches([' ', '\t']);
+            if !emph || r.fmt.style_id.is_some() || core.is_empty() || core.len() == r.text.len() {
+                spread.push(r);
+                continue;
+            }
+            let lead = &r.text[..r.text.len() - r.text.trim_start_matches([' ', '\t']).len()];
+            let trail = &r.text[r.text.trim_end_matches([' ', '\t']).len()..];
+            let plain = CharFormat { link: r.fmt.link.clone(), ..Default::default() };
+            if !lead.is_empty() {
+                spread.push(run(lead, plain.clone()));
+            }
+            spread.push(Run { text: core.to_string(), ..r.clone() });
+            if !trail.is_empty() {
+                spread.push(run(trail, plain));
+            }
+        }
+        // Neighbours with the same look are one run (a soft line break leaves two)
+        let mut merged: Vec<Run> = Vec::new();
+        for r in spread {
+            match merged.last_mut() {
+                Some(m) if m.fmt.footnote.is_none() && r.fmt.footnote.is_none() && same_look(m, &r) => m.text.push_str(&r.text),
+                _ => merged.push(r),
+            }
+        }
+        merged
+    }
+
+    fn flatten(&mut self, inl: &[Inline], f: &Fmt, out: &mut Vec<Run>) {
+        for i in inl {
+            match i {
+                Inline::Text(t) => out.push(run(t, fmt_of(f))),
+                Inline::Code(t) => out.push(run(t, fmt_of(&Fmt { mono: true, ..f.clone() }))),
+                Inline::Emph(c) => self.flatten(c, &Fmt { italic: true, ..f.clone() }, out),
+                Inline::Strong(c) => self.flatten(c, &Fmt { bold: true, ..f.clone() }, out),
+                Inline::Strike(c) => self.flatten(c, &Fmt { strike: true, ..f.clone() }, out),
+                Inline::Link { text, url } => self.flatten(text, &Fmt { link: Some(url.clone()), ..f.clone() }, out),
+                // The model has no inline picture with a description: the AsciiDoc reader keeps
+                // `image:path[alt]` as text, and so does this one
+                Inline::Image { alt, url } => out.push(run(&format!("image:{url}[{alt}]"), fmt_of(f))),
+                Inline::Break => out.push(run("\n", fmt_of(f))),
+                Inline::Soft => out.push(run(SOFT, fmt_of(f))),
+                Inline::FootnoteRef(label) => self.note(label, out),
+            }
+        }
+    }
+
+    /// A footnote mark: the note's text goes to the document's list, as the AsciiDoc reader does
+    fn note(&mut self, label: &str, out: &mut Vec<Run>) {
+        let Some(body) = self.notes.iter().find(|(l, _)| l == label).map(|(_, b)| b.clone()) else {
+            out.push(run(&format!("[^{label}]"), CharFormat::default()));
+            return;
+        };
+        self.fresh += 1;
+        let id = format!("adoc{}", self.fresh);
+        let mut tmp = Vec::new();
+        // A note inside a note has no meaning: the labels of the inner ones stay as text
+        let saved = std::mem::take(&mut self.notes);
+        self.blocks(&body, 0, &mut tmp);
+        self.notes = saved;
+        let mut paragraphs: Vec<Paragraph> = tmp
+            .into_iter()
+            .filter_map(|b| match b {
+                DBlock::Para(mut p) => {
+                    p.list = ListKind::None;
+                    p.indent = 0;
+                    Some(p)
+                }
+                DBlock::Table(_) => None,
+            })
+            .collect();
+        if paragraphs.is_empty() {
+            paragraphs.push(Paragraph::default());
+        }
+        self.doc.footnotes.push(Footnote { id: id.clone(), endnote: false, paragraphs, added: true });
+        out.push(run("", CharFormat { footnote: Some(FootnoteRef { id, endnote: false }), ..Default::default() }));
+    }
+}
+
+/// The text of a soft line break while a paragraph is being read
+const SOFT: &str = "\u{0}soft";
+
+fn join_soft(runs: &mut [Run]) {
+    for k in 0..runs.len() {
+        if runs[k].text != SOFT {
+            continue;
+        }
+        let before = runs[..k].iter().rev().find_map(|r| r.text.chars().next_back().filter(|_| r.text != SOFT));
+        let after = runs[k + 1..].iter().find_map(|r| r.text.chars().next().filter(|_| r.text != SOFT));
+        let wide = |c: Option<char>| {
+            c.is_some_and(|c| matches!(c as u32, 0x3000..=0x303F | 0x3040..=0x30FF | 0x4E00..=0x9FFF | 0xFF00..=0xFFEF))
+        };
+        runs[k].text = if wide(before) || wide(after) { String::new() } else { " ".to_string() };
+    }
+}
+
+fn same_look(a: &Run, b: &Run) -> bool {
+    let (x, y) = (&a.fmt, &b.fmt);
+    x.bold == y.bold && x.italic == y.italic && x.strike == y.strike && x.link == y.link && x.style_id == y.style_id
+}
+
+fn run(text: &str, fmt: CharFormat) -> Run {
+    Run { text: text.to_string(), size_pt: None, font: None, fmt }
+}
+
+fn fmt_of(f: &Fmt) -> CharFormat {
+    CharFormat {
+        bold: f.bold,
+        italic: f.italic,
+        strike: f.strike,
+        link: f.link.clone(),
+        style_id: f.mono.then(|| MONO.to_string()),
+        ..Default::default()
+    }
+}
+
+/// The blocks that the AsciiDoc reader makes from `src` (one block of AsciiDoc, followed by a
+/// blank line the way the blocks of a file are)
+fn adoc_fragment(src: &str) -> Vec<DBlock> {
+    let text = format!("Before.\n\n{src}\n\nAfter.\n");
+    let mut blocks = crate::adoc::parse(&text).map(|d| d.blocks).unwrap_or_default();
+    if blocks.len() < 2 {
+        return Vec::new();
+    }
+    blocks.pop();
+    blocks.remove(0);
+    blocks
+}
+
+/// A code block, made by the AsciiDoc reader from the `----` block with `[source,lang]` above it
+fn code_block(lang: &str, text: &str) -> Vec<DBlock> {
+    // The fence is longer than any run of dashes inside the code
+    let longest = text.lines().map(|l| if !l.is_empty() && l.chars().all(|c| c == '-') { l.chars().count() } else { 0 }).max().unwrap_or(0);
+    let fence = "-".repeat(longest.max(3) + 1);
+    let spec = if lang.is_empty() { String::new() } else { format!("[source,{lang}]\n") };
+    let body = if text.is_empty() { String::new() } else { format!("{text}\n") };
+    adoc_fragment(&format!("{spec}{fence}\n{body}{fence}"))
+}
+
+/// A paragraph that holds one picture, as the AsciiDoc reader makes it from `image::path[alt]`
+fn image_para(url: &str, alt: &str) -> Paragraph {
+    let mut p = Paragraph::default();
+    p.images_new.push(InlineImage {
+        shape: None,
+        bytes: std::sync::Arc::new(Vec::new()),
+        w_mm: 0.0,
+        h_mm: 0.0,
+        tex: None,
+        src: Some(url.to_string()),
+        off: 0,
+        fill: None,
+        parts: Vec::new(),
+        valign: Default::default(),
+    });
+    // The description is kept in the source line (the model has no field for it)
+    if !alt.is_empty() && !url.contains(char::is_whitespace) && !alt.contains(']') {
+        p.raw_adoc = Some(format!("image::{url}[{alt}]\n"));
+    }
+    p
+}
+
+// ---------------------------------------------------------------------------------------------
+// Writing
+// ---------------------------------------------------------------------------------------------
+
+/// A document as Markdown. The second value lists what Markdown cannot hold and was left out
+/// (never silent: the caller shows it, as for docx and odt).
+///
+/// The text is GitHub's dialect: ATX headings only, `---` rules with blank lines around, `-`
+/// bullets, `1.` numbers, nested lists indented by the width of the marker, pipe tables, fenced
+/// code, `[^1]` footnotes, and a backslash before every character that would otherwise mean markup.
+pub fn write(doc: &Document) -> (String, Vec<String>) {
+    let mut w = Writer { doc, lost: Vec::new(), notes: Vec::new(), out: String::new(), in_list: false };
+    w.document();
+    let mut text = std::mem::take(&mut w.out);
+    if !w.notes.is_empty() {
+        text.push('\n');
+    }
+    // A note can hold marks of its own: the list grows while it is written
+    let mut k = 0;
+    while k < w.notes.len() {
+        let (id, endnote) = w.notes[k].clone();
+        let body = w.note_text(&id, endnote);
+        let mut lines = body.split('\n');
+        text.push_str(&format!("[^{}]: {}\n", k + 1, lines.next().unwrap_or("")));
+        for l in lines {
+            if l.is_empty() {
+                text.push('\n');
+            } else {
+                text.push_str("    ");
+                text.push_str(l);
+                text.push('\n');
+            }
+        }
+        k += 1;
+    }
+    while text.ends_with("\n\n") {
+        text.pop();
+    }
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    (text, w.lost)
+}
+
+struct Writer<'a> {
+    doc: &'a Document,
+    lost: Vec<String>,
+    /// The footnotes referred to, in the order of the marks: (id, endnote)
+    notes: Vec<(String, bool)>,
+    out: String,
+    /// The last thing written is a list item (the next item follows it without a blank line)
+    in_list: bool,
+}
+
+/// What a run looks like, as far as Markdown can say it
+#[derive(Clone, PartialEq, Default)]
+struct Look {
+    bold: bool,
+    italic: bool,
+    strike: bool,
+    mono: bool,
+    link: Option<String>,
+}
+
+fn look_of(r: &Run) -> Look {
+    Look {
+        bold: r.fmt.bold,
+        italic: r.fmt.italic,
+        strike: r.fmt.strike,
+        mono: r.fmt.style_id.as_deref() == Some(MONO),
+        link: r.fmt.link.clone(),
+    }
+}
+
+impl<'a> Writer<'a> {
+    fn lose(&mut self, what: &str) {
+        if !self.lost.iter().any(|l| l == what) {
+            self.lost.push(what.to_string());
+        }
+    }
+
+    fn push_block(&mut self, text: &str) {
+        self.in_list = false;
+        if !self.out.is_empty() && !self.out.ends_with("\n\n") {
+            if !self.out.ends_with('\n') {
+                self.out.push('\n');
+            }
+            self.out.push('\n');
+        }
+        self.out.push_str(text);
+        if !text.ends_with('\n') {
+            self.out.push('\n');
+        }
+    }
+
+    fn document(&mut self) {
+        let doc = self.doc;
+        if !doc.header.paragraphs.is_empty() {
+            self.lose("ヘッダー");
+        }
+        if !doc.footer.paragraphs.is_empty() {
+            self.lose("フッター");
+        }
+        if doc.watermark.is_some() {
+            self.lose("透かし");
+        }
+        if doc.page_color.is_some() {
+            self.lose("ページの色");
+        }
+        if doc.vertical {
+            self.lose("縦書き");
+        }
+        if doc.page.is_some_and(|p| p.columns > 1) {
+            self.lose("段組み");
+        }
+        let has_title = doc.blocks.iter().any(|b| matches!(b, DBlock::Para(p) if p.style == ParaStyle::Title));
+        let shift = has_title as u8;
+        // The list state: the content width and the running number of each depth
+        let mut list = ListState::default();
+        let blocks = &doc.blocks;
+        let mut i = 0;
+        while i < blocks.len() {
+            match &blocks[i] {
+                DBlock::Table(t) => {
+                    list.reset();
+                    let text = self.table(t);
+                    if !text.is_empty() {
+                        self.push_block(&text);
+                    }
+                    i += 1;
+                }
+                DBlock::Para(p) => {
+                    i = self.para(i, p, shift, &mut list);
+                }
+            }
+        }
+    }
+
+    /// One paragraph, or a group of them (a code block, a quote). Returns the index of the next one
+    fn para(&mut self, i: usize, p: &Paragraph, shift: u8, list: &mut ListState) -> usize {
+        let blocks = &self.doc.blocks;
+        let sid = p.style_id.as_deref().unwrap_or("");
+        self.paragraph_looks(p);
+        // ---- lines AsciiDoc keeps as source: code blocks, rules, task items
+        if sid == "指定の行" || sid == "塊の区切り" || (crate::adoc::is_block_inner(sid) && crate::adoc::is_mono_block(sid)) {
+            list.reset();
+            return self.code(i);
+        }
+        if sid == "横の区切り線" {
+            list.reset();
+            self.push_block("---");
+            return i + 1;
+        }
+        if sid == TASK {
+            let (depth, checked, text) = task_parts(p);
+            // The line is AsciiDoc: its marks are read by the AsciiDoc inline reader
+            let mut scratch = Document::default();
+            let mut fresh = 0usize;
+            let runs = crate::inline::parse(&text, &mut scratch, &mut fresh).unwrap_or_else(|_| vec![run(&text, CharFormat::default())]);
+            let runs: Vec<Run> = runs.into_iter().filter(|r| r.fmt.footnote.is_none()).collect();
+            let body = self.inline_in(&runs, false).replace("\\\n", " ").replace('\n', " ");
+            let line = format!("- [{}] {}", if checked { "x" } else { " " }, escape_line_start(body.trim_start()));
+            let new = list.starts_new(depth, ListKind::Bullet, None);
+            let pad = list.pad(depth, 2);
+            list.item(depth, 2);
+            self.list_line(&format!("{pad}{line}"), new);
+            return i + 1;
+        }
+        // ---- pictures
+        if let Some(im) = p.images_new.first().or_else(|| p.images.first()) {
+            if p.runs.iter().all(|r| r.text.is_empty()) {
+                list.reset();
+                let alt = p.raw_adoc.as_deref().and_then(image_alt).unwrap_or_default();
+                if let Some(tex) = &im.tex {
+                    self.lose("数式");
+                    let _ = tex;
+                } else if let Some(src) = &im.src {
+                    let url = url_text(src);
+                    self.push_block(&format!("![{}]({})", escape_alt(&alt), url));
+                } else {
+                    self.lose("ファイル名の無い画像");
+                }
+                return i + 1;
+            }
+        }
+        match p.style {
+            ParaStyle::Toc(_) | ParaStyle::Tof => {
+                self.lose("目次");
+                return i + 1;
+            }
+            ParaStyle::Heading(n) => {
+                list.reset();
+                let level = (n + shift).clamp(1, 6);
+                let mut text = self.inline_in(&p.runs, false).replace("\\\n", " ").replace('\n', " ");
+                if text.trim().is_empty() {
+                    return i + 1;
+                }
+                if text.ends_with('#') && !text.ends_with("\\#") {
+                    text.pop();
+                    text.push_str("\\#");
+                }
+                self.push_block(&format!("{} {}", "#".repeat(level as usize), text.trim()));
+                return i + 1;
+            }
+            ParaStyle::Title => {
+                list.reset();
+                let text = self.inline_in(&p.runs, false).replace("\\\n", " ").replace('\n', " ");
+                if !text.trim().is_empty() {
+                    self.push_block(&format!("# {}", text.trim()));
+                }
+                return i + 1;
+            }
+            ParaStyle::Quote => {
+                list.reset();
+                // The quote runs on while the paragraphs are quotes
+                let mut parts = Vec::new();
+                let mut j = i;
+                while let Some(DBlock::Para(q)) = blocks.get(j) {
+                    if q.style != ParaStyle::Quote {
+                        break;
+                    }
+                    self.paragraph_looks(q);
+                    let text = self.paragraph_text(q, true);
+                    if !text.trim().is_empty() {
+                        parts.push(text);
+                    }
+                    j += 1;
+                }
+                let body = parts.join("\n\n");
+                let quoted: Vec<String> = body.split('\n').map(|l| if l.is_empty() { ">".to_string() } else { format!("> {l}") }).collect();
+                if !quoted.is_empty() {
+                    self.push_block(&quoted.join("\n"));
+                }
+                return j;
+            }
+            _ => {}
+        }
+        // ---- lists
+        if p.list != ListKind::None {
+            let depth = p.indent;
+            let line_text = self.paragraph_text(p, false);
+            if line_text.trim().is_empty() {
+                return i + 1;
+            }
+            let (marker, width) = match p.list {
+                ListKind::Number => {
+                    let n = list.number(depth, p);
+                    (format!("{n}."), n.to_string().len() + 2)
+                }
+                _ => ("-".to_string(), 2),
+            };
+            let new = list.starts_new(depth, p.list, if p.list == ListKind::Number { p.list_id } else { None });
+            let pad = list.pad(depth, 0);
+            list.item(depth, width);
+            let cont = " ".repeat(pad.len() + width);
+            let mut lines = line_text.split('\n');
+            let mut text = format!("{pad}{marker} {}", lines.next().unwrap_or(""));
+            for l in lines {
+                text.push('\n');
+                if !l.is_empty() {
+                    text.push_str(&cont);
+                    text.push_str(l);
+                }
+            }
+            self.list_line(&text, new);
+            return i + 1;
+        }
+        // ---- a plain paragraph
+        list.reset();
+        let text = self.paragraph_text(p, false);
+        if !text.trim().is_empty() {
+            self.push_block(&text);
+        }
+        i + 1
+    }
+
+    /// A line of a list: it follows the one before it without a blank line
+    fn list_line(&mut self, text: &str, starts_new: bool) {
+        let continues = self.out.ends_with('\n') && !self.out.ends_with("\n\n") && self.in_list && !starts_new;
+        if continues {
+            self.out.push_str(text);
+            self.out.push('\n');
+        } else {
+            self.push_block(text);
+        }
+        self.in_list = true;
+    }
+}
+
+/// The numbers and widths of the list items being written
+#[derive(Default)]
+struct ListState {
+    /// The width of the marker (with its space) of the last item at each depth
+    widths: Vec<usize>,
+    /// The number of the last numbered item at each depth, and the list it was in
+    numbers: Vec<Option<(u32, Option<u32>)>>,
+    /// The kind and list of the last item at depth 0 (another kind or list starts a new list)
+    top: Option<(ListKind, Option<u32>)>,
+}
+
+impl ListState {
+    fn reset(&mut self) {
+        self.widths.clear();
+        self.numbers.clear();
+        self.top = None;
+    }
+
+    /// An item at depth 0 of this kind and list: does it start a new list?
+    fn starts_new(&mut self, depth: u8, kind: ListKind, id: Option<u32>) -> bool {
+        if depth != 0 {
+            return false;
+        }
+        let new = self.top.is_some_and(|t| t != (kind, id));
+        self.top = Some((kind, id));
+        new
+    }
+
+    /// The spaces in front of an item of `depth`: the widths of the items it is inside
+    fn pad(&self, depth: u8, _unused: usize) -> String {
+        let n: usize = (0..depth as usize).map(|d| self.widths.get(d).copied().unwrap_or(2)).sum();
+        " ".repeat(n)
+    }
+
+    /// An item of `depth` is written: the deeper levels are over
+    fn item(&mut self, depth: u8, width: usize) {
+        let d = depth as usize;
+        self.widths.truncate(d);
+        while self.widths.len() < d {
+            self.widths.push(2);
+        }
+        self.widths.push(width);
+        self.numbers.truncate(d + 1);
+    }
+
+    /// The number of a numbered item: the one after the last at its depth, or where the list says it starts
+    fn number(&mut self, depth: u8, p: &Paragraph) -> u32 {
+        let d = depth as usize;
+        self.numbers.truncate(d + 1);
+        while self.numbers.len() <= d {
+            self.numbers.push(None);
+        }
+        let list_id = p.list_id;
+        let n = match self.numbers[d] {
+            Some((n, id)) if id == list_id => n + 1,
+            _ => p
+                .list_text
+                .as_deref()
+                .and_then(|t| t.strip_suffix('.'))
+                .and_then(|t| t.parse::<u32>().ok())
+                .unwrap_or(1),
+        };
+        self.numbers[d] = Some((n, list_id));
+        n
+    }
+}
+
+/// The depth, the state and the text of a task line (`* [x] text`)
+fn task_parts(p: &Paragraph) -> (u8, bool, String) {
+    let line: String = p.runs.iter().map(|r| r.text.as_str()).collect();
+    let stars = line.chars().take_while(|c| *c == '*').count();
+    let rest = line[stars..].trim_start();
+    let (checked, text) = match rest.get(..3) {
+        Some("[x]") | Some("[X]") => (true, &rest[3..]),
+        Some("[ ]") => (false, &rest[3..]),
+        _ => (false, rest),
+    };
+    (stars.saturating_sub(1) as u8, checked, text.trim_start().to_string())
+}
+
+/// The description of a picture line kept in the source (`image::path[alt]`)
+fn image_alt(raw: &str) -> Option<String> {
+    let rest = raw.trim().strip_prefix("image::")?;
+    let open = rest.find('[')?;
+    Some(rest[open + 1..].strip_suffix(']')?.to_string())
+}
+
+fn escape_alt(alt: &str) -> String {
+    alt.replace('\\', "\\\\").replace('[', "\\[").replace(']', "\\]")
+}
+
+/// An address as it goes after `](`
+fn url_text(url: &str) -> String {
+    if url.is_empty() || url.contains(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '<' | '>')) {
+        format!("<{}>", url.replace('>', "%3E"))
+    } else {
+        url.to_string()
+    }
+}
+
+impl<'a> Writer<'a> {
+    /// Notes on what a paragraph has that Markdown cannot hold
+    fn paragraph_looks(&mut self, p: &Paragraph) {
+        if !p.comments.is_empty() {
+            self.lose("コメント");
+        }
+        if p.page_break_before {
+            self.lose("改ページ");
+        }
+        if p.sect.is_some() {
+            self.lose("節の区切り");
+        }
+        if p.line_spacing > 0.0 && p.line_spacing != 1.0 {
+            self.lose("行間");
+        }
+        if p.space_before_pt != 0.0 || p.space_after_pt != 0.0 {
+            self.lose("段落の前後の空き");
+        }
+        if p.shade.is_some() {
+            self.lose("段落の背景色");
+        }
+        if p.boxed {
+            self.lose("段落の囲み");
+        }
+        if p.dropcap {
+            self.lose("ドロップキャップ");
+        }
+        if !p.anchors.is_empty() {
+            self.lose("図形");
+        }
+        if !p.rev.deleted.is_empty() || !p.rev.mark.is_empty() || p.rev.ppr_change.is_some() {
+            self.lose("変更履歴");
+        }
+        if p.align != DAlign::Left && p.style != ParaStyle::Quote {
+            self.lose("段落の揃え");
+        }
+        for r in &p.runs {
+            let f = &r.fmt;
+            if f.underline {
+                self.lose("下線");
+            }
+            if f.color.is_some() || r.fmt.highlight.is_some() {
+                self.lose(if f.color.is_some() { "文字の色" } else { "蛍光ペン" });
+            }
+            if f.superscript || f.subscript {
+                self.lose("上付き・下付き");
+            }
+            if r.size_pt.is_some() {
+                self.lose("字の大きさ");
+            }
+            if r.font.is_some() {
+                self.lose("フォント");
+            }
+            if f.ruby.is_some() {
+                self.lose("ルビ");
+            }
+            if f.sdt.is_some() {
+                self.lose("記入欄");
+            }
+            if f.field.is_some() || f.merge.is_some() {
+                self.lose("フィールド");
+            }
+            if f.rev.is_some() || f.rpr_change.is_some() {
+                self.lose("変更履歴");
+            }
+            if f.link.is_none() && f.link_attrs.as_deref().is_some_and(|a| a.anchor.as_deref().is_some_and(|x| !x.is_empty())) {
+                self.lose("文書内のリンク");
+            }
+        }
+        if !p.bookmarks.is_empty() {
+            self.lose("しおり");
+        }
+    }
+
+    /// The text of a paragraph with its lines split by `\n` (a hard line break)
+    fn paragraph_text(&mut self, p: &Paragraph, in_quote: bool) -> String {
+        let _ = in_quote;
+        // A paragraph kept as a line of AsciiDoc source (a description list, a note) is its text
+        let text = self.inline(&p.runs);
+        let lines: Vec<String> = text.split('\n').map(|l| l.trim_start().to_string()).collect();
+        // Every line is a line of Markdown: a character at its start may mean a block
+        lines.iter().map(|l| escape_line_start(l)).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The runs as Markdown inline text. A hard line break is `\` and a newline
+    fn inline(&mut self, runs: &[Run]) -> String {
+        self.inline_in(runs, true)
+    }
+
+    /// `soft_ok`: a line end may be put into the text (not in a heading or a table cell)
+    fn inline_in(&mut self, runs: &[Run], soft_ok: bool) -> String {
+        // The runs with the same look make one piece
+        struct Seg {
+            look: Look,
+            text: String,
+            note: Option<(String, bool)>,
+            /// Already Markdown: not escaped, not merged
+            raw: bool,
+        }
+        let mut segs: Vec<Seg> = Vec::new();
+        for r in runs {
+            if let Some(fr) = &r.fmt.footnote {
+                segs.push(Seg { look: Look::default(), text: String::new(), note: Some((fr.id.clone(), fr.endnote)), raw: false });
+                continue;
+            }
+            let look = look_of(r);
+            // A picture the AsciiDoc reader kept as text may sit inside a longer run
+            for (is_image, piece) in split_images(&r.text) {
+                if let (true, Some((alt, url))) = (is_image, inline_image(&piece)) {
+                    let text = format!("![{}]({})", escape_alt(&alt), url_text(&url));
+                    segs.push(Seg { look: Look::default(), text, note: None, raw: true });
+                    continue;
+                }
+                match segs.last_mut() {
+                    Some(s) if s.note.is_none() && !s.raw && s.look == look => s.text.push_str(&piece),
+                    _ => segs.push(Seg { look: look.clone(), text: piece, note: None, raw: false }),
+                }
+            }
+        }
+        // The marks each piece is inside. A piece of blanks stays inside the marks both of its
+        // neighbours are inside, so a span goes on through it.
+        let own: Vec<Vec<Mark>> = segs
+            .iter()
+            .map(|s| if s.note.is_some() || s.raw { Vec::new() } else { marks_of(&s.look, &s.text) })
+            .collect();
+        let wanted: Vec<Vec<Mark>> = (0..segs.len())
+            .map(|k| {
+                let blank = segs[k].note.is_none() && !segs[k].raw && !segs[k].look.mono && segs[k].text.trim_matches([' ', '\t']).is_empty();
+                if !blank {
+                    return own[k].clone();
+                }
+                match (k.checked_sub(1).map(|i| &own[i]), own.get(k + 1)) {
+                    (Some(a), Some(b)) => a.iter().filter(|m| b.contains(m)).cloned().collect(),
+                    _ => Vec::new(),
+                }
+            })
+            .collect();
+        let mut out = String::new();
+        let mut stack: Vec<Mark> = Vec::new();
+        for (k, s) in segs.iter().enumerate() {
+            // What this piece writes, and the character it starts with after the marks
+            let (lead, body): (String, String) = if let Some((id, endnote)) = &s.note {
+                if *endnote {
+                    self.lose("文末脚注(脚注にしました)");
+                }
+                let n = match self.notes.iter().position(|x| x == &(id.clone(), *endnote)) {
+                    Some(i) => i + 1,
+                    None => {
+                        self.notes.push((id.clone(), *endnote));
+                        self.notes.len()
+                    }
+                };
+                (String::new(), format!("[^{n}]"))
+            } else if s.raw {
+                (String::new(), s.text.clone())
+            } else if s.look.mono {
+                (String::new(), code_span(&s.text))
+            } else if wanted[k].is_empty() && own[k].is_empty() || s.text.trim_matches([' ', '\t']).is_empty() {
+                // No marks, or blanks: the blanks are written as they are
+                (String::new(), escape_text(&s.text))
+            } else {
+                let rest = s.text.trim_start_matches([' ', '\t']);
+                (s.text[..s.text.len() - rest.len()].to_string(), escape_text(rest))
+            };
+            // `<url>` for a link whose text is its address
+            let auto = !s.raw && s.note.is_none() && !s.look.mono && own[k].len() == 1 && matches!(&own[k][0], Mark::Link(u) if u == s.text.trim() && autolinkable(u));
+            let want: Vec<Mark> = if auto { Vec::new() } else { wanted[k].clone() };
+            let body = if auto { format!("<{}>", s.text.trim()) } else { body };
+            // Close the marks that are not wanted, and the ones above them (they are opened again)
+            let keep = stack.iter().zip(&want).take_while(|(a, b)| a == b).count();
+            let mut closes = String::new();
+            let mut closed_emph = false;
+            while stack.len() > keep {
+                let m = stack.pop().unwrap_or(Mark::Bold);
+                closed_emph |= !matches!(m, Mark::Link(_));
+                closes.push_str(&m.close());
+            }
+            if !closes.is_empty() {
+                // Blanks before a closing mark go after it
+                let kept = out.trim_end_matches([' ', '\t']).len();
+                let blanks = out.split_off(kept);
+                let first = if auto { Some('<') } else { lead.chars().next().or_else(|| body.chars().next()) };
+                let before = out.chars().next_back();
+                out.push_str(&closes);
+                if soft_ok && closed_emph && blanks.is_empty() && lead.is_empty() && before.is_some_and(is_punct) && first.is_some_and(|c| !is_punct(c) && !c.is_whitespace()) && (before.is_some_and(is_wide) || first.is_some_and(is_wide)) {
+                    // `**…。**こちら` does not close; a line end between them reads back as the same text
+                    out.push('\n');
+                }
+                out.push_str(&blanks);
+            }
+            // Open the marks that are wanted and not yet open
+            let mut opens = String::new();
+            let mut opened_emph = false;
+            for m in want.iter() {
+                if !stack.contains(m) {
+                    opened_emph |= !matches!(m, Mark::Link(_));
+                    opens.push_str(&m.open());
+                    stack.push(m.clone());
+                }
+            }
+            out.push_str(&lead);
+            if !opens.is_empty() {
+                let before = out.chars().next_back();
+                let first = body.chars().next();
+                let first = if first == Some('\\') { body.chars().nth(1) } else { first };
+                if soft_ok && opened_emph && lead.is_empty() && first.is_some_and(is_punct) && before.is_some_and(|c| !is_punct(c) && !c.is_whitespace()) && (before.is_some_and(is_wide) || first.is_some_and(is_wide)) {
+                    out.push('\n');
+                }
+                out.push_str(&opens);
+            }
+            out.push_str(&body);
+        }
+        // The marks still open close at the end, after any blanks
+        if !stack.is_empty() {
+            let kept = out.trim_end_matches([' ', '\t']).len();
+            let blanks = out.split_off(kept);
+            while let Some(m) = stack.pop() {
+                out.push_str(&m.close());
+            }
+            out.push_str(&blanks);
+        }
+        out
+    }
+
+    /// The text of a footnote
+    fn note_text(&mut self, id: &str, endnote: bool) -> String {
+        let doc = self.doc;
+        let Some(f) = doc.footnotes.iter().find(|f| f.id == id && f.endnote == endnote) else {
+            self.lose("本文のない脚注");
+            return String::new();
+        };
+        let mut parts = Vec::new();
+        for p in &f.paragraphs {
+            self.paragraph_looks(p);
+            let t = self.paragraph_text(p, false);
+            if !t.trim().is_empty() {
+                parts.push(t);
+            }
+        }
+        parts.join("\n\n")
+    }
+
+    /// A code block: the lines the AsciiDoc reader keeps for one, from the paragraph at `i`.
+    /// Returns the index after it.
+    fn code(&mut self, i: usize) -> usize {
+        let blocks = &self.doc.blocks;
+        let mut lang = String::new();
+        let mut j = i;
+        let sid_of = |b: &DBlock| match b {
+            DBlock::Para(p) => p.style_id.clone().unwrap_or_default(),
+            _ => String::new(),
+        };
+        // `[source,lang]` above the block
+        if let DBlock::Para(p) = &blocks[j] {
+            if p.style_id.as_deref() == Some("指定の行") {
+                let spec: String = p.runs.iter().map(|r| r.text.as_str()).collect();
+                let spec = spec.trim().trim_start_matches('[').trim_end_matches(']');
+                let mut it = spec.split(',');
+                if matches!(it.next(), Some("source") | Some("listing")) {
+                    lang = it.next().unwrap_or("").trim().to_string();
+                }
+                j += 1;
+            }
+        }
+        let mut lines: Vec<String> = Vec::new();
+        let opened = blocks.get(j).is_some_and(|b| sid_of(b) == "塊の区切り");
+        if opened {
+            j += 1;
+            while let Some(b) = blocks.get(j) {
+                let sid = sid_of(b);
+                if sid == "塊の区切り" {
+                    j += 1;
+                    break;
+                }
+                if let DBlock::Para(p) = b {
+                    if crate::adoc::is_block_inner(&sid) {
+                        lines.push(p.runs.iter().map(|r| r.text.as_str()).collect());
+                        j += 1;
+                        continue;
+                    }
+                }
+                break;
+            }
+        } else if j == i {
+            // Indented lines on their own (`字下げ`): the lines that follow are one block
+            while let Some(b) = blocks.get(j) {
+                if let DBlock::Para(p) = b {
+                    if crate::adoc::is_mono_block(&sid_of(b)) {
+                        lines.push(p.runs.iter().map(|r| r.text.as_str()).collect());
+                        j += 1;
+                        continue;
+                    }
+                }
+                break;
+            }
+        } else {
+            // A `[...]` line that is not followed by a code block: AsciiDoc's own mark. The column
+            // widths of a table (`[cols=...]`) are a look, which the table is written without.
+            if !matches!(blocks.get(j), Some(DBlock::Table(_))) {
+                self.lose("AsciiDoc の指定の行");
+            }
+            return j;
+        }
+        if lines.is_empty() && !opened {
+            return j.max(i + 1);
+        }
+        let longest = lines
+            .iter()
+            .map(|l| l.chars().take_while(|c| *c == '`').count().max(l.trim_start().chars().take_while(|c| *c == '`').count()))
+            .max()
+            .unwrap_or(0);
+        let fence = "`".repeat(longest.max(2) + 1);
+        let mut text = format!("{fence}{lang}\n");
+        for l in &lines {
+            text.push_str(l);
+            text.push('\n');
+        }
+        text.push_str(&fence);
+        self.push_block(&text);
+        j.max(i + 1)
+    }
+
+    /// A pipe table. A table Markdown cannot describe is written as well as it can be and noted
+    fn table(&mut self, t: &Table) -> String {
+        if t.rows.is_empty() {
+            return String::new();
+        }
+        if t.title.is_some() {
+            self.lose("表の題");
+        }
+        if !t.header_row {
+            self.lose("見出しの行が無い表");
+        }
+        let ncols = t.rows.iter().map(|r| r.iter().map(|c| (c.col_span.max(1)) as usize).sum::<usize>()).max().unwrap_or(0);
+        if ncols == 0 {
+            return String::new();
+        }
+        let mut grid: Vec<Vec<String>> = Vec::new();
+        // The alignment of each column, from the paragraphs of its cells
+        let mut aligns: Vec<Option<DAlign>> = vec![None; ncols];
+        let mut mixed = vec![false; ncols];
+        for (ri, row) in t.rows.iter().enumerate() {
+            let mut cells: Vec<String> = Vec::new();
+            for c in row {
+                let col = cells.len();
+                if c.col_span > 1 || c.v_merge != crate::doc::VMerge::None {
+                    self.lose("セルの結合");
+                }
+                if c.paragraphs.iter().filter(|p| !p.runs.is_empty()).count() > 1 {
+                    self.lose("セルの中の複数の段落(1つにつなぎました)");
+                }
+                let mut parts = Vec::new();
+                for p in &c.paragraphs {
+                    self.paragraph_looks_in_cell(p);
+                    let text = self.inline_in(&p.runs, false);
+                    if text.contains('\n') {
+                        self.lose("セルの中の改行(空白にしました)");
+                    }
+                    let text = text.replace("\\\n", " ").replace('\n', " ");
+                    if !text.trim().is_empty() {
+                        parts.push(text.trim().to_string());
+                    }
+                }
+                if let (Some(p), true) = (c.paragraphs.first(), col < ncols) {
+                    if ri > 0 || t.rows.len() == 1 {
+                        let a = p.align;
+                        match aligns[col] {
+                            None => aligns[col] = Some(a),
+                            Some(prev) if prev != a => mixed[col] = true,
+                            _ => {}
+                        }
+                    }
+                }
+                cells.push(parts.join(" ").replace('|', "\\|"));
+                for _ in 1..c.col_span.max(1) {
+                    cells.push(String::new());
+                }
+            }
+            cells.resize(ncols, String::new());
+            grid.push(cells);
+        }
+        if mixed.iter().any(|m| *m) {
+            self.lose("段落の揃え");
+        }
+        let mut s = String::new();
+        let line = |cells: &[String]| format!("| {} |", cells.join(" | "));
+        s.push_str(&line(&grid[0]));
+        s.push('\n');
+        let delim: Vec<String> = aligns
+            .iter()
+            .map(|a| match a {
+                Some(DAlign::Center) => ":---:".to_string(),
+                Some(DAlign::Right) => "---:".to_string(),
+                _ => "---".to_string(),
+            })
+            .collect();
+        s.push_str(&line(&delim));
+        for row in &grid[1..] {
+            s.push('\n');
+            s.push_str(&line(row));
+        }
+        s
+    }
+
+    /// A paragraph in a cell: its alignment is the column's, so it is not noted on its own
+    fn paragraph_looks_in_cell(&mut self, p: &Paragraph) {
+        let mut q = p.clone();
+        q.align = DAlign::Left;
+        self.paragraph_looks(&q);
+    }
+}
+
+/// Cuts a text into the parts that are `image:path[alt]` (true) and the rest (false)
+fn split_images(t: &str) -> Vec<(bool, String)> {
+    let mut out = Vec::new();
+    let mut rest = t;
+    let mut plain = String::new();
+    while let Some(at) = rest.find("image:") {
+        let tail = &rest[at..];
+        let ok_start = at == 0 || !rest[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric());
+        let end = tail.find('[').and_then(|o| tail[o..].find(']').map(|c| o + c + 1));
+        match end.filter(|_| ok_start) {
+            Some(e) if inline_image(&tail[..e]).is_some() => {
+                plain.push_str(&rest[..at]);
+                if !plain.is_empty() {
+                    out.push((false, std::mem::take(&mut plain)));
+                }
+                out.push((true, tail[..e].to_string()));
+                rest = &tail[e..];
+            }
+            _ => {
+                plain.push_str(&rest[..at + 6]);
+                rest = &rest[at + 6..];
+            }
+        }
+    }
+    plain.push_str(rest);
+    if !plain.is_empty() {
+        out.push((false, plain));
+    }
+    if out.is_empty() {
+        out.push((false, String::new()));
+    }
+    out
+}
+
+/// `image:path[alt]` (a whole run): the description and the path
+fn inline_image(t: &str) -> Option<(String, String)> {
+    let rest = t.strip_prefix("image:")?;
+    if rest.starts_with(':') {
+        return None;
+    }
+    let open = rest.find('[')?;
+    let url = &rest[..open];
+    if url.is_empty() || url.contains(char::is_whitespace) {
+        return None;
+    }
+    Some((rest[open + 1..].strip_suffix(']')?.to_string(), url.to_string()))
+}
+
+/// A mark that wraps text: the outermost first in the order of [`marks_of`]
+#[derive(Clone, PartialEq)]
+enum Mark {
+    Link(String),
+    Strike,
+    Bold,
+    Italic,
+}
+
+impl Mark {
+    fn open(&self) -> String {
+        match self {
+            Mark::Link(_) => "[".into(),
+            Mark::Strike => "~~".into(),
+            Mark::Bold => "**".into(),
+            Mark::Italic => "*".into(),
+        }
+    }
+
+    fn close(&self) -> String {
+        match self {
+            Mark::Link(u) => format!("]({})", url_text(u)),
+            Mark::Strike => "~~".into(),
+            Mark::Bold => "**".into(),
+            Mark::Italic => "*".into(),
+        }
+    }
+}
+
+/// The marks a piece of text with this look is inside, outermost first
+fn marks_of(look: &Look, text: &str) -> Vec<Mark> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut v = Vec::new();
+    if let Some(u) = &look.link {
+        v.push(Mark::Link(u.clone()));
+    }
+    if look.strike {
+        v.push(Mark::Strike);
+    }
+    if look.bold {
+        v.push(Mark::Bold);
+    }
+    if look.italic {
+        v.push(Mark::Italic);
+    }
+    v
+}
+
+/// A web address that `<...>` makes a link of
+fn autolinkable(u: &str) -> bool {
+    !u.contains(char::is_whitespace) && (u.starts_with("http://") || u.starts_with("https://") || u.starts_with("mailto:"))
+}
+
+fn is_punct(c: char) -> bool {
+    c.is_ascii_punctuation() || (!c.is_alphanumeric() && !c.is_whitespace() && !c.is_ascii())
+}
+
+fn is_wide(c: char) -> bool {
+    matches!(c as u32, 0x3000..=0x303F | 0x3040..=0x30FF | 0x4E00..=0x9FFF | 0xFF00..=0xFFEF)
+}
+
+/// A code span: the backticks around it are one more than the longest run inside
+fn code_span(t: &str) -> String {
+    let t = t.replace('\n', " ");
+    let mut longest = 0;
+    let mut run = 0;
+    for c in t.chars() {
+        if c == '`' {
+            run += 1;
+            longest = longest.max(run);
+        } else {
+            run = 0;
+        }
+    }
+    let ticks = "`".repeat(longest + 1);
+    let pad = t.starts_with('`') || t.ends_with('`') || (t.starts_with(' ') && t.ends_with(' ') && !t.trim().is_empty());
+    if pad {
+        format!("{ticks} {t} {ticks}")
+    } else {
+        format!("{ticks}{t}{ticks}")
+    }
+}
+
+/// A backslash before every character that would mean markup in the middle of a line.
+/// `\n` is a hard line break: it becomes a backslash and a newline.
+fn escape_text(t: &str) -> String {
+    let ch: Vec<char> = t.chars().collect();
+    let mut out = String::new();
+    for (i, &c) in ch.iter().enumerate() {
+        let prev = if i > 0 { Some(ch[i - 1]) } else { None };
+        let next = ch.get(i + 1).copied();
+        match c {
+            '\n' => out.push_str("\\\n"),
+            '*' | '`' | '[' | ']' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '_' => {
+                // An underscore between two letters or digits is not emphasis
+                if prev.is_some_and(|p| p.is_alphanumeric()) && next.is_some_and(|n| n.is_alphanumeric()) {
+                    out.push('_');
+                } else {
+                    out.push_str("\\_");
+                }
+            }
+            '~' => {
+                if prev == Some('~') || next == Some('~') {
+                    out.push_str("\\~");
+                } else {
+                    out.push('~');
+                }
+            }
+            '\\' => {
+                if next.is_none_or(|n| n.is_ascii_punctuation() || n == '\n') {
+                    out.push_str("\\\\");
+                } else {
+                    out.push('\\');
+                }
+            }
+            '<' => {
+                if next.is_some_and(|n| n.is_ascii_alphabetic() || matches!(n, '/' | '!' | '?')) {
+                    out.push_str("\\<");
+                } else {
+                    out.push('<');
+                }
+            }
+            '&' => {
+                // `&amp;` and `&#38;` would be read as the character they name
+                let rest: String = ch[i + 1..].iter().take(10).collect();
+                if rest.find(';').is_some_and(|p| p > 0 && rest[..p].chars().all(|x| x.is_ascii_alphanumeric() || x == '#')) {
+                    out.push_str("\\&");
+                } else {
+                    out.push('&');
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// A character at the start of a line that would start a block is escaped
+fn escape_line_start(l: &str) -> String {
+    let t = l;
+    if t.is_empty() {
+        return String::new();
+    }
+    let digits = t.chars().take_while(|c| c.is_ascii_digit()).count();
+    let first = t.chars().next().unwrap_or(' ');
+    let after = |n: usize| t[n..].chars().next();
+    let blank_or_end = |n: usize| after(n).is_none_or(|c| c == ' ');
+    if first == '#' {
+        let n = t.chars().take_while(|c| *c == '#').count();
+        if n <= 6 && blank_or_end(n) {
+            return format!("\\{t}");
+        }
+    }
+    if first == '>' {
+        return format!("\\{t}");
+    }
+    if matches!(first, '-' | '+') && blank_or_end(1) {
+        return format!("\\{t}");
+    }
+    // `---`, `===`, and `***` lines (a rule or the underline of a heading)
+    if t.len() >= 3 && t.chars().all(|c| c == '-' || c == '=') && !t.contains(' ') {
+        return format!("\\{t}");
+    }
+    if digits > 0 && digits <= 9 && matches!(after(digits), Some('.') | Some(')')) && blank_or_end(digits + 1) {
+        return format!("{}\\{}", &t[..digits], &t[digits..]);
+    }
+    // Fences and tables
+    if t.starts_with("~~~") {
+        return format!("\\{t}");
+    }
+    if t.starts_with('|') {
+        return format!("\\{t}");
+    }
+    t.to_string()
+}

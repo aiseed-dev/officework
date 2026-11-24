@@ -59,6 +59,9 @@ pub mod html;
 pub mod html_write;
 /// Markdown: the parser (also used by Flet's Markdown control), the reader and the writer of `.md` files
 pub mod md;
+mod md_doc;
+#[cfg(test)]
+mod md_tests;
 /// Pours data into a template (the heart of forms)
 pub mod fill;
 /// 数式を組む(LaTeX → PNG)。typst + mitex
