@@ -158,14 +158,30 @@ class Doc:
 
     def fill(self, name, value):
         """Write ``value`` into every field named ``name``. Returns the number of
-        fields written (0 when there is no such field)."""
+        fields written. A name that no field has stops with ``KeyError`` (the same
+        as ``officework.doc``): a typo is never a silent no-op."""
         r = _call("fill_fields", values=[[name, str(value)]])
-        return int(r.get("filled", 0))
+        n = int(r.get("filled", 0))
+        if n == 0:
+            raise KeyError("no fill-in field named {!r} (d.fields() lists the names)".format(name))
+        return n
+
+    def extract(self, name):
+        """The value of the first field named ``name``, or None when there is none."""
+        for n, v in self.fields():
+            if n == name:
+                return v
+        return None
 
     def merge_fields(self):
         """The names of the ``{{name}}`` merge places in the body that are not filled
         yet. They are not the fill-in fields of ``fields()``."""
         return list(_call("merge_fields").get("merge_fields", []))
+
+    def render(self, values):
+        """Fill the ``{{name}}`` merge places of the body from a dict (the name of
+        ``officework.doc``). Returns the number of places still empty afterwards."""
+        return self.fill_template(values)
 
     def fill_template(self, values):
         """Fill the ``{{name}}`` merge places from a dict. Returns the number of

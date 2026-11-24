@@ -131,70 +131,83 @@ print(xw.ui_state()["status"])
 
 Greyed-out buttons and unknown names are refused.
 
-== Document macros — form fields and templates
+== Document macros — read and write the open document by block
 
-A document macro edits *a copy of the open document* inside the sandbox, using python-docx.
-On success the edited copy is read back and *one Ctrl+Z* undoes the whole thing.
-On failure the document is untouched.
-
-These are provided — do not write them yourself:
+A document macro works on *the document that is open*, not on a copy. It attaches to the document with `officework.writer` and reads and writes it by block: a paragraph, a heading, a list item or a table. Only the blocks the macro addresses change. The rest of a docx or an odt (formatting, pictures, fields, tracked changes) stays as it is, and when Track changes is on, what the macro changes is recorded as changes, as a person's typing is.
+Everything one run does is *one Ctrl+Z*. A run stops after 60 seconds.
 
 [source,python]
 ----
-# provided:                   do not write:
-d          # the document     import docx / docx.Document(...) / d.save(...)
+from officework import writer
+
+def main():
+    d = writer.Doc.attach()                  # the document the macro was started from
+    i = d.find_blocks("3 orders")[0][0]      # [(block number, the text around it), ...]
+    d.replace_blocks(i, i, "4 orders.")
+    d.insert_blocks(d.block_count, "|===\n|Item|Count\n|Wall|3\n|===\n")
+    d.fill("customer", "Taro Yamada")        # every fill-in field of that name
+    print("done")
 ----
 
-The last `print()` line appears in the status bar. Reporting what you did in one line is good manners.
+The block API has the same names as `officework.doc`, which edits a file with no app running. A macro written against `officework.doc` runs on the open document when `doc.Document("a.docx")` is swapped for `writer.Doc.attach()` (and `d.save("a.docx")` for `d.save()`).
+Block numbers count from 0 in reading order; a table is one block. AsciiDoc is the text of a block: a heading is `== Heading`, blocks are separated by a blank line, a table is `|===` … `|===`.
+
+[cols="1,2"]
+|===
+|Name |What it does
+
+|`Doc.attach()` |attaches to the open document. Nothing is opened or started
+|`outline()` |the map of the document: `[(number, level, text), ...]`. The title is level 0, `==` is level 1
+|`block_count` |the number of blocks
+|`blocks(start, end=None)` |reads blocks `start` to `end` (both included) as `[(number, stamp, AsciiDoc), ...]`
+|`find_blocks(text)` |the blocks that contain the text: `[(number, the text around it), ...]`
+|`replace_blocks(start, end, adoc, stamps=None)` |replaces the blocks with a piece of AsciiDoc of any number of blocks. Returns how many were put in. With the `stamps` of an earlier read it is refused when a block has changed since
+|`insert_blocks(at, adoc)` |inserts before block `at` (at the end when `at` is `block_count`)
+|`delete_blocks(start, end=None, stamps=None)` |deletes the blocks. Returns how many
+|`adoc()`, `text()` |the whole document as AsciiDoc, or the body as plain text
+|`fields()`, `extract(name)` |the named fill-in fields as `[(name, value), ...]`, and the value of the first field of a name (None when there is none)
+|`fill(name, value)` |writes into *every* field of that name (forms repeat fields on page 2). Returns how many; stops with `KeyError` when there is no such field
+|`merge_fields()`, `render(dict)` |the `{{placeholder}}` places of the body that are not filled, and filling them from a dict
+|`save()` |saves the document where it is
+|`export(path)` |writes a copy as `.pdf`, `.docx`, `.odt`, `.md` or `.adoc`. The open document keeps its name and its unsaved changes
+|`path`, `name`, `read_only`, `dirty` |where the document is (None while unsaved), whether it is only shown, whether it has unsaved changes
+|`undo_group()` |`with d.undo_group():` makes what is inside one Ctrl+Z, for a macro that is run from a notebook. A macro run from the app is already one
+|===
+
+A block is refused with the reason when its number is out of range, and a piece of AsciiDoc that cannot be read is refused without changing anything. The first lines of a document (`:name: value`) cannot be in a piece.
+
+In a document that is only shown (a docx opened for viewing, or protected), a macro runs and can read and export; what it tries to change is refused with the same reason as an edit by hand. In the code view of an `.adoc` the blocks cannot be changed; use `d.set_text(text)`.
+A macro that is run from a button or the dialog attaches to its own document, also when you look at another tab meanwhile.
+The macro talks to the app over the socket, which Windows does not have; there the macros of a document do not run (the engine, `officework.doc`, works everywhere).
 
 === Named form fields — the backbone of forms
 
 First name the fields: insert them on the Form tab, put the caret inside, press "Name".
 The name is stored in the docx `w:tag`, so it survives round trips with Word.
 When a form repeats the same label, distinguish with sectioned names like `rep.address` / `partner1.address`.
-
-[cols="1,1"]
-|===
-|Function |What it does
-
-|`fill(name, value)` |writes into *every* field of that name (forms repeat fields on page 2)
-|`fill_one(name, value)` |writes into the first one only
-|`extract(name)` |reads a field's value
-|`fields()` |list of (name, value) — the form as a data ledger
-|===
-
-All of them *refuse loudly on an unknown name* — a typo never becomes a silent no-op.
+`fields()` lists the names and values, and `fill(name, value)` writes them; a typo stops with `KeyError` instead of writing somewhere else.
 
 *Never scan for a label's text and write into the neighbouring cell.* Merged cells return the same cell twice. Distributed justification inserts spaces into labels. Repeated labels hit the wrong target. Names exist so you never have to.
+For write-and-send documents (notices, contracts) use `{{placeholder}}` places in the body and `render`.
 
-=== Templates — mass-produced one-way documents
+=== Habits
 
-For write-and-send documents (notices, contracts, cover letters), use a `{{placeholder}}` template instead of form fields.
+* *Read what you need.* Start from `outline()` and `find_blocks()`, then read only those blocks with `blocks()`
+* *Change a range in one call.* `replace_blocks(a, b, adoc)` for a run of blocks is one request; a loop over every block is a request per block
+* *Refuse what you cannot do* with `raise SystemExit("reason")`. The reason shows in the dialog
 
-[cols="1,1"]
-|===
-|Function |What it does
+=== Recording a macro
 
-|`render(dict)` |fills the template; the result becomes the document
-|`tpl_fields()` |list of placeholder names — the template's specification
-|===
-
-Repeat detail rows with `{%tr %}` on its own row.
-Only two things actually break a template: putting `{%tr %}` on the same row as the detail, and full-width `{{ }}` typed by the IME (a placeholder split across runs by editing is usually harmless — it is rejoined on open).
-
-=== Using python-docx directly
-
-Everything is available — `d.paragraphs`, `d.tables`, `d.sections`. Two habits, measured on real files:
-
-* *Walk tables by rows.* `tb.cell(i, j)` rebuilds the merge grid on every call — on a 1,920-cell form, `for row in tb.rows: for c in row.cells:` took 91 ms, a `cell(i, j)` loop took 12.7 s
-* *Replace text without destroying formatting.* `c.text = "…"` flattens run formatting; writing into the first run is the safe way
+View > Record macro starts a recording, and the same button stops it (Pause recording stops it for a while). What you do to the document becomes block operations of `officework.writer`: typed and changed paragraphs, headings, lists, tables you insert, a deleted paragraph and a filled field. A run of typing is one `replace_blocks`. The recording becomes a new macro of the document's folder and the dialog opens on it, so it runs as it stands.
+What a block cannot say is not written: a change of the page, a header, a footer, a shape, a note or a style becomes a comment line that says so. A change of the look of the characters that AsciiDoc cannot write is not seen.
+The macros you run while recording are not recorded.
 
 == Having an AI write one
 
 There are three ways.
 
 * *The AI button of the dialog.* Open View > Macros, press the AI button and choose "Create from description". Describe what you want and press Create: the AI destination writes the macro and it joins the list as a new macro. Read it before you save and run it. When no AI destination is set, the button is off
-* *Ask the chat in the left panel.* "Write a macro that appends (done) to the selected cells" — in the spreadsheet (calc) the AI writes the `.py` next to the workbook and runs it straight away. If it fails, the error comes back into the conversation and the AI corrects it and runs again. What it did is one Ctrl+Z away. In the document (writer) the AI places the `.py` in the `macros/` folder of the document and shows it in the list; it runs when a person presses it
+* *Ask the chat in the left panel.* "Write a macro that appends (done) to the selected cells" — in the spreadsheet (calc) the AI writes the `.py` next to the workbook and runs it straight away. If it fails, the error comes back into the conversation and the AI corrects it and runs again. What it did is one Ctrl+Z away. In the document (writer) the AI writes the macro with the block API in the sandbox and runs it on the open document; a person can read the `.py` it leaves next to the document
 * *Ask an outside AI (such as Claude).* Connected over MCP, the AI can read the open document's field names and the sheet's contents by itself before writing. You place the `.py` it wrote in the folder yourself and run it from the dialog
 
 A spreadsheet macro asked for in the conversation runs by itself; saving the file is the one thing that waits for a person to press the confirmation button, even when the AI asks for it.
@@ -202,9 +215,9 @@ The `.py` can be read at any time. The machine writes, a person can read, the sa
 
 == The sandbox
 
-Macros run inside a bubblewrap sandbox: *no network*, an empty-looking home, and the only writable place is the macro's workspace. Libraries in `.venv` (python-docx, docxtpl, polars, …) are available.
+Macros run inside a bubblewrap sandbox: *no network*, an empty-looking home, and the only writable place is the macro's workspace. Libraries in `.venv` (polars, …) are available.
 
-* `~/customers.csv` cannot be read. Put data in the script, pass it via `render()`'s dict, or take it from the document or the sheet
+* `~/customers.csv` cannot be read. Put data in the script, or take it from the document or the sheet
 * The socket a spreadsheet macro talks to the app through (it never leaves this machine) does work from inside the sandbox. Only the socket's directory is exposed inside the sandbox
 * All three groups (`officework.funcs`, `officework.ribbon`, `officework.plugins`) run inside the sandbox. The document folder is visible: a macro that was pressed can write output files there, a cell function can only read it. Functions called from cells run once per sheet per recalculation, so the sandbox start-up is not paid per cell
 * The macro folders and `.venv` are visible read-only. A macro cannot write into its own folder
@@ -217,9 +230,9 @@ Macros run inside a bubblewrap sandbox: *no network*, an empty-looking home, and
 |Message |Meaning
 
 |`cannot connect to officework` |the app is not running — start it first (`xw.Book()` starts it for you)
-|`python-docx not found` |`pip install python-docx` (into `.venv` if you have one)
-|`docxtpl not found` |`pip install docxtpl` — only needed for `render` / `tpl_fields`
-|`field "X" not found` |no field of that name — name it on the Form tab, or check with `fields()`
-|`broken template: …` |check `{%tr %}` row placement and full-width `{{ }}`
-|`macro: <last error line>` |the script raised — neither document nor workbook was changed
+|`the tab that is shown is a workbook, not a document` |the macro was started from outside the app while a workbook is in front — run it from the document
+|`… is only shown` |the document is open for viewing or protected: reading works, changing is refused
+|`out of range` |the block number is not in the document — read `block_count` or `outline()` first
+|`KeyError` from `fill` |no field of that name — name it on the Form tab, or check with `fields()`
+|`macro: <last error line>` |the script raised — in a spreadsheet nothing was changed; in a document what it changed before the error is there, and one Ctrl+Z takes it back
 |===

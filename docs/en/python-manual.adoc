@@ -26,14 +26,15 @@ Cell functions and procedures live in `.py` files in the document's folder (`off
 |Procedure |`@module` / `@module.func` |call `xw.Book.caller()` yourself
 |Outside (Jupyter, …) |`from officework import calc as xw` |same
 |calc: Data > Python (one-liner / .py) |typed into the panel |`b` = workbook, `s` = current sheet
-|calc / writer: macros, plugins |— |calc: `b`/`s`; *writer: `d` = python-docx Document*
+|calc / writer: macros, plugins |— |calc: `b`/`s`; *writer: call `writer.Doc.attach()` yourself*
 |writer: in-page Python (HTML) |— |`form` = dict of field name → value
 |===
 
 *Procedures and outside code drive the running calc directly* — not a temporary copy (this is the article's "a library that drives Excel itself, not files").
 However many cells a procedure writes, *one Ctrl+Z* returns you to the state before it ran.
 
-The Data > Python one-liner and the writer side still run on a copy (a failure leaves the sheet/document unharmed; a success lands as one undo step).
+The Data > Python one-liner still runs on a copy (a failure leaves the sheet unharmed; a success lands as one undo step).
+A writer macro also drives the open document directly, and one run is one Ctrl+Z.
 
 == The `officework.sheet` API
 
@@ -427,7 +428,7 @@ d.extract("customer")       # value of the first one, or None
 ----
 
 The field keeps its own formatting (a bold field stays bold).
-These are *the same words as the writer macros' `fill` / `extract` / `fields`*, so what you learned there carries over.
+These are *the same words as `officework.writer`'s `fill` / `extract` / `fields`*, so what you learned there carries over.
 All measured on this machine.
 
 === Tables
@@ -838,20 +839,24 @@ exists, the message names it.
 
 Cells, colours and borders have always refused this way.
 
-== writer macros (d = python-docx)
+== writer macros (officework.writer)
 
-*Full manual: link:macro-manual.adoc[macro-manual.adoc]* — named fields (`fill` / `extract` / `fields`), templates (`render` / `tpl_fields`, docxtpl), selection macros for the spreadsheet, pressing ribbon buttons from a macro (`press` / `ui_state`), the sandbox, and having an AI write the script.
+*Full manual: link:macro-manual.adoc[macro-manual.adoc]* — the block API, named fields (`fill` / `extract` / `fields`), `{{placeholder}}` places (`render`), selection macros for the spreadsheet, pressing ribbon buttons from a macro (`press` / `ui_state`), the sandbox, and having an AI write the script.
 
 [source,python]
 ----
-# d is a python-docx Document. The API is exactly python-docx's
-d.paragraphs[12].runs[0].text = "商号 例示工務店"
-for r in d.paragraphs[12].runs[1:]:
-    r.text = ""                  # write to the first run, empty the rest (keeps formatting)
-fill("代表・商号", "例示工務店")  # named fields beat label-hunting — see the manual
+from officework import writer
+
+d = writer.Doc.attach()               # the open document (not a copy)
+for i, level, text in d.outline():    # the map: where to look in a long document
+    print(i, level, text)
+i = d.find_blocks("old name")[0][0]
+d.replace_blocks(i, i, "New name Ltd.")   # only that block changes
+d.fill("rep.name", "New name Ltd.")   # named fields beat label-hunting — see the manual
 ----
 
-Saving is writer's job (don't call d.save in the script).
+Only the addressed blocks change; the rest (formatting, pictures, fields, tracked changes) stays as it is.
+The names are those of `officework.doc`, so a macro that edits a file runs on the open document when `doc.Document("a.docx")` is swapped for `writer.Doc.attach()`.
 
 == In-page Python (HTML forms)
 
@@ -868,7 +873,7 @@ form["total"] = qty * 150
 * Time-limited (procedures 60 s, cell functions 30 s); overruns are killed and reported
 * Libraries installed on the machine (polars, scipy, matplotlib, …) work
 * `print` output appears in the status bar (report progress and counts there)
-* The Data > Python one-liner and the writer side still run on a copy (sandboxed if a sandbox is available)
+* The Data > Python one-liner still runs on a copy (sandboxed if a sandbox is available). A writer macro drives the open document directly, inside the sandbox where there is one (60 s)
 
 == Writing with an AI — a collaboration guide
 
@@ -897,11 +902,15 @@ Write Python for the following environment.
 - formatting (borders/merges/number formats) survives value writes — don't
   touch it
 
-[writer macro] d (python-docx Document) is pre-bound.
-Ordinary python-docx API. Don't call d.save().
-When filling form fields: write to the first run and empty the rest
-(p.runs[0].text = value; the remaining runs get "" — keeps paragraph
-formatting)
+[writer macro] `from officework import writer`, then `d = writer.Doc.attach()` (a macro
+run from the AI panel has d pre-bound). It reads and writes the open document by
+block (paragraph, heading, table) number, as AsciiDoc text (no python-docx):
+- map d.outline() = [(number, level, text)], read d.blocks(a, b) =
+  [(number, stamp, AsciiDoc)], search d.find_blocks("text"), count d.block_count (attribute)
+- change d.replace_blocks(a, b, adoc), insert d.insert_blocks(at, adoc),
+  delete d.delete_blocks(a, b) (a table is "|===\n|Item|Count\n|Wall|3\n|===\n")
+- named fields: d.fields() and d.fill(name, value) (an unknown name is a KeyError)
+- d.save() and d.export("x.pdf") exist. One run is one Ctrl+Z
 
 [procedures — plugin .py files] put them in
 the document's folder (declared in pyproject.toml) and run them with `@name`.

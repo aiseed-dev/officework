@@ -693,6 +693,20 @@ Run・Font)をエンジンの上に写した互換層で、writer のマクロ�
 . 手引き(docs/ja/writer-manual)に calc と同じ節を書き、python-manual・
   writer-macro-manual・tutorial-word をブロックの API が先の形に直す(動いてから)
 
+追記(2026-11-25): 11 と 12 は、次の形で済みました(docs/sekkei/python-macro.ja.adoc の 3 段目)。
+
+* マクロは、`officework.doc` ではなく、開いている文書につなぐ `officework.writer`(`Doc.attach()`)で
+  ブロックの API を使います。名前は `officework.doc` と同じなので、ファイルを直すマクロは、
+  開く所を替えるだけで開いている文書に効きます。
+* パネルの `run_macro` は、`src` と `out` で字を受け渡す形をやめました。コードには、開いている文書が
+  `d` として渡り、ブロックの単位で直します。マクロ1回分が1手で入ります。サンドボックスが
+  必要なこと、文書のフォルダーを読むだけにすることは変えていません。
+  誤りの尻尾をモデルに返して直させる流れも同じです。
+* ダイアログの AI の system の文と、利用者のマクロのひな形も、ブロックの API の形です。
+* 手引き(マクロの手引き・Python の手引き・writer の手引き・コマンドの手引き)は、
+  ブロックの API が先の形に直しました。python-docx の形の互換層(`officework.doc` の `d.paragraphs` など)は
+  残し、足しません。
+
 === 大きな calc の表は polars の物として(2026-09-04 発注者「大きな calc の表は、polars オブジェクトで対応」)
 
 文書のブロックと同じ考えを表に当てる。数万行の表を read_range で読ませると

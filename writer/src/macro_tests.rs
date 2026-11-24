@@ -121,7 +121,10 @@ def main():
     i = d.find_blocks("受注は3件")[0][0]
     d.replace_blocks(i, i, "受注は4件。")
     d.insert_blocks(d.block_count, "|===\n|品目|数\n|外壁|3\n|===\n")
-    print("fields", d.fill("氏名", "山田太郎"), d.fill("無い欄", "x"))
+    try:
+        print("fields", d.fill("氏名", "山田太郎"), d.extract("氏名"))
+    except KeyError:
+        print("no such field")
     print("blocks", d.block_count, [h for h in d.outline()])
 "#;
 
@@ -146,8 +149,11 @@ fn replace_insert_fill(ext: &str, cx: &mut gpui::TestAppContext) {
         assert!(this.doc.body_text().contains("受注は4件。"), "{}", this.doc.body_text());
         assert!(this.doc.body_text().contains("末尾の段落。"), "the paragraph it did not address is gone");
         assert_eq!(this.doc.tables().count(), 1, "the table was not inserted");
+        if ext == "odt" {
+            assert!(out.contains("no such field"), "{out}");
+        }
         if ext == "docx" {
-            assert!(out.contains("fields 1 0"), "{out}");
+            assert!(out.contains("fields 1 山田太郎"), "{out}");
             assert!(this.doc.body_text().contains("山田太郎"), "{}", this.doc.body_text());
         }
         assert_eq!(this.undo_stack.len(), before + 1, "the run is one step of Ctrl+Z");

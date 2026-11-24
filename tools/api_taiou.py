@@ -350,7 +350,8 @@ MICHI = {
     "terminal": ('', '', ''),
     # View > Macros, Record macro and Pause recording (2026-11-24): the dialog
     # and the recording are of the screen. Python runs a macro with
-    # `xw.run_macro(name)` and writes one as a file of the folder
+    # `xw.run_macro(name)` and writes one as a file of the folder; a macro of a
+    # document attaches to the open document with `writer.Doc.attach()`
     "macros": ('', '', ''),
     "macros-record": ('', '', ''),
     "macros-pause": ('', '', ''),
