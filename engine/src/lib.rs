@@ -57,6 +57,8 @@ pub mod font;
 pub mod html;
 /// 意味だけの本文 + テンプレート → HTML + CSS(Web・アプリ・帳票の土台)
 pub mod html_write;
+/// Markdown: the parser (also used by Flet's Markdown control), the reader and the writer of `.md` files
+pub mod md;
 /// Pours data into a template (the heart of forms)
 pub mod fill;
 /// 数式を組む(LaTeX → PNG)。typst + mitex

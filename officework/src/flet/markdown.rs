@@ -21,7 +21,7 @@
 //!   1px lines in outline, and a medium-weight header that is centred unless the
 //!   column says otherwise.
 //!
-//! The syntax comes from `md_parse.rs` and the extension set (`extension_set`).
+//! The syntax comes from `kumihan::md` and the extension set (`extension_set`).
 //! A tap on a link sends `tap_link` with the address; the address is not opened.
 //!
 //! Read: `value`, `extension_set`, `soft_line_break`, `on_tap_link`, and from
@@ -32,7 +32,7 @@
 //! `latex_*`, `image_error_content`, `auto_follow_links` and the other fields of
 //! the style sheet. An image is drawn as its alt text.
 
-use super::md_parse::{self as md, Align, Block, Ext, Inline};
+use kumihan::md::{self, Align, Block, Ext, Inline};
 use super::*;
 use fletview::Prop;
 use std::rc::Rc;
@@ -98,7 +98,7 @@ fn run_font(weight: FontWeight, italic: bool, mono: bool) -> gpui::Font {
 /// quote or a list that holds one
 fn is_full(b: &Block) -> bool {
     match b {
-        Block::Code(_) | Block::Rule | Block::Table { .. } => true,
+        Block::Code { .. } | Block::Rule | Block::Table { .. } => true,
         Block::Quote(v) => v.iter().any(is_full),
         Block::List { items, .. } => items.iter().any(|i| i.blocks.iter().any(is_full)),
         _ => false,
@@ -199,7 +199,7 @@ impl FletView {
                 self.md_text(v, self.md_style(c, &format!("h{level}_text_style"), base), sheet, cx)
             }
             Block::Rule => div().w_full().h(px(5.0)).bg(gpui::rgb(k.outline)).into_any_element(),
-            Block::Code(text) => {
+            Block::Code { text, .. } => {
                 let family = mono_family();
                 let mut t = div().text_size(px(14.0)).line_height(px(20.0)).text_color(on_surface).max_w_full();
                 if let Some(f) = family {
@@ -355,9 +355,10 @@ impl FletView {
                 match x {
                     Inline::Text(t) => out.push(piece(t.clone(), false, false)),
                     Inline::Code(t) => out.push(piece(t.clone(), true, false)),
+                    Inline::FootnoteRef(l) => out.push(piece(format!("[^{l}]"), false, false)),
                     Inline::Soft => out.push(piece(if soft { "\n".into() } else { " ".into() }, false, false)),
                     Inline::Break => out.push(piece("\n".into(), false, false)),
-                    Inline::Image { alt } => out.push(piece(alt.clone(), false, true)),
+                    Inline::Image { alt, .. } => out.push(piece(alt.clone(), false, true)),
                     Inline::Emph(c) => walk(c, (bold, true, strike, link), soft, out, urls),
                     Inline::Strong(c) => walk(c, (true, italic, strike, link), soft, out, urls),
                     Inline::Strike(c) => walk(c, (bold, italic, true, link), soft, out, urls),

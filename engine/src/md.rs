@@ -1,5 +1,6 @@
-//! **A small Markdown parser** for Flet's Markdown control (docs/sekkei/
-//! flet-client.ja.adoc, "段 5 の状態 その 3").
+//! **A small Markdown parser**, used by Flet's Markdown control (docs/sekkei/
+//! flet-client.ja.adoc, "段 5 の状態 その 3") and by the document reader and
+//! writer of `.md` files (docs/sekkei/markdown.ja.adoc).
 //!
 //! The real client uses Dart's `markdown` package with one of its extension
 //! sets (`MarkdownExtensionSet`). No Markdown parser crate is in the workspace
@@ -14,8 +15,12 @@
 //! * `tasks` (the same two): `[ ]` and `[x]` at the start of a list item;
 //! * `strike` and `autolink` (the same two): `~~text~~` and bare `http://` links.
 //!
+//! Reference-style links (`[a][b]`, `[b]` and `[b]: URL` lines) are read in every set.
+//! Footnotes (`[^1]` and `[^1]: text`) are read when `Ext::footnotes` is on (only
+//! [`Ext::document`] turns it on; Flet's real client has no footnotes).
+//!
 //! Raw HTML is not interpreted (the real client shows it as text, too).
-//! References (`[a][b]`), footnotes, emoji codes and LaTeX are not parsed.
+//! Emoji codes and LaTeX are not parsed.
 
 /// Which syntaxes of the extension set are on
 #[derive(Clone, Copy, Default)]
@@ -25,6 +30,7 @@ pub struct Ext {
     pub tasks: bool,
     pub strike: bool,
     pub autolink: bool,
+    pub footnotes: bool,
 }
 
 impl Ext {
@@ -33,9 +39,14 @@ impl Ext {
     pub fn of(set: &str) -> Ext {
         match set {
             "commonMark" => Ext { fenced: true, ..Ext::default() },
-            "gitHubWeb" | "gitHubFlavored" => Ext { fenced: true, tables: true, tasks: true, strike: true, autolink: true },
+            "gitHubWeb" | "gitHubFlavored" => Ext { fenced: true, tables: true, tasks: true, strike: true, autolink: true, footnotes: false },
             _ => Ext::default(),
         }
+    }
+
+    /// The dialect of a `.md` file opened as a document: GitHub's, with footnotes
+    pub fn document() -> Ext {
+        Ext { footnotes: true, ..Ext::of("gitHubFlavored") }
     }
 }
 
@@ -47,7 +58,9 @@ pub enum Inline {
     Strong(Vec<Inline>),
     Strike(Vec<Inline>),
     Link { text: Vec<Inline>, url: String },
-    Image { alt: String },
+    Image { alt: String, url: String },
+    /// A footnote mark: `[^label]`
+    FootnoteRef(String),
     /// A hard line break
     Break,
     /// A soft line break (a space unless `soft_line_break` is set)
@@ -74,15 +87,148 @@ pub enum Block {
     Heading(u8, Vec<Inline>),
     Para(Vec<Inline>),
     Quote(Vec<Block>),
-    Code(String),
+    /// A code block: its language (the first word of the info string; may be empty) and its text
+    Code { lang: String, text: String },
     Rule,
     List { ordered: bool, start: u32, items: Vec<Item> },
     Table { aligns: Vec<Align>, head: Vec<Vec<Inline>>, rows: Vec<Vec<Vec<Inline>>> },
 }
 
+/// A parsed file: the blocks, and the footnotes (label and blocks) in the order they are defined
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Parsed {
+    pub blocks: Vec<Block>,
+    pub notes: Vec<(String, Vec<Block>)>,
+}
+
 pub fn parse(src: &str, ext: Ext) -> Vec<Block> {
+    parse_doc(src, ext).blocks
+}
+
+thread_local! {
+    /// The link reference definitions of the file being parsed (lower-cased label to destination)
+    static REFS: std::cell::RefCell<std::collections::HashMap<String, String>> = Default::default();
+    /// The labels of the footnotes the file defines
+    static NOTES: std::cell::RefCell<Vec<String>> = Default::default();
+}
+
+pub fn parse_doc(src: &str, ext: Ext) -> Parsed {
     let lines: Vec<String> = src.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(expand_tabs).collect();
-    blocks(&lines, ext)
+    let (lines, refs, note_src) = take_definitions(lines, ext);
+    NOTES.with(|n| *n.borrow_mut() = note_src.iter().map(|(l, _)| l.clone()).collect());
+    REFS.with(|r| *r.borrow_mut() = refs);
+    let blocks = blocks(&lines, ext);
+    let notes = note_src.into_iter().map(|(label, body)| (label, self::blocks(&body, ext))).collect();
+    REFS.with(|r| r.borrow_mut().clear());
+    NOTES.with(|n| n.borrow_mut().clear());
+    Parsed { blocks, notes }
+}
+
+/// `[label]: destination "title"` at the start of a line: the lower-cased label and the destination
+fn ref_definition(l: &str) -> Option<(String, String)> {
+    if indent_of(l) > 3 {
+        return None;
+    }
+    let t = l.trim();
+    let rest = t.strip_prefix('[')?;
+    let close = rest.find("]:")?;
+    let label = &rest[..close];
+    if label.is_empty() || label.starts_with('^') || label.contains('[') || label.contains(']') {
+        return None;
+    }
+    let dest = rest[close + 2..].trim();
+    let url = if let Some(d) = dest.strip_prefix('<') {
+        d[..d.find('>')?].to_string()
+    } else {
+        let u = dest.split_whitespace().next()?;
+        // The rest, if any, is a title in quotes or parentheses
+        let tail = dest[u.len()..].trim();
+        if !(tail.is_empty() || tail.starts_with('"') || tail.starts_with('\'') || tail.starts_with('(')) {
+            return None;
+        }
+        u.to_string()
+    };
+    Some((label.to_lowercase(), url))
+}
+
+/// `[^label]: text` at the start of a line: the label and the first line of the text
+fn note_definition(l: &str) -> Option<(String, String)> {
+    if indent_of(l) > 3 {
+        return None;
+    }
+    let rest = l.trim_start().strip_prefix("[^")?;
+    let close = rest.find("]:")?;
+    let label = &rest[..close];
+    if label.is_empty() || label.contains(char::is_whitespace) || label.contains(']') {
+        return None;
+    }
+    Some((label.to_string(), rest[close + 2..].trim_start().to_string()))
+}
+
+/// Takes the definition lines out of the file: reference definitions, and (when the set has
+/// footnotes) footnote definitions with the lines indented under them. Lines in fenced code stay.
+#[allow(clippy::type_complexity)]
+fn take_definitions(lines: Vec<String>, ext: Ext) -> (Vec<String>, std::collections::HashMap<String, String>, Vec<(String, Vec<String>)>) {
+    let mut out = Vec::new();
+    let mut refs = std::collections::HashMap::new();
+    let mut notes: Vec<(String, Vec<String>)> = Vec::new();
+    let mut fence_mark: Option<(char, usize)> = None;
+    let mut i = 0;
+    while i < lines.len() {
+        let l = &lines[i];
+        if let Some((c, n)) = fence_mark {
+            let t = l.trim();
+            if !t.is_empty() && t.chars().all(|x| x == c) && t.len() >= n && indent_of(l) <= 3 {
+                fence_mark = None;
+            }
+            out.push(l.clone());
+            i += 1;
+            continue;
+        }
+        if let Some((c, n, _)) = fence(l) {
+            fence_mark = Some((c, n));
+            out.push(l.clone());
+            i += 1;
+            continue;
+        }
+        // A definition cannot interrupt a paragraph
+        let after_text = out.last().is_some_and(|p: &String| !is_blank(p) && indent_of(p) < 4 && !starts_block(p, ext));
+        if ext.footnotes && !after_text {
+            if let Some((label, first)) = note_definition(l) {
+                let mut body = vec![first];
+                i += 1;
+                while i < lines.len() {
+                    let n = &lines[i];
+                    if is_blank(n) {
+                        match lines[i + 1..].iter().find(|x| !is_blank(x)) {
+                            Some(x) if indent_of(x) >= 4 => {
+                                body.push(String::new());
+                                i += 1;
+                            }
+                            _ => break,
+                        }
+                    } else if indent_of(n) >= 4 {
+                        body.push(n[4..].to_string());
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                notes.push((label, body));
+                continue;
+            }
+        }
+        if !after_text {
+            if let Some((label, url)) = ref_definition(l) {
+                refs.entry(label).or_insert(url);
+                i += 1;
+                continue;
+            }
+        }
+        out.push(l.clone());
+        i += 1;
+    }
+    (out, refs, notes)
 }
 
 /// A tab at the start of a line is four spaces
@@ -225,7 +371,7 @@ fn blocks(lines: &[String], ext: Ext) -> Vec<Block> {
             continue;
         }
         if ext.fenced {
-            if let Some((c, n, _info)) = fence(l) {
+            if let Some((c, n, info)) = fence(l) {
                 let ind = indent_of(l);
                 let mut code = Vec::new();
                 i += 1;
@@ -239,7 +385,7 @@ fn blocks(lines: &[String], ext: Ext) -> Vec<Block> {
                     code.push(lines[i][strip..].to_string());
                     i += 1;
                 }
-                out.push(Block::Code(code.join("\n")));
+                out.push(Block::Code { lang: info.split_whitespace().next().unwrap_or("").to_string(), text: code.join("\n") });
                 continue;
             }
         }
@@ -267,7 +413,7 @@ fn blocks(lines: &[String], ext: Ext) -> Vec<Block> {
                     break;
                 }
             }
-            out.push(Block::Code(code.join("\n")));
+            out.push(Block::Code { lang: String::new(), text: code.join("\n") });
             continue;
         }
         if l.trim_start().starts_with('>') {
@@ -554,6 +700,12 @@ fn scan(src: &str, ext: Ext) -> Vec<Node> {
                     }
                 }
             }
+            '[' if ext.footnotes && ch.get(i + 1) == Some(&'^') && footnote_mark(&ch, i).is_some() => {
+                let (label, end) = footnote_mark(&ch, i).unwrap_or_default();
+                flush(&mut text, &mut out);
+                out.push(Node::Done(Inline::FootnoteRef(label)));
+                i = end;
+            }
             '[' | '!' if c == '[' || (i + 1 < ch.len() && ch[i + 1] == '[') => {
                 let image = c == '!';
                 let open = if image { i + 1 } else { i };
@@ -562,7 +714,7 @@ fn scan(src: &str, ext: Ext) -> Vec<Node> {
                         flush(&mut text, &mut out);
                         let inner_text: String = inner.iter().collect();
                         if image {
-                            out.push(Node::Done(Inline::Image { alt: plain(&inlines(&inner_text, ext)) }));
+                            out.push(Node::Done(Inline::Image { alt: plain(&inlines(&inner_text, ext)), url }));
                         } else {
                             out.push(Node::Done(Inline::Link { text: inlines(&inner_text, ext), url }));
                         }
@@ -679,7 +831,7 @@ fn link_at(ch: &[char], open: usize) -> Option<(Vec<char>, String, usize)> {
     }
     let close = close?;
     if ch.get(close + 1) != Some(&'(') {
-        return None;
+        return reference_at(ch, open, close);
     }
     // The destination runs to the matching ), with an optional title
     let mut k = close + 2;
@@ -731,6 +883,30 @@ fn link_at(ch: &[char], open: usize) -> Option<(Vec<char>, String, usize)> {
     Some((ch[open + 1..close].to_vec(), url, k + 1))
 }
 
+/// A footnote mark `[^label]` at `open`: the label and the index after it. Only a label the file defines counts.
+fn footnote_mark(ch: &[char], open: usize) -> Option<(String, usize)> {
+    let close = ch[open..].iter().position(|c| *c == ']')? + open;
+    let label: String = ch[open + 2..close].iter().collect();
+    if label.is_empty() || label.contains(char::is_whitespace) || !NOTES.with(|n| n.borrow().contains(&label)) {
+        return None;
+    }
+    Some((label, close + 1))
+}
+
+/// A reference-style link or image whose text ends at `close`: `[text][label]`, `[text][]` or `[label]`
+fn reference_at(ch: &[char], open: usize, close: usize) -> Option<(Vec<char>, String, usize)> {
+    let inner = ch[open + 1..close].to_vec();
+    let (label, end) = if ch.get(close + 1) == Some(&'[') {
+        let e = ch[close + 2..].iter().position(|c| *c == ']')? + close + 2;
+        let l: String = ch[close + 2..e].iter().collect();
+        (if l.is_empty() { inner.iter().collect() } else { l }, e + 1)
+    } else {
+        (inner.iter().collect(), close + 1)
+    };
+    let url = REFS.with(|r| r.borrow().get(&label.to_lowercase()).cloned())?;
+    Some((inner, url, end))
+}
+
 /// The text of inlines, without formatting
 pub fn plain(v: &[Inline]) -> String {
     let mut s = String::new();
@@ -739,7 +915,8 @@ pub fn plain(v: &[Inline]) -> String {
             Inline::Text(t) | Inline::Code(t) => s.push_str(t),
             Inline::Emph(c) | Inline::Strong(c) | Inline::Strike(c) => s.push_str(&plain(c)),
             Inline::Link { text, .. } => s.push_str(&plain(text)),
-            Inline::Image { alt } => s.push_str(alt),
+            Inline::Image { alt, .. } => s.push_str(alt),
+            Inline::FootnoteRef(_) => {}
             Inline::Break | Inline::Soft => s.push(' '),
         }
     }
@@ -919,7 +1096,7 @@ mod tests {
     fn code_quote_rule_table() {
         let b = parse("> q\n\n```py\nx = 1\n```\n\n---\n\n| A | B |\n|:-:|--:|\n| 1 | 2 |", gfm());
         assert!(matches!(b[0], Block::Quote(_)));
-        assert_eq!(b[1], Block::Code("x = 1".into()));
+        assert_eq!(b[1], Block::Code { lang: "py".into(), text: "x = 1".into() });
         assert_eq!(b[2], Block::Rule);
         let Block::Table { aligns, rows, .. } = &b[3] else { panic!() };
         assert_eq!(aligns, &vec![Align::Center, Align::Right]);
@@ -934,5 +1111,52 @@ mod tests {
         let v = inlines("see https://example.com/a. ok", gfm());
         assert_eq!(v[1], Inline::Link { text: vec![Inline::Text("https://example.com/a".into())], url: "https://example.com/a".into() });
         assert_eq!(inlines("https://x.y", Ext::of("none")), vec![Inline::Text("https://x.y".into())]);
+    }
+
+    #[test]
+    fn reference_links_and_images() {
+        let src = "See [the docs][d], [Site] and [d][] or ![logo][l].\n\n[d]: http://x.test/docs \"Docs\"\n[SITE]: <http://y.test/a b>\n[l]: pic.png\n";
+        let p = parse_doc(src, gfm());
+        assert_eq!(p.blocks.len(), 1, "{:?}", p.blocks);
+        let Block::Para(v) = &p.blocks[0] else { panic!() };
+        let docs = Inline::Link { text: vec![Inline::Text("the docs".into())], url: "http://x.test/docs".into() };
+        assert_eq!(v[1], docs);
+        assert_eq!(v[3], Inline::Link { text: vec![Inline::Text("Site".into())], url: "http://y.test/a b".into() });
+        assert_eq!(v[5], Inline::Link { text: vec![Inline::Text("d".into())], url: "http://x.test/docs".into() });
+        assert_eq!(v[7], Inline::Image { alt: "logo".into(), url: "pic.png".into() });
+        // A bracket with no definition stays text
+        assert_eq!(inlines("[nope] and [a][b]", gfm()), vec![Inline::Text("[nope] and [a][b]".into())]);
+        // The definitions of one file do not leak into the next
+        assert_eq!(inlines("[d]", gfm()), vec![Inline::Text("[d]".into())]);
+    }
+
+    #[test]
+    fn footnotes() {
+        let src = "Text[^1] and more[^note].\n\n[^1]: First note.\n[^note]: Second\n    line two\n\n    para two\n\nAfter.";
+        let p = parse_doc(src, Ext::document());
+        assert_eq!(p.blocks.len(), 2, "{:?}", p.blocks);
+        let Block::Para(v) = &p.blocks[0] else { panic!() };
+        assert_eq!(v[1], Inline::FootnoteRef("1".into()));
+        assert_eq!(v[3], Inline::FootnoteRef("note".into()));
+        assert_eq!(p.notes.len(), 2);
+        assert_eq!(p.notes[0].0, "1");
+        assert_eq!(p.notes[0].1, vec![Block::Para(vec![Inline::Text("First note.".into())])]);
+        assert_eq!(p.notes[1].1.len(), 2);
+        // Without the footnote extension the marks and the definition lines are plain text
+        let q = parse_doc(src, gfm());
+        assert!(q.notes.is_empty());
+        assert!(matches!(&q.blocks[0], Block::Para(v) if v.iter().all(|x| !matches!(x, Inline::FootnoteRef(_)))));
+        // A mark with no definition is text
+        assert_eq!(inlines("a[^zz]", Ext::document()), vec![Inline::Text("a[^zz]".into())]);
+    }
+
+    #[test]
+    fn code_keeps_its_language() {
+        let b = parse("```rust title\nfn main() {}\n```\n\n~~~\nplain\n~~~", gfm());
+        assert_eq!(b[0], Block::Code { lang: "rust".into(), text: "fn main() {}".into() });
+        assert_eq!(b[1], Block::Code { lang: String::new(), text: "plain".into() });
+        // A definition-like line inside code stays
+        let c = parse("```\n[a]: http://x\n```", gfm());
+        assert_eq!(c[0], Block::Code { lang: String::new(), text: "[a]: http://x".into() });
     }
 }

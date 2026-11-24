@@ -19,7 +19,7 @@
 //! Divider, Container and Card (`boxes.rs`), Checkbox, Switch, Radio and
 //! RadioGroup with the keyboard moving between them (`form.rs`), VerticalDivider
 //! and ListTile (`tile.rs`), Dropdown (`dropdown.rs`), DataTable (`table.rs`),
-//! Markdown (`markdown.rs`, `md_parse.rs`) and DatePicker (`date_picker.rs`),
+//! Markdown (`markdown.rs`, the parser is `kumihan::md`) and DatePicker (`date_picker.rs`),
 //! which opens in the modal layer of `dialog.rs`.
 
 use std::collections::HashMap;
@@ -42,7 +42,6 @@ mod dropdown;
 mod field;
 mod form;
 mod markdown;
-mod md_parse;
 mod palette;
 mod parts;
 mod scroll;
