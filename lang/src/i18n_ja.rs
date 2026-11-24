@@ -2280,4 +2280,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("xlsx_not_written_listed", "(xlsx に書けなかった物は下に並べました)"),
     ("md_not_written_listed", "(Markdown に書けなかった物は下に並べました)"),
     ("macros_save_document_first", "マクロは文書のフォルダーに置きます。先に文書を保存してください"),
+    ("markdown_md", "Markdown(.md)"),
 ];

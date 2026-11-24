@@ -2433,5 +2433,6 @@
  "docx_not_written_listed": "(docx에 담지 못한 것은 아래에 표시했습니다)",
  "xlsx_not_written_listed": "(xlsx에 담지 못한 것은 아래에 표시했습니다)",
  "md_not_written_listed": "(Markdown에 담지 못한 것은 아래에 표시했습니다)",
- "macros_save_document_first": "매크로는 문서가 있는 폴더에 둡니다. 먼저 문서를 저장하세요"
+ "macros_save_document_first": "매크로는 문서가 있는 폴더에 둡니다. 먼저 문서를 저장하세요",
+ "markdown_md": "Markdown (.md)"
 }

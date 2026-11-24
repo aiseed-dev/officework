@@ -2280,4 +2280,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("xlsx_not_written_listed", " (xlsx’in tutamadıkları aşağıda listelendi)"),
     ("md_not_written_listed", " (Markdown’ın tutamadıkları aşağıda listelendi)"),
     ("macros_save_document_first", "Makrolar belgenin klasöründe tutulur. Önce belgeyi kaydedin"),
+    ("markdown_md", "Markdown (.md)"),
 ];

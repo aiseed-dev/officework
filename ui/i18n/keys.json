@@ -9710,5 +9710,9 @@
   {
     "key": "macros_save_document_first",
     "kind": "msg"
+  },
+  {
+    "key": "markdown_md",
+    "kind": "msg"
   }
 ]

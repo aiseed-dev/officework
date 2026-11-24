@@ -2280,4 +2280,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("xlsx_not_written_listed", " (những gì xlsx không chứa được được liệt kê bên dưới)"),
     ("md_not_written_listed", " (những gì Markdown không chứa được được liệt kê bên dưới)"),
     ("macros_save_document_first", "Macro được đặt trong thư mục của tài liệu. Hãy lưu tài liệu trước"),
+    ("markdown_md", "Markdown (.md)"),
 ];

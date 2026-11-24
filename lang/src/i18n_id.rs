@@ -2280,4 +2280,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("xlsx_not_written_listed", " (yang tidak dapat dimuat xlsx tercantum di bawah)"),
     ("md_not_written_listed", " (yang tidak dapat dimuat Markdown tercantum di bawah)"),
     ("macros_save_document_first", "Makro disimpan di folder dokumen. Simpan dokumen terlebih dahulu"),
+    ("markdown_md", "Markdown (.md)"),
 ];

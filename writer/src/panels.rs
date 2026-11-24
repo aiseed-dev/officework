@@ -1873,13 +1873,15 @@ impl Writer {
             .iter()
             .map(|s| (s.to_string(), s.to_string()))
             .collect(),
-            // **書き出す形。** 文章の節から出せるのは4つです
+            // **書き出す形。** 文章の節から出せるのは5つです
             // (手引き `docs/ja/commands/ファイル/エクスポート.adoc` の表)。
             // `.adoc` はここに出しません — *保存の側*だからです
             "f-export" => vec![
                 ("docx".into(), ui::t!("word_document_docx").to_string()),
                 ("html".into(), ui::t!("web_page_html").to_string()),
                 ("pdf".into(), ui::t!("pdf_pdf").to_string()),
+                // Euro-Office's "Download as" has MD before RTF and TXT
+                ("md".into(), ui::t!("markdown_md").to_string()),
                 ("text".into(), ui::t!("plain_text_txt").to_string()),
             ],
             // 日付の形。**西暦と和暦**(鍵=出す字そのもの — 訳しません)
@@ -2042,6 +2044,7 @@ impl Writer {
                 "docx" => self.export_as(cx, "docx"),
                 "html" => self.save_html(cx),
                 "pdf" => self.save_pdf(cx),
+                "md" => self.export_as(cx, "md"),
                 _ => self.export_as(cx, "txt"),
             },
             // **この機械の標準の書体を決める**(2026-08-26 発注者

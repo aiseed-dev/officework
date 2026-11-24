@@ -2280,4 +2280,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("xlsx_not_written_listed", "(xlsx 无法容纳的内容列在下方)"),
     ("md_not_written_listed", "(Markdown 无法容纳的内容列在下方)"),
     ("macros_save_document_first", "宏放在文档所在的文件夹里。请先保存文档"),
+    ("markdown_md", "Markdown (.md)"),
 ];

@@ -4270,8 +4270,8 @@ mod docx_formula_tests {
             assert_eq!(this.open_list, Some("f-export"), "形の一覧が開いていません");
             let shape: Vec<String> =
                 this.list_items("f-export").into_iter().map(|(k, _)| k).collect();
-            // **文章の節から出せるのは4つ**(手引きの表)
-            assert_eq!(shape, vec!["docx", "html", "pdf", "text"], "出せる形が表と違います");
+            // **文章の節から出せるのは5つ**(手引きの表)
+            assert_eq!(shape, vec!["docx", "html", "pdf", "md", "text"], "出せる形が表と違います");
             // **`.adoc` は出しません** — 保存の側だからです
             assert!(!shape.iter().any(|k| k == "adoc"), "adoc が書き出しに出ています");
         });

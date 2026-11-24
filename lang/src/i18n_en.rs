@@ -2280,4 +2280,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("xlsx_not_written_listed", " (what the xlsx could not hold is listed below)"),
     ("md_not_written_listed", " (what Markdown could not hold is listed below)"),
     ("macros_save_document_first", "Macros are kept in the document's folder. Save the document first"),
+    ("markdown_md", "Markdown (.md)"),
 ];
