@@ -3485,6 +3485,35 @@ fn odf_stand_ins(d: &mut kumihan::Document) {
     }
 }
 
+/// **A task list item (`* [ ] text`) gets its box from a face that has one** (2026-11-24).
+/// The layout turns the marks into U+2610 or U+2611 in the face of the text, and a Japanese face
+/// often has neither, so the box was not drawn on the screen or in the PDF. Here the item is
+/// rewritten in the printing copy: a first run holds the box in a face that has it, and the text
+/// follows, so that the layout finds no marks left to change.
+fn task_marks(d: &mut kumihan::Document) {
+    let Some(face) = kumihan::font::symbol_face() else { return };
+    let mut one = |p: &mut kumihan::Paragraph| {
+        let Some((mark, body, depth)) = kumihan::task_list(p) else { return };
+        let mut rest = body.as_str();
+        for r in p.runs.iter_mut() {
+            let n = r.text.len().min(rest.len());
+            r.text = rest[..n].to_string();
+            rest = &rest[n..];
+        }
+        let mut fmt = p.runs.first().map(|r| r.fmt.clone()).unwrap_or_default();
+        fmt.bold = false;
+        fmt.italic = false;
+        p.runs.insert(0, kumihan::Run { text: mark.to_string(), size_pt: p.runs.first().and_then(|r| r.size_pt), font: Some(face.to_string()), fmt });
+        p.indent = depth;
+    };
+    for b in d.blocks.iter_mut() {
+        match b {
+            kumihan::Block::Para(p) => one(p),
+            kumihan::Block::Table(t) => t.for_each_paragraph_mut(&mut one),
+        }
+    }
+}
+
 /// **run が名乗った書体を、この機械にある書体の名前に解決します**(2026-09-08)。
 /// 置き替えの決め方は kumihan::font の1か所(`for_document`)で、画面はその
 /// 名前で描き、紙はその名前の書体を埋めます。前は画面が gpui に選ばせ、紙は
@@ -3495,6 +3524,7 @@ pub fn resolve_run_fonts(d: &mut kumihan::Document) -> Vec<(String, Vec<u8>)> {
     if d.odf_source {
         odf_stand_ins(d);
     }
+    task_marks(d);
     // **The key holds the weight.** A run names a family, not a face, so a
     // bold run and a plain one of the same family used to resolve to the
     // same face; the print then drew the bold one by stroking the regular

@@ -4949,7 +4949,7 @@ pub(super) fn admon_heading(name: Option<&str>) -> Option<&'static str> {
 /// **紙では ☐ / ☑ で出します。** 記入欄のチェックボックスと同じ字なので、
 /// 画面の中で見た目が揃います(2026-08-25。前は `* [ ]` がそのまま
 /// 印刷されていました)。
-fn task_list(p: &Paragraph) -> Option<(&'static str, String, u8)> {
+pub fn task_list(p: &Paragraph) -> Option<(&'static str, String, u8)> {
     if p.style_id.as_deref() != Some("チェック") {
         return None;
     }

@@ -1761,6 +1761,25 @@ pub fn default_family(lang: &str) -> Option<&'static Family> {
         .or_else(|| list().iter().find(|f| f.regular))
 }
 
+/// The name of a face on this machine that draws the check boxes (U+2610 and U+2611), or `None`.
+///
+/// Japanese faces often lack them (Noto Sans CJK has no U+2610), and neither the screen nor the
+/// print falls back from face to face, so a task list item showed no box at all (2026-11-24).
+/// Faces that are known to have them come first; any other regular face that has both is the
+/// last choice. The answer is found once.
+pub fn symbol_face() -> Option<&'static str> {
+    static CACHE: OnceLock<Option<&'static str>> = OnceLock::new();
+    *CACHE.get_or_init(|| {
+        let has_boxes = |f: &Family| MetricFace::open(f).is_some_and(|m| m.has_glyph('\u{2610}') && m.has_glyph('\u{2611}'));
+        for name in ["Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", "Noto Sans Symbols 2", "Noto Sans Symbols2", "MS Gothic", "ＭＳ ゴシック"] {
+            if let Some(f) = resolve(name).filter(|f| has_boxes(f)) {
+                return Some(f.name.as_str());
+            }
+        }
+        list().iter().find(|f| f.regular && has_boxes(f)).map(|f| f.name.as_str())
+    })
+}
+
 /// 文書が書体を指定していないとき、あるいは指定されたものが無いときに使う。
 /// 言語は [`set_default_language`] で入れた物を見ます。
 pub fn fallback() -> Option<&'static Family> {
