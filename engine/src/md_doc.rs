@@ -28,12 +28,157 @@ const MAX_HEADING: u8 = 5;
 /// A Markdown file as a document. GitHub's dialect is the default: tables, task items,
 /// strike-through, fenced code, and footnotes.
 pub fn read(src: &str) -> Document {
+    let (front, src) = split_front_matter(src);
     let parsed = crate::md::parse_doc(src, Ext::document());
     let mut r = Reader { doc: Document::default(), notes: parsed.notes, fresh: 0 };
+    if let Some(entries) = front {
+        r.doc.attrs.push((FRONT.to_string(), String::new()));
+        for e in entries {
+            match e {
+                FrontEntry::Simple(k, v) => {
+                    if k == "title" {
+                        r.doc.props.title = unquote(&v);
+                    }
+                    r.doc.attrs.push((k, v));
+                }
+                FrontEntry::Opaque(raw) => r.doc.attrs.push((OPAQUE.to_string(), raw)),
+            }
+        }
+    }
     let mut out = Vec::new();
     r.blocks(&parsed.blocks, 0, &mut out);
     r.doc.blocks = out;
     r.doc
+}
+
+/// The key of the attribute that marks a document read from a file with front matter
+pub(crate) const FRONT: &str = "md:front";
+/// The key of an attribute that holds a part of the front matter the reader does not take apart
+/// (a list, a nested map, a comment, a block of text), written back as it was
+pub(crate) const OPAQUE: &str = "md:yaml";
+
+/// One entry of the front matter
+enum FrontEntry {
+    /// `key: value` on one line (the value as written)
+    Simple(String, String),
+    /// Anything else, lines kept as they were
+    Opaque(String),
+}
+
+/// The `key` of a `key: value` line that starts in the first column
+fn front_key(l: &str) -> Option<(&str, &str)> {
+    let first = l.chars().next()?;
+    if first.is_whitespace() || matches!(first, '-' | '#' | '"' | '\'' | '[' | '{' | '>' | '|' | '&' | '*' | '!' | '%' | '@' | '`') {
+        return None;
+    }
+    let at = l.find(':')?;
+    let (k, rest) = (&l[..at], &l[at + 1..]);
+    if k.trim_end() != k || !(rest.is_empty() || rest.starts_with(' ')) {
+        return None;
+    }
+    Some((k, rest.trim()))
+}
+
+/// The leading block between two `---` lines, when it looks like YAML (every line is a `key:`
+/// line, a comment, a list item, or indented), and the text after it. Anything else is Markdown
+fn split_front_matter(src: &str) -> (Option<Vec<FrontEntry>>, &str) {
+    let text = src.strip_prefix('\u{feff}').unwrap_or(src);
+    let mut lines = text.split_inclusive('\n');
+    if lines.next().map(|l| l.trim_end_matches(['\r', '\n', ' '])) != Some("---") {
+        return (None, src);
+    }
+    let mut body: Vec<&str> = Vec::new();
+    let mut consumed = text.find('\n').map_or(text.len(), |n| n + 1);
+    let mut closed = false;
+    for l in lines {
+        consumed += l.len();
+        let t = l.trim_end_matches(['\r', '\n', ' ']);
+        if t == "---" || t == "..." {
+            closed = true;
+            break;
+        }
+        body.push(t_line(l));
+    }
+    if !closed {
+        return (None, src);
+    }
+    let plausible = body.iter().all(|l| {
+        l.trim().is_empty() || l.starts_with(char::is_whitespace) || l.starts_with('#') || l.starts_with("- ") || *l == "-" || front_key(l).is_some()
+    });
+    if !plausible || !body.iter().any(|l| front_key(l).is_some()) {
+        return (None, src);
+    }
+    // Group the lines: a key line takes the indented lines and list items after it
+    let mut entries: Vec<FrontEntry> = Vec::new();
+    let mut i = 0;
+    while i < body.len() {
+        let l = body[i];
+        let mut j = i + 1;
+        if front_key(l).is_some() {
+            while j < body.len() && (body[j].starts_with(char::is_whitespace) && !body[j].trim().is_empty() || body[j].starts_with("- ") || body[j] == "-") {
+                j += 1;
+            }
+            // A blank line inside a block belongs to it only when more of the block follows
+            let (k, v) = front_key(l).unwrap();
+            if j == i + 1 && !v.is_empty() && !v.starts_with(['|', '>']) {
+                entries.push(FrontEntry::Simple(k.to_string(), v.to_string()));
+            } else {
+                entries.push(FrontEntry::Opaque(body[i..j].join("\n")));
+            }
+        } else {
+            // A comment, a blank line, or something that follows no key
+            entries.push(FrontEntry::Opaque(l.to_string()));
+        }
+        i = j;
+    }
+    // Take the rest of the source after the closing line (the offset of the marks is in `text`)
+    let rest = text.get(consumed.min(text.len())..).unwrap_or("");
+    (Some(entries), rest.trim_start_matches('\n'))
+}
+
+fn t_line(l: &str) -> &str {
+    l.trim_end_matches(['\r', '\n'])
+}
+
+/// A YAML scalar without its quotes
+fn unquote(v: &str) -> String {
+    let v = v.trim();
+    if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') {
+        let mut out = String::new();
+        let mut it = v[1..v.len() - 1].chars();
+        while let Some(c) = it.next() {
+            if c == '\\' {
+                match it.next() {
+                    Some('n') => out.push('\n'),
+                    Some(c2) => out.push(c2),
+                    None => {}
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    } else if v.len() >= 2 && v.starts_with('\'') && v.ends_with('\'') {
+        v[1..v.len() - 1].replace("''", "'")
+    } else {
+        v.to_string()
+    }
+}
+
+/// A value as it is written after `key: ` (quoted when plain writing would read as something else)
+fn quote_value(v: &str) -> String {
+    let plain_ok = !v.is_empty()
+        && v.trim() == v
+        && !v.contains(": ")
+        && !v.contains(" #")
+        && !v.ends_with(':')
+        && !v.contains('\n')
+        && !v.starts_with(['-', '?', ':', ',', '[', ']', '{', '}', '#', '&', '*', '!', '|', '>', '\'', '"', '%', '@', '`']);
+    if plain_ok {
+        v.to_string()
+    } else {
+        format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"))
+    }
 }
 
 struct Reader {
@@ -445,6 +590,49 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// The front matter: the entries a Markdown file had, in their order, and the document title
+    /// (taken from `props.title` so that a change to it is written)
+    fn front_matter(&mut self, has_title: bool) {
+        let doc = self.doc;
+        let from_file = doc.attrs.iter().any(|(k, _)| k == FRONT);
+        let mut lines: Vec<String> = Vec::new();
+        let mut title_done = false;
+        if from_file {
+            for (k, v) in &doc.attrs {
+                if k == FRONT {
+                    continue;
+                }
+                if k == OPAQUE {
+                    lines.push(v.clone());
+                } else if k == "title" {
+                    title_done = true;
+                    // The text as it was written, while the title is the one it was read as
+                    if has_title || doc.props.title.is_empty() {
+                        continue;
+                    }
+                    if unquote(v) == doc.props.title {
+                        lines.push(format!("title: {v}"));
+                    } else {
+                        lines.push(format!("title: {}", quote_value(&doc.props.title)));
+                    }
+                } else {
+                    lines.push(if v.is_empty() { format!("{k}:") } else { format!("{k}: {v}") });
+                }
+            }
+        }
+        if !title_done && !has_title && !doc.props.title.is_empty() {
+            lines.insert(0, format!("title: {}", quote_value(&doc.props.title)));
+        }
+        if !lines.is_empty() {
+            self.out.push_str("---\n");
+            for l in lines {
+                self.out.push_str(&l);
+                self.out.push('\n');
+            }
+            self.out.push_str("---\n\n");
+        }
+    }
+
     fn document(&mut self) {
         let doc = self.doc;
         if !doc.header.paragraphs.is_empty() {
@@ -473,6 +661,7 @@ impl<'a> Writer<'a> {
         }
         let has_title = doc.blocks.iter().any(|b| matches!(b, DBlock::Para(p) if p.style == ParaStyle::Title));
         let shift = has_title as u8;
+        self.front_matter(has_title);
         // The list state: the content width and the running number of each depth
         let mut list = ListState::default();
         let blocks = &doc.blocks;

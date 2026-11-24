@@ -77,6 +77,10 @@ pub fn write(doc: &Document) -> String {
         }
     };
     for (k, v) in &doc.attrs {
+        // Entries of a Markdown file's front matter that AsciiDoc cannot take apart
+        if k == "md:front" || k == "md:yaml" {
+            continue;
+        }
         if k.is_empty() {
             head.push_str(&format!("{v}\n")); // 原文のままの行(著者の行など)
             continue;

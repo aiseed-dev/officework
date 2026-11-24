@@ -368,3 +368,31 @@ fn a_rule_is_laid_out_as_a_line() {
     assert_eq!(write(&md).0, "Above.\n\n---\n\nBelow.\n");
     assert_eq!(crate::adoc::write(&adoc), "Above.\n\n'''\n\nBelow.\n");
 }
+
+#[test]
+fn front_matter_is_document_information() {
+    let src = "---\ntitle: \"Monthly: report\"\nauthor: Sato\ntags:\n  - a\n  - b\n# a comment\ndate: 2026-11-24\n---\n\n# Heading\n\nText.\n";
+    let d = read(src);
+    assert_eq!(d.props.title, "Monthly: report");
+    let first: String = d.paragraphs().next().unwrap().runs.iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(first, "Heading");
+    assert!(d.paragraphs().all(|p| p.style_id.as_deref() != Some("横の区切り線")));
+    let (text, lost) = write(&d);
+    assert!(lost.is_empty());
+    assert_eq!(text, src);
+    assert_eq!(fingerprint(&read(&text)), fingerprint(&d));
+    // A new title is written; a document without front matter gets one for its title only
+    let mut d2 = read(src);
+    d2.props.title = "New".into();
+    assert!(write(&d2).0.starts_with("---\ntitle: New\nauthor: Sato\n"));
+    let mut d3 = read("Text.\n");
+    d3.props.title = "T: x".into();
+    assert_eq!(write(&d3).0, "---\ntitle: \"T: x\"\n---\n\nText.\n");
+    // A rule at the top with prose between two rules is not front matter
+    let d4 = read("---\nJust a line\n\n---\n\nText.\n");
+    assert!(d4.props.title.is_empty());
+    assert_eq!(write(&d4).0, "---\n\nJust a line\n\n---\n\nText.\n");
+    // Converting to AsciiDoc keeps the keys it can and leaves the opaque parts out
+    let a = crate::adoc::write(&read(src));
+    assert!(a.contains(":author: Sato\n") && !a.contains("md:"), "{a}");
+}
