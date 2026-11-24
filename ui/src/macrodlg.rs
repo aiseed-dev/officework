@@ -214,13 +214,15 @@ fn template_for(calc: bool, kind: Kind, name: &str) -> String {
     if calc {
         return entry::template(entry::PLUGINS, name);
     }
-    // A document macro runs from top to bottom on a copy of the open
-    // document: `d` is the python-docx document (stage 3 replaces this)
+    // A document macro attaches to the open document and edits it by block
     format!(
-        "# {name}: a macro of this folder. It runs from top to bottom on a copy of the open document.\n\
-         # d is the python-docx document; fill(name, value) writes into a named form field.\n\
+        "# {name}: a macro of this folder. main() runs when the macro is run.\n\
+         from officework import writer\n\
          \n\
-         print(\"{name}\")\n"
+         \n\
+         def main():\n\
+         \x20   d = writer.Doc.attach()  # the document that is open now\n\
+         \x20   print(\"{name}\", d.block_count, \"blocks\")\n"
     )
 }
 
@@ -855,30 +857,10 @@ impl MacroDialog {
     }
 }
 
-/// The line of the macro's own file for an error inside a generated script: the
-/// last frame of `script_name` in the traceback, minus the lines the script puts
-/// before the macro's first line (`offset`). 0-based; `None` when it does not fall
-/// inside the macro.
-pub fn line_in_script(stderr: &str, script_name: &str, offset: usize, macro_lines: usize) -> Option<usize> {
-    let mut n = None;
-    for l in stderr.lines() {
-        if let Some(p) = l.trim_start().strip_prefix("File \"") {
-            if let Some((path, rest)) = p.split_once("\", line ") {
-                if path.ends_with(script_name) {
-                    let d: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-                    n = d.parse::<usize>().ok();
-                }
-            }
-        }
-    }
-    let k = n?.checked_sub(offset)?;
-    (k >= 1 && k <= macro_lines + 1).then(|| k - 1)
-}
-
 // ---------- writing a macro with the AI ----------
 
-/// The system text for the AI. The macro is a file of the folder: calc's has
-/// `def main()`; writer's runs from top to bottom (stage 3 changes that).
+/// The system text for the AI. The macro is a file of the folder that defines
+/// `def main():`, which runs when the macro is run.
 pub fn ai_system(calc: bool) -> String {
     let how = if calc {
         "The file defines `def main():`, which runs when the macro is run. \
@@ -886,11 +868,17 @@ pub fn ai_system(calc: bool) -> String {
          workbook that is open, `sheet = book.sheets.active` its sheet, and \
          `sheet.range(\"A1\").value` reads and writes a cell or a range (a list of rows). "
     } else {
-        "The code runs from top to bottom on a copy of the open document. \
-         `d` is the python-docx Document; do not write `import docx`, `Document()` or `d.save()`. \
-         Named form fields are written with fill(name, value) and read with extract(name); \
-         fields() lists (name, value); render(dict) fills a {{member}} template. \
-         Walk tables with `for row in tb.rows: for c in row.cells:`, never `tb.cell(i, j)` in a loop. "
+        "The file defines `def main():`, which runs when the macro is run. \
+         Start with `from officework import writer`; `d = writer.Doc.attach()` gives the \
+         document that is open. Read and write it by block (a paragraph, a heading, a list \
+         item or a table; the numbers count from 0): `d.outline()` is the map \
+         `[(number, level, text)]`, `d.blocks(a, b)` reads `[(number, stamp, AsciiDoc)]`, \
+         `d.find_blocks(text)` searches, `d.block_count` counts; `d.replace_blocks(a, b, adoc)`, \
+         `d.insert_blocks(at, adoc)` and `d.delete_blocks(a, b)` change blocks, and only those \
+         blocks change. A block is AsciiDoc text: `== Heading`, blocks are separated by a blank \
+         line, a table is `|===` to `|===`. Named form fields: `d.fields()` lists \
+         `(name, value)`, `d.fill(name, value)` writes, `d.render(dict)` fills `{{{{name}}}}` places. \
+         Do not use python-docx or save the document; read only the blocks you need. "
     };
     format!(
         "You write a macro for an office application. Return only Python code, with no \
@@ -2191,15 +2179,6 @@ mod tests {
         let msg = finish_ai(None, true, Some(b.clone()), Ok("def main():\n    pass\n".into()));
         assert!(msg.contains(".py") || !msg.is_empty(), "{msg}");
         assert_eq!(entry::discover(Some(&b), &[]).entries.len(), 1);
-    }
-
-    #[test]
-    fn an_error_inside_a_generated_script_maps_to_the_macros_line() {
-        let tb = "Traceback (most recent call last):\n  File \"/tmp/x/run.py\", line 105, in <module>\n    y = 1 / 0\nZeroDivisionError: x\n";
-        // The macro's first line is line 103 of the script (offset 102): line 105 is its third
-        assert_eq!(line_in_script(tb, "run.py", 102, 5), Some(2));
-        assert_eq!(line_in_script(tb, "run.py", 200, 5), None, "a line before the macro");
-        assert_eq!(line_in_script(tb, "other.py", 102, 5), None);
     }
 
     #[test]
