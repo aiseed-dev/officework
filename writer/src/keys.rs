@@ -373,7 +373,7 @@ impl Writer {
         "form-radio", "form-image", "form-email", "form-phone", "form-complex",
         "form-signature", "form-name",
         "colorschemas",
-        "ai-where", "ai-furigana", "ai-macro",
+        "ai-where", "ai-furigana",
         "nav", "fit-page", "fit-width", "zoom100", "multipage", "printview",
         "show-toolbar", "show-statusbar", "show-left", "show-right", "terminal",
         "incfont", "decfont", "markers", "numbering",
@@ -804,7 +804,6 @@ impl Writer {
             self.sd_open = false;
             self.sd_naming = false;
             self.ai_open = false;
-            self.ai_macro = false;
             self.status = "".into();
             cx.notify();
             return;
@@ -1248,11 +1247,8 @@ impl Writer {
         } else if self.ai_open {
             let q = self.ai_ed.text().to_string();
             self.ai_open = false;
-            let macro_mode = self.ai_macro;
-            self.ai_macro = false;
             if !q.trim().is_empty() {
-                let job = if macro_mode { AiJob::Macro(q) } else { AiJob::Ask(q) };
-                self.ai_go(job, cx);
+                self.ai_go(AiJob::Ask(q), cx);
             }
         } else if self.enter_on_empty_list_item() {
             // 空の項目の Enter は印を外すだけ(段落は増やさない)

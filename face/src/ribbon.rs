@@ -722,7 +722,6 @@ pub const WRITER: &[Tab] = &[
     Tab { name: "Macros", cmds: &[
         c("py-list", "Macro list", "plug-manage"),
         c("py-folder", "Open folder", "py-folder"),
-        c("ai-macro", "Write macro", "ai-macro"),
     ]},
 ];
 

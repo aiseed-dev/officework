@@ -372,14 +372,6 @@
     "kind": "msg"
   },
   {
-    "key": "document_no_named_form",
-    "kind": "msg"
-  },
-  {
-    "key": "form_fields_document",
-    "kind": "msg"
-  },
-  {
     "key": "asking_ai",
     "kind": "msg"
   },
@@ -389,10 +381,6 @@
   },
   {
     "key": "ai_script_empty_nothing",
-    "kind": "msg"
-  },
-  {
-    "key": "ai_script_py",
     "kind": "msg"
   },
   {
@@ -857,10 +845,6 @@
   },
   {
     "key": "ai_destination_but_unavailable",
-    "kind": "msg"
-  },
-  {
-    "key": "ask_ai_macro_script",
     "kind": "msg"
   },
   {
@@ -5548,15 +5532,7 @@
     "kind": "msg"
   },
   {
-    "key": "ask_ai_macro_script_2",
-    "kind": "msg"
-  },
-  {
     "key": "ask_ai",
-    "kind": "msg"
-  },
-  {
-    "key": "scripts_only_placed_plug",
     "kind": "msg"
   },
   {

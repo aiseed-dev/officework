@@ -98,7 +98,7 @@ READY = {
         "ai-rewrite": "ai-rewrite", "ai-polite": "ai-polite",
         "ai-plain": "ai-plain", "ai-translate": "ai-translate",
         "ai-furigana": "ai-furigana", "ai-continue": "ai-continue",
-        "ai-table": "ai-table", "ai-ask": "ai-ask", "ai-macro": "ai-macro",
+        "ai-table": "ai-table", "ai-ask": "ai-ask",
         "controls": "controls", "form-text": "form-text",
         "form-combo": "form-combo", "form-dropdown": "form-dropdown",
         "form-checkbox": "form-checkbox", "form-radio": "form-radio",
@@ -544,7 +544,6 @@ COMMON_TAIL = {
             # **表にしか無かった**ので文章にも足しました(2026-08-21 の B-3)。
             # 置き場は pyrun の1本で、どちらから開いても同じ場所です
             ("py-folder", "Open folder", "py-folder"),
-            ("ai-macro", "Write macro", "ai-macro"),
         ],
         "spreadsheeteditor": [
             ("rec-toggle", "Record actions", "py-run"),

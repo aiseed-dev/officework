@@ -1499,21 +1499,6 @@ impl Writer {
                     self.ai_go(AiJob::Furigana, cx);
                 }
             }
-            // マクロ台本を AI に書かせる。答えは文書に入れず、プラグイン
-            // 置き場に .py で置く — 人が読んで確かめてから実行する
-            "ai-macro" => {
-                if self.ai_open {
-                    self.ai_open = false;
-                    self.ai_macro = false;
-                    return;
-                }
-                self.ai_ed = Editor::new("");
-                self.ai_open = true;
-                self.ai_macro = true;
-                self.find_open = false;
-                self.status = ui::tf!("ask_ai_macro_script", ui::ai::backend().label())
-                .into();
-            }
             // 表示(本家の表示タブ)。見え方だけを変える — 文書は変わらない
             "nav" => {
                 self.nav_open = !self.nav_open;

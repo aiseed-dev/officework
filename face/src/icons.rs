@@ -165,7 +165,6 @@ pub static OWN_ICONS: &[(&str, &[u8])] = &[
     ("review-next", include_bytes!("../icons/review-next.svg")),
     ("review-accept", include_bytes!("../icons/review-accept.svg")),
     ("review-reject", include_bytes!("../icons/review-reject.svg")),
-    ("ai-macro", include_bytes!("../icons/ai-macro.svg")),
     ("nav", include_bytes!("../icons/nav.svg")),
     ("fit-page", include_bytes!("../icons/fit-page.svg")),
     ("fit-width", include_bytes!("../icons/fit-width.svg")),

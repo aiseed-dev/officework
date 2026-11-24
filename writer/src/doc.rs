@@ -251,7 +251,6 @@ impl Writer {
             sd_ed: Editor::new(""),
             sd_kind: kumihan::SdtKind::Text,
             sd_naming: false,
-            ai_macro: false,
             quit_ask: false,
             rb_open: false,
             rb_ed: Editor::new(""),
@@ -2320,7 +2319,6 @@ impl Writer {
         let text = self.ed.text().to_string();
         // 渡すもの: 選択があればそこ、無ければ全文(続きはカーソルまで)
         let body = match &job {
-            AiJob::Macro(_) => String::new(),
             // A request goes without a selection too (some need no range);
             // with one, the selection is what it is about
             AiJob::Ask(_) if sel.is_empty() => String::new(),
@@ -2328,7 +2326,7 @@ impl Writer {
             _ => text[sel.clone()].to_string(),
         };
         if body.trim().is_empty()
-            && !matches!(job, AiJob::Ask(_) | AiJob::Macro(_))
+            && !matches!(job, AiJob::Ask(_))
         {
             self.status = ui::t!("no_text_type_select").into();
             return;
@@ -2340,15 +2338,6 @@ impl Writer {
                     q.clone()
                 } else {
                     format!("{q}\n\n---\n{body}")
-                }
-            }
-            // マクロには本文でなく、記入欄の名前一覧を渡す(台本の的)
-            AiJob::Macro(q) => {
-                let names = self.sdt_names();
-                if names.is_empty() {
-                    ui::tf!("document_no_named_form", q)
-                } else {
-                    ui::tf!("form_fields_document", q, names.join("、"))
                 }
             }
             _ => format!("{ask}\n\n---\n{body}"),
@@ -2374,8 +2363,7 @@ impl Writer {
         .detach();
     }
 
-    /// 文書の名前つき記入欄の名前(重複なし・出現順)。
-    /// マクロ台本を書く AI に「的」として渡す
+    /// The names of the named fill-in fields of the document (no repeats, in order of appearance).
     pub(crate) fn sdt_names(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         let mut push = |sd: &kumihan::Sdt| {
@@ -2420,47 +2408,9 @@ impl Writer {
             self.status = ui::t!("ai_answer_empty_nothing").into();
             return;
         }
-        // マクロ台本は文書に入れない — プラグイン置き場に .py で置き、
-        // 人が読んで確かめてから一覧から実行する(開く=実行なしのまま)
-        if matches!(job, AiJob::Macro(_)) {
-            let code = strip_code_fence(&out);
-            if code.trim().is_empty() {
-                self.status = ui::t!("ai_script_empty_nothing").into();
-                return;
-            }
-            let Some(b) = crate::py::binder() else {
-                self.status = ui::t!("macros_save_document_first").into();
-                return;
-            };
-            // The first one goes through the translation too (a raw string only
-            // here would leave the names uneven outside ja). It is registered as
-            // an officework.plugins entry that runs from top to bottom
-            let found = pyrun::entry::discover_here();
-            let stem_of = |i: usize| {
-                ui::tf!("ai_script_py", i).trim_end_matches(".py").to_string()
-            };
-            let mut i = 1;
-            while found.get(pyrun::entry::PLUGINS, &stem_of(i)).is_some()
-                || b.join(pyrun::entry::PACKAGE).join(format!("{}.py", stem_of(i))).exists()
-            {
-                i += 1;
-            }
-            match pyrun::entry::add_script_entry(&b, pyrun::entry::PLUGINS, &stem_of(i), &code) {
-                Ok(e) => {
-                    self.plug_open = true; // so that the script just placed is seen at once
-                    let path = e.file.unwrap_or_default();
-                    self.status = ui::tf!("script_placed_read_first", path.display())
-                    .into();
-                }
-                Err(e) => self.status = ui::tf!("cant_place_script", e).into(),
-            }
-            return;
-        }
         self.checkpoint(false);
         let label = job.label();
         match job {
-            // A macro was dealt with above
-            AiJob::Macro(_) => unreachable!(),
             // 自由な頼みは、カーソル(選択の終わり)の後ろへ
             AiJob::Ask(_) => {
                 let at = sel.end.min(self.ed.text().len());

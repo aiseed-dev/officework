@@ -72,15 +72,12 @@ pub(crate) use ui::agentpanel::{AgentState, Chat as ChatRow};
 /// asking** (an answer with no use decided is not taken)
 #[derive(Clone, Debug)]
 enum AiJob {
-    /// 選択にふりがな(ルビ)を振る。**会話では代われない** —
-    /// 入るのが素の字ではなくルビの書式だから(2026-08-15 に AI タブを
-    /// 廃したとき、この1つとマクロ台本だけが残った)
+    /// Put furigana (ruby) on the selection. A conversation cannot do this:
+    /// what goes in is the ruby format, not plain letters (when the AI tab was
+    /// dropped on 2026-08-15, this and the macro script were the two that stayed)
     Furigana,
-    /// 自由に頼む(答えはカーソルの位置へ挿す)。マクロ台本の聞き取りが使う
+    /// Ask freely (the answer goes at the cursor)
     Ask(String),
-    /// マクロ台本を書かせる(答えは文書に入れず、プラグイン置き場に
-    /// .py で置く — 人が読んで確かめてから実行する。自動では走らせない)
-    Macro(String),
 }
 
 impl AiJob {
@@ -95,28 +92,6 @@ impl AiJob {
                 "あなたは日本語の文書を扱う道具です。頼まれたことに対する答えの                 本文だけを返します。前置き・後書き・見出しは書きません。",
                 "",
             ),
-            // 台本の作法 = サンドボックスの中の python-docx。前置きの関数だけを使わせ、
-            // ラベル走査と cell(i,j) ループ(実測 140 倍遅い)を禁じる
-            AiJob::Macro(_) => (
-                "あなたは writer(docx 互換ワープロ)のマクロ台本を書く道具です。\
-                 Python のコードだけを返してください(説明・前置き・\
-                 コードフェンスは書かない)。台本はサンドボックスの中で実行され、\
-                 d = python-docx の Document が渡されています。\
-                 import docx / Document() / d.save() は書きません。\
-                 記入欄の読み書きは必ず次の関数を使います: \
-                 fill(名前, 値)=名前の記入欄すべてに書く / \
-                 fill_one(名前, 値)=最初の一つに書く / \
-                 extract(名前)=値を読む / fields()=(名前, 値)の一覧 / \
-                 render(辞書)={{member}} 雛形への差し込み / \
-                 tpl_fields()=差し込み口の一覧。\
-                 ラベルの文字列を探して隣のセルに書く走査はしません(誤爆する)。\
-                 表を歩くときは for row in tb.rows: for c in row.cells: の形にし、\
-                 tb.cell(i, j) をループの中で呼びません(遅い)。\
-                 ネットとファイルの読み書きはできません(サンドボックスの外に出ない)。\
-                 最後に print で何をしたかを一行で報告し、できない・危うい頼みは \
-                 raise SystemExit(\"理由\") で断ります。",
-                "",
-            ),
         }
     }
 
@@ -125,7 +100,6 @@ impl AiJob {
         match self {
             AiJob::Furigana => ui::t!("furigana"),
             AiJob::Ask(_) => ui::t!("request"),
-            AiJob::Macro(_) => ui::t!("macro_script"),
         }
     }
 }
@@ -609,7 +583,6 @@ pub struct Writer {
     /// パネルが「選択肢」でなく「記入欄の名前」を聞いている
     sd_naming: bool,
     /// AI のパネルが「頼む」でなく「マクロ台本」を聞いている
-    ai_macro: bool,
     /// 終了確認のパネル(未保存の変更があるときに出る。窓の中の中央)
     quit_ask: bool,
     /// ルビのパネル(選んだ字に読みを振る)

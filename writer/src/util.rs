@@ -176,15 +176,3 @@ pub(crate) fn word_boundary(text: &str, pos: usize, forward: bool) -> usize {
     }
 }
 
-/// モデルの答えからコードフェンス(```python 〜 ```)を外す。
-/// system で「書くな」と言っても書くモデルはいるので、受け側でも剥がす
-pub(crate) fn strip_code_fence(s: &str) -> String {
-    let t = s.trim();
-    let Some(rest) = t.strip_prefix("```") else {
-        return t.to_string();
-    };
-    // 1行目(```python 等)を落とし、末尾の ``` を落とす
-    let body = rest.split_once('\n').map(|(_, b)| b).unwrap_or("");
-    body.trim_end().trim_end_matches("```").trim_end().to_string()
-}
-

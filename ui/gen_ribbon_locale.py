@@ -85,7 +85,6 @@ RIBBON = Path(__file__).resolve().parent.parent / "face/src/ribbon.rs"
 VENDOR_JA = {
     "add-text|add-text": "テキストの追加",
     "ai-furigana|ai-furigana": "ふりがな",
-    "ai-macro|ai-macro": "マクロを書く",
     "align-center|align-center": "中央揃え",
     "align-dist|align-dist": "均等割付",
     "align-just|align-just": "両端揃え",
@@ -478,7 +477,6 @@ OVERRIDES = {
         "Remove arrows": "Remove arrows",
         "Fill": "Fill",
         "Clear filter": "Clear filter",
-        "Write macro": "Write macro",
         "Text to columns": "Text to columns",
         "Caption": "Caption",
         "Table of figures": "Table of figures",

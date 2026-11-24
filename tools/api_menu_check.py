@@ -91,7 +91,7 @@ MAP = {
     "show-toolbar": "×(画面)", "show-statusbar": "×(画面)",
     "show-left": "×(画面)", "show-right": "×(画面)",
     # マクロ(Python を動かす側なので、Python からは呼ばない)
-    "py-list": "×(Python を動かす側)", "py-folder": "×(同上)", "ai-macro": "×(同上)",
+    "py-list": "×(Python を動かす側)", "py-folder": "×(同上)",
 }
 
 

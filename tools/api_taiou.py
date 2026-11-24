@@ -106,7 +106,7 @@ GROUPS = [
     ("グループ化", ["group", "ungroup"],
      "s.row_dimensions.group(始, 終)", "", "ws.column_dimensions[…].outline_level"),
     ("手書き", ["draw-select", "pen", "highlighter", "eraser"], "", "", ""),
-    ("マクロ", ["py-list", "py-folder", "ai-macro", "rec-toggle", "py-new", "ribbon-list"],
+    ("マクロ", ["py-list", "py-folder", "rec-toggle", "py-new", "ribbon-list"],
      "", "", ""),
     # 記入欄は種類が違っても、値の出し入れは名前で引くので呼び方が同じです。
     # 画像と署名はまだ置けないので、この中に入れません

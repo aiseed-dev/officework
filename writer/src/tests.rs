@@ -523,7 +523,7 @@ mod menu_run_tests {
         if ui::ai::ready(ui::ai::Backend::ClaudeApi).is_err() {
             w.update(cx, |this, cx| {
                 this.set_doc(Document::plain("本文です。"));
-                this.ai_go(crate::AiJob::Macro("並べ替える".into()), cx);
+                this.ai_go(crate::AiJob::Ask("並べ替える".into()), cx);
                 let st = this.status.to_string();
                 assert!(st.starts_with("AI:"), "断りの言葉が出ない: {st}");
                 assert!(!this.ai_busy, "断ったのに考え中のまま");
@@ -894,46 +894,6 @@ render({"顧客名": "青森県庁", "担当者": "山田",
         }
         eprintln!("実物様式 {n} 件が通った");
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// モデルが書きがちなコードフェンスは受け側で剥がす
-    #[test]
-    fn strips_the_code_fence() {
-        assert_eq!(strip_code_fence("print(1)"), "print(1)");
-        assert_eq!(strip_code_fence("```python\nprint(1)\n```"), "print(1)");
-        assert_eq!(strip_code_fence("```\nprint(1)\n```\n"), "print(1)");
-        assert_eq!(
-            strip_code_fence("```python\nfill(\"氏名\", \"x\")\nprint('done')\n```"),
-            "fill(\"氏名\", \"x\")\nprint('done')"
-        );
-    }
-
-    /// 「マクロを書く」はパネルを開き、宛先が無ければ正直に断る。
-    /// 台本が文書に入ることは決してない(置き場に置くだけ)
-    #[gpui::test]
-    fn write_macro_opens_the_panel_and_refuses_without_a_target(cx: &mut gpui::TestAppContext) {
-        let _ai = AI_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let keep = ui::ai::backend();
-        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
-        w.update(cx, |this, cx| {
-            this.set_doc(Document::plain("本文です。"));
-            this.run_cmd("ai-macro", cx);
-            assert!(this.ai_open && this.ai_macro, "マクロのパネルが開かない");
-            this.run_cmd("ai-macro", cx); // もう一度押すと閉じる
-            assert!(!this.ai_open && !this.ai_macro, "パネルが閉じない");
-        });
-        ui::ai::set_backend(ui::ai::Backend::ClaudeApi);
-        if ui::ai::ready(ui::ai::Backend::ClaudeApi).is_err() {
-            w.update(cx, |this, cx| {
-                let before = this.ed.text().to_string();
-                this.ai_go(AiJob::Macro("氏名を記入して".into()), cx);
-                let st = this.status.to_string();
-                assert!(st.starts_with("AI:"), "断りの言葉が出ない: {st}");
-                assert!(!this.ai_busy, "断ったのに考え中のまま");
-                assert_eq!(this.ed.text(), before, "文書が変わってしまった");
-            });
-        }
-        ui::ai::set_backend(keep);
     }
 
     /// **実物様式の一本通し**: 様式1(参加表明 — ラベル段落型・同じラベルが

@@ -98,7 +98,7 @@ SKIP = {
     "insimage", "insertimage", "text-from-file", "py-new", "py-edit", "py-line",
     "py-folder", "py-run", "py-list", "py-calc", "plug-macros", "plug-manage", "terminal",
     "ai-where", "ai-summary", "ai-rewrite", "ai-polite", "ai-plain", "ai-translate",
-    "ai-furigana", "ai-continue", "ai-table", "ai-ask", "ai-macro", "coauth-mode",
+    "ai-furigana", "ai-continue", "ai-table", "ai-ask", "coauth-mode",
     "co-chat", "co-history", "prot-encrypt", "prot-sign", "macro-run", "rec-toggle",
     "python", "from-file", "insert-file", "hyperlink", "darkmode",
     # ファイルの小窓(rfd)を開く物。小窓が出ている間は受け口が答えない

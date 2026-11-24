@@ -1531,17 +1531,13 @@ impl Writer {
                 .flex().flex_col().gap_2()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
                     .text_color(rgb(0x165E83))
-                    .child(SharedString::from(ui::tf!("destination_esc_cancels", if self.ai_macro { ui::t!("ask_ai_macro_script_2") } else { ui::t!("ask_ai") }, ui::ai::backend().label()))))
+                    .child(SharedString::from(ui::tf!("destination_esc_cancels", ui::t!("ask_ai"), ui::ai::backend().label()))))
                 .child(div().px_2().py_1().rounded_sm()
                     .border_1().border_color(rgb(0x1B6E3C)).bg(rgb(0xFFFFFF))
                     .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(t)))
                 .child(div().text_size(px(us * 10.5)).text_color(rgb(0x66707A))
-                    .child(if self.ai_macro {
-                        ui::t!("scripts_only_placed_plug")
-                    } else {
-                        ui::t!("answer_goes_cursor_ctrl")
-                    })))
+                    .child(ui::t!("answer_goes_cursor_ctrl"))))
         };
 
         // 記入欄の選択肢を聞くパネル

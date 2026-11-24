@@ -272,7 +272,6 @@ pub const WORDS: &[(&str, &str)] = &[
     ("View", "表示"),
     ("Watch window", "ウォッチウィンドウ"),
     ("Wrap text", "折り返して全体を表示する"),
-    ("Write macro", "マクロを書く"),
     ("Zoom in", "拡大"),
     ("Zoom out", "縮小"),
     ("Zoom to 100%", "100%に拡大する"),
