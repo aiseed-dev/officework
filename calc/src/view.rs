@@ -771,7 +771,7 @@ impl Render for Calc {
         };
         let rec_on = self.rec.is_some();
         let rec_paused = self.rec_paused;
-        let mk_btn = |cmd: &ribbon::Cmd, cx: &mut Context<Self>| -> gpui::AnyElement {
+        let mk_btn_cap = |cmd: &ribbon::Cmd, cap: bool, cx: &mut Context<Self>| -> gpui::AnyElement {
             // The record button becomes Stop while recording, and the pause
             // button becomes Resume while paused (Euro-Office: updateMacroState)
             let (label, icon) = match cmd.id {
@@ -906,14 +906,20 @@ impl Render for Calc {
                 }
                 return b.into_any_element();
             }
+            // `cap`: a small button with its caption beside the icon (the two small
+            // buttons stacked beside Macros, as in Euro-Office's View tab)
+            let cap = cap && has_icon;
             let mut b = div().id(key.clone())
-                .h(px(us * 26.0)).rounded_sm()
+                .h(px(us * if cap { 22.0 } else { 26.0 })).rounded_sm()
                 .when(on_of, |d| d.bg(th_btn_hover))
                 .flex().items_center().justify_center()
+                .when(cap, |d| d.justify_start().gap_1().px_1p5())
                 .on_hover(hoverable)
                 .tooltip(move |_, cx| cx.new(|_| Tip(label.into(), us)).into())
                 .tooltip_show_delay(std::time::Duration::from_millis(150));
-            b = if has_icon {
+            b = if cap {
+                b
+            } else if has_icon {
                 if marker.is_some() { b.px_0p5() } else { b.w(px(us * 26.0)) }
             } else {
                 b.px_1p5()
@@ -922,7 +928,10 @@ impl Render for Calc {
                 .children(has_icon.then(|| {
                     gpui::svg()
                         .path(SharedString::from(format!("icons/{icon}.svg")))
-                        .size(px(us * 18.0)).text_color(fg)
+                        .size(px(us * if cap { 16.0 } else { 18.0 })).text_color(fg)
+                }))
+                .children(cap.then(|| {
+                    div().text_size(px(us * 10.5)).text_color(fg).whitespace_nowrap().child(label)
                 }))
                 .children(has_icon.then_some(marker).flatten().map(|m| {
                     // 開く印(▾=一覧 / …=小窓。本家の ▼ の位置)
@@ -960,6 +969,7 @@ impl Render for Calc {
             }
             b.into_any_element()
         };
+        let mk_btn = |cmd: &ribbon::Cmd, cx: &mut Context<Self>| mk_btn_cap(cmd, false, cx);
         if ribbon::skeleton()[self.tab].name == "Home" {
             // 本家のホームは**単純な2行割りではない**(発注者 2026-08-06
             // スクショ)。組ごとに上の段と下の段が対になっている —
@@ -1030,8 +1040,35 @@ impl Render for Calc {
             cmds = cmds.child(band);
         } else {
             let mut row = div().flex().flex_row().items_center().gap_0p5();
-            for cmd in items {
+            // The macro buttons stand last, whatever order the merged table has them in
+            // (Euro-Office's View tab ends with them)
+            let is_macro = |c: &&ribbon::Cmd| matches!(c.id, "macros" | "macros-record" | "macros-pause");
+            let all: Vec<&ribbon::Cmd> = items.iter().copied().collect();
+            let mut items: Vec<&ribbon::Cmd> = all.iter().copied().filter(|c| !is_macro(c)).collect();
+            for id in ["macros", "macros-record", "macros-pause"] {
+                items.extend(all.iter().copied().filter(|c| c.id == id));
+            }
+            let mut i = 0;
+            while i < items.len() {
+                let cmd = items[i];
+                // Euro-Office's View tab: a separator, Macros (large), and Record macro
+                // over Pause recording as two small buttons with captions
+                if cmd.id == "macros" {
+                    row = row.child(div().w(px(1.0)).h(px(us * 46.0)).bg(th_cmd_border).mx_1());
+                }
+                if cmd.id == "macros-record" {
+                    let mut col = div().flex().flex_col().items_stretch().gap_0p5();
+                    col = col.child(mk_btn_cap(cmd, true, cx));
+                    if let Some(p) = items.get(i + 1).filter(|c| c.id == "macros-pause") {
+                        col = col.child(mk_btn_cap(p, true, cx));
+                        i += 1;
+                    }
+                    row = row.child(col);
+                    i += 1;
+                    continue;
+                }
                 row = row.child(mk_btn(cmd, cx));
+                i += 1;
             }
             cmds = cmds.child(row);
         }

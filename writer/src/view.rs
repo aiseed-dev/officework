@@ -331,6 +331,10 @@ impl Render for Writer {
                 ("ui-bigger", None), ("ui-smaller", None),
                 ("ruler", None),
                 ("‖", None), ("show-toolbar", None), ("show-left", None),
+                // Euro-Office's macro group: a separator, Macros (large) and Record
+                // macro over Pause recording (small, with captions)
+                ("‖", None), ("macros", Some("マクロ")),
+                ("macros-record", None), ("macros-pause", None),
             ],
             &[
                 ("‖", None),
@@ -371,7 +375,10 @@ impl Render for Writer {
             for ids in rows {
                 let tall = ids.iter().any(|(_, b)| b.is_some());
                 let mut row = div().flex().flex_row().items_center().gap_0p5();
+                // The two small buttons that stand over each other
+                let mut pair: Vec<gpui::AnyElement> = Vec::new();
                 for &(id, big) in *ids {
+                    let cap = id == "macros-record" || id == "macros-pause";
                     if id == "‖" {
                         row = row.child(div().w(px(us * 1.0))
                             .h(px(if tall { 40.0 } else { 22.0 }))
@@ -558,15 +565,19 @@ impl Render for Writer {
                     let on = cmd.ready && self.toggled(cmd.id);
                     // 小窓中は ready でも灰色・無反応(未実装と同じ描き方)
                     let usable = cmd.ready && !dlg_open;
+                    let cap = cap && has_icon;
                     let mut b = div()
                         .id(SharedString::from(format!("h-{icon}")))
-                        .h(px(us * 26.0)).rounded_sm()
+                        .h(px(us * if cap { 22.0 } else { 26.0 })).rounded_sm()
                         .when(on_of, |d| d.bg(th_btn_hover))
                         .flex().items_center().justify_center()
+                        .when(cap, |d| d.justify_start().gap_1().px_1p5())
                         .on_hover(hoverable)
                         .tooltip(move |_, cx| cx.new(|_| Tip(label.into(), us)).into())
                         .tooltip_show_delay(std::time::Duration::from_millis(150));
-                    b = if has_icon {
+                    b = if cap {
+                        b
+                    } else if has_icon {
                         // 印つきは幅を固定しない(印のぶん広がる)
                         if marker.is_some() { b.px_0p5() } else { b.w(px(us * 26.0)) }
                     } else {
@@ -587,8 +598,11 @@ impl Render for Writer {
                         .children(has_icon.then(|| {
                             gpui::svg()
                                 .path(SharedString::from(format!("icons/{icon}.svg")))
-                                .size(px(us * 18.0))
+                                .size(px(us * if cap { 16.0 } else { 18.0 }))
                                 .text_color(icon_fg)
+                        }))
+                        .children(cap.then(|| {
+                            div().text_size(px(us * 10.5)).text_color(icon_fg).whitespace_nowrap().child(label)
                         }))
                         .children(has_icon.then_some(marker).flatten().map(|m| {
                             // 開く印(▾=一覧 / …=小窓)
@@ -612,7 +626,14 @@ impl Render for Writer {
                                 cx.notify()
                             }));
                     }
-                    row = row.child(b);
+                    if cap {
+                        pair.push(b.into_any_element());
+                    } else {
+                        row = row.child(b);
+                    }
+                }
+                if !pair.is_empty() {
+                    row = row.child(div().flex().flex_col().items_stretch().gap_0p5().children(pair));
                 }
                 cmds = cmds.child(row);
             }
