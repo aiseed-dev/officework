@@ -64,23 +64,11 @@
     "kind": "msg"
   },
   {
-    "key": "cant_read_macro",
-    "kind": "msg"
-  },
-  {
-    "key": "cant_hand_macro",
-    "kind": "msg"
-  },
-  {
     "key": "running_macro_python_sandbox",
     "kind": "msg"
   },
   {
     "key": "cant_start_python",
-    "kind": "msg"
-  },
-  {
-    "key": "python_docx_missing_pip",
     "kind": "msg"
   },
   {
