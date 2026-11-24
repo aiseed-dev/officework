@@ -4,6 +4,7 @@
     from officework import sheet      # engine: xlsx. No app needed
     from officework import doc        # engine: docx. No app needed
     from officework import calc as xw # connection: drives a running officework
+    from officework import writer     # connection: edits the open document by blocks
 
 The **engine** is Rust (pyo3). It keeps the original as the source of truth and
 writes back only what changed, so borders, merged cells, column widths and shapes
@@ -20,7 +21,8 @@ path would go over the 108-character limit of AF_UNIX). It stays **inside this
 machine** and never goes out to the network.
 
 For spreadsheets, use `from officework import calc as xw` (Book / Range in the
-xlwings style). The connection for documents (writer) will be added here later.
+xlwings style). For documents, use `from officework import writer`
+(`writer.Doc.attach()`; the block names of `officework.doc`).
 """
 
 import json
