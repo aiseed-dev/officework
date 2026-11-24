@@ -440,6 +440,18 @@ impl Render for Writer {
                     // **リボンは1つ。** この画面が知らないボタンと、的がいま無い
                     // ボタンは、未実装と同じ灰色で同じ場所に出す(2026-09-04)
                     let cmd = ribbon::Cmd { ready: self.usable_here(&cmd), ..cmd };
+                    // The record button is Stop while recording, and the pause button
+                    // is Resume while paused (Euro-Office's updateMacroState)
+                    let cmd = match cmd.id {
+                        "macros-record" if self.rec.is_some() => {
+                            ribbon::Cmd { label: ui::t!("macro_view_stop"), icon: "macros-stop", ..cmd }
+                        }
+                        "macros-record" => ribbon::Cmd { label: ui::t!("macro_view_record"), ..cmd },
+                        "macros-pause" if self.rec.as_ref().is_some_and(|r| r.paused) => {
+                            ribbon::Cmd { label: ui::t!("macro_view_resume"), ..cmd }
+                        }
+                        _ => cmd,
+                    };
                     let label = cmd.label;
                     // **入切のボタンは、入っている間ずっと押された形**
                     // (2026-08-21 発注者)。押してみないと分からない、をやめる

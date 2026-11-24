@@ -7001,7 +7001,8 @@ mod macros_dialog_tests {
     use crate::*;
     use gpui::AppContext;
 
-    static BINDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // The one lock of the tests that name the binder (the work folder is process-wide)
+    use crate::macro_tests::SERIAL as BINDER;
 
     /// The dialog opens on a document shown only, takes the keys itself, and
     /// saves into the document's folder; Cancel leaves the folder alone.

@@ -39,12 +39,7 @@ impl crate::Writer {
     /// shown, and on an .adoc in the code view: a macro there may run, and what
     /// it would change in the document is refused by the usual rule.
     pub(crate) fn open_macros(&mut self, select: Option<&str>) {
-        // A document opened by its path and no folder opened: its own folder is the binder
-        if binder().is_none() {
-            if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()).filter(|d| d.is_dir()) {
-                pyrun::set_work_dir(Some(dir.to_path_buf()));
-            }
-        }
+        self.ensure_binder();
         let ai_ready = self.macro_ai_ready();
         let mut d = ui::macrodlg::MacroDialog::open(false, binder(), ai_ready);
         if let Some(name) = select.filter(|n| !n.is_empty()) {
@@ -57,14 +52,18 @@ impl crate::Writer {
         self.menu_at = None;
     }
 
-    /// Runs the entry `name` of a group of the binder (the ribbon buttons come here).
-    pub(crate) fn run_macro_named(&mut self, group: &str, name: &str, cx: &mut gpui::Context<Self>) {
-        // A document opened by its path and no folder opened: its own folder is the binder
+    /// A document opened by its path and no folder opened: its own folder is the binder
+    pub(crate) fn ensure_binder(&self) {
         if binder().is_none() {
             if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()).filter(|d| d.is_dir()) {
                 pyrun::set_work_dir(Some(dir.to_path_buf()));
             }
         }
+    }
+
+    /// Runs the entry `name` of a group of the binder (the ribbon buttons come here).
+    pub(crate) fn run_macro_named(&mut self, group: &str, name: &str, cx: &mut gpui::Context<Self>) {
+        self.ensure_binder();
         self.flush_target();
         match pyrun::entry::discover_here().get(group, name).cloned() {
             Some(e) => self.run_macro_entry(e.module, e.attr, name.to_string(), None, cx),

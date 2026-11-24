@@ -7,7 +7,7 @@ use crate::*;
 use std::path::{Path, PathBuf};
 
 /// The socket folder and the work folder are process-wide: one test at a time
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn python(test: &str) -> Option<PathBuf> {
     use std::io::Write as _;
@@ -383,4 +383,111 @@ fn a_ribbon_button_of_the_user_starts_its_entry(cx: &mut gpui::TestAppContext) {
     });
     pyrun::set_work_dir(None);
     let _ = std::fs::remove_dir_all(&b);
+}
+
+/// A user's typing, as the editor takes it
+fn type_in(this: &mut Writer, s: &str) {
+    this.before_edit(true);
+    this.ed.insert(s);
+    this.on_edited();
+}
+
+/// **A recording replayed on a copy of the starting document gives the same
+/// document.** The user types, adds a paragraph, fills a field, inserts a table and
+/// makes a heading; the recording is a macro that runs as it stands
+#[gpui::test]
+fn a_recording_replayed_on_a_copy_gives_the_same_document(cx: &mut gpui::TestAppContext) {
+    let Some(_) = python("a_recording_replayed_on_a_copy") else { return };
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let b = scratch("rec");
+    let start = b.join("開始.docx");
+    let copy = b.join("写し.docx");
+    write_file(&form(), &start);
+    std::fs::copy(&start, &copy).unwrap();
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    let w2 = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    let (script, want) = w.update(cx, |this, cx| {
+        this.open(start.clone());
+        this.rec_start();
+        assert!(this.rec.is_some());
+        // 1. typing at the end of the second paragraph
+        this.ed.move_to(this.ed.text().lines().take(2).map(|l| l.len() + 1).sum::<usize>() - 1, false);
+        type_in(this, "(追記)");
+        // 2. a new paragraph at the end
+        this.ed.move_to(this.ed.text().len(), false);
+        type_in(this, "\n新しい段落です。");
+        // 3. a field
+        let r = crate::rpc::handle(this, r#"{"cmd":"fill_field","name":"氏名","value":"山田太郎"}"#);
+        assert!(r.contains("\"filled\":1"), "{r}");
+        // 4. a table
+        this.ed.move_to(this.ed.text().len(), false);
+        this.run_cmd("instable-go", cx);
+        // 5. a heading (a block replaced by the socket)
+        let r = crate::rpc::handle(this, r#"{"cmd":"replace_blocks","from":2,"to":2,"adoc":"== 末尾の見出し\n"}"#);
+        assert!(r.contains("\"replaced\":1"), "{r}");
+        let script = this.rec_stop().expect("it was recording");
+        (script, kumihan::adoc::write(&this.doc))
+    });
+    assert!(script.contains("def main():") && script.contains("writer.Doc.attach()"), "{script}");
+    assert!(script.contains("d.fill(\"氏名\", \"山田太郎\")"), "the field is written as a fill: {script}");
+    assert!(script.contains("d.insert_blocks(") && script.contains("d.replace_blocks("), "{script}");
+    // It is a macro of the binder now: the entry is in pyproject.toml and the file is a module
+    std::fs::create_dir_all(b.join("macros")).unwrap();
+    std::fs::write(b.join("macros/__init__.py"), "").unwrap();
+    std::fs::write(b.join("macros/記録.py"), &script).unwrap();
+    std::fs::write(
+        b.join("pyproject.toml"),
+        "[project]\nname = \"t\"\nversion = \"0.1.0\"\n\n[project.entry-points.\"officework.plugins\"]\n\"記録\" = \"macros.記録:main\"\n",
+    )
+    .unwrap();
+    w2.update(cx, |this, _| {
+        this.open(copy.clone());
+        let (ok, out, err) = run_entry(this, &b, "記録", 60);
+        assert!(ok, "the recording did not run:\n{script}\n{out}\n{err}");
+        assert_eq!(kumihan::adoc::write(&this.doc), want, "the copy is not the same document\n{script}");
+        assert_eq!(this.doc.tables().count(), 1);
+        assert!(this.doc.body_text().contains("山田太郎"));
+        assert_eq!(this.undo_stack.len(), 1, "the replay is one step");
+    });
+    let _ = std::fs::remove_dir_all(&b);
+}
+
+/// What is done while paused is not recorded; what blocks cannot say becomes a
+/// comment line; a recording that saw nothing is a macro that does nothing
+#[gpui::test]
+fn the_recorder_pauses_and_says_what_it_cannot_write(cx: &mut gpui::TestAppContext) {
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    w.update(cx, |this, cx| {
+        this.native = false;
+        this.set_doc(form());
+        this.run_cmd("macros-pause", cx);
+        assert!(this.rec.is_none(), "pause without a recording does nothing");
+        this.rec_start();
+        this.ed.move_to(this.ed.text().len(), false);
+        type_in(this, "A");
+        this.rec_pause_toggle();
+        type_in(this, "B");
+        this.checkpoint(false);
+        this.acted = false;
+        this.rec_pause_toggle();
+        this.acted = false;
+        this.checkpoint(false);
+        this.acted = false;
+        type_in(this, "C");
+        // A change of the page is not a block
+        this.set_page(|pg| pg.w_mm += 10.0);
+        let script = this.rec_stop().unwrap();
+        // A is a step of its own; B (typed while paused) is not a step; C is one, and
+        // the block it rewrites is the block as it is
+        let steps: Vec<&str> = script.lines().filter(|l| l.trim_start().starts_with("d.")).collect();
+        assert_eq!(steps.len(), 2, "{script}");
+        assert!(steps[0].contains("A\\n") && !steps[0].contains('B'), "{script}");
+        assert!(steps[1].contains("ABC"), "{script}");
+        assert!(script.contains("# Not recorded: a change of the page"), "{script}");
+        // Nothing seen
+        this.rec_start();
+        let empty = this.rec_stop().unwrap();
+        assert!(empty.contains("No operation was recorded") && empty.contains("pass"), "{empty}");
+        assert!(this.rec.is_none());
+    });
 }

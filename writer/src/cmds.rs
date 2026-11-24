@@ -1263,6 +1263,32 @@ impl Writer {
             }
             // View > Macros: the dialog of the macros
             "macros" => self.open_macros(None),
+            // View > Record macro: start; while recording the same button stops. The
+            // recording becomes a new macro of the binder and the dialog opens on it
+            "macros-record" => {
+                if self.rec.is_none() {
+                    self.rec_start();
+                    return;
+                }
+                let Some(script) = self.rec_stop() else { return };
+                self.ensure_binder();
+                let Some(b) = crate::py::binder() else {
+                    self.status = ui::t!("macros_save_document_first").into();
+                    return;
+                };
+                let found = pyrun::entry::discover_here();
+                let names: Vec<String> = found.group(pyrun::entry::PLUGINS).map(|e| e.name.clone()).collect();
+                let name = ui::macrodlg::next_name(&names, &["Macro", ui::t!("macro_macro")], " ");
+                match pyrun::entry::add_entry(&b, pyrun::entry::PLUGINS, &name, Some(&script)) {
+                    Ok(_) => {
+                        self.open_macros(Some(&name));
+                        self.status = ui::tf!("wrote_recording_lines", name, script.lines().count()).into();
+                    }
+                    Err(e) => self.status = ui::tf!("cannot_write_recording", e).into(),
+                }
+            }
+            // View > Pause recording / Resume recording
+            "macros-pause" => self.rec_pause_toggle(),
             // **暗号化を掛けるボタンは無い**(2026-08-18 発注者「暗号化は、
             // 開くだけ残す」)。writer が保存するのは adoc で、zip では
             // ないので包めない。パスワード付きの docx を開く道は

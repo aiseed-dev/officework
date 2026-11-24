@@ -846,6 +846,10 @@ impl Writer {
         if self.view_only && !Self::VIEW_OK.contains(&cmd.id) {
             return false;
         }
+        // Pause is for a recording that is going on
+        if cmd.id == "macros-pause" && self.rec.is_none() {
+            return false;
+        }
         match ribbon::target_of(cmd.id) {
             ribbon::Target::Cell => self.cursor_table().is_some(),
             ribbon::Target::Sheet => false,
@@ -1455,6 +1459,8 @@ impl Writer {
         if self.acted {
             return; // この一手ではもう控えた
         }
+        // The recorder writes what the step before left, now that a new step begins
+        self.rec_flush();
         let now = Snapshot {
             doc: self.doc.clone(),
             text: self.ed.text().to_string(),

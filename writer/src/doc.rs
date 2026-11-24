@@ -1725,6 +1725,7 @@ impl Writer {
             let _ = this.update(cx, |this, cx| {
                 this.macro_batch = None;
                 this.acted = false;
+                this.rec_resync();
                 this.macro_stopped();
                 // The pane of the dialog: what it printed and the whole error text
                 if let (Some(debug), Some(d)) = (report, this.macro_dlg.as_mut()) {

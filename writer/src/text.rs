@@ -1504,6 +1504,8 @@ mod cell_target_tests {
     /// 押せるボタンの無い段(数式・データ)は隠れ、ホームと参考資料は出る
     #[gpui::test]
     fn tabs_with_nothing_usable_are_hidden(cx: &mut gpui::TestAppContext) {
+        // The Plugins tab follows the work folder, which other tests set
+        let _g = crate::macro_tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
         w.update(cx, |this, _| {
             let at = |name: &str| ui::ribbon::skeleton().iter().position(|t| t.name == name).unwrap();

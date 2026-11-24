@@ -395,7 +395,7 @@ impl Writer {
         "review-view", "review-prev", "review-next", "review-accept", "review-reject",
         "crossref", "co-addcomment", "co-delcomment", "co-showcomment",
         "prot-doc", "coauth-mode", "co-history", "co-chat",
-        "prot-sign", "macros",
+        "prot-sign", "macros", "macros-record", "macros-pause",
         "copy", "cut", "paste",
     ];
 

@@ -594,6 +594,7 @@ impl Writer {
     pub(crate) fn macro_finished(&mut self) {
         self.macro_batch = None;
         self.acted = false;
+        self.rec_resync();
     }
 
     /// **What a macro of an agent needs** (shared by the panel's `run_macro` and
