@@ -5,12 +5,12 @@ _日本語版(secondary): link:../ja/macro-manual.adoc[macro-manual.ja.adoc]_
 An officework macro is a Python script placed in a folder. Three rules cover everything:
 
 * *Code stays outside the file.* No workbook or document ever carries code. Opening a file you received executes nothing
-* *The app is not where macros are written.* They are written by an AI (see "Having an AI write one") or in an editor such as VS Code. officework is where they run
-* *A person places them, a person runs them.* Drop a `.py` into a folder, run it from the list or a button. It runs inside a sandbox
+* *A macro is a `.py` file of the document's folder.* You can write one in the dialog of View > Macros, have an AI write it, or write it in an editor such as VS Code
+* *A person places them, a person runs them.* Put a `.py` in place, run it from the dialog or a button. It runs inside a sandbox
 
 == Three folders
 
-Macros live in the folder where the document is saved. The `.py` files go in its `macros/` folder, and its `pyproject.toml` says what each one provides. "New .py" and "Record actions" create and extend `pyproject.toml` for you, so you do not need to write it yourself. An unsaved document has no folder: save it first.
+Macros live in the folder where the document is saved. The `.py` files go in its `macros/` folder, and its `pyproject.toml` says what each one provides. "Add macro" and "Record macro" in the dialog create and extend `pyproject.toml` for you, so you do not need to write it yourself. An unsaved document has no folder: save it first.
 
 [cols="1,2,2"]
 |===
@@ -18,7 +18,7 @@ Macros live in the folder where the document is saved. The `.py` files go in its
 
 |`officework.funcs` |Functions called from cells |as an ordinary formula: `=double(A1)`
 |`officework.ribbon` |Ribbon buttons |declare at the top of the file (below)
-|`officework.plugins` |Macros picked from a list |Macro tab > List
+|`officework.plugins` |Macros picked and run in the dialog |View tab > Macros
 |===
 
 ----
@@ -32,11 +32,12 @@ To become a ribbon button, a file declares itself at the top:
 
 [source,python]
 ----
-リボン = {"ラベル": "Monthly closing", "アイコン": "py-run", "タブ": "マクロ"}
+リボン = {"ラベル": "Monthly closing", "アイコン": "py-run", "タブ": "Plugins"}
 ----
 
 The button appears after the built-in buttons on the declared tab (the order never changes day to day).
-The tab can be named in English (`"Macros"`) or in the language shown on screen (`"マクロ"`).
+Without a tab the button goes to the Plugins tab; when there is no such button, the Plugins tab is not shown.
+The tab can be named in English (`"Plugins"`) or in the language shown on screen. `"マクロ"` and `"Macros"` of older files lead to the Plugins tab.
 Files written with the previous key names still load.
 
 == Choosing the tabs and buttons: the ribbon settings file
@@ -190,10 +191,11 @@ Everything is available — `d.paragraphs`, `d.tables`, `d.sections`. Two habits
 
 == Having an AI write one
 
-There is no macro-writing screen inside the app (that is a decision). There are two roads:
+There are three ways.
 
-* *Ask the chat in the left panel.* "Write a macro that appends (done) to the selected cells" — in the spreadsheet (calc) the AI writes the `.py` next to the workbook and runs it straight away. If it fails, the error comes back into the conversation and the AI corrects it and runs again. What it did is one Ctrl+Z away. In the document (writer) the AI places the `.py` in the `macros/` folder of the document and shows it in the list; it runs when a person picks it there
-* *Ask an outside AI (such as Claude).* Connected over MCP, the AI can read the open document's field names and the sheet's contents by itself before writing. You place the `.py` it wrote in the folder yourself and run it from the list
+* *The AI button of the dialog.* Open View > Macros, press the AI button and choose "Create from description". Describe what you want and press Create: the AI destination writes the macro and it joins the list as a new macro. Read it before you save and run it. When no AI destination is set, the button is off
+* *Ask the chat in the left panel.* "Write a macro that appends (done) to the selected cells" — in the spreadsheet (calc) the AI writes the `.py` next to the workbook and runs it straight away. If it fails, the error comes back into the conversation and the AI corrects it and runs again. What it did is one Ctrl+Z away. In the document (writer) the AI places the `.py` in the `macros/` folder of the document and shows it in the list; it runs when a person presses it
+* *Ask an outside AI (such as Claude).* Connected over MCP, the AI can read the open document's field names and the sheet's contents by itself before writing. You place the `.py` it wrote in the folder yourself and run it from the dialog
 
 A spreadsheet macro asked for in the conversation runs by itself; saving the file is the one thing that waits for a person to press the confirmation button, even when the AI asks for it.
 The `.py` can be read at any time. The machine writes, a person can read, the sandbox runs it. That is the whole safety mechanism.

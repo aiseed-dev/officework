@@ -435,7 +435,7 @@ The risk is not the same:
 
 === Writing cell functions in Python
 
-Write a plain `def` in `macros/tools.py` of the document's folder and add `"double" = "macros.tools:double"` under `officework.funcs` ("New .py" creates both):
+Write a plain `def` in `macros/tools.py` of the document's folder and add `"double" = "macros.tools:double"` under `officework.funcs` ("Add custom function" in the dialog creates both):
 
 [source,python]
 ----
@@ -462,7 +462,7 @@ Call it from a cell like any other function. *No decorator, no registration*:
 * Edit the .py and calc notices, then recomputes
 * A cell not yet computed shows `#PY?`. Excel shows `#NAME?` (saved values remain visible until Excel recalculates)
 * The older form `=PY("double", A1)` still works
-* *Formulas > Python functions* lists what is in funcs; picking one opens that .py in the editor
+* What is in funcs is listed under "Custom functions" in the View > Macros dialog; picking one shows its code on the right, where you can fix it
 
 *Do not call an AI from a cell function.* Formulas run on every recalculation: put one in ten thousand rows and it runs ten thousand times, and the answer changes each time you reopen the file.
 You cannot see how often it ran.
@@ -576,16 +576,19 @@ Picking one *shows it below without opening anything*; it opens when you press *
 
 *calc can only open spreadsheets.* If a plain text file matches, it says so and points you at writer rather than failing with a broken message.
 
-== Macros tab
+== Macros (View tab)
 
-This is one tab now. It used to be split between "Python" and "Plugins", listing the same folder of .py files two different ways.
+You write, run and fix macros in the dialog that opens from *View > Macros*.
+How to use the dialog is in the command page "View > Macros".
 
-* *Record actions*: what you do by hand accumulates as Python lines; stop and it lands in the `macros/` folder of the document as a new macro (`officework.plugins`). *It contains only the record* — no line that opens a workbook (which workbook to apply it to is yours to decide)
+* *Macros*: opens the dialog. The macros are on the upper left and the custom functions on the lower left. You can add, copy, rename, delete, run and debug
+* *Record macro*: what you do by hand accumulates as Python lines; stop and it lands in the `macros/` folder of the document as a new macro (`officework.plugins`), and the dialog opens on it. *It contains only the record* — no line that opens a workbook (which workbook to apply it to is yours to decide)
+* *Pause recording*: stops recording for a while. What you do meanwhile is not recorded
 
 === What a recording contains
 
 *While recording, a red "● Recording, N lines" sits in the bottom bar.* Click it to stop.
-The Record actions button turns red too.
+The Stop recording button of the View tab turns red too.
 
 What is written is not the name of the command but *the result it produced*:
 
@@ -617,29 +620,24 @@ They leave
 in the recording. *Nothing is dropped silently.* That line is the to-do list for the Python API.
 The same note appears when only part of a format change could be written — a macro that runs halfway is worse than one that does not run at all.
 
-* *New .py*: create a new function in the document's folder and open it
-* *List*: the macros of `officework.plugins` and `officework.ribbon`; *picking one runs it*. To edit one, use "Open the folder" or `@edit name`
-* *File > Macros* opens the same list (where the original puts it)
-* *Open the folder*: opens the document's folder in your file manager
-
 === Putting a macro on the ribbon
 
-*A macro listed under `officework.ribbon` becomes a ribbon button.* Macros tab > "Ribbon macros" shows what is currently there.
+*A macro listed under `officework.ribbon` becomes a ribbon button.* The buttons stand in the *Plugins* tab. When there is no such button, the Plugins tab is not shown.
 
 [source,python]
 ----
-ribbon = {"label": "Month end", "icon": "py-run", "tab": "マクロ"}
+ribbon = {"label": "Month end", "icon": "py-run", "tab": "Plugins"}
 
 from officework import calc as xw
 s = xw.Book.attach().sheets.active
 s["A1"].value = "closed"
 ----
 
-You do not have to write it by hand — Macros > "Ribbon macros" has *Create an example*, which writes a working .py into the folder and opens it.
+You do not have to start from nothing — press "Add macro" in the dialog, then move its line in `pyproject.toml` from the `officework.plugins` table to the `officework.ribbon` table.
 
 * *label* — the text on the button. It is *not translated* (they are your words)
 * *icon* — an icon name; an unknown name falls back to the default
-* *tab* — which tab to appear on (the ja tab name). Defaults to the Macros tab
+* *tab* — which tab to appear on. Defaults to the Plugins tab (an older file that says `"マクロ"` or `"Macros"` lands there too)
 
 The declaration is *read, never run* — your code runs when the button is pressed.
 A .py that does not declare itself does not become a button.
@@ -653,16 +651,11 @@ New files show up within about a second; no restart.
 
 |`officework.funcs` |a *formula* (`=with_tax(A1)`) |every open, every recalc
 |`officework.ribbon` |a *ribbon button* |only when pressed
-|`officework.plugins` |*picked from a list* (`@name`) |only when picked
+|`officework.plugins` |*picked in the dialog* (`@name`) |only when picked
 |===
 
-A recording (Macros > Record actions) becomes a new `officework.plugins` macro.
-It appears in the list: read it and add which workbook it applies to before you use it.
-
-Pivot tables, charts and the solver are the *built-in side* (polars and matplotlib underneath).
-They appear further down the same list as "Built in: chart (read only)"; picking one opens a copy so you can read it.
-
-*Their contract is different, though.* A built-in script takes a spec (JSON) and returns an answer; it *never touches the workbook* — calc reads the range and hands it over.
+A recording (View > Record macro) becomes a new `officework.plugins` macro.
+It appears in the dialog: read it and add which workbook it applies to before you use it.
 Your macro does the opposite: when pressed, it drives the live workbook.
 So copying a built-in script into the folder will not make it run the same way.
 They are there to be read, not to be used as a template.
@@ -715,7 +708,7 @@ Configure on the Layout tab, then File > Print writes a PDF.
 == All commands
 
 // ribbon:gen:start(generated by tools/ribbon\_doc.py --write)
-All ribbon buttons. 201 of 201 are wired (0 are greyed out).
+All ribbon buttons. 198 of 198 are wired (0 are greyed out).
 
 *File*
 
@@ -859,7 +852,6 @@ All ribbon buttons. 201 of 201 are wired (0 are greyed out).
 |Button |Ready
 
 |Insert function |yes
-|Python functions |yes
 |AutoSum |yes
 |Recently used |yes
 |Financial |yes
@@ -909,19 +901,6 @@ All ribbon buttons. 201 of 201 are wired (0 are greyed out).
 |Python |yes
 |CSV format |yes
 |Fill by example |yes
-|===
-
-*Macros*
-
-[cols="2,1"]
-|===
-|Button |Ready
-
-|Record actions |yes
-|New .py |yes
-|Macro list |yes
-|Ribbon macros |yes
-|Open folder |yes
 |===
 
 *Pivot Table*
@@ -1020,6 +999,17 @@ All ribbon buttons. 201 of 201 are wired (0 are greyed out).
 |Show zeros |yes
 |Left Panel |yes
 |Right Panel |yes
+|Macros |yes
+|Record macro |yes
+|Pause recording |yes
+|===
+
+*Plugins*
+
+[cols="2,1"]
+|===
+|Button |Ready
+
 |===
 
 // ribbon:gen:end

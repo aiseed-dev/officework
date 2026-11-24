@@ -232,7 +232,6 @@ def 大文字にする(段落):
 |英語の名前 |日本語の名前 |印 |officework |python-docx |openpyxl
 
 |image:../../face/icons/additional-formula.svg[,16,16] Insert function |link:commands/数式/関数の挿入.adoc[関数の挿入] |✅ |s['A1'] = '=…' |— |ws['A1'] = '=…'
-|image:../../face/icons/py-list.svg[,16,16] Python functions |link:commands/数式/Python の関数.adoc[Python の関数] |✍ |文書のフォルダーの pyproject.toml に officework.funcs として書く |— |—
 |image:../../face/icons/autosum.svg[,16,16] AutoSum |link:commands/ホーム/オートSUM.adoc[オートSUM]・link:commands/数式/オートSUM.adoc[数式] |✅ |*ホームと同じ* — s['A1'] = '=SUM(…)' |— |ws['A1'] = '=SUM(…)'
 |image:../../face/icons/recent.svg[,16,16] Recently used |最近使った関数 |❌ |関数の挿入の小窓を、この族で絞り込みます。文書は変わりません |— |—
 |image:../../face/icons/financial.svg[,16,16] Financial |財務 |❌ |関数の挿入の小窓を、この族で絞り込みます。文書は変わりません |— |—
@@ -407,6 +406,7 @@ def 大文字にする(段落):
 |image:../../face/icons/show-statusbar.svg[,16,16] Status Bar |ステータスバー |❌ |ステータスバーの出し入れです |— |—
 |image:../../face/icons/show-left.svg[,16,16] Left Panel |link:commands/表示/左パネル.adoc[左パネル] | |— |— |—
 |image:../../face/icons/show-right.svg[,16,16] Right Panel |link:commands/表示/右パネル.adoc[右パネル] | |— |— |—
+|image:../../face/icons/macros.svg[,16,16] Macros |link:commands/表示/マクロ.adoc[マクロ] | |— |— |—
 |image:../../face/icons/sheet-view.svg[,16,16] Sheet View |シートの表示 |❌ |画面の表示の切り替えです |— |—
 |image:../../face/icons/view-normal.svg[,16,16] Normal |標準 |❌ |画面の表示の切り替えです |— |—
 |image:../../face/icons/view-pagebreak.svg[,16,16] Page Break Preview |改ページ プレビュー |❌ |画面の表示の切り替えです |— |—
@@ -416,15 +416,8 @@ def 大文字にする(段落):
 |image:../../face/icons/show-gridlines.svg[,16,16] Gridlines |link:commands/表示/枠線表示.adoc[枠線表示] |✅ |s.show_gridlines |— |ws.sheet_view.showGridLines
 |image:../../face/icons/show-headings.svg[,16,16] Headings |link:commands/左パネル/見出し.adoc[見出し] |❌ |行と列の見出しの出し入れです。画面だけの表示です |— |—
 |image:../../face/icons/show-zeros.svg[,16,16] Show zeros |0を表示する |❌ |画面の表示です。0 を隠しても、xlsx には 0 が残ります |— |—
-|===
-
-== マクロ
-
-[cols="2,2,^1,3,3,3"]
-|===
-|英語の名前 |日本語の名前 |印 |officework |python-docx |openpyxl
-
-|image:../../face/icons/plug-manage.svg[,16,16] Macro list / image:../../face/icons/py-folder.svg[,16,16] Open folder / image:../../face/icons/ai-macro.svg[,16,16] Write macro / image:../../face/icons/py-run.svg[,16,16] Record actions / image:../../face/icons/py-new.svg[,16,16] New .py / image:../../face/icons/py-line.svg[,16,16] Ribbon macros |link:commands/マクロ/一覧.adoc[一覧] / link:commands/マクロ/置き場を開く.adoc[置き場を開く] / link:commands/マクロ/マクロを書く.adoc[マクロを書く] / link:commands/マクロ/操作を記録.adoc[操作を記録] / link:commands/マクロ/新しい .py.adoc[新しい .py] / link:commands/マクロ/リボンのマクロ.adoc[リボンのマクロ] | |— |— |—
+|image:../../face/icons/macros-record.svg[,16,16] Record macro |link:commands/表示/マクロを記録する.adoc[マクロを記録する] | |— |— |—
+|image:../../face/icons/macros-pause.svg[,16,16] Pause recording |link:commands/表示/記録を一時停止する.adoc[記録を一時停止する] | |— |— |—
 |===
 
 == クイックアクセス

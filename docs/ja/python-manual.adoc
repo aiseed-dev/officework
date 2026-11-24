@@ -91,7 +91,7 @@ Python が要るのは、グラフ・数式・ピボットテーブル・マク�
 |手続き |`@名前` |自分で `xw.Book.caller()` を呼ぶ
 |外(Jupyter など) |`from officework import calc as xw` |同上
 |calc: データ > Python(一行 / .py) |パネルに直接書く |`b` = ブック、`s` = いまのシート
-|calc / writer: マクロタブ |— |calc は `b`/`s`、*writer は `d` = python-docx の文書*
+|calc / writer: 表示 > マクロ |— |calc は `b`/`s`、*writer は `d` = python-docx の文書*
 |writer: ページの Python(HTML) |— |`form` = 記入欄の名前→値の辞書
 |===
 
@@ -783,7 +783,7 @@ for cell in xw.selection():
 ----
 
 * `ラベル` は、ボタンに出す言葉です
-* `タブ` は、置くタブです。省くとマクロタブに入ります
+* `タブ` は、置くタブです。省くとプラグインタブに入ります
 
 ボタンは**そのタブの最後**に並びます。もとからあるボタンの位置は動きません。
 
@@ -1080,7 +1080,7 @@ png, w_mm, h_mm = tex.to_png(r"\sqrt{x^2+y^2}", size_pt=11)  # 文書に入れ�
 
 == セルの関数(UDF)と配列
 
-文書のフォルダーの `macros/道具.py` に普通に `def` を書き、`pyproject.toml` の `officework.funcs` に `"倍" = "macros.道具:倍"` と書けば、その名前でセルから呼べます(「新しい .py」が両方を作ります)。
+文書のフォルダーの `macros/道具.py` に普通に `def` を書き、`pyproject.toml` の `officework.funcs` に `"倍" = "macros.道具:倍"` と書けば、その名前でセルから呼べます(ダイアログの「カスタム関数を追加」が両方を作ります)。
 *デコレータは要りません。* `@xw.func` も ``@xw.ret(expand='table')`` も不要です。返り値の形が広がり方を決めます。
 
 ----

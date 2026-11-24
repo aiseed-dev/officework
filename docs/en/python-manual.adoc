@@ -754,7 +754,7 @@ png, w_mm, h_mm = tex.to_png(r"\sqrt{x^2+y^2}", size_pt=11)  # this one goes int
 
 == Cell functions (UDFs) and arrays
 
-Write a plain `def` in `macros/tools.py` of the document's folder and list it under `officework.funcs` in `pyproject.toml` ("New .py" does both), and it is callable from a cell by that name. *No decorators* (neither `@xw.func` nor `@xw.ret(expand='table')` — the shape of the return value decides how it spreads).
+Write a plain `def` in `macros/tools.py` of the document's folder and list it under `officework.funcs` in `pyproject.toml` ("Add custom function" in the dialog does both), and it is callable from a cell by that name. *No decorators* (neither `@xw.func` nor `@xw.ret(expand='table')` — the shape of the return value decides how it spreads).
 
 ----
 =aggregate(A1:B10, 100, "甲")
