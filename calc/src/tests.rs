@@ -9550,6 +9550,58 @@ mod binder_macro_tests {
         let _ = std::fs::remove_dir_all(&b);
     }
 
+    /// The macros dialog: Run saves the macro first and hands back the entry that
+    /// runs; what the process leaves goes to the pane, with the error line of the
+    /// macro's own file read from the real traceback.
+    #[gpui::test]
+    fn the_dialog_runs_a_saved_macro_and_marks_the_error_line(cx: &mut gpui::TestAppContext) {
+        let Some(_) = test_python("the_dialog_runs_a_saved_macro_and_marks_the_error_line") else { return };
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let b = binder_with("dlgrun", "[project]\nname = \"t\"\nversion = \"0.1.0\"\n", &[]);
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        with_env(&b, || {
+            c.update(cx, |this, cx| {
+                this.open_macros(None, cx);
+                let d = this.macro_dlg.as_mut().unwrap();
+                d.add(ui::macrodlg::Kind::Macro).unwrap();
+                // The code is typed into the dialog, not written to the file yet
+                let code = "from officework import calc as xw\n\n\ndef main():\n    s = xw.Book.attach().sheets.active\n    s[\"C3\"].value = 42\n    print(\"wrote C3\")\n";
+                let i = d.sel.unwrap();
+                d.items[i].edit.ed = Editor::new(code);
+                // Run: saved first, then the entry comes back
+                let fx = d.act(ui::macrodlg::Act::Debug);
+                let ui::macrodlg::Eff::Run { entry, debug } = &fx[0] else { panic!("{fx:?}") };
+                assert!(*debug);
+                let name = entry.name.clone();
+                assert_eq!(std::fs::read_to_string(entry.file.as_ref().unwrap()).unwrap(), code, "not saved before the run");
+                let (ok, out, err) = run_against_live_book(this, &b, pyrun::entry::PLUGINS, &name);
+                assert!(ok, "{out}\n{err}");
+                assert_eq!(this.sheet().get(Pos::new(2, 2)).map(|c| c.value.display()), Some("42".to_string()));
+                let d = this.macro_dlg.as_mut().unwrap();
+                d.set_result(ok, &out, &err, true);
+                assert!(d.out.as_ref().unwrap().text.contains("wrote C3"), "the output is not in the pane");
+                assert!(!d.out.as_ref().unwrap().failed);
+
+                // A macro that fails: the pane shows the error and the line is marked
+                d.add(ui::macrodlg::Kind::Macro).unwrap();
+                let bad = "def main():\n    x = 1\n    y = 1 / 0\n";
+                let i = d.sel.unwrap();
+                d.items[i].edit.ed = Editor::new(bad);
+                let fx = d.act(ui::macrodlg::Act::Run);
+                let ui::macrodlg::Eff::Run { entry, .. } = &fx[0] else { panic!("{fx:?}") };
+                let name = entry.name.clone();
+                let (ok, out, err) = run_against_live_book(this, &b, pyrun::entry::PLUGINS, &name);
+                assert!(!ok);
+                let d = this.macro_dlg.as_mut().unwrap();
+                d.set_result(ok, &out, &err, false);
+                let o = d.out.as_ref().expect("a failed Run shows the pane");
+                assert!(o.failed && o.text.contains("ZeroDivisionError"), "{}", o.text);
+                assert_eq!(o.err_line, Some(2), "the line of `1 / 0` is the third (0-based 2)");
+            });
+        });
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
     #[gpui::test]
     fn a_cell_function_of_a_binder_computes(cx: &mut gpui::TestAppContext) {
         let Some(_) = test_python("a_cell_function_of_a_binder_computes") else { return };
