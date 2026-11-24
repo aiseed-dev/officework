@@ -2257,7 +2257,9 @@ fn parse_with_ledger(src: &str) -> Result<(Document, Ledger), String> {
                     if role == "横の区切り線" {
                         // A rule is drawn as a line under an empty paragraph (screen and paper
                         // alike); the source line stays in `raw_adoc`, which is what is written back
-                        p.border = crate::doc::ParaBorder { bottom: true, space_pt: 1.0, w_pt: 0.75, ..Default::default() };
+                        // The colour is the one the template's `横の区切り線` style has (8A8A8A)
+                        let pen = crate::doc::BorderPen::parse("single", Some("6"), Some("1"), Some("8A8A8A"));
+                        p.border = crate::doc::ParaBorder { bottom: true, space_pt: 1.0, w_pt: 0.75, pens: [None, None, pen, None, None], ..Default::default() };
                     } else {
                         p.runs.push(Run {
                             text: shown,
