@@ -1004,3 +1004,20 @@ fn an_outline_level_shows_the_levels_it_displays_and_its_start_value() {
     none[1].format = Some("[%1%/%2%]".into());
     assert_eq!(kumihan::outline_label(&none, &[1, 2, 0, 0, 0, 0, 0, 0, 0, 0], 2).as_deref(), Some("[1/B]"));
 }
+
+/// A paragraph of a table cell that names no style takes the text properties of the cell's style
+/// over the default style's; one that names a style (Standard too) does not (checked against
+/// LibreOffice 25.2: 20pt bold red in the cell, the paragraph of the style Standard stays 12pt)
+#[test]
+fn an_unstyled_paragraph_of_a_cell_takes_the_text_of_the_cell_style() {
+    let d = doc(
+        r#"<table:table><table:table-column/><table:table-row><table:table-cell table:style-name="Cz"><text:p>plain</text:p><text:p text:style-name="Standard">named</text:p></table:table-cell></table:table-row></table:table>"#,
+        r##"<style:style style:name="Cz" style:family="table-cell"><style:text-properties fo:font-size="20pt" fo:font-weight="bold"/></style:style>"##,
+    );
+    let Block::Table(t) = &d.blocks[0] else { panic!("not a table") };
+    let (plain, named) = (&t.rows[0][0].paragraphs[0], &t.rows[0][0].paragraphs[1]);
+    assert_eq!(plain.runs[0].size_pt, Some(20.0));
+    assert!(plain.runs[0].fmt.bold);
+    assert_eq!(named.runs[0].size_pt, None);
+    assert!(!named.runs[0].fmt.bold);
+}

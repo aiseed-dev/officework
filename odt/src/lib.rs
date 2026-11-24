@@ -393,6 +393,10 @@ struct Ctx {
     /// The blocks are in a cell that spans rows: LibreOffice shares the height of its content
     /// among the rows, the layout adds it to the first row
     spans_rows: bool,
+    /// The text properties of the style of the cell the blocks are in. A paragraph of the cell
+    /// that names no style takes them over the default style's (checked with LibreOffice 25.2: a
+    /// paragraph that names a style, even Standard, does not)
+    cell_text: Option<Props>,
 }
 
 impl Conv {
@@ -692,7 +696,12 @@ impl Conv {
         // keeps only what it says over that style (`layers.rs`)
         let layer_named = self.layer_style(&sname);
         let layer_tp = layer_named.as_ref().map(|nm| self.st.props("paragraph", nm, "text"));
-        let (mut p, tp) = self.shell(n);
+        let (mut p, mut tp) = self.shell(n);
+        if n.name == "text:p" && n.attr("text:style-name").is_none_or(str::is_empty) {
+            if let Some(cell) = &ctx.cell_text {
+                tp.extend(cell.iter().map(|(k, v)| (k.clone(), v.clone())));
+            }
+        }
         if self.pending_break {
             p.page_break_before = true;
             self.pending_break = false;
@@ -2081,7 +2090,8 @@ impl Conv {
         let mut cb = Cellbox::default();
         let mut inner: Vec<Block> = Vec::new();
         let spans = n.attr("table:number-rows-spanned").and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| v > 1);
-        self.blocks(n, &Ctx { spans_rows: spans, ..ctx.clone() }, &mut inner);
+        let cell_text = n.attr("table:style-name").map(|s| self.st.props("table-cell", s, "text")).filter(|t| !t.is_empty());
+        self.blocks(n, &Ctx { spans_rows: spans, cell_text, ..ctx.clone() }, &mut inner);
         for b in inner {
             match b {
                 Block::Para(p) => cb.paragraphs.push(p),
