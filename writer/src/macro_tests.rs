@@ -287,3 +287,67 @@ fn the_traceback_of_a_macro_names_its_own_line(cx: &mut gpui::TestAppContext) {
     });
     let _ = std::fs::remove_dir_all(&b);
 }
+
+/// Runs the macro of an agent the way the panel does (the sandbox with the binder
+/// read-only, `d` attached) and serves the socket meanwhile
+fn run_agent_code(this: &mut Writer, code: &str) -> Option<Result<String, String>> {
+    let xdg = std::env::temp_dir().join(format!("ow-wx-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&xdg);
+    std::fs::create_dir_all(&xdg).unwrap();
+    unsafe { std::env::set_var("XDG_RUNTIME_DIR", &xdg) };
+    let queue: ops::Queue = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    assert!(ops::listen("writer", queue.clone()), "the test socket did not open");
+    let prep = match this.macro_prepare(code, "agent_macro") {
+        Ok(p) => p,
+        Err(e) => {
+            use std::io::Write as _;
+            let _ = writeln!(std::io::stderr(), "NOT RUN: no sandbox here ({e})");
+            return None;
+        }
+    };
+    let h = std::thread::spawn(move || Writer::macro_run(prep));
+    while !h.is_finished() {
+        let reqs: Vec<ops::Req> = std::mem::take(&mut *queue.lock().unwrap());
+        for req in reqs {
+            let resp = crate::rpc::handle(this, &req.line);
+            let _ = req.reply.send(resp);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let r = h.join().unwrap();
+    this.macro_finished();
+    let _ = std::fs::remove_dir_all(&xdg);
+    Some(r)
+}
+
+/// The macro of an agent edits the open document by block in one step, an error
+/// comes back as text for the model, and the binder is read-only in its sandbox
+#[gpui::test]
+fn the_macro_of_an_agent_edits_by_block_and_its_error_goes_back(cx: &mut gpui::TestAppContext) {
+    let Some(_) = python("the_macro_of_an_agent_edits_by_block") else { return };
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let b = scratch("agent");
+    let file = b.join("報告.docx");
+    write_file(&form(), &file);
+    pyrun::set_work_dir(Some(b.clone()));
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    w.update(cx, |this, _| {
+        this.open(file.clone());
+        let first = this.doc.body_text();
+        let code = "for i, _, a in d.blocks(0, d.block_count - 1):\n    d.replace_blocks(i, i, a.strip() + '(確認済み)')\nprint('done', d.block_count)\nimport os\ntry:\n    open(os.environ['OFFICEWORK_BINDER'] + '/x.txt', 'w').write('x')\n    print('binder was writable')\nexcept OSError:\n    print('binder is read-only')\n";
+        let Some(r) = run_agent_code(this, code) else { return };
+        let out = r.expect("the macro failed");
+        assert!(out.contains("done 3") && out.contains("binder is read-only"), "{out}");
+        assert!(this.doc.body_text().matches("(確認済み)").count() == 3, "{}", this.doc.body_text());
+        assert_eq!(this.undo_stack.len(), 1, "three edits, one step");
+        this.undo_step();
+        assert_eq!(this.doc.body_text(), first);
+        // A mistake of the code comes back as the tail of the traceback
+        let Some(r) = run_agent_code(this, "d.replace_blocks(99, 99, 'x')\n") else { return };
+        let e = r.expect_err("the error was not returned");
+        assert!(e.contains("範囲の外"), "{e}");
+        assert!(this.macro_batch.is_none());
+    });
+    pyrun::set_work_dir(None);
+    let _ = std::fs::remove_dir_all(&b);
+}

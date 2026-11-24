@@ -148,18 +148,21 @@ pub fn doc_tools() -> Vec<ToolDef> {
     ]
 }
 
-/// **文書のマクロの道具**(2026-09-05)。表の run_macro と違い、**docx を通さず、
-/// 文書の AsciiDoc の字を受け渡す**(決め: agent.ja.adoc「マクロは docx を通さない」)。
-/// コードには `src`(文書の全部の AsciiDoc の字)が渡り、直した字を `out` に
-/// 入れて返す。本体はそれを読み直して1手で入れる
+/// **The macro tool of the document.** The code runs in the sandbox with the open
+/// document attached as `d` (`officework.writer`), and reads and writes it by block
+/// with the same names as the document tools; the whole run is one step of Ctrl+Z
+/// (decision: agent.ja.adoc, macros use the block API, not python-docx).
 pub fn doc_macro_tool() -> ToolDef {
     ToolDef {
         name: "run_macro".into(),
-        description: "Python のマクロを書いて動かす(文書)。コードでは src(文書の全部の \
-                      AsciiDoc の字。見出しは == 、段落は空行で区切り、表は |=== )が使える。\
-                      直した字を out に入れると、本体がそれを読み直して1手で入れる(Ctrl+Z で \
-                      戻せる)。print の出力が返る。一括の直し(見出しを一段下げる・語を \
-                      全部置き替える など)はこれで解く。python-docx は使わない"
+        description: "Python のマクロを書いて動かす(文書)。コードでは d(開いている文書。\
+                      officework.writer の Doc)が使える。d.outline() で地図、d.blocks(a, b) で\
+                      ブロックを読み(番号, 照合の字, AsciiDoc)、d.replace_blocks(a, b, adoc)・\
+                      d.insert_blocks(at, adoc)・d.delete_blocks(a, b) で直す。d.find_blocks(text)・\
+                      d.fields()・d.fill(名前, 値)・d.adoc() もある。見出しは == 、段落は空行で区切り、\
+                      表は |=== 。直した所だけが変わり、マクロ1回分が1手で入る(Ctrl+Z で戻せる)。\
+                      print の出力が返る。一括の直し(見出しを一段下げる・語を全部置き替える など)は\
+                      ブロックを回して解く。python-docx は使わない"
             .into(),
         parameters: r#"{"type":"object","properties":{"name":{"type":"string","description":"マクロの名前(ファイル名になる)"},"code":{"type":"string"}},"required":["code"]}"#
             .into(),

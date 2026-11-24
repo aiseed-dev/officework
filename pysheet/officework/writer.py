@@ -102,6 +102,11 @@ class Doc:
         """The body text, one paragraph a line (tables are not in it)."""
         return _call("text")["text"]
 
+    def set_text(self, text):
+        """Replace the body by plain text, one paragraph a line. This is for a document
+        that is shown as text (an .adoc in the code view), where blocks are not edited."""
+        _call("set_text", text=text)
+
     @property
     def block_count(self):
         """The number of blocks (the numbers are 0 to block_count-1)."""

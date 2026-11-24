@@ -13,6 +13,11 @@ pub(crate) const MONO: &str = "BIZ UDゴシック";
 /// `.adoc` が正、`.asciidoc` も受ける(AsciiDoc の世間の綴り)
 pub(crate) const MACRO_LIMIT_SECS: u64 = 60;
 
+/// A number for each work folder of a macro run
+pub(crate) fn next_macro_run() -> u64 {
+    MACRO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The command that runs one entry of the binder: a script in a work folder that
 /// puts the binder on `sys.path`, imports the module and calls the function. It is
 /// the sandbox of `pyrun::binder_command` where there is one (the binder writable,
@@ -25,7 +30,7 @@ pub(crate) fn macro_command(
     doc: Option<&std::path::Path>,
 ) -> Result<(std::process::Command, PathBuf), String> {
     let script = pyrun::entry::run_script(binder, module, attr);
-    let dir = pyrun::cage_work_dir(&format!("jo-wmacro{}", MACRO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let dir = pyrun::cage_work_dir(&format!("jo-wmacro{}", next_macro_run()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let py_path = dir.join("run.py");
     std::fs::write(&py_path, script).map_err(|e| e.to_string())?;

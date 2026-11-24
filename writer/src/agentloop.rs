@@ -44,27 +44,27 @@ const AGENT_SYSTEM_FILE: &str = "\
 分からなければ聞き返してください。\
 答えは利用者の言語に合わせて、短く書きます。\n文書のファイル: ";
 
-/// マクロの支度の結果([`Writer::macro_prepare`])
+/// What [`Writer::macro_prepare`] made: the command of a macro an agent wrote,
+/// and the work folder to remove afterwards
 pub(crate) struct MacroPrep {
     pub(crate) dir: std::path::PathBuf,
-    pub(crate) script: String,
-    pub(crate) out_a: std::path::PathBuf,
+    pub(crate) cmd: std::process::Command,
 }
 
-/// 受け口から起こしたマクロ1つ(`Writer::macro_jobs`)
+/// One macro started from the socket (`Writer::macro_jobs`). The result is what
+/// it printed; its edits were made to the open document while it ran
 pub(crate) struct MacroJob {
-    rx: std::sync::mpsc::Receiver<Result<(String, String), String>>,
+    rx: std::sync::mpsc::Receiver<Result<String, String>>,
     done: Option<ops::MacroStatus>,
 }
 
 impl Writer {
     /// **文章の画面が名乗る道具**: 文書の9つ(受け口へ直結)。
     ///
-    /// マクロ(`run_macro`)はまだ足しません — 文書のマクロを
-    /// サンドボックスで走らせる道は、表計算の側にしかありません
+    /// Besides them, the macro tool: Python that reads and writes the open document
+    /// by block (`officework.writer`), in the sandbox
     fn agent_tools() -> Vec<lang::model::ToolDef> {
         let mut v = agent::tools::doc_tools();
-        // 文書のマクロ: adoc の字を受け渡す Python(2026-09-05)
         v.push(agent::tools::doc_macro_tool());
         v
     }
@@ -555,10 +555,12 @@ impl Writer {
         self.agent_run_calls(cx);
     }
 
-    /// **文書のマクロ**(2026-09-05)。docx を通さず、文書の AsciiDoc の字を
-    /// `src` で渡し、`out` に入った字を読み直して1手で入れる。コードは見える
-    /// .py として文書の隣に置く(見えないコードは運ばない)。実行は
-    /// サンドボックス(pyrun。網なし・60秒)。誤りの尻尾はモデルに返して直させる
+    /// **The macro of the agent.** The code is kept as a visible .py next to the
+    /// document (code that cannot be seen is not carried), and runs in the sandbox
+    /// (no network, 60 seconds) with the document attached as `d`
+    /// (`officework.writer`): it reads and writes the open document by block, and
+    /// the whole run is one step of Ctrl+Z. The tail of an error goes back to the
+    /// model so that it can mend the code.
     fn agent_run_macro(&mut self, c: lang::model::ToolCall, cx: &mut Context<Self>) {
         let args = if c.arguments.trim().is_empty() { "{}" } else { c.arguments.as_str() };
         let o = ops::Jobj::parse(args);
@@ -574,24 +576,36 @@ impl Writer {
                 return;
             }
         };
-        let task: gpui::Task<Result<(String, String), String>> =
+        let task: gpui::Task<Result<String, String>> =
             cx.background_executor().spawn(async move { Self::macro_run(prep) });
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| {
-                let reply = r.and_then(|(adoc, out)| this.macro_apply(&adoc, out));
-                this.agent_finish_call(c, reply, cx);
+                this.macro_finished();
+                this.agent_finish_call(c, r, cx);
                 cx.notify();
             });
         })
         .detach();
     }
 
-    /// **マクロの支度**(パネルの run_macro と受け口の macro_start に共通)。
-    /// 見える .py として文書の隣に置き、文書の AsciiDoc を in.adoc に書いて、
-    /// 走らせるスクリプトを組む。走らせるのは [`Self::macro_run`]、結果を
-    /// 入れるのは [`Self::macro_apply`]
+    /// The macro is over: its edits are one step of Ctrl+Z, and the next edit is a
+    /// step of its own
+    pub(crate) fn macro_finished(&mut self) {
+        self.macro_batch = None;
+        self.acted = false;
+    }
+
+    /// **What a macro of an agent needs** (shared by the panel's `run_macro` and
+    /// the socket's `macro_start`). The code goes next to the document as a visible
+    /// .py; the script is `officework.writer` attached as `d`, then the code; the
+    /// command is the sandbox with the binder read-only (code an agent wrote reads
+    /// the binder, never writes it). Without a sandbox it does not run. Everything
+    /// it changes until [`Self::macro_finished`] is one undo step.
     pub(crate) fn macro_prepare(&mut self, code: &str, name: &str) -> Result<MacroPrep, String> {
+        if self.macro_batch.is_some() {
+            return Err("マクロが動いています。終わってから頼んでください".into());
+        }
         let name: String =
             name.chars().map(|ch| if ch.is_alphanumeric() || ch == '_' || ch == '-' { ch } else { '_' }).collect();
         if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
@@ -599,52 +613,105 @@ impl Writer {
                 .map_err(|e| format!("マクロを置けません: {e}"))?;
         }
         self.flush_target();
-        let src = self.adoc_text();
-        let dir = pyrun::cage_work_dir("jo-wagent");
-        let _ = std::fs::create_dir_all(&dir);
-        let in_a = dir.join("in.adoc");
-        let out_a = dir.join("out.adoc");
-        std::fs::write(&in_a, src).map_err(|e| format!("文書を渡せません: {e}"))?;
-        let script = doc_macro_script(&in_a, &out_a, code);
-        self.status = ui::t!("running_python").into();
-        Ok(MacroPrep { dir, script, out_a })
-    }
-
-    /// **マクロを走らせる**(待つ。主スレッドでは呼ばない)。返りは直した
-    /// AsciiDoc の字と print の出力
-    pub(crate) fn macro_run(p: MacroPrep) -> Result<(String, String), String> {
-        let py_path = p.dir.join("run.py");
-        std::fs::write(&py_path, p.script).map_err(|e| e.to_string())?;
+        let script = doc_macro_script(code);
+        let dir = pyrun::cage_work_dir(&format!("jo-wagent{}", crate::doc::next_macro_run()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let py_path = dir.join("run.py");
+        std::fs::write(&py_path, script).map_err(|e| e.to_string())?;
         let py = pyrun::find_python();
-        // The binder is shown read-only: code an agent wrote reads it, never writes it
-        let (binds, rw) = pyrun::binder_binds(&py, pyrun::work_dir().as_deref(), false);
-        let Some(mut cmd) = pyrun::caged_python_open(pyrun::cage_kind(), &py, &p.dir, &binds, &rw, false) else {
+        #[cfg(unix)]
+        let rw: Vec<std::path::PathBuf> =
+            ops::sock_path("writer").parent().map(|d| vec![d.to_path_buf()]).unwrap_or_default();
+        #[cfg(not(unix))]
+        let rw: Vec<std::path::PathBuf> = Vec::new();
+        let Some(mut cmd) = pyrun::binder_command_caged(&py, &dir, pyrun::work_dir().as_deref(), false, &rw) else {
+            let _ = std::fs::remove_dir_all(&dir);
             return Err(if cfg!(target_os = "linux") {
                 ui::t!("cant_build_sandbox_code").to_string()
             } else {
                 ui::t!("os_no_sandbox_code").to_string()
             });
         };
-        let (ok, out, err) = pyrun::run_with_timeout(cmd.arg(&py_path), 60).map_err(|e| match e {
+        cmd.arg(&py_path);
+        if let Some(p) = &self.path {
+            cmd.env("OFFICEWORK_DOC", p);
+        }
+        self.macro_batch = Some(std::time::Instant::now());
+        self.acted = false;
+        self.status = ui::t!("running_python").into();
+        Ok(MacroPrep { dir, cmd })
+    }
+
+    /// **Run the macro** (waits: not on the main thread, which has to answer the
+    /// macro's requests). Returns what it printed.
+    pub(crate) fn macro_run(mut p: MacroPrep) -> Result<String, String> {
+        let r = pyrun::run_with_timeout(&mut p.cmd, crate::doc::MACRO_LIMIT_SECS).map_err(|e| match e {
             pyrun::RunErr::Spawn(e) => format!("Python が起動できません: {e}"),
             pyrun::RunErr::Timeout(s) => ui::tf!("stopped_after_seconds_endless", s).to_string(),
             pyrun::RunErr::Wait(e) => e,
-        })?;
+        });
+        let _ = std::fs::remove_dir_all(&p.dir);
+        let (ok, out, err) = r?;
         let out = out.trim().to_string();
         if !ok {
-            // サンドボックスが機械の設定(Ubuntu 24.04 以降の利用者名前空間の
-            // 制限)で止まった時は、Python の誤りではなくそう言う(表と同じ文言)
+            // The sandbox stopped by a setting of the machine (the limit on user
+            // namespaces of Ubuntu 24.04 and later) is said as that, not as an error of the code
             if pyrun::userns_blocked(&err) {
                 return Err(ui::t!("sandbox_blocked_by_userns").to_string());
             }
             let tail = err.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
             return Err(if tail.trim().is_empty() { "原因不明".into() } else { tail });
         }
-        std::fs::read_to_string(&p.out_a).map_err(|e| format!("結果が読めません: {e}")).map(|s| (s, out))
+        Ok(if out.is_empty() { "終わりました".to_string() } else { out })
     }
 
-    /// **直した字を1手として入れる**(頭の属性はそのまま、本文だけ差し替え。
-    /// Ctrl+Z で戻せる)。返りは print の出力
+    /// **Start a macro from the socket** (the verb `macro_start`). It runs on
+    /// another thread, and the socket (the main thread) does not wait for it. How
+    /// it goes is read with [`Self::macro_poll`]
+    pub(crate) fn macro_start_job(&mut self, code: &str, name: &str) -> Result<u64, String> {
+        let prep = self.macro_prepare(code, name)?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(Self::macro_run(prep));
+        });
+        self.macro_jobs.retain(|_, j| j.done.is_none());
+        self.macro_next += 1;
+        let id = self.macro_next;
+        self.macro_jobs.insert(id, MacroJob { rx, done: None });
+        Ok(id)
+    }
+
+    /// **How a started macro is going** (the verb `macro_status`). When it is
+    /// over, the group of edits is closed and the answer is kept
+    pub(crate) fn macro_poll(&mut self, id: u64) -> ops::MacroStatus {
+        use ops::MacroStatus as M;
+        let Some(job) = self.macro_jobs.get_mut(&id) else { return M::Unknown };
+        if let Some(d) = &job.done {
+            return d.clone();
+        }
+        let r = match job.rx.try_recv() {
+            Ok(r) => r,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return M::Running,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("マクロのスレッドが落ちました".to_string()),
+        };
+        self.macro_finished();
+        let st = match r {
+            Ok(t) => M::Done(t),
+            Err(e) => M::Failed(e),
+        };
+        self.status = match &st {
+            M::Done(t) => t.lines().next().unwrap_or("").to_string().into(),
+            M::Failed(e) => e.lines().last().unwrap_or("").to_string().into(),
+            _ => self.status.clone(),
+        };
+        if let Some(job) = self.macro_jobs.get_mut(&id) {
+            job.done = Some(st.clone());
+        }
+        st
+    }
+
+    /// **Take in the text a file-editing agent left**: the body is replaced, the
+    /// attributes of the head stay, and it is one step of Ctrl+Z. Returns what to say.
     pub(crate) fn macro_apply(&mut self, adoc: &str, out: String) -> Result<String, String> {
         let (d, _notes) =
             kumihan::adoc::parse_full(adoc).map_err(|e| format!("直した字が AsciiDoc として読めません: {e}"))?;
@@ -659,49 +726,6 @@ impl Writer {
         }
         self.after_block_edit();
         Ok(if out.is_empty() { "終わりました".to_string() } else { out })
-    }
-
-    /// **受け口からマクロを始める**(動詞 macro_start)。走らせるのは別の
-    /// スレッドで、受け口(主スレッド)は待たない。終わりは [`Self::macro_poll`]
-    pub(crate) fn macro_start_job(&mut self, code: &str, name: &str) -> Result<u64, String> {
-        let prep = self.macro_prepare(code, name)?;
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(Self::macro_run(prep));
-        });
-        self.macro_jobs.retain(|_, j| j.done.is_none());
-        self.macro_next += 1;
-        let id = self.macro_next;
-        self.macro_jobs.insert(id, MacroJob { rx, done: None });
-        Ok(id)
-    }
-
-    /// **始めたマクロの様子**(動詞 macro_status)。終わっていれば、ここで
-    /// 結果を文書に1手として入れ、その答えを覚えておく
-    pub(crate) fn macro_poll(&mut self, id: u64) -> ops::MacroStatus {
-        use ops::MacroStatus as M;
-        let Some(job) = self.macro_jobs.get_mut(&id) else { return M::Unknown };
-        if let Some(d) = &job.done {
-            return d.clone();
-        }
-        let r = match job.rx.try_recv() {
-            Ok(r) => r,
-            Err(std::sync::mpsc::TryRecvError::Empty) => return M::Running,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("マクロのスレッドが落ちました".to_string()),
-        };
-        let st = match r.and_then(|(adoc, out)| self.macro_apply(&adoc, out)) {
-            Ok(t) => M::Done(t),
-            Err(e) => M::Failed(e),
-        };
-        self.status = match &st {
-            M::Done(t) => t.lines().next().unwrap_or("").to_string().into(),
-            M::Failed(e) => e.lines().last().unwrap_or("").to_string().into(),
-            _ => self.status.clone(),
-        };
-        if let Some(job) = self.macro_jobs.get_mut(&id) {
-            job.done = Some(st.clone());
-        }
-        st
     }
 
     /// 保存の確認に人が答えた。答えは道具の結果としてモデルにも返り、
@@ -797,26 +821,19 @@ impl Writer {
     }
 }
 
-/// 文書のマクロの台本。`src` を渡し、`out` を受け取る。**利用者のコードの前後
-/// だけ**をこちらが書く(python-docx は使わない)
-pub(crate) fn doc_macro_script(in_a: &std::path::Path, out_a: &std::path::Path, code: &str) -> String {
+/// The script of a macro an agent wrote: the open document is attached as `d`
+/// (`officework.writer`), then the agent's code. Only the lines around the code
+/// are ours.
+pub(crate) fn doc_macro_script(code: &str) -> String {
     format!(
         concat!(
             "import io, sys\n",
             "sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')\n",
-            "src = open({in_a:?}, encoding='utf-8').read()\n",
-            "out = None\n",
-            "# ---- エージェントのコード ----\n",
+            "from officework import writer\n",
+            "d = writer.Doc.attach()\n",
+            "# ---- the agent's code ----\n",
             "{code}\n",
-            "# ----\n",
-            "if out is None:\n",
-            "    raise SystemExit('out に、直した AsciiDoc の字を入れてください')\n",
-            "if not isinstance(out, str):\n",
-            "    raise SystemExit('out は字(str)にしてください')\n",
-            "open({out_a:?}, 'w', encoding='utf-8').write(out)\n"
         ),
-        in_a = in_a.to_string_lossy(),
-        out_a = out_a.to_string_lossy(),
         code = code
     )
 }
@@ -826,19 +843,14 @@ mod tests {
     use crate::*;
     use lang::model::ToolCall;
 
-    /// マクロの台本は src を渡して out を受け取る。out が無ければ止まる
+    /// The script attaches the open document as `d` before the agent's code, and
+    /// no longer hands the text over as `src` and takes `out`
     #[test]
-    fn the_document_macro_script_hands_src_and_takes_out() {
-        let s = crate::agentloop::doc_macro_script(
-            std::path::Path::new("/tmp/in.adoc"),
-            std::path::Path::new("/tmp/out.adoc"),
-            "out = src.replace('旧', '新')",
-        );
-        assert!(s.contains("src = open(\"/tmp/in.adoc\""));
-        assert!(s.contains("out = src.replace('旧', '新')"));
-        assert!(s.contains("if out is None"));
-        assert!(s.contains("write(out)"));
-        assert!(!s.contains("docx"), "python-docx を通さない");
+    fn the_document_macro_script_attaches_the_document() {
+        let s = crate::agentloop::doc_macro_script("d.replace_blocks(1, 1, 'x')");
+        assert!(s.contains("from officework import writer") && s.contains("d = writer.Doc.attach()"));
+        assert!(s.find("Doc.attach()").unwrap() < s.find("d.replace_blocks").unwrap());
+        assert!(!s.contains("src =") && !s.contains("out is None") && !s.contains("docx"));
     }
 
     /// 会話の記録: 名前のある文書なら隣の .agent.txt に残り、開き直すと戻る
