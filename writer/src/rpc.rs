@@ -183,6 +183,8 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
                 let aru = face::tabs::TITLEBAR.contains(&id.as_str())
                     || id == "update-field"
                     || id.starts_with("md:")
+                    // A macro button of the Plugins tab
+                    || id.starts_with(face::ribbon::USER_PREFIX)
                     // Every button, also the ones the ribbon settings file
                     // hides: hiding takes a button off the ribbon, not away
                     || face::ribbon::base().iter()

@@ -351,3 +351,36 @@ fn the_macro_of_an_agent_edits_by_block_and_its_error_goes_back(cx: &mut gpui::T
     pyrun::set_work_dir(None);
     let _ = std::fs::remove_dir_all(&b);
 }
+
+/// A button of the Plugins tab (`py:<name>`) starts the `officework.ribbon` entry on
+/// this document; a name the binder does not have is told, not ignored
+#[gpui::test]
+fn a_ribbon_button_of_the_user_starts_its_entry(cx: &mut gpui::TestAppContext) {
+    let Some(_) = python("a_ribbon_button_of_the_user_starts_its_entry") else { return };
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let b = scratch("ribbon");
+    std::fs::create_dir_all(b.join("macros")).unwrap();
+    std::fs::write(b.join("macros/__init__.py"), "").unwrap();
+    std::fs::write(b.join("macros/帳票.py"), "def 請求書():\n    pass\n").unwrap();
+    std::fs::write(
+        b.join("pyproject.toml"),
+        "[project]\nname = \"t\"\nversion = \"0.1.0\"\n\n[project.entry-points.\"officework.ribbon\"]\n\"請求書を作る\" = \"macros.帳票:請求書\"\n",
+    )
+    .unwrap();
+    let file = b.join("報告.docx");
+    write_file(&form(), &file);
+    pyrun::set_work_dir(Some(b.clone()));
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    w.update(cx, |this, cx| {
+        this.open(file.clone());
+        this.run_cmd("py:請求書を作る", cx);
+        assert!(this.macro_batch.is_some(), "the entry did not start: {}", this.status);
+        assert!(this.status.contains("請求書を作る"), "{}", this.status);
+        this.macro_finished();
+        this.run_cmd("py:ない名前", cx);
+        assert!(this.macro_batch.is_none(), "an entry that is not there started");
+        assert!(this.status.contains("ない名前"), "{}", this.status);
+    });
+    pyrun::set_work_dir(None);
+    let _ = std::fs::remove_dir_all(&b);
+}

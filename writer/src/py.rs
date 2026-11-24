@@ -57,6 +57,26 @@ impl crate::Writer {
         self.menu_at = None;
     }
 
+    /// Runs the entry `name` of a group of the binder (the ribbon buttons come here).
+    pub(crate) fn run_macro_named(&mut self, group: &str, name: &str, cx: &mut gpui::Context<Self>) {
+        // A document opened by its path and no folder opened: its own folder is the binder
+        if binder().is_none() {
+            if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()).filter(|d| d.is_dir()) {
+                pyrun::set_work_dir(Some(dir.to_path_buf()));
+            }
+        }
+        self.flush_target();
+        match pyrun::entry::discover_here().get(group, name).cloned() {
+            Some(e) => self.run_macro_entry(e.module, e.attr, name.to_string(), None, cx),
+            None => {
+                self.status = match binder() {
+                    Some(b) => ui::tf!("there_no_py_files", name, b.display().to_string()).into(),
+                    None => ui::t!("macros_save_document_first").into(),
+                }
+            }
+        }
+    }
+
     /// One press or key of the dialog.
     pub(crate) fn macro_act(&mut self, a: ui::macrodlg::Act, cx: &mut gpui::Context<Self>) {
         let fx = self.macro_dlg.as_mut().map(|d| d.act(a)).unwrap_or_default();

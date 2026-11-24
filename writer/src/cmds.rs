@@ -333,6 +333,15 @@ impl Writer {
     ];
 
     fn run_cmd_inner(&mut self, id: &str, cx: &mut Context<Self>) {
+        // A macro the user put on the ribbon (an `officework.ribbon` entry of the
+        // binder; its button stands in the Plugins tab). It runs as a macro of the
+        // dialog does, attached to this document: also where the document is only
+        // shown or protected, since what it writes there is refused one edit at a time
+        if let Some(name) = id.strip_prefix(face::ribbon::USER_PREFIX) {
+            let name = name.to_string();
+            self.run_macro_named(pyrun::entry::RIBBON, &name, cx);
+            return;
+        }
         // A docx shown only: nothing that changes it, and its protection
         // cannot be lifted from the ribbon
         if self.view_only && !Self::VIEW_OK.contains(&id) {
