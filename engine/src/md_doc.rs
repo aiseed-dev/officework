@@ -462,6 +462,12 @@ impl<'a> Writer<'a> {
         if doc.vertical {
             self.lose("縦書き");
         }
+        if !doc.shapes.is_empty() {
+            self.lose("図形");
+        }
+        if !doc.ink.is_empty() {
+            self.lose("手描きの線");
+        }
         if doc.page.is_some_and(|p| p.columns > 1) {
             self.lose("段組み");
         }

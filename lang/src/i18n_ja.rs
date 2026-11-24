@@ -2281,4 +2281,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("hf_section", "{} -セクション {}-"),
     ("docx_not_written_listed", "(docx に書けなかった物は下に並べました)"),
     ("xlsx_not_written_listed", "(xlsx に書けなかった物は下に並べました)"),
+    ("md_not_written_listed", "(Markdown に書けなかった物は下に並べました)"),
 ];

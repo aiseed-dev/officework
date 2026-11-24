@@ -2281,4 +2281,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("hf_section", "{} -第 {} 节-"),
     ("docx_not_written_listed", "(docx 无法容纳的内容列在下方)"),
     ("xlsx_not_written_listed", "(xlsx 无法容纳的内容列在下方)"),
+    ("md_not_written_listed", "(Markdown 无法容纳的内容列在下方)"),
 ];

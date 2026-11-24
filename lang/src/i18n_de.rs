@@ -2281,4 +2281,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("hf_section", "{} -Abschnitt {}-"),
     ("docx_not_written_listed", " (was die docx nicht aufnehmen konnte, steht unten)"),
     ("xlsx_not_written_listed", " (was die xlsx nicht aufnehmen konnte, steht unten)"),
+    ("md_not_written_listed", " (was Markdown nicht aufnehmen konnte, steht unten)"),
 ];

@@ -2281,4 +2281,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("hf_section", "{} -Section {}-"),
     ("docx_not_written_listed", " (what the docx could not hold is listed below)"),
     ("xlsx_not_written_listed", " (what the xlsx could not hold is listed below)"),
+    ("md_not_written_listed", " (what Markdown could not hold is listed below)"),
 ];

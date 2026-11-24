@@ -2434,5 +2434,6 @@
  "hf_even_footer": "Rodapé de página par",
  "hf_section": "{} -Secção {}-",
  "docx_not_written_listed": " (o que o docx não pôde conter está listado abaixo)",
- "xlsx_not_written_listed": " (o que o xlsx não pôde conter está listado abaixo)"
+ "xlsx_not_written_listed": " (o que o xlsx não pôde conter está listado abaixo)",
+ "md_not_written_listed": " (o que o Markdown não pôde conter está listado abaixo)"
 }

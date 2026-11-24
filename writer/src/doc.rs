@@ -20,8 +20,14 @@ pub(crate) fn is_odt(p: &std::path::Path) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case("odt"))
 }
 
+/// Whether the extension names a Markdown file. It is opened as a document and saved back
+/// as Markdown (docs/sekkei/markdown.ja.adoc), so it is not one of the plain text files.
+pub(crate) fn is_md_ext(e: &str) -> bool {
+    e.eq_ignore_ascii_case("md")
+}
+
 pub(crate) fn is_plain_ext(e: &str) -> bool {
-    ["py", "txt", "md", "toml", "json", "csv"]
+    ["py", "txt", "toml", "json", "csv"]
         .iter()
         .any(|k| e.eq_ignore_ascii_case(k))
 }
@@ -1802,6 +1808,7 @@ impl Writer {
                 .add_filter(ui::t!("officework_document"), &["adoc"])
                 .add_filter(ui::t!("word_document"), &["docx"])
                 .add_filter(ui::t!("odt_document"), &["odt"])
+                .add_filter("Markdown", &["md"])
                 .save_file()
         });
         cx.spawn(async move |this, cx| {
@@ -1812,7 +1819,10 @@ impl Writer {
                         // **No extension typed keeps the kind being written.**
                         // An .adoc saved as a docx would burn its look into
                         // the text, and the text of an .adoc into paragraphs
-                        p.set_extension(if this.native || this.code.is_some() {
+                        let is_md = this.path.as_ref().and_then(|q| q.extension()).is_some_and(|e| is_md_ext(&e.to_string_lossy()));
+                        p.set_extension(if is_md {
+                            "md"
+                        } else if this.native || this.code.is_some() {
                             "adoc"
                         } else if this.odt_source {
                             "odt"
@@ -2102,7 +2112,12 @@ impl Writer {
             self.open_adoc(&p, &bytes);
             return;
         }
-        // 素の文字(.py / .txt / .md)。**マクロを書くのは writer の仕事**
+        // Markdown (.md) is a document: read into the model, saved back as Markdown
+        if p.extension().and_then(|e| e.to_str()).is_some_and(is_md_ext) {
+            self.open_md(&p, &bytes);
+            return;
+        }
+        // 素の文字(.py / .txt)。**マクロを書くのは writer の仕事**
         // (発注者 2026-08-14「pyedit は使うな、writer を使え」)。
         // 段落 = 行として読み、保存も素の文字で返す(書式は付けない)
         if p.extension().and_then(|e| e.to_str()).is_some_and(is_plain_ext) {
@@ -2897,6 +2912,42 @@ impl Writer {
                 self.status = format!("{}。{e}", self.status).into();
             }
         }
+    }
+
+    /// Open a Markdown file (`.md`) as a document. The look is the new document's (the template
+    /// of the folder, or the one that comes with the program), as for an `.adoc`: Markdown has
+    /// none of its own. Saving writes Markdown again (`save_md`).
+    pub(crate) fn open_md(&mut self, p: &std::path::Path, bytes: &[u8]) {
+        let text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+        let doc = kumihan::md::read(&text);
+        self.target = Target::Body;
+        self.hf_edit = None;
+        self.track = false;
+        self.track_base = None;
+        self.encrypt_pw = None;
+        self.notes.clear();
+        self.native = true;
+        let (tmpl, tmpl_path, _) = self.load_template(None, p);
+        self.tmpl = tmpl;
+        self.tmpl_path = tmpl_path;
+        self.pg = self.tmpl.page.unwrap_or_default();
+        let paragraphs = doc.blocks.iter().filter(|b| matches!(b, kumihan::Block::Para(_))).count();
+        let tables = doc.tables().count();
+        self.set_doc(doc);
+        self.docs.clear();
+        self.doc_at = 0;
+        self.code = None;
+        self.opened += 1;
+        self.view_only = false;
+        self.adopt_font();
+        self.path = Some(p.to_path_buf());
+        self.status = ui::tf!("paragraphs_tables", paragraphs, tables, p.file_name().unwrap_or_default().to_string_lossy()).into();
+        self.acquire_lock(p);
+        if let Some(who) = self.locked_by.clone() {
+            self.status = ui::tf!("open_overwrite_save_blocked", self.status, who).into();
+        }
+        Self::note_recent(p);
+        self.dirty = false;
     }
 
     /// 本文の中の数式(LaTeX の原文だけを持つ画像)を組みます。返りは組めなかった数。
@@ -4450,6 +4501,7 @@ impl Writer {
                 .add_filter(ui::t!("officework_document"), &["adoc"])
                 .add_filter(ui::t!("word_document"), &["docx"])
                 .add_filter(ui::t!("odt_document"), &["odt"])
+                .add_filter("Markdown", &["md"])
                 .save_file()
         });
         cx.spawn(async move |this, cx| {
@@ -4540,6 +4592,64 @@ impl Writer {
         }
     }
 
+    /// Save as Markdown. What Markdown cannot hold goes to the notes and is said in the status line,
+    /// as for a docx and an odt. A file that is a Markdown file stays so; a document that came from
+    /// an `.adoc` (and has a place of its own) is exported and keeps its place.
+    pub(crate) fn save_md(&mut self, p: PathBuf) {
+        self.flush_target();
+        let dir = p.parent().unwrap_or(std::path::Path::new("."));
+        // Strokes become pictures, and a picture with no file name is given one (as for an .adoc)
+        match self.ink_to_images(dir) {
+            Ok(n) => self.ink_svg_count = n,
+            Err(e) => {
+                self.status = ui::tf!("cant_save", e).into();
+                return;
+            }
+        }
+        for (rel, bytes) in kumihan::adoc::assign_image_paths(&mut self.doc) {
+            let to = dir.join(&rel);
+            let r = to
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|_| std::fs::write(&to, bytes.as_slice()));
+            if let Err(e) = r {
+                self.status = ui::tf!("cant_save", e.to_string()).into();
+                return;
+            }
+        }
+        let (text, lost) = kumihan::md::write(&self.doc);
+        if p.exists() {
+            self.keep_version(&p);
+        }
+        let saved = kumihan::atomic::save(&p, |mut f| {
+            use std::io::Write as _;
+            f.write_all(text.as_bytes()).map_err(|e| e.to_string())
+        });
+        match saved {
+            Ok(_) => {
+                for n in &lost {
+                    let n = SharedString::from(n.clone());
+                    if !self.notes.contains(&n) {
+                        self.notes.push(n);
+                    }
+                }
+                let caveat = if lost.is_empty() { "" } else { ui::t!("md_not_written_listed") };
+                let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                self.status = ui::tf!("saved", name, "", caveat).into();
+                let is_md_now = self.path.as_ref().and_then(|q| q.extension()).is_some_and(|e| is_md_ext(&e.to_string_lossy()));
+                // An .adoc written as Markdown stays the .adoc (a docx is the same)
+                if self.path.is_none() || !self.native || is_md_now {
+                    self.acquire_lock(&p);
+                    self.path = Some(p.clone());
+                    self.dirty = false;
+                    self.drop_recover();
+                }
+                Self::note_recent(&p);
+            }
+            Err(e) => self.status = ui::tf!("cant_save", e).into(),
+        }
+    }
+
     pub(crate) fn save_to(&mut self, p: PathBuf) {
         // A docx or workbook shown only is not written back (Ctrl+S and the
         // socket come here without the ribbon's check)
@@ -4583,6 +4693,11 @@ impl Writer {
             }
             return;
         }
+        // Markdown: the headings, lists, tables and the rest that it can say, as text
+        if p.extension().and_then(|e| e.to_str()).is_some_and(is_md_ext) {
+            self.save_md(p);
+            return;
+        }
         // **ネイティブ文書(.adoc)は意味だけを返す**(2026-08-16)。
         // 見た目はテンプレートが持っているので、書くものは何も無い
         if p.extension().and_then(|e| e.to_str()).is_some_and(is_native_ext) {
@@ -4624,7 +4739,7 @@ impl Writer {
             }
             return;
         }
-        // 素の文字(.py / .txt / .md)は素のまま返す — docx に化けさせない
+        // 素の文字(.py / .txt)は素のまま返す — docx に化けさせない
         if p.extension().and_then(|e| e.to_str()).is_some_and(is_plain_ext) {
             // Like Euro-Office, a part warns only when the format itself loses
             // everything but the text, and not when the file was already in

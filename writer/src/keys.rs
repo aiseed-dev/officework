@@ -539,8 +539,9 @@ impl Writer {
                 .add_filter(ui::t!("officework_document"), &["adoc", "asciidoc"])
                 .add_filter(ui::t!("word_documents_html"), &["docx", "html", "htm"])
                 .add_filter(ui::t!("odt_document"), &["odt"])
+                .add_filter("Markdown", &["md"])
                 // マクロの .py もここから開く(素の文字のまま往復する)
-                .add_filter(ui::t!("macros_plain_text"), &["py", "txt", "md", "toml", "json", "csv"])
+                .add_filter(ui::t!("macros_plain_text"), &["py", "txt", "toml", "json", "csv"])
                 .pick_file()
         });
         cx.spawn(async move |this, cx| {

@@ -852,6 +852,8 @@ impl Render for Writer {
                     .text_color(if self.native { rgb(0x165E83) } else { th_status })
                     .child(if self.code.as_ref().is_some_and(|c| c.pages_only) {
                         "xlsx"
+                    } else if self.path.as_ref().and_then(|q| q.extension()).is_some_and(|e| e.eq_ignore_ascii_case("md")) {
+                        "md"
                     } else if self.native || self.code.is_some() {
                         "adoc"
                     } else if self.odt_source {

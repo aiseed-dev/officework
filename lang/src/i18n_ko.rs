@@ -2281,4 +2281,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("hf_section", "{} -구역 {}-"),
     ("docx_not_written_listed", "(docx에 담지 못한 것은 아래에 표시했습니다)"),
     ("xlsx_not_written_listed", "(xlsx에 담지 못한 것은 아래에 표시했습니다)"),
+    ("md_not_written_listed", "(Markdown에 담지 못한 것은 아래에 표시했습니다)"),
 ];

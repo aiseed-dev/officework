@@ -2307,12 +2307,62 @@ mod marker_tests {
     #[test]
     fn recognises_plain_text_extensions() {
         use crate::doc::is_plain_ext;
-        for e in ["py", "PY", "txt", "md", "toml", "json", "csv"] {
+        for e in ["py", "PY", "txt", "toml", "json", "csv"] {
             assert!(is_plain_ext(e), "{e} は素の文字のはず");
         }
-        for e in ["docx", "html", "xlsx", "png"] {
+        // Markdown is a document, not plain text
+        for e in ["docx", "html", "xlsx", "png", "md", "MD"] {
             assert!(!is_plain_ext(e), "{e} は素の文字ではない");
         }
+        assert!(crate::doc::is_md_ext("md") && crate::doc::is_md_ext("MD") && !crate::doc::is_md_ext("txt"));
+    }
+
+    /// A `.md` file opens as a document (headings, rule, nested lists, table, Japanese text) and
+    /// Ctrl+S writes Markdown again, with the same meaning
+    #[gpui::test]
+    fn opening_and_saving_md_keeps_markdown(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("ow-md-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("報告.md");
+        let src = "# 報告\n\n## 概要\n\n本文です。\n\n---\n\n1. 一つ目\n   - 入れ子\n2. 二つ目\n\n| 項目 | 金額 |\n| --- | ---: |\n| 机 | 12,000 |\n";
+        std::fs::write(&f, src).unwrap();
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            this.open(f.clone());
+            let styles: Vec<_> = this.doc.paragraphs().map(|p| p.style).collect();
+            assert_eq!(styles[0], kumihan::ParaStyle::Heading(1));
+            assert_eq!(styles[1], kumihan::ParaStyle::Heading(2));
+            assert_eq!(this.doc.tables().count(), 1, "the table is a table");
+            assert!(this.doc.paragraphs().any(|p| p.list == kumihan::ListKind::Number));
+            assert!(!this.status.contains("文字だけ"), "{}", this.status);
+            this.save_to(f.clone());
+            let back = std::fs::read_to_string(&f).unwrap();
+            assert_eq!(back, src, "the Markdown changed on a plain save");
+            assert!(!this.dirty);
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A docx saved as `.md` says what Markdown could not hold, in the notes and the status line
+    #[gpui::test]
+    fn a_docx_saved_as_md_lists_what_is_lost(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("ow-md2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let docx = dir.join("p.docx");
+        std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sample/報告書.docx"), &docx).unwrap();
+        let md = dir.join("p.md");
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            this.open(docx.clone());
+            this.notes.clear();
+            this.save_to(md.clone());
+            let text = std::fs::read_to_string(&md).unwrap();
+            assert!(!text.is_empty() && !text.starts_with("PK"), "Markdown text was not written");
+            assert!(!this.notes.is_empty(), "nothing is listed, but a docx has a look Markdown cannot hold");
+            assert!(this.status.contains(ui::t!("md_not_written_listed")), "{}", this.status);
+            assert_eq!(this.path.as_deref(), Some(md.as_path()), "Save As moves the file to the new one");
+        });
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// **表の行と列を足す・消すが模型に届く。**

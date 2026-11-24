@@ -570,9 +570,15 @@ mod tests {
             this.part_open(Some(&txt)).unwrap();
             assert_eq!(this.part_save(None), Ok(txt.clone()));
             assert!(this.part_take_save_warnings().is_empty());
+            let toml = dir.join("p.toml");
+            assert_eq!(this.part_save(Some(&toml)), Ok(toml.clone()));
+            assert_eq!(this.part_take_save_warnings().len(), 1);
+            // Markdown keeps headings, lists and tables: a save to it is not the loss of the format
+            // itself, so there is no warning (what it could not hold is in the notes)
+            this.part_open(Some(&txt)).unwrap();
             let md = dir.join("p.md");
             assert_eq!(this.part_save(Some(&md)), Ok(md.clone()));
-            assert_eq!(this.part_take_save_warnings().len(), 1);
+            assert!(this.part_take_save_warnings().is_empty());
             // A save that keeps the structure is only a save: no warning
             this.part_open(None).unwrap();
             assert!(this.part_warnings().is_empty());
