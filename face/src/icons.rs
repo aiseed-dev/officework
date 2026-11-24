@@ -116,6 +116,16 @@ pub static ICONS: &[(&str, &[u8])] = &[
     ("watch-window", include_bytes!("../icons/watch-window.svg")),
     ("watermark", include_bytes!("../icons/watermark.svg")),
     ("wrap", include_bytes!("../icons/wrap.svg")),
+    ("macro-run", include_bytes!("../icons/macro-run.svg")),
+    ("macro-debug", include_bytes!("../icons/macro-debug.svg")),
+    ("macro-rename", include_bytes!("../icons/macro-rename.svg")),
+    ("macro-delete", include_bytes!("../icons/macro-delete.svg")),
+    ("macro-ai", include_bytes!("../icons/macro-ai.svg")),
+    ("macro-add", include_bytes!("../icons/macro-add.svg")),
+    ("macros", include_bytes!("../icons/macros.svg")),
+    ("macros-record", include_bytes!("../icons/macros-record.svg")),
+    ("macros-pause", include_bytes!("../icons/macros-pause.svg")),
+    ("macros-stop", include_bytes!("../icons/macros-stop.svg")),
 ];
 
 /// slot id からアイコンの中身を引く。

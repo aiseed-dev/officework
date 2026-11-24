@@ -109,6 +109,7 @@ impl Writer {
     /// hf_edit(ヘッダー/フッター)はモード切替なので入れない
     pub(crate) fn dialog_open(&self) -> bool {
         self.find_open
+            || self.macro_dlg.is_some()
             || self.wm_edit
             || self.bm_open
             || self.cmt_edit
@@ -329,7 +330,7 @@ impl Writer {
         "zoom-out", "zoom100", "fit-page", "fit-width", "multipage", "printview", "darkmode",
         "ui-bigger", "ui-smaller", "show-toolbar", "show-statusbar", "show-left", "show-right",
         "nav", "terminal", "ruler", "hidenchars", "line-numbers", "co-showcomment", "ai-where",
-        "py-folder", "review-view", "review-prev", "review-next",
+        "py-folder", "review-view", "review-prev", "review-next", "macros",
     ];
 
     fn run_cmd_inner(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -345,7 +346,7 @@ impl Writer {
             "open", "save", "pdf", "zoom-in", "zoom-out", "ruler", "darkmode",
             "line-numbers", "hidenchars", "selectall", "spell", "wordcount",
             "review-view", "review-prev", "review-next", "co-showcomment", "replace", "prot-doc", "coauth-mode",
-            "co-history", "co-chat", "prot-sign", "copy",
+            "co-history", "co-chat", "prot-sign", "copy", "macros",
         ];
         // 保護の種類ごとに通す物が違う。comments はコメントの付け外し、
         // forms は記入欄の記入(同じボタンで切り替える・回す)、
@@ -1252,6 +1253,8 @@ impl Writer {
                         ui::t!("chat_type_press_enter").into();
                 }
             }
+            // View > Macros: the dialog of the macros
+            "macros" => self.open_macros(None),
             // 表と同じ id(表は py-new / py-list / py-folder で揃っています)
             "py-list" | "plug-manage" => {
                 self.plug_open = !self.plug_open;

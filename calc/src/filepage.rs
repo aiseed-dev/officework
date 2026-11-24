@@ -571,6 +571,8 @@ impl Calc {
             self.press_option(opt, cx);
         } else if id == "escape" {
             self.cancel_now(cx)
+        } else if id.starts_with("md:") {
+            self.macro_drive(id, cx)
         } else {
             self.run_cmd(id, cx)
         }

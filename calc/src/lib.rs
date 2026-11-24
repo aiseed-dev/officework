@@ -280,10 +280,8 @@ pub struct Calc {
     udf_stamp: std::collections::HashMap<(usize, Pos), u64>,
     /// UDF の計算が走っている最中(二重に走らせない)
     udf_busy: bool,
-    /// plugins の .py を編集している面(zed 側の半分。pyedit.rs)
-    py_edit: Option<ui::pyedit::PyEdit>,
-    /// 書きかけのまま閉じようとした = 一度断った(もう一度 Esc で捨てる)
-    py_edit_ask: bool,
+    /// The macros dialog (View > Macros), shared with writer (`ui::macrodlg`)
+    macro_dlg: Option<ui::macrodlg::MacroDialog>,
     /// plugins の手続きが走っている最中。この間 rpc の書き込みは undo の節目を
     /// 作らない — 手続きが何回セルを書いても **Ctrl+Z 一回で戻る**
     rpc_batch: bool,
@@ -603,9 +601,9 @@ impl HasEditor for Calc {
         if self.tab == 0 && self.file_view == 3 {
             return if self.fd_field == 0 { &mut self.fd_term } else { &mut self.fd_glob };
         }
-        // .py の編集面が開いている間は、打鍵は全部そこへ
-        if let Some(p) = &mut self.py_edit {
-            return &mut p.ed;
+        // The macros dialog takes every key while it is open
+        if let Some(d) = &mut self.macro_dlg {
+            return d.editor_mut();
         }
         if let Some(ed) = &mut self.name_edit {
             return ed;
@@ -643,8 +641,8 @@ impl HasEditor for Calc {
         }
     }
     fn editor_ref(&self) -> &Editor {
-        if let Some(p) = &self.py_edit {
-            return &p.ed;
+        if let Some(d) = &self.macro_dlg {
+            return d.editor_ref();
         }
         if let Some(ed) = &self.name_edit {
             return ed;
@@ -686,7 +684,7 @@ impl HasEditor for Calc {
     /// - 設定で切っているとき(既定は入。詳細設定で切れる)
     fn math_autocorrect(&self) -> bool {
         self.autocorrect
-            && self.py_edit.is_none()
+            && self.macro_dlg.is_none()
             && !self.editor_ref().text().starts_with('=')
     }
     fn on_autocorrect(&mut self, was: &str) {

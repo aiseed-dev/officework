@@ -3132,7 +3132,7 @@ impl Render for Calc {
         // (±5px)— 見た目と当たりの中心を同じ range_px から取る
         let fill_handle_overlay: Vec<gpui::AnyElement> = {
             let mut out = Vec::new();
-            if self.tool.is_none() && self.py_edit.is_none() {
+            if self.tool.is_none() && self.macro_dlg.is_none() {
                 let (fa, fb) = self.fill_corner();
                 if let Some((_, _, x1, y1)) = self.range_px(fa, fb) {
                     out.push(
@@ -5834,10 +5834,6 @@ impl Render for Calc {
                    .children(menu)
                    .children(filepage)
                    .children(prompt_panel)
-                   // .py の編集面(zed 側の半分)。他のパネルより手前に置く
-                   .children(self.py_edit.as_ref().map(|pe| {
-                       ui::pyedit::panel(pe, us, self.font_name.clone(), self.py_edit_ask)
-                   }))
                    .children(dv_panel)
                    .children(solver_panel)
                    .children(fn_panel)
@@ -5867,6 +5863,30 @@ impl Render for Calc {
             // near the bottom is not hidden
             .children(border_palette)
             .children(pick_panel)
+            // The macros dialog goes over the whole window
+            .children(self.macro_dlg.as_ref().map(|d| {
+                let look = ui::macrodlg::Look {
+                    bg: if dk { rgb(0x1E2226) } else { rgb(0xFFFFFF) },
+                    head: th_head,
+                    border: if dk { rgb(0x3A4046) } else { rgb(0xCBCBCB) },
+                    fg: th_fg,
+                    dim: if dk { rgb(0x8A929A) } else { rgb(0x7A8086) },
+                    hover: th_hover,
+                    sel: if dk { rgb(0x2C333A) } else { rgb(0xE0E0E0) },
+                    accent: th_bar,
+                    danger: rgb(0xC62828),
+                    dark: dk,
+                };
+                ui::macrodlg::view(
+                    d,
+                    &look,
+                    us,
+                    self.font_name.clone(),
+                    (self.view_w_px, self.view_h_px),
+                    cx,
+                    |v: &mut Calc, a, cx| v.macro_act(a, cx),
+                )
+            }))
             // 窓の縁のつかみ(最後に描く = 最初にマウスを受ける)
             .children(if part { Vec::new() } else { ui::resize_edges(window) })
     }

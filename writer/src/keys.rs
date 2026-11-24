@@ -395,7 +395,7 @@ impl Writer {
         "review-view", "review-prev", "review-next", "review-accept", "review-reject",
         "crossref", "co-addcomment", "co-delcomment", "co-showcomment",
         "prot-doc", "coauth-mode", "co-history", "co-chat",
-        "py-list", "py-folder", "prot-sign",
+        "py-list", "py-folder", "prot-sign", "macros",
         "copy", "cut", "paste",
     ];
 
@@ -557,6 +557,12 @@ impl Writer {
     }
 
     pub(crate) fn backspace(&mut self, _: &ui::Backspace, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            self.editor().backspace();
+            self.on_edited();
+            cx.notify();
+            return;
+        }
         if self.drawing_delete_selected() {
             cx.notify();
             return;
@@ -578,6 +584,12 @@ impl Writer {
         cx.notify();
     }
     pub(crate) fn delete(&mut self, _: &ui::Delete, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            self.editor().delete();
+            self.on_edited();
+            cx.notify();
+            return;
+        }
         if self.drawing_delete_selected() {
             cx.notify();
             return;
@@ -624,18 +636,34 @@ impl Writer {
         cx.notify();
     }
     pub(crate) fn word_left(&mut self, _: &ui::WordLeft, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         self.word_move(false, false);
         cx.notify();
     }
     pub(crate) fn word_right(&mut self, _: &ui::WordRight, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         self.word_move(true, false);
         cx.notify();
     }
     pub(crate) fn select_word_left(&mut self, _: &ui::SelectWordLeft, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         self.word_move(false, true);
         cx.notify();
     }
     pub(crate) fn select_word_right(&mut self, _: &ui::SelectWordRight, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         self.word_move(true, true);
         cx.notify();
     }
@@ -656,6 +684,12 @@ impl Writer {
 
     /// Esc の中身。窓を要らないので、受け口の「押す」(`press` の id `escape`)からも呼べる
     pub fn cancel_now(&mut self, cx: &mut Context<Self>) {
+        // The macros dialog: Esc closes the window on top, then the dialog
+        if self.macro_dlg.is_some() {
+            self.macro_key_escape(cx);
+            cx.notify();
+            return;
+        }
         // 会話の欄は Esc で焦点を返す(パネルは開いたまま — 本文へ戻るだけ)
         if self.ai_chat_focus {
             self.ai_chat_focus = false;
@@ -901,6 +935,14 @@ impl Writer {
     /// リストではレベル(印も変わる)、普通の段落ではインデントとして効く。
     /// **表の中では隣のセルへ**(Word と同じ)。
     pub(crate) fn a_tab(&mut self, _: &ui::Tab, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.ed.insert("    ");
+                p.follow();
+            }
+            cx.notify();
+            return;
+        }
         if self.find_open || self.hf_edit.is_some() {
             return; // パネルの中では使わない
         }
@@ -912,6 +954,10 @@ impl Writer {
         cx.notify();
     }
     pub(crate) fn a_shift_tab(&mut self, _: &ui::ShiftTab, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         if self.find_open || self.hf_edit.is_some() {
             return;
         }
@@ -970,14 +1016,39 @@ impl Writer {
     }
 
     pub(crate) fn page_up(&mut self, _: &ui::PageUp, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                for _ in 0..p.view.max(1) {
+                    p.move_line(false, false);
+                }
+            }
+            cx.notify();
+            return;
+        }
         self.page_move(false);
         cx.notify();
     }
     pub(crate) fn page_down(&mut self, _: &ui::PageDown, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                for _ in 0..p.view.max(1) {
+                    p.move_line(true, false);
+                }
+            }
+            cx.notify();
+            return;
+        }
         self.page_move(true);
         cx.notify();
     }
     pub(crate) fn up(&mut self, _: &ui::Up, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.move_line(false, false);
+            }
+            cx.notify();
+            return;
+        }
         if self.fl_takes_keys() {
             self.fl_tree.select_step(false);
             cx.notify();
@@ -991,6 +1062,13 @@ impl Writer {
         cx.notify();
     }
     pub(crate) fn down(&mut self, _: &ui::Down, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.move_line(true, false);
+            }
+            cx.notify();
+            return;
+        }
         if self.fl_takes_keys() {
             self.fl_tree.select_step(true);
             cx.notify();
@@ -1026,16 +1104,39 @@ impl Writer {
         true
     }
     pub(crate) fn select_up(&mut self, _: &ui::SelectUp, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.move_line(false, true);
+            }
+            cx.notify();
+            return;
+        }
         self.move_line(false, true);
         cx.notify();
     }
     pub(crate) fn select_down(&mut self, _: &ui::SelectDown, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.move_line(true, true);
+            }
+            cx.notify();
+            return;
+        }
         self.move_line(true, true);
         cx.notify();
     }
     /// Home / End。本文では見た目の行の頭(末尾)へ。もう一度押すと
     /// 段落の頭(末尾)へ。パネルの欄では欄の頭(末尾)へ
     pub(crate) fn home(&mut self, _: &ui::Home, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.home(false);
+            } else {
+                self.editor().move_to(0, false);
+            }
+            cx.notify();
+            return;
+        }
         if self.keys_go_to_body() {
             self.line_home_end(false);
         } else {
@@ -1044,6 +1145,16 @@ impl Writer {
         cx.notify();
     }
     pub(crate) fn end(&mut self, _: &ui::End, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.end(false);
+            } else {
+                let n = self.editor_ref().text().len();
+                self.editor().move_to(n, false);
+            }
+            cx.notify();
+            return;
+        }
         if self.keys_go_to_body() {
             self.line_home_end(true);
         } else {
@@ -1057,6 +1168,12 @@ impl Writer {
         std::ptr::eq(self.editor_ref(), &self.ed)
     }
     pub(crate) fn enter(&mut self, _: &ui::Enter, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            let fx = self.macro_dlg.as_mut().map(|d| d.enter()).unwrap_or_default();
+            self.macro_effects(fx, cx);
+            cx.notify();
+            return;
+        }
         if self.fl_takes_keys() {
             self.fl_open_selected();
             cx.notify();
@@ -1245,6 +1362,11 @@ impl Writer {
         }
     }
     pub(crate) fn do_save(&mut self, _: &ui::Save, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            self.macro_act(ui::macrodlg::Act::Save, cx);
+            cx.notify();
+            return;
+        }
         // A part saves to the file it was opened from, and only when it may
         // be changed; it has no file dialog (`save` would ask for a name)
         if self.part.is_some() && (self.part_ro() || self.path.is_none()) {

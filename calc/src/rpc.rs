@@ -312,7 +312,7 @@ impl Host for Calc {
                     || face::ribbon::base().iter()
                         .flat_map(|t| t.cmds.iter())
                         .any(|c| c.id == id && c.ready && c.apps.sheet);
-                if !aru && id != "escape" {
+                if !aru && id != "escape" && !id.starts_with("md:") {
                     return Some(ops::err(&format!("no such ready button on the sheet: {id}")));
                 }
                 self.press = Some(id);
@@ -366,6 +366,7 @@ impl Host for Calc {
                     ("key_hint", self.key_hint.is_some()),
                     ("name_edit", self.name_edit.is_some()),
                     ("quit_ask", self.quit_ask),
+                    ("macros", self.macro_dlg.is_some()),
                     ("shape_sel", self.shape_sel.is_some()),
                 ]
                 .iter()
@@ -386,7 +387,7 @@ impl Host for Calc {
                     self.ui_scale
                 );
                 Some(format!(
-                    "{{\"ok\":true,\"tab\":{},\"right_open\":{},\"right_face\":{},\"left_open\":{},\"cur\":{},\"pick\":{},\"open\":{},\"toggles\":{toggles},\"status\":{},\"dirty\":{},\"edits\":{}}}",
+                    "{{\"ok\":true,\"tab\":{},\"right_open\":{},\"right_face\":{},\"left_open\":{},\"cur\":{},\"pick\":{},\"open\":{},\"toggles\":{toggles},\"status\":{},\"dirty\":{},\"edits\":{},\"macro\":{}}}",
                     self.tab,
                     // **パネルの姿も出す**(2026-08-19)。無いと、点検の道具は
                     // 右パネルが開いたかどうかを絵から当てるしかなく、
@@ -402,7 +403,8 @@ impl Host for Calc {
                     J::A(open.iter().map(|s| J::S(s.to_string())).collect()).to_json(),
                     J::S(self.status.to_string()).to_json(),
                     self.dirty,
-                    self.edits
+                    self.edits,
+                    self.macro_dlg.as_ref().map(|d| d.state_json()).unwrap_or_else(|| "null".into())
                 ))
             }
             _ => None,

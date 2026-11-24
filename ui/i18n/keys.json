@@ -4456,26 +4456,6 @@
     "kind": "msg"
   },
   {
-    "key": "write_edit_name_example",
-    "kind": "msg"
-  },
-  {
-    "key": "opened_ctrl_s_saves",
-    "kind": "msg"
-  },
-  {
-    "key": "saved_py_cell_functions",
-    "kind": "msg"
-  },
-  {
-    "key": "there_unsaved_edits_ctrl",
-    "kind": "msg"
-  },
-  {
-    "key": "closed",
-    "kind": "msg"
-  },
-  {
     "key": "cant_build_sandbox_code",
     "kind": "msg"
   },
@@ -6873,14 +6853,6 @@
   },
   {
     "key": "shortcut_claimed_both_wins",
-    "kind": "msg"
-  },
-  {
-    "key": "unsaved_changes_ctrl_s",
-    "kind": "msg"
-  },
-  {
-    "key": "ctrl_s_save_cell",
     "kind": "msg"
   },
   {
@@ -9713,6 +9685,150 @@
   },
   {
     "key": "markdown_md",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_title",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_save",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_macros",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_macro",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_run",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_debug",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_copy",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_rename",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_delete",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_custom_function",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_custom_functions",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_functions",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_tip_undo",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_tip_redo",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_tip_run",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_tip_debug",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_tip_add",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_tip_copy",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_tip_rename",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_tip_delete",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_tip_fn_add",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_tip_fn_copy",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_tip_fn_rename",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_tip_fn_delete",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_tip_ai",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_create_from_desc",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_create_macros_from_desc",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_ai_create",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_ai_placeholder",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_dlg_ok",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_dlg_cancel",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_dlg_cant_read",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_dlg_saved",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_dlg_installed",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_dlg_output",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_dlg_ai_added",
     "kind": "msg"
   }
 ]

@@ -7418,3 +7418,68 @@ mod review_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// The macros dialog of View > Macros (stage 2 of docs/sekkei/python-macro.ja.adoc)
+mod macros_dialog_tests {
+    use crate::*;
+    use gpui::AppContext;
+
+    static BINDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// The dialog opens on a document shown only, takes the keys itself, and
+    /// saves into the document's folder; Cancel leaves the folder alone.
+    #[gpui::test]
+    fn the_dialog_opens_takes_the_keys_and_saves_to_the_binder(cx: &mut gpui::TestAppContext) {
+        let _g = BINDER.lock().unwrap_or_else(|e| e.into_inner());
+        let b = std::env::temp_dir().join(format!("ow-wdlg-binder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&b);
+        std::fs::create_dir_all(&b).unwrap();
+        pyrun::set_work_dir(Some(b.clone()));
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            this.set_doc(Document::plain("本文です。"));
+            // A docx that is only shown: the button is not refused
+            this.view_only = true;
+            this.run_cmd("macros", cx);
+            assert!(this.macro_dlg.is_some(), "the dialog did not open on a view-only document: {}", this.status);
+            assert!(this.macro_dlg.as_ref().unwrap().binder.is_some());
+            this.macro_act(ui::macrodlg::Act::Add(ui::macrodlg::Kind::Macro), cx);
+            let before = this.ed.text().to_string();
+            ui::handler::replace(this, None, "# typed\n");
+            assert_eq!(this.ed.text(), before, "the typed letters reached the document");
+            assert!(!this.dirty, "typing in the dialog made the document dirty");
+            let code = this.macro_dlg.as_ref().unwrap().selected().unwrap().edit.ed.text().to_string();
+            assert!(code.starts_with("# typed"), "{code}");
+            // Cancel writes nothing
+            this.macro_act(ui::macrodlg::Act::Cancel, cx);
+            assert!(this.macro_dlg.is_none());
+            assert!(!b.join("pyproject.toml").exists());
+            // Save writes the file and the line of pyproject.toml
+            this.run_cmd("macros", cx);
+            this.macro_act(ui::macrodlg::Act::Add(ui::macrodlg::Kind::Macro), cx);
+            this.macro_act(ui::macrodlg::Act::Save, cx);
+            assert!(this.macro_dlg.is_none());
+            let found = pyrun::entry::discover_here();
+            assert!(found.get(pyrun::entry::PLUGINS, &format!("{} 1", ui::t!("macro_macro"))).is_some(), "{:?}", found.entries);
+            // Writer shows no list of custom functions
+            this.run_cmd("macros", cx);
+            assert!(!this.macro_dlg.as_ref().unwrap().calc);
+        });
+        pyrun::set_work_dir(None);
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// Without a saved document there is no folder: the add button says so.
+    #[gpui::test]
+    fn without_a_folder_the_add_button_asks_to_save_first(cx: &mut gpui::TestAppContext) {
+        let _g = BINDER.lock().unwrap_or_else(|e| e.into_inner());
+        pyrun::set_work_dir(None);
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            this.run_cmd("macros", cx);
+            this.macro_act(ui::macrodlg::Act::Add(ui::macrodlg::Kind::Macro), cx);
+            assert_eq!(this.status.as_ref(), ui::t!("macros_save_document_first"));
+            assert!(this.macro_dlg.as_ref().unwrap().items.is_empty());
+        });
+    }
+}

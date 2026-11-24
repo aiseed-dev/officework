@@ -187,3 +187,97 @@ pub(crate) fn kumu_suushiki(tex: &str, size_pt: f32, font: Option<&str>) -> Resu
     let k = kumihan::suushiki::kumu(tex, size_pt, bytes.as_deref())?;
     Ok((k.png, k.w_mm, k.h_mm))
 }
+
+impl crate::Writer {
+    /// Opens the macros dialog (View > Macros), on the macro `select` when
+    /// that name is given. The functions list is not shown in writer (the
+    /// custom functions are cells' functions). Works on a document that is only
+    /// shown, and on an .adoc in the code view: a macro there may run, and what
+    /// it would change in the document is refused by the usual rule.
+    pub(crate) fn open_macros(&mut self, select: Option<&str>) {
+        let ai_ready = self.macro_ai_ready();
+        let mut d = ui::macrodlg::MacroDialog::open(false, binder(), ai_ready);
+        if let Some(name) = select.filter(|n| !n.is_empty()) {
+            if let Some(i) = d.items.iter().position(|i| i.name == name) {
+                d.sel = Some(i);
+            }
+        }
+        self.macro_dlg = Some(d);
+        self.open_list = None;
+        self.menu_at = None;
+    }
+
+    /// One press or key of the dialog.
+    pub(crate) fn macro_act(&mut self, a: ui::macrodlg::Act, cx: &mut gpui::Context<Self>) {
+        let fx = self.macro_dlg.as_mut().map(|d| d.act(a)).unwrap_or_default();
+        self.macro_effects(fx, cx);
+    }
+
+    /// `md:…` of the API's `press`: a part of the dialog by name (checks only)
+    pub(crate) fn macro_drive(&mut self, id: &str, cx: &mut gpui::Context<Self>) {
+        let Some(d) = self.macro_dlg.as_mut() else {
+            self.status = "the macros dialog is not open".into();
+            return;
+        };
+        match ui::macrodlg::drive(d, id) {
+            Ok(fx) => self.macro_effects(fx, cx),
+            Err(e) => self.status = e.into(),
+        }
+    }
+
+    pub(crate) fn macro_key_escape(&mut self, cx: &mut gpui::Context<Self>) {
+        let fx = self.macro_dlg.as_mut().map(|d| d.escape()).unwrap_or_default();
+        self.macro_effects(fx, cx);
+    }
+
+    /// Does what the dialog asked of the application.
+    pub(crate) fn macro_effects(&mut self, fx: Vec<ui::macrodlg::Eff>, cx: &mut gpui::Context<Self>) {
+        use ui::macrodlg::Eff;
+        for e in fx {
+            match e {
+                Eff::Close => self.macro_dlg = None,
+                Eff::Status(s) => self.status = s.into(),
+                Eff::Saved => {
+                    ui::ribbon::refresh_user_cmds();
+                }
+                Eff::Run { entry, debug } => self.run_macro_file(*entry, Some(debug), cx),
+                Eff::Ai(q) => self.macro_ai(q, cx),
+            }
+        }
+    }
+
+    /// An AI destination is set (the menu item of the dialog needs it).
+    pub(crate) fn macro_ai_ready(&self) -> bool {
+        self.agent_dest().is_some()
+    }
+
+    /// Asks the destination of the agent panel to write a macro from the
+    /// description; the answer becomes a new macro of the dialog.
+    pub(crate) fn macro_ai(&mut self, q: String, cx: &mut gpui::Context<Self>) {
+        let Some((name, ep)) = self.agent_dest() else {
+            if let Some(d) = self.macro_dlg.as_mut() {
+                d.ai_busy = false;
+            }
+            self.status = ui::t!("agent_no_destination").into();
+            return;
+        };
+        let claude = self
+            .agent_dest_row()
+            .filter(|r| r.kind() == face::settings::AiKind::ClaudeCode)
+            .map(|r| if r.model.trim().is_empty() { "sonnet".to_string() } else { r.model });
+        let system = ui::macrodlg::ai_system(false);
+        self.status = ui::tf!("asking_ai", name, ui::t!("macro_script")).into();
+        let task = cx
+            .background_executor()
+            .spawn(async move { agent::ask_once(claude.as_deref(), &ep, &system, &q) });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.status =
+                    ui::macrodlg::finish_ai(this.macro_dlg.as_mut(), false, binder(), r).into();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}

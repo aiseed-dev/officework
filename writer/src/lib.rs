@@ -481,6 +481,8 @@ pub struct Writer {
     hist_open: bool,
     /// プラグインのパネル(置き場の .py 一覧)
     plug_open: bool,
+    /// The macros dialog (View > Macros), shared with calc (`ui::macrodlg`)
+    macro_dlg: Option<ui::macrodlg::MacroDialog>,
     /// リボンの絵ボタンに乗ったときの説明(下のステータスバーに出す)
     hover_hint: Option<&'static str>,
     /// 編集領域の幅(px。ページ幅に合わせるの計算に使う)
@@ -1094,7 +1096,10 @@ impl HasEditor for Writer {
         // 置換・ヘッダーのパネルが開いている間、入力(IME含む)はそちらへ入る。
         // 別の入力部品を作らず、同じ Editor と結線を使い回す
         // 書体の一覧が開いている間、打鍵は絞り込みの欄へ流します
-        if let Some(f) = self.font_filter.as_mut() {
+        // The macros dialog takes every key while it is open
+        if let Some(d) = self.macro_dlg.as_mut() {
+            d.editor_mut()
+        } else if let Some(f) = self.font_filter.as_mut() {
             f
         } else if self.pw_open {
             &mut self.pw_ed
@@ -1143,6 +1148,9 @@ impl HasEditor for Writer {
         }
     }
     fn before_edit(&mut self, typing: bool) {
+        if self.macro_dlg.is_some() {
+            return; // typing in the dialog does not touch the document's undo
+        }
         self.checkpoint(typing);
     }
     /// **数学オートコレクト**(`\alpha` → α)。2026-08-20 発注者
@@ -1155,6 +1163,7 @@ impl HasEditor for Writer {
     /// 検索の欄や名前の欄で勝手に替わると、探せない・付けられないになります。
     fn math_autocorrect(&self) -> bool {
         self.autocorrect
+            && self.macro_dlg.is_none()
             && !self.find_open
             && !self.pw_open
             && !self.bm_open
@@ -1169,7 +1178,9 @@ impl HasEditor for Writer {
             ui::tf!("turned_into_symbol_backspace", was).into();
     }
     fn editor_ref(&self) -> &Editor {
-        if let Some(f) = self.font_filter.as_ref() {
+        if let Some(d) = self.macro_dlg.as_ref() {
+            d.editor_ref()
+        } else if let Some(f) = self.font_filter.as_ref() {
             f
         } else if self.pw_open {
             &self.pw_ed
@@ -1216,6 +1227,9 @@ impl HasEditor for Writer {
         }
     }
     fn on_edited(&mut self) {
+        if self.macro_dlg.is_some() {
+            return; // keys in the macros dialog never change the document
+        }
         self.hirosa = None;
         if self.pw_open || self.find_open {
             // パスワード・検索欄への打鍵は文書を変えない
@@ -1428,7 +1442,8 @@ impl Writer {
     /// **パネルの打鍵は文書を変えない**ので、そちらは今までどおり
     /// `Editor` 自身の取り消しに任せる
     pub(crate) fn in_panel(&self) -> bool {
-        self.pw_open
+        self.macro_dlg.is_some()
+            || self.pw_open
             || self.file_field.is_some()
             || self.find_open
             || self.hf_edit.is_some()

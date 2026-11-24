@@ -543,3 +543,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// One question and one answer through the child process, with no tool use
+/// asked for and no memory kept (the macros dialog writes a macro this way).
+/// Waits at most `secs` seconds.
+pub fn ask_once(model: &str, system: &str, user: &str, secs: u64) -> Result<String, String> {
+    if !available("claude") {
+        return Err("claude is not installed".into());
+    }
+    let mut l = launch_for(model, system, None, Give::File)?;
+    l.max_turns = 3;
+    let mut cc = ClaudeCode::spawn(&l)?;
+    cc.send(user)?;
+    let end = std::time::Instant::now() + Duration::from_secs(secs);
+    let mut out: Result<String, String> = Err("no answer came".into());
+    'wait: while std::time::Instant::now() < end {
+        for c in cc.recv_timeout(Duration::from_millis(500)) {
+            match c {
+                Cc::Done { ok: true, text, .. } => {
+                    out = Ok(text);
+                    break 'wait;
+                }
+                Cc::Done { ok: false, text, .. } => {
+                    out = Err(text);
+                    break 'wait;
+                }
+                Cc::Exit(code) => {
+                    out = Err(format!("claude ended ({code:?})"));
+                    break 'wait;
+                }
+                _ => {}
+            }
+        }
+    }
+    cc.stop();
+    out
+}

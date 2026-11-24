@@ -1653,7 +1653,7 @@ impl Writer {
                     .child(SharedString::from(name))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.plug_open = false;
-                        this.run_macro_file(q.clone(), cx);
+                        this.run_macro_file(q.clone(), None, cx);
                         cx.notify()
                     })));
             }

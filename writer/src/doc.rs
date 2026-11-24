@@ -201,6 +201,7 @@ impl Writer {
             bm_ed: Editor::new(""),
             hist_open: false,
             plug_open: false,
+            macro_dlg: None,
             hover_hint: None,
             view_w_px: 900.0,
             nav_open: false,
@@ -1620,7 +1621,12 @@ impl Writer {
     /// 文書にコードは載せない — 「開く=実行」を作らない設計はそのまま。
     /// 台本の中で d が python-docx の Document、fill(名前, 値) が
     /// 名前つき記入欄への記入(macro_script 参照)。戻すのは Ctrl+Z の1手
-    pub(crate) fn run_macro_file(&mut self, entry: pyrun::entry::Entry, cx: &mut Context<Self>) {
+    pub(crate) fn run_macro_file(
+        &mut self,
+        entry: pyrun::entry::Entry,
+        report: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
         self.flush_target();
         // The code of an entry of the binder (the binder goes on sys.path)
         let binder = crate::py::binder();
@@ -1628,6 +1634,7 @@ impl Writer {
             Ok(c) => c,
             Err(e) => {
                 self.status = ui::tf!("cant_read_macro", e).into();
+                self.macro_stopped();
                 return;
             }
         };
@@ -1644,11 +1651,14 @@ impl Writer {
             .and_then(|f| ooxml::write_with(&doc_out, original, std::io::BufWriter::new(f)));
         if let Err(e) = w {
             self.status = ui::tf!("cant_hand_macro", e).into();
+            self.macro_stopped();
             return;
         }
         let script = macro_script(&in_d, &out_d, &user_code);
         let name = entry.name.clone();
         self.status = ui::tf!("running_macro_python_sandbox", name).into();
+        // (finished, what it printed, what it wrote to stderr, the document it left)
+        type Ran = (bool, String, String, Option<Vec<u8>>);
         let task = cx.background_executor().spawn(async move {
             let py_path = dir.join("run.py");
             std::fs::write(&py_path, script).map_err(|e| e.to_string())?;
@@ -1663,31 +1673,34 @@ impl Writer {
             let o = cmd
                 .arg(&py_path)
                 .output()
-                .map_err(|e| ui::tf!("cant_start_python", e))?;
+                .map_err(|e| ui::tf!("cant_start_python", e).to_string())?;
             let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            let err = String::from_utf8_lossy(&o.stderr).to_string();
             if !o.status.success() {
-                let err = String::from_utf8_lossy(&o.stderr);
-                let last = err
-                    .lines()
-                    .rev()
-                    .find(|l| !l.trim().is_empty())
-                    .unwrap_or(ui::t!("cause_unknown"))
-                    .to_string();
-                return Err(if err.contains("No module named 'docx'") {
-                    ui::t!("python_docx_missing_pip").to_string()
-                } else {
-                    last
-                });
+                return Ok::<Ran, String>((false, out, err, None));
             }
-            std::fs::read(&out_d)
-                .map_err(|e| ui::tf!("cant_read_result", e))
-                .map(|b| (b, out))
+            let bytes = std::fs::read(&out_d).map_err(|e| ui::tf!("cant_read_result", e).to_string())?;
+            Ok((true, out, err, Some(bytes)))
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| {
+                // The pane of the dialog: what it printed and the whole error text
+                if let (Some(debug), Some(d)) = (report, this.macro_dlg.as_mut()) {
+                    match &r {
+                        Ok((ok, out, err, _)) => d.set_result(*ok, out, err, debug),
+                        Err(e) => d.set_result(false, "", e, debug),
+                    }
+                }
                 match r {
-                    Ok((bytes, out)) => {
+                    Ok((true, out, _, Some(bytes))) => {
+                        // A document that is only shown is not changed by a macro:
+                        // the macro ran, the result is not taken (the existing rule)
+                        if this.view_only || this.protected() {
+                            this.status = this.protection_message().into();
+                            cx.notify();
+                            return;
+                        }
                         match ooxml::read(std::io::Cursor::new(bytes)) {
                             Ok((doc, rep)) => {
                                 this.checkpoint(false);
@@ -1715,12 +1728,36 @@ impl Writer {
                             Err(e) => this.status = ui::tf!("cant_read_result", e).into(),
                         }
                     }
+                    Ok((_, _, err, _)) => {
+                        let last = err
+                            .lines()
+                            .rev()
+                            .find(|l| !l.trim().is_empty())
+                            .unwrap_or(ui::t!("cause_unknown"))
+                            .to_string();
+                        this.status = ui::tf!(
+                            "macro",
+                            if err.contains("No module named 'docx'") {
+                                ui::t!("python_docx_missing_pip").to_string()
+                            } else {
+                                last
+                            }
+                        )
+                        .into();
+                    }
                     Err(e) => this.status = ui::tf!("macro", e).into(),
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// The dialog is told that a run did not start (it takes no second press while one runs).
+    pub(crate) fn macro_stopped(&mut self) {
+        if let Some(d) = self.macro_dlg.as_mut() {
+            d.running = false;
+        }
     }
 
     /// 最近使ったファイルは **face::recent の1つの一覧**(統合の段8)。

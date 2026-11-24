@@ -162,6 +162,7 @@ impl Calc {
             self.editor().backspace();
             self.pick_filter_edited();
         } else if self.chat_focus
+            || self.macro_dlg.is_some()
             || self.name_edit.is_some()
             || self.solver.is_some()
             || self.filter_panel.is_some()
@@ -222,6 +223,7 @@ impl Calc {
     pub(crate) fn a_delete(&mut self, _: &ui::Delete, _: &mut Window, cx: &mut Context<Self>) {
         // パネル・小窓の欄が開いていれば、その欄の1文字削除(セルに流さない)
         if self.chat_focus
+            || self.macro_dlg.is_some()
             || self.name_edit.is_some()
             || self.fn_dlg.is_some()
             || self.pick_filtering()
@@ -342,11 +344,12 @@ impl Calc {
         self.copy_now(cx)
     }
     pub(crate) fn copy_now(&mut self, cx: &mut Context<Self>) {
-        // .py の編集面が開いている間は、表のセルには一切触らない
-        if let Some(p) = &self.py_edit {
-            let sel = p.ed.selection();
+        // While the macros dialog is open the cells are not touched
+        if let Some(d) = &self.macro_dlg {
+            let ed = d.editor_ref();
+            let sel = ed.selection();
             if sel.start != sel.end {
-                let t = p.ed.text()[sel].to_string();
+                let t = ed.text()[sel].to_string();
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(t));
                 self.status = ui::t!("copied_code").into();
             }
@@ -387,13 +390,15 @@ impl Calc {
         self.cut_now(cx)
     }
     pub(crate) fn cut_now(&mut self, cx: &mut Context<Self>) {
-        if let Some(p) = &mut self.py_edit {
-            let sel = p.ed.selection();
+        if let Some(d) = &mut self.macro_dlg {
+            let sel = d.editor_ref().selection();
             if sel.start != sel.end {
-                let t = p.ed.text()[sel].to_string();
+                let t = d.editor_ref().text()[sel].to_string();
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(t));
-                p.ed.insert("");
-                p.follow();
+                d.editor_mut().insert("");
+                if let Some(p) = d.code_mut() {
+                    p.follow();
+                }
             }
             cx.notify();
             return;
@@ -430,15 +435,17 @@ impl Calc {
         self.paste_now(cx)
     }
     pub(crate) fn paste_now(&mut self, cx: &mut Context<Self>) {
-        if self.py_edit.is_some() {
+        if self.macro_dlg.is_some() {
             let t = cx
                 .read_from_clipboard()
                 .and_then(|c| c.text())
                 .unwrap_or_default();
-            if let Some(p) = &mut self.py_edit {
+            if let Some(d) = &mut self.macro_dlg {
                 if !t.is_empty() {
-                    p.ed.insert(&t);
-                    p.follow();
+                    d.editor_mut().insert(&t);
+                    if let Some(p) = d.code_mut() {
+                        p.follow();
+                    }
                 }
             }
             cx.notify();
@@ -526,6 +533,11 @@ impl Calc {
     }
 
     pub(crate) fn a_left(&mut self, _: &ui::Left, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            self.editor().move_char(false, false);
+            cx.notify();
+            return;
+        }
         // 小窓 → パネル → 打ちかけの文字 → セル、の順で見る
         if self.fl_takes_keys() {
             self.fl_tree.select_side(false);
@@ -543,6 +555,11 @@ impl Calc {
         cx.notify();
     }
     pub(crate) fn a_right(&mut self, _: &ui::Right, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            self.editor().move_char(true, false);
+            cx.notify();
+            return;
+        }
         if self.fl_takes_keys() {
             self.fl_tree.select_side(true);
             cx.notify();
@@ -559,6 +576,10 @@ impl Calc {
         cx.notify();
     }
     pub(crate) fn a_doc_home(&mut self, _: &ui::DocHome, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         // Ctrl+Home は A1 へ(表計算の作法)
         self.anchor = None;
         if !self.commit() {
@@ -571,6 +592,10 @@ impl Calc {
         cx.notify();
     }
     pub(crate) fn a_doc_end(&mut self, _: &ui::DocEnd, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         // Ctrl+End は使われている範囲の右下へ
         self.anchor = None;
         if !self.commit() {
@@ -649,6 +674,10 @@ impl Calc {
     // Ctrl+矢印は素では「データの端へ」。**図形を選んでいる間だけ**
     // 1px 動かすほうへ回す(2026-08-13 発注者)。選んでいなければ従来どおり
     pub(crate) fn a_word_left(&mut self, _: &ui::WordLeft, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         if self.nudge_shape(-1.0, 0.0) {
             cx.notify();
             return;
@@ -656,6 +685,10 @@ impl Calc {
         self.go_edge(0, -1, false, cx);
     }
     pub(crate) fn a_word_right(&mut self, _: &ui::WordRight, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         if self.nudge_shape(1.0, 0.0) {
             cx.notify();
             return;
@@ -663,6 +696,10 @@ impl Calc {
         self.go_edge(0, 1, false, cx);
     }
     pub(crate) fn a_sel_word_left(&mut self, _: &ui::SelectWordLeft, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         self.go_edge(0, -1, true, cx);
     }
     pub(crate) fn a_sel_word_right(
@@ -671,9 +708,17 @@ impl Calc {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         self.go_edge(0, 1, true, cx);
     }
     pub(crate) fn a_edge_up(&mut self, _: &ui::EdgeUp, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         if self.nudge_shape(0.0, -1.0) {
             cx.notify();
             return;
@@ -681,6 +726,10 @@ impl Calc {
         self.go_edge(-1, 0, false, cx);
     }
     pub(crate) fn a_edge_down(&mut self, _: &ui::EdgeDown, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         if self.nudge_shape(0.0, 1.0) {
             cx.notify();
             return;
@@ -688,16 +737,42 @@ impl Calc {
         self.go_edge(1, 0, false, cx);
     }
     pub(crate) fn a_sel_edge_up(&mut self, _: &ui::SelectEdgeUp, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         self.go_edge(-1, 0, true, cx);
     }
     pub(crate) fn a_sel_edge_down(&mut self, _: &ui::SelectEdgeDown, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            cx.notify();
+            return;
+        }
         self.go_edge(1, 0, true, cx);
     }
     pub(crate) fn a_page_up(&mut self, _: &ui::PageUp, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                for _ in 0..p.view.max(1) {
+                    p.move_line(false, false);
+                }
+            }
+            cx.notify();
+            return;
+        }
         self.move_cursor(-(self.rows_snug() as i32 - 1).max(1), 0);
         cx.notify();
     }
     pub(crate) fn a_page_down(&mut self, _: &ui::PageDown, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                for _ in 0..p.view.max(1) {
+                    p.move_line(true, false);
+                }
+            }
+            cx.notify();
+            return;
+        }
         self.move_cursor((self.rows_snug() as i32 - 1).max(1), 0);
         cx.notify();
     }
@@ -707,8 +782,10 @@ impl Calc {
             cx.notify();
             return;
         }
-        if let Some(p) = &mut self.py_edit {
-            p.move_line(false, false);
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.move_line(false, false);
+            }
         } else if let Some(a) = &mut self.fn_args {
             a.focus = a.focus.saturating_sub(1);
         } else if let Some(d) = &mut self.fn_dlg {
@@ -728,8 +805,10 @@ impl Calc {
             cx.notify();
             return;
         }
-        if let Some(p) = &mut self.py_edit {
-            p.move_line(true, false);
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.move_line(true, false);
+            }
         } else if let Some(a) = &mut self.fn_args {
             a.focus = (a.focus + 1).min(a.eds.len().saturating_sub(1));
         } else if let Some(d) = &mut self.fn_dlg {
@@ -748,8 +827,12 @@ impl Calc {
     /// 表ではその行の A 列へ移ります。セルの文字を打っている途中は
     /// 打ちかけの文の先頭へ動きます
     pub(crate) fn a_home(&mut self, _: &ui::Home, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(p) = &mut self.py_edit {
-            p.home(false);
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.home(false);
+            } else {
+                self.editor().move_to(0, false);
+            }
         } else if self.name_edit.is_some()
             || self.fn_args.is_some()
             || self.fn_dlg.is_some()
@@ -767,8 +850,13 @@ impl Calc {
     }
     /// End。表ではその行で使っている最後の列へ移ります
     pub(crate) fn a_end(&mut self, _: &ui::End, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(p) = &mut self.py_edit {
-            p.end(false);
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.end(false);
+            } else {
+                let n = self.editor_ref().text().len();
+                self.editor().move_to(n, false);
+            }
         } else if self.name_edit.is_some()
             || self.fn_args.is_some()
             || self.fn_dlg.is_some()
@@ -814,10 +902,13 @@ impl Calc {
     pub(crate) fn a_tab(&mut self, _: &ui::Tab, _: &mut Window, cx: &mut Context<Self>) {
         // .py では字下げ(空白4つ)。Python は字下げが構文なので、
         // タブ文字ではなく空白で入れる
-        if let Some(p) = &mut self.py_edit {
+        if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
             p.ed.insert("    ");
             p.follow();
             cx.notify();
+            return;
+        }
+        if self.macro_dlg.is_some() {
             return;
         }
         if let Some(a) = &mut self.fn_args {
@@ -831,7 +922,7 @@ impl Calc {
     }
     /// Shift+Tab = 左へ(Tab の逆)。関数の引数の小窓では前の欄へ戻ります。
     pub(crate) fn a_shift_tab(&mut self, _: &ui::ShiftTab, _: &mut Window, cx: &mut Context<Self>) {
-        if self.py_edit.is_some() {
+        if self.macro_dlg.is_some() {
             cx.notify();
             return;
         }
@@ -1084,9 +1175,9 @@ impl Calc {
             cx.notify();
             return;
         }
-        if let Some(p) = &mut self.py_edit {
-            p.newline();
-            self.py_edit_ask = false;
+        if self.macro_dlg.is_some() {
+            let fx = self.macro_dlg.as_mut().map(|d| d.enter()).unwrap_or_default();
+            self.macro_effects(fx, cx);
             cx.notify();
             return;
         }
@@ -1151,19 +1242,43 @@ impl Calc {
         cx.notify();
     }
     pub(crate) fn a_select_left(&mut self, _: &ui::SelectLeft, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            self.editor().move_char(false, true);
+            cx.notify();
+            return;
+        }
         if self.editing() { self.input.move_char(false, true) }
         else { self.extend(0, -1) }
         cx.notify();
     }
     pub(crate) fn a_select_right(&mut self, _: &ui::SelectRight, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            self.editor().move_char(true, true);
+            cx.notify();
+            return;
+        }
         if self.editing() { self.input.move_char(true, true) }
         else { self.extend(0, 1) }
         cx.notify();
     }
     pub(crate) fn a_select_up(&mut self, _: &ui::SelectUp, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.move_line(false, true);
+            }
+            cx.notify();
+            return;
+        }
         self.extend(-1, 0); cx.notify();
     }
     pub(crate) fn a_select_down(&mut self, _: &ui::SelectDown, _: &mut Window, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.move_line(true, true);
+            }
+            cx.notify();
+            return;
+        }
         self.extend(1, 0); cx.notify();
     }
     pub(crate) fn a_select_all(&mut self, _: &ui::SelectAll, _: &mut Window, cx: &mut Context<Self>) {
@@ -1174,8 +1289,8 @@ impl Calc {
     /// (リボンだけバーの文字選択、という別物にしない)
     pub(crate) fn select_all_now(&mut self) {
         // .py の編集面が開いていれば、選ぶのは**コードの文字**(表ではない)
-        if let Some(p) = &mut self.py_edit {
-            p.ed.select_all();
+        if let Some(d) = &mut self.macro_dlg {
+            d.editor_mut().select_all();
             return;
         }
         if self.editing() {
@@ -1197,9 +1312,11 @@ impl Calc {
     }
     /// One undo step, for Ctrl+Z and for the ribbon / title bar button alike.
     pub(crate) fn undo_now(&mut self) {
-        if let Some(p) = &mut self.py_edit {
-            p.ed.undo();
-            p.follow();
+        if let Some(d) = &mut self.macro_dlg {
+            d.editor_mut().undo();
+            if let Some(p) = d.code_mut() {
+                p.follow();
+            }
             return;
         }
         if !self.input.undo() {
@@ -1207,9 +1324,11 @@ impl Calc {
         }
     }
     pub(crate) fn redo_now(&mut self) {
-        if let Some(p) = &mut self.py_edit {
-            p.ed.redo();
-            p.follow();
+        if let Some(d) = &mut self.macro_dlg {
+            d.editor_mut().redo();
+            if let Some(p) = d.code_mut() {
+                p.follow();
+            }
             return;
         }
         if !self.input.redo() {
@@ -1479,7 +1598,7 @@ impl Calc {
     }
     /// Ctrl+Space = 列の選択(いまの選択の列を丸ごと)
     pub(crate) fn a_select_col(&mut self, _: &ui::SelectCol, _: &mut Window, cx: &mut Context<Self>) {
-        if self.editing() || self.py_edit.is_some() {
+        if self.editing() || self.macro_dlg.is_some() {
             return; // 打ちかけの間は触らない(字の入力と取り合わない)
         }
         self.select_col_now();
@@ -1499,8 +1618,8 @@ impl Calc {
     pub(crate) fn a_select_row(&mut self, _: &ui::SelectRow, _: &mut Window, cx: &mut Context<Self>) {
         // 打ちかけの間、Shift+Space は**空白の字**。捌きが鍵を食うので
         // 明示で入れる(黙って何も起きないのが一番悪い)
-        if let Some(p) = &mut self.py_edit {
-            p.ed.insert(" ");
+        if self.macro_dlg.is_some() {
+            self.editor().insert(" ");
             cx.notify();
             return;
         }

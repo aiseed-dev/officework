@@ -457,90 +457,99 @@ pub(crate) fn resolve_udf(name: &str) -> Result<(String, String), String> {
 
 impl Calc {
 
-    /// Opens a `.py` of the binder in the editor (a draft when there is none yet).
-    ///
-    /// The file is found by entry name, in `officework.funcs` first and then
-    /// `officework.plugins`. A new name becomes an `officework.funcs` entry when
-    /// it is saved (what one writes new is mostly a function called from a cell).
-    pub(crate) fn open_py_edit(&mut self, name: &str) {
-        let name = name.trim();
-        if name.is_empty() {
-            self.status = ui::t!("write_edit_name_example").into();
-            return;
+    /// Opens the macros dialog (View > Macros), on the macro `select` when
+    /// that name is given. The lists are read from the binder; the dialog is
+    /// the one writer uses too (`ui::macrodlg`).
+    pub(crate) fn open_macros(&mut self, select: Option<&str>, cx: &mut Context<Self>) {
+        let _ = cx;
+        self.prompt = None;
+        let ai_ready = self.macro_ai_ready();
+        let mut d = ui::macrodlg::MacroDialog::open(true, binder(), ai_ready);
+        if let Some(name) = select.filter(|n| !n.is_empty()) {
+            match d.items.iter().position(|i| i.name == name) {
+                Some(i) => d.sel = Some(i),
+                None => self.status = ui::tf!("there_no_py_files", name, binder().map(|b| b.display().to_string()).unwrap_or_default()).into(),
+            }
         }
-        let Some(b) = binder() else {
-            self.status = ui::t!("macros_save_document_first").into();
-            return;
-        };
-        let found = pyrun::entry::discover_here();
-        let file = [pyrun::entry::FUNCS, pyrun::entry::PLUGINS]
-            .iter()
-            .find_map(|g| found.get(g, name))
-            .and_then(|e| e.file.clone());
-        let (dir, stem, text) = match &file {
-            Some(f) => (
-                f.parent().map(PathBuf::from).unwrap_or_else(|| b.clone()),
-                f.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
-                std::fs::read_to_string(f).unwrap_or_default(),
-            ),
-            None => (b.join(pyrun::entry::PACKAGE), name.to_string(), ui::pyedit::skeleton(name)),
-        };
-        let path = dir.join(format!("{stem}.py"));
-        self.py_edit = Some(ui::pyedit::PyEdit {
-            name: stem,
-            dir,
-            ed: Editor::new(&text),
-            top: 0,
-            saved: text.clone(),
-        });
-        // 先頭に置く(開いた瞬間に全部選ばれていると、1打で消える)
-        if let Some(p) = &mut self.py_edit {
-            p.ed.move_to(0, false);
-        }
-        self.status =
-            ui::tf!("opened_ctrl_s_saves", path.display().to_string())
-                .into();
+        self.macro_dlg = Some(d);
     }
 
-    /// Writes it out. **The watcher notices the save and the sheet is
-    /// calculated again.** A draft that has no file yet is registered as a new
-    /// `officework.funcs` entry (the file name is the entry name).
-    pub(crate) fn save_py_edit(&mut self) {
-        let Some(p) = &mut self.py_edit else { return };
-        let Some(b) = binder() else {
-            self.status = ui::t!("macros_save_document_first").into();
+    /// One press or key of the dialog.
+    pub(crate) fn macro_act(&mut self, a: ui::macrodlg::Act, cx: &mut Context<Self>) {
+        let fx = self.macro_dlg.as_mut().map(|d| d.act(a)).unwrap_or_default();
+        self.macro_effects(fx, cx);
+    }
+
+    /// `md:…` of the API's `press`: a part of the dialog by name (checks only)
+    pub(crate) fn macro_drive(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(d) = self.macro_dlg.as_mut() else {
+            self.status = "the macros dialog is not open".into();
             return;
         };
-        let path = p.dir.join(format!("{}.py", p.name));
-        let text = p.ed.text().to_string();
-        let res = if path.exists() {
-            std::fs::write(&path, &text).map_err(|e| ui::tf!("cant_write", e.to_string()).to_string())
-        } else {
-            pyrun::entry::add_entry(&b, pyrun::entry::FUNCS, &p.name, Some(&text)).map(|_| ())
-        };
-        match res {
-            Ok(()) => {
-                p.saved = text;
-                let n = p.name.clone();
-                self.status = ui::tf!("saved_py_cell_functions", n).into();
-            }
+        match ui::macrodlg::drive(d, id) {
+            Ok(fx) => self.macro_effects(fx, cx),
             Err(e) => self.status = e.into(),
         }
     }
 
-    /// 閉じる。**書きかけがあれば一度断る**(黙って捨てない)。
-    /// もう一度 Esc を押すと捨てて閉じる。
-    pub(crate) fn close_py_edit(&mut self) {
-        let Some(p) = &self.py_edit else { return };
-        if p.dirty() && !self.py_edit_ask {
-            self.py_edit_ask = true;
-            self.status =
-                ui::t!("there_unsaved_edits_ctrl").into();
-            return;
+    pub(crate) fn macro_key_escape(&mut self, cx: &mut Context<Self>) {
+        let fx = self.macro_dlg.as_mut().map(|d| d.escape()).unwrap_or_default();
+        self.macro_effects(fx, cx);
+    }
+
+    /// Does what the dialog asked of the application.
+    pub(crate) fn macro_effects(&mut self, fx: Vec<ui::macrodlg::Eff>, cx: &mut Context<Self>) {
+        use ui::macrodlg::Eff;
+        for e in fx {
+            match e {
+                Eff::Close => self.macro_dlg = None,
+                Eff::Status(s) => self.status = s.into(),
+                Eff::Saved => {
+                    // The lists of the ribbon and of the cells read the folder again
+                    ribbon::refresh_user_cmds();
+                    refresh_udfs_if_changed();
+                }
+                Eff::Run { entry, debug } => {
+                    self.run_entry(&entry.module, &entry.attr, &entry.name, Some(debug), cx)
+                }
+                Eff::Ai(q) => self.macro_ai(q, cx),
+            }
         }
-        self.py_edit = None;
-        self.py_edit_ask = false;
-        self.status = ui::t!("closed").into();
+    }
+
+    /// An AI destination is set (the menu item of the dialog needs it).
+    pub(crate) fn macro_ai_ready(&self) -> bool {
+        self.agent_dest().is_some()
+    }
+
+    /// Asks the destination of the agent panel to write a macro from the
+    /// description; the answer becomes a new macro of the dialog.
+    pub(crate) fn macro_ai(&mut self, q: String, cx: &mut Context<Self>) {
+        let Some((name, ep)) = self.agent_dest() else {
+            if let Some(d) = self.macro_dlg.as_mut() {
+                d.ai_busy = false;
+            }
+            self.status = ui::t!("agent_no_destination").into();
+            return;
+        };
+        let claude = self
+            .agent_dest_row()
+            .filter(|r| r.kind() == face::settings::AiKind::ClaudeCode)
+            .map(|r| if r.model.trim().is_empty() { "sonnet".to_string() } else { r.model });
+        let system = ui::macrodlg::ai_system(true);
+        self.status = ui::tf!("asking_ai", name, ui::t!("macro_script")).into();
+        let task = cx
+            .background_executor()
+            .spawn(async move { agent::ask_once(claude.as_deref(), &ep, &system, &q) });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.status =
+                    ui::macrodlg::finish_ai(this.macro_dlg.as_mut(), true, binder(), r).into();
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// 選んだ範囲を matplotlib で棒グラフにして、シートに浮かべる。
@@ -1523,7 +1532,7 @@ impl Calc {
         }
         .cloned();
         match hit {
-            Some(e) => self.run_entry(&e.module, &e.attr, name, cx),
+            Some(e) => self.run_entry(&e.module, &e.attr, name, None, cx),
             None => {
                 self.status = match binder() {
                     Some(b) => ui::tf!("there_no_py_files", name, b.display().to_string()).into(),
@@ -1537,8 +1546,22 @@ impl Calc {
     /// `sys.path`, so `macros.x` imports without pip. What a macro receives is
     /// the same as before: nothing (it drives the open book through the socket).
     /// `name` is what the status line shows.
-    pub(crate) fn run_entry(&mut self, module: &str, attr: &str, name: &str, cx: &mut Context<Self>) {
+    ///
+    /// `report` is `Some(debug)` when the macros dialog asked for the run: what
+    /// the macro printed and the error go to the pane of the dialog (always for
+    /// a debug run, only on an error for a plain run).
+    pub(crate) fn run_entry(
+        &mut self,
+        module: &str,
+        attr: &str,
+        name: &str,
+        report: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
         if !self.commit() {
+            if let Some(d) = self.macro_dlg.as_mut() {
+                d.running = false;
+            }
             return;
         }
         let binder_dir = binder();
@@ -1557,33 +1580,43 @@ impl Calc {
         let task = cx.background_executor().spawn(async move {
             let mut c = entry_command(&dir, &script, binder_dir.as_deref())?;
             // 時間制限つき(60秒)。返りは (終わったか, 出力, 誤り)
-            let (ok, out, err) = run_with_timeout(&mut c, 60)?;
-            if !ok {
-                let last = err
-                    .lines()
-                    .rev()
-                    .find(|l| !l.trim().is_empty())
-                    .unwrap_or("原因不明")
-                    .to_string();
-                return Err(last);
-            }
-            Ok(out.trim().to_string())
+            run_with_timeout(&mut c, 60)
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.rpc_batch = false;
                 this.sync_input();
-                this.status = match r {
-                    Ok(out) if out.is_empty() => {
-                        ui::tf!("ran_ctrl_z_undoes", name).into()
+                // What the dialog shows: the output, and the whole error text
+                if let (Some(debug), Some(d)) = (report, this.macro_dlg.as_mut()) {
+                    match &r {
+                        Ok((ok, out, err)) => d.set_result(*ok, out, err, debug),
+                        Err(e) => d.set_result(false, "", e, debug),
                     }
-                    Ok(out) => format!(
-                        "{name}: {}(出力{}行。Ctrl+Z で1手で戻せます)",
-                        out.lines().last().unwrap_or_default(),
-                        out.lines().count()
-                    )
-                    .into(),
+                }
+                this.status = match r {
+                    Ok((true, out, _)) => {
+                        let out = out.trim().to_string();
+                        if out.is_empty() {
+                            ui::tf!("ran_ctrl_z_undoes", name).into()
+                        } else {
+                            format!(
+                                "{name}: {}(出力{}行。Ctrl+Z で1手で戻せます)",
+                                out.lines().last().unwrap_or_default(),
+                                out.lines().count()
+                            )
+                            .into()
+                        }
+                    }
+                    Ok((false, _, err)) => {
+                        let last = err
+                            .lines()
+                            .rev()
+                            .find(|l| !l.trim().is_empty())
+                            .unwrap_or("原因不明")
+                            .to_string();
+                        format!("{name}: {last}").into()
+                    }
                     Err(e) => format!("{name}: {e}").into(),
                 };
                 cx.notify();

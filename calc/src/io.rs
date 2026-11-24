@@ -1143,9 +1143,9 @@ impl Calc {
     }
 
     pub(crate) fn a_save(&mut self, _: &ui::Save, _: &mut Window, cx: &mut Context<Self>) {
-        // .py の編集面が開いていれば、Ctrl+S はそちらの保存(ブックではない)
-        if self.py_edit.is_some() {
-            self.save_py_edit();
+        // With the macros dialog open, Ctrl+S is its Save (not the workbook's)
+        if self.macro_dlg.is_some() {
+            self.macro_act(ui::macrodlg::Act::Save, cx);
             cx.notify();
             return;
         }

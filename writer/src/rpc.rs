@@ -57,7 +57,13 @@ pub(crate) fn start(view: gpui::Entity<Writer>, cx: &mut gpui::App) {
                     let resp = handle(w, &req.line);
                     // 「押す」(press)はここで実行する(run_cmd は画面の文脈が要る)
                     if let Some(id) = w.press.take() {
-                        if id == "escape" { w.cancel_now(cx) } else { w.run_cmd(&id, cx) }
+                        if id == "escape" {
+                            w.cancel_now(cx)
+                        } else if id.starts_with("md:") {
+                            w.macro_drive(&id, cx)
+                        } else {
+                            w.run_cmd(&id, cx)
+                        }
                     }
                     let _ = req.reply.send(resp);
                 }
@@ -158,6 +164,7 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
                 // is pressed here the way the key would
                 let aru = face::tabs::TITLEBAR.contains(&id.as_str())
                     || id == "update-field"
+                    || id.starts_with("md:")
                     // Every button, also the ones the ribbon settings file
                     // hides: hiding takes a button off the ribbon, not away
                     || face::ribbon::base().iter()
@@ -185,6 +192,7 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
                 ("tool", w.tool.is_some()),
                 ("shape_sel", w.shape_sel.is_some()),
                 ("list", w.open_list.is_some()),
+                ("macros", w.macro_dlg.is_some()),
             ]
             .iter()
             .filter(|(_, on)| *on)
@@ -192,14 +200,15 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
             .collect();
             let open: Vec<String> = open.iter().map(|k| q(k)).collect();
             ok(&format!(
-                "\"status\":{},\"tab\":{},\"open\":[{}],\"list\":{},\"hf_caret\":{},\"hf_band\":[{:.2},{:.2}]",
+                "\"status\":{},\"tab\":{},\"open\":[{}],\"list\":{},\"hf_caret\":{},\"hf_band\":[{:.2},{:.2}],\"macro\":{}",
                 q(w.status.as_ref()),
                 w.ribbon_tab(),
                 open.join(","),
                 w.open_list.map(q).unwrap_or_else(|| "null".into()),
                 w.hf_caret().map_or("null".to_string(), |(x, y, pt)| format!("[{x:.2},{y:.2},{pt:.1}]")),
                 w.hf_band(w.hf_page.min(w.page_offsets.len().max(1) - 1)).0,
-                w.hf_band(w.hf_page.min(w.page_offsets.len().max(1) - 1)).1
+                w.hf_band(w.hf_page.min(w.page_offsets.len().max(1) - 1)).1,
+                w.macro_dlg.as_ref().map(|d| d.state_json()).unwrap_or_else(|| "null".into())
             ))
         }
         "status" => {

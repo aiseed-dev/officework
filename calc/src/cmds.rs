@@ -157,7 +157,7 @@ impl Calc {
         "coauth-mode", "co-delcomment", "co-showcomment", "co-chat",
         "co-history",
         // Python タブ(2026-08-09)
-        "rec-toggle", "py-new", "py-list", "py-folder", "func-list", "ribbon-list",
+        "macros", "rec-toggle", "py-new", "py-list", "py-folder", "func-list", "ribbon-list",
         "prot-doc", "prot-book", "prot-range", "prot-encrypt", "prot-sign",
         "view-normal", "view-pagebreak",
         "zoom-in", "zoom-out", "zoom100", "ui-bigger", "ui-smaller", "formula-bar", "show-headings", "show-zeros",
@@ -365,7 +365,7 @@ impl Calc {
 
     /// シートの保護中でも通す操作(見るだけ・保存・保護の操作そのもの)
     pub(crate) const PROTECTED_OK: &'static [&'static str] = &[
-        "open", "save", "pdf", "selectall", "undo", "redo",
+        "open", "save", "pdf", "selectall", "undo", "redo", "macros",
         "freeze", "show-formulas", "show-gridlines",
         "setfilter", "clear-filter",
         "trace-prec", "trace-dep", "remove-arrows", "pivot-select",
@@ -2065,6 +2065,8 @@ impl Calc {
             // **操作の記録**(発注者 2026-08-15)。主従が逆転した今、
             // 「何を書けばいいか」を教える唯一の道具 — 手でやった操作が
             // そのまま走る Python の台本になる。押すたびに 始める/止める
+            // View > Macros: the dialog of the macros and custom functions
+            "macros" => self.open_macros(None, cx),
             "rec-toggle" => {
                 if self.rec.is_none() {
                     self.rec_start();

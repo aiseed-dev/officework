@@ -3452,9 +3452,9 @@ impl Calc {
             cx.notify();
             return;
         }
-        // .py の編集面。書きかけがあれば一度断る(黙って捨てない)
-        if self.py_edit.is_some() {
-            self.close_py_edit();
+        // The macros dialog: Esc closes the window on top, then the dialog
+        if self.macro_dlg.is_some() {
+            self.macro_key_escape(cx);
             cx.notify();
             return;
         }
@@ -4426,8 +4426,8 @@ impl Calc {
                         self.status = ui::tf!("not_exist", name).into();
                     }
                 } else if let Some(name) = t.strip_prefix("@edit") {
-                    // plugins の .py を calc の中で開く(zed 側の半分)
-                    self.open_py_edit(name.trim());
+                    // `@edit name` opens the macros dialog on that macro
+                    self.open_macros(Some(name.trim()), cx);
                 } else if let Some(name) = t.strip_prefix("@export ") {
                     // 古いブックに載っていたコードの取り出し口(実行はしない。
                     // 中身を見て、良ければ自分で plugins へ置く — それが取り込みの門)

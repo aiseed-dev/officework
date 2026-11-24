@@ -33,12 +33,26 @@ pub struct PyEdit {
     pub top: usize,
     /// 最後に保存した中身。これと違えば「書きかけ」
     pub saved: String,
+    /// How many lines are on the screen (the caret is kept inside them)
+    pub view: usize,
 }
 
 /// 画面に出す行数(パネルの高さに合わせた固定。窓の高さは見ていない)
 pub const VIEW_LINES: usize = 22;
 
 impl PyEdit {
+    /// An editor on `text`, caret at the top (so that the first key does not
+    /// replace everything).
+    pub fn new(dir: std::path::PathBuf, name: String, text: &str) -> Self {
+        PyEdit { name, dir, ed: Editor::new(text), top: 0, saved: text.to_string(), view: VIEW_LINES }
+            .at_top()
+    }
+
+    fn at_top(mut self) -> Self {
+        self.ed.move_to(0, false);
+        self
+    }
+
     /// 本文を行に割る。**空の末尾行も1行と数える**(打てる場所だから)。
     pub fn lines(&self) -> Vec<&str> {
         self.ed.text().split('\n').collect()
@@ -134,8 +148,8 @@ impl PyEdit {
         let (row, _) = self.caret();
         if row < self.top {
             self.top = row;
-        } else if row >= self.top + VIEW_LINES {
-            self.top = row + 1 - VIEW_LINES;
+        } else if row >= self.top + self.view.max(1) {
+            self.top = row + 1 - self.view.max(1);
         }
     }
 
@@ -243,107 +257,6 @@ pub fn tok_color(t: Tok) -> gpui::Rgba {
     }
 }
 
-/// .py の編集面を描く。**表の上に大きく重ねる**(パネルの作法は
-/// 他の小窓と同じ — 外側の受け皿は聞き手を持たない)。
-pub fn panel(
-    p: &PyEdit,
-    us: f32,
-    font: SharedString,
-    ask: bool,
-) -> gpui::AnyElement {
-    use gpui::prelude::*;
-    let lines = p.lines();
-    let (crow, ccol) = p.caret();
-    let last = (p.top + VIEW_LINES).min(lines.len());
-    let mut body = div().flex().flex_col();
-    for (i, line) in lines[p.top.min(lines.len())..last].iter().enumerate() {
-        let row = p.top + i;
-        let mut ln = div().flex().flex_row().items_start();
-        // 行番号(いまの行は濃く)
-        ln = ln.child(
-            div()
-                .w(px(us * 34.0))
-                .flex_none()
-                .pr_2()
-                .text_color(if row == crow { rgb(0x1B6E3C) } else { rgb(0xAAB2BA) })
-                .child(SharedString::from(format!("{:>3}", row + 1))),
-        );
-        // 中身。いまの行だけキャレットを差し込む(| で見せる — 数式バーと同じ割り切り)
-        let mut text = (*line).to_string();
-        if row == crow {
-            let at = ccol.min(text.len());
-            text.insert(at, '|');
-        }
-        let mut code = div().flex().flex_row().flex_wrap();
-        for (frag, tok) in colorize(&text) {
-            code = code.child(
-                div().flex_none().text_color(tok_color(tok)).child(SharedString::from(frag)),
-            );
-        }
-        ln = ln.child(code);
-        if row == crow {
-            ln = ln.bg(rgb(0xF2F7F4));
-        }
-        body = body.child(ln);
-    }
-    let title = format!("{}.py{}", p.name, if p.dirty() { " *" } else { "" });
-    let foot = if ask {
-        crate::t!("unsaved_changes_ctrl_s").to_string()
-    } else {
-        crate::t!("ctrl_s_save_cell")
-            .to_string()
-    };
-    div()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            div()
-                .w(px(us * 620.0))
-                .p_3()
-                .rounded_md()
-                .bg(rgb(0xFBFCFD))
-                .border_1()
-                .border_color(rgb(0x1B6E3C))
-                .shadow_lg()
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .justify_between()
-                        .text_size(px(us * 12.0))
-                        .font_weight(gpui::FontWeight::BOLD)
-                        .text_color(rgb(0x1B6E3C))
-                        .child(SharedString::from(title))
-                        .child(SharedString::from(format!("{}:{}", crow + 1, ccol + 1))),
-                )
-                .child(
-                    div()
-                        .mt_1p5()
-                        .px_2()
-                        .py_1()
-                        .bg(rgb(0xFFFFFF))
-                        .border_1()
-                        .border_color(rgb(0xC6CDD3))
-                        .rounded_sm()
-                        .font_family(font)
-                        .text_size(px(us * 12.5))
-                        .child(body),
-                )
-                .child(
-                    div()
-                        .mt_1()
-                        .text_size(px(us * 10.5))
-                        .text_color(if ask { rgb(0xB3261E) } else { rgb(0x66707A) })
-                        .child(SharedString::from(foot)),
-                ),
-        )
-        .into_any_element()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -355,6 +268,7 @@ mod tests {
             ed: Editor::new(text),
             top: 0,
             saved: text.into(),
+            view: VIEW_LINES,
         }
     }
 

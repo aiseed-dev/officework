@@ -158,7 +158,7 @@ impl Calc {
         self.fl_focus
             && self.right_open
             && self.right_face == 2
-            && self.py_edit.is_none()
+            && self.macro_dlg.is_none()
             && self.fn_args.is_none()
             && self.fn_dlg.is_none()
             && self.fl_job.is_none()
@@ -388,8 +388,7 @@ impl Calc {
             py_spills: Default::default(),
             udf_stamp: Default::default(),
             udf_busy: false,
-            py_edit: None,
-            py_edit_ask: false,
+            macro_dlg: None,
             rpc_batch: false,
             trace: Vec::new(),
             my_lock: None,

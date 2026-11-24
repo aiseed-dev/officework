@@ -4728,43 +4728,41 @@ mod udf_tests {
     }
 
     #[gpui::test]
-    fn the_editor_opens_for_a_japanese_name_too(cx: &mut gpui::TestAppContext) {
-        // 発注者報告 2026-08-09:「道具.py は、編集できません」
+    fn the_macros_dialog_opens_on_an_edit_prompt_and_takes_the_keys(cx: &mut gpui::TestAppContext) {
+        // Owner report 2026-08-09: a Japanese name must open for editing too
         let _g = crate::tests::BINDER_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let b = std::env::temp_dir().join(format!("ow-edit-binder-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&b);
         pyrun::set_work_dir(Some(b.clone()));
+        pyrun::entry::add_entry(&b, pyrun::entry::PLUGINS, "試し用モジュール", None).unwrap();
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
         c.update(cx, |this, cx| {
-            // 無い名前は下書きを作る(disk には触らない — 開くだけ)
             this.prompt = Some(("py", Editor::new("@edit 試し用モジュール")));
             this.finish_prompt(cx);
-            let p = this.py_edit.as_ref().expect("編集面が開かない");
-            assert_eq!(p.name, "試し用モジュール", "日本語の名前が渡っていない");
-            assert!(p.ed.text().contains("def"), "下書きが入っていない");
+            let d = this.macro_dlg.as_ref().expect("the dialog did not open");
+            assert_eq!(d.selected().map(|i| i.name.as_str()), Some("試し用モジュール"));
+            assert!(d.selected().unwrap().edit.ed.text().contains("def main"), "the template is not in");
 
-            // 開いている間、打鍵は**コード**へ行く(表ではない)
-            let before = this.py_edit.as_ref().unwrap().ed.text().to_string();
+            // While it is open, the keys go to the code, not to the sheet
+            let before = this.macro_dlg.as_ref().unwrap().selected().unwrap().edit.ed.text().to_string();
             ui::handler::replace(this, None, "x");
-            let after = this.py_edit.as_ref().unwrap().ed.text().to_string();
-            assert_ne!(before, after, "打った字がコードに入らない");
+            let after = this.macro_dlg.as_ref().unwrap().selected().unwrap().edit.ed.text().to_string();
+            assert_ne!(before, after, "the typed letter did not reach the code");
+            assert_eq!(this.sheet().get(this.cursor).map(|c| c.editable()).unwrap_or_default(), "", "it reached the cell");
 
-            // 名前を書かなければ、そう言う
-            this.py_edit = None;
-            this.prompt = Some(("py", Editor::new("@edit")));
-            this.finish_prompt(cx);
-            assert!(this.py_edit.is_none());
-            assert!(this.status.contains("@edit 名前"), "案内が出ない: {}", this.status);
-
-            // Saving the draft writes the file in the binder and registers it
-            // as an officework.funcs entry
-            this.prompt = Some(("py", Editor::new("@edit 試し用モジュール")));
-            this.finish_prompt(cx);
-            this.save_py_edit();
+            // Save writes the file and closes the dialog
+            this.macro_act(ui::macrodlg::Act::Save, cx);
+            assert!(this.macro_dlg.is_none());
             let found = pyrun::entry::discover_here();
-            let e = found.get(pyrun::entry::FUNCS, "試し用モジュール").expect("the entry was not written");
-            assert!(e.file.as_ref().is_some_and(|f| f.starts_with(&b)), "{e:?}");
-            assert!(b.join("pyproject.toml").is_file());
+            let e = found.get(pyrun::entry::PLUGINS, "試し用モジュール").expect("the entry went away");
+            assert!(std::fs::read_to_string(e.file.as_ref().unwrap()).unwrap().starts_with("x"), "the edit was not saved");
+
+            // Cancel leaves the file as it is
+            this.open_macros(Some("試し用モジュール"), cx);
+            ui::handler::replace(this, None, "y");
+            this.macro_act(ui::macrodlg::Act::Cancel, cx);
+            assert!(this.macro_dlg.is_none());
+            assert!(std::fs::read_to_string(e.file.as_ref().unwrap()).unwrap().starts_with("x"), "Cancel wrote the file");
         });
         pyrun::set_work_dir(None);
         let _ = std::fs::remove_dir_all(&b);
@@ -6194,43 +6192,40 @@ mod autocorrect_tests {
     }
 
     /// The ribbon / title bar "undo" and "redo" go the way Ctrl+Z and Ctrl+Y
-    /// go, also while the Python editor is open: they work on the code, not on
+    /// go, also while the macros dialog is open: they work on the code, not on
     /// the sheet.
     #[gpui::test]
     fn the_ribbon_undo_and_redo_are_the_ones_of_the_keys(cx: &mut gpui::TestAppContext) {
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
         c.update(cx, |this, cx| {
-            this.py_edit = Some(ui::pyedit::PyEdit {
-                name: "t".into(),
-                dir: std::env::temp_dir(),
-                ed: Editor::new(""),
-                top: 0,
-                saved: String::new(),
-            });
-            this.py_edit.as_mut().unwrap().ed.insert("x");
+            let b = std::env::temp_dir().join(format!("ow-undo-binder-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&b);
+            let mut d = ui::macrodlg::MacroDialog::open(true, Some(b.clone()), false);
+            d.add(ui::macrodlg::Kind::Macro).unwrap();
+            d.selected().map(|_| ());
+            let i = d.sel.unwrap();
+            d.items[i].edit.ed = Editor::new("");
+            d.items[i].edit.ed.insert("x");
+            this.macro_dlg = Some(d);
+            let text = |t: &Calc| t.macro_dlg.as_ref().unwrap().selected().unwrap().edit.ed.text().to_string();
             this.run_cmd("undo", cx);
-            assert_eq!(this.py_edit.as_ref().unwrap().ed.text(), "", "the ribbon undo skipped the code");
+            assert_eq!(text(this), "", "the ribbon undo skipped the code");
             this.run_cmd("redo", cx);
-            assert_eq!(this.py_edit.as_ref().unwrap().ed.text(), "x", "the ribbon redo skipped the code");
+            assert_eq!(text(this), "x", "the ribbon redo skipped the code");
+            let _ = std::fs::remove_dir_all(&b);
         });
     }
 
-    /// **`.py` の編集面では掛けない** — `\alpha` は Python では別の意味を
-    /// 持つ綴りで、置き換えたら台本が黙って壊れる
+    /// **Not in the macros dialog** — `\alpha` means something else in Python,
+    /// and replacing it would break the macro silently
     #[gpui::test]
-    fn shortcuts_do_not_fire_in_the_python_editor(cx: &mut gpui::TestAppContext) {
+    fn shortcuts_do_not_fire_in_the_macros_dialog(cx: &mut gpui::TestAppContext) {
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
         c.update(cx, |this, _cx| {
             this.autocorrect = true;
-            assert!(this.math_autocorrect(), "そもそも入っていない");
-            this.py_edit = Some(ui::pyedit::PyEdit {
-                name: "t".into(),
-                dir: std::env::temp_dir(),
-                ed: Editor::new(""),
-                top: 0,
-                saved: String::new(),
-            });
-            assert!(!this.math_autocorrect(), "Python の面で掛かる");
+            assert!(this.math_autocorrect(), "it was not on at all");
+            this.macro_dlg = Some(ui::macrodlg::MacroDialog::open(true, None, false));
+            assert!(!this.math_autocorrect(), "it fires in the dialog");
         });
     }
 }

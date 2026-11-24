@@ -17,6 +17,21 @@ pub mod tools;
 /// 宛先「Claude Code」: 改変していない `claude` を子プロセスで(定額の道)
 pub mod claude_code;
 
+/// One question, one answer: the destination of the panel (`claude_model` is
+/// set for the "Claude Code" destination, otherwise `ep` is asked), with no
+/// tools and no memory. The macros dialog writes a macro this way.
+pub fn ask_once(
+    claude_model: Option<&str>,
+    ep: &Endpoint,
+    system: &str,
+    user: &str,
+) -> Result<String, String> {
+    match claude_model {
+        Some(m) => claude_code::ask_once(m, system, user, 180),
+        None => lang::model::chat(ep, system, user, 0.2).map(|r| r.content),
+    }
+}
+
 /// モデルへの1往復。実物(宛先)も試験の偽物も同じ面を持つ
 pub trait Model {
     fn chat(&mut self, msgs: &[Msg], tools: &[ToolDef]) -> Result<ChatOut, String>;
