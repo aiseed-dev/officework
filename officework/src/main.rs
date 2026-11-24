@@ -655,7 +655,7 @@ impl Office {
             Pane::Doc(v) => v.update(cx, |w, cx| {
                 let r = writer::rpc::handle(w, line);
                 if let Some(id) = w.press.take() {
-                    if id == "escape" { w.cancel_now(cx) } else { w.run_cmd(&id, cx) }
+                    w.run_pressed(&id, cx);
                 }
                 r
             }),

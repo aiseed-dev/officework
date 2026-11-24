@@ -2077,6 +2077,7 @@ impl Calc {
                 }
                 let Some(script) = self.rec_stop() else { return };
                 // The binder is the document's folder; the screen asks to save first
+                self.ensure_binder();
                 let Some(b) = crate::py::binder() else {
                     self.status = ui::t!("macros_save_document_first").into();
                     return;

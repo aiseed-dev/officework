@@ -57,13 +57,7 @@ pub(crate) fn start(view: gpui::Entity<Writer>, cx: &mut gpui::App) {
                     let resp = handle(w, &req.line);
                     // 「押す」(press)はここで実行する(run_cmd は画面の文脈が要る)
                     if let Some(id) = w.press.take() {
-                        if id == "escape" {
-                            w.cancel_now(cx)
-                        } else if id.starts_with("md:") {
-                            w.macro_drive(&id, cx)
-                        } else {
-                            w.run_cmd(&id, cx)
-                        }
+                        w.run_pressed(&id, cx);
                     }
                     let _ = req.reply.send(resp);
                 }
@@ -72,6 +66,20 @@ pub(crate) fn start(view: gpui::Entity<Writer>, cx: &mut gpui::App) {
         }
     })
     .detach();
+}
+
+impl Writer {
+    /// What the API's `press` does with an id: Esc, a part of the macros dialog
+    /// (`md:`), or a ribbon button
+    pub fn run_pressed(&mut self, id: &str, cx: &mut Context<Self>) {
+        if id == "escape" {
+            self.cancel_now(cx)
+        } else if id.starts_with("md:") {
+            self.macro_drive(id, cx)
+        } else {
+            self.run_cmd(id, cx)
+        }
+    }
 }
 
 fn ok(body: &str) -> String {

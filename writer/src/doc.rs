@@ -1653,6 +1653,11 @@ impl Writer {
             return;
         }
         let script = macro_script(&in_d, &out_d, &user_code);
+        // Where the macro's own lines begin in the script: a traceback names the
+        // script, not the macro's file, so the dialog maps the line itself.
+        // `entry_code` puts two lines (sys.path) before the file's text
+        let user_off = script.find(&user_code).map(|i| script[..i].matches('\n').count() + 2).unwrap_or(0);
+        let macro_lines = user_code.lines().count();
         let name = entry.name.clone();
         self.status = ui::tf!("running_macro_python_sandbox", name).into();
         // (finished, what it printed, what it wrote to stderr, the document it left)
@@ -1686,7 +1691,10 @@ impl Writer {
                 // The pane of the dialog: what it printed and the whole error text
                 if let (Some(debug), Some(d)) = (report, this.macro_dlg.as_mut()) {
                     match &r {
-                        Ok((ok, out, err, _)) => d.set_result(*ok, out, err, debug),
+                        Ok((ok, out, err, _)) => {
+                            let line = ui::macrodlg::line_in_script(err, "run.py", user_off, macro_lines);
+                            d.set_result_at(*ok, out, err, debug, line)
+                        }
                         Err(e) => d.set_result(false, "", e, debug),
                     }
                 }

@@ -1324,6 +1324,12 @@ impl Writer {
         // 別の控えで戻していて、道具を戻した後は筆を戻せませんでした
         // パネル(ヘッダー等)を編集中なら、そのパネルの一手を戻す。
         // **パネルの打鍵は文書を変えない**ので、そこは Editor 自身の取り消し
+        // The macros dialog: undo is the one of the code that is being typed (the
+        // document's own undo is not touched, and a macro run still takes its checkpoint)
+        if self.macro_dlg.is_some() {
+            self.editor().undo();
+            return;
+        }
         if self.in_panel() {
             if self.editor().undo() {
                 self.on_edited();
@@ -1345,6 +1351,10 @@ impl Writer {
     }
     /// 一手やり直す
     pub(crate) fn redo_step(&mut self) {
+        if self.macro_dlg.is_some() {
+            self.editor().redo();
+            return;
+        }
         if self.in_panel() {
             if self.editor().redo() {
                 self.on_edited();

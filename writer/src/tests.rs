@@ -7429,6 +7429,30 @@ mod macros_dialog_tests {
         let _ = std::fs::remove_dir_all(&b);
     }
 
+    /// A macro run takes the document's undo checkpoint while the dialog is open
+    /// (its result is one Ctrl+Z away), and Ctrl+Z in the dialog undoes the code only.
+    #[gpui::test]
+    fn a_macro_run_is_one_undo_step_and_undo_in_the_dialog_is_the_codes(cx: &mut gpui::TestAppContext) {
+        let _g = BINDER.lock().unwrap_or_else(|e| e.into_inner());
+        pyrun::set_work_dir(None);
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            this.set_doc(Document::plain("本文です。"));
+            this.run_cmd("macros", cx);
+            let before = this.undo_stack.len();
+            this.acted = false;
+            this.checkpoint(false);
+            assert_eq!(this.undo_stack.len(), before + 1, "no checkpoint is taken while the dialog is open");
+            this.macro_act(ui::macrodlg::Act::Cancel, cx);
+            // With the dialog open, undo goes to the code and leaves the document
+            this.run_cmd("macros", cx);
+            this.macro_dlg.as_mut().unwrap().rename = Some(kumihan::Editor::new(""));
+            let n = this.undo_stack.len();
+            this.undo_step();
+            assert_eq!(this.undo_stack.len(), n, "the dialog's undo took the document's step");
+        });
+    }
+
     /// The Plugins tab has no buttons of its own: it shows only while the binder
     /// holds at least one `officework.ribbon` entry (a button of the user's own).
     #[gpui::test]

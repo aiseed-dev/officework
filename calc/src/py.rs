@@ -463,6 +463,7 @@ impl Calc {
     pub(crate) fn open_macros(&mut self, select: Option<&str>, cx: &mut Context<Self>) {
         let _ = cx;
         self.prompt = None;
+        self.ensure_binder();
         let ai_ready = self.macro_ai_ready();
         let mut d = ui::macrodlg::MacroDialog::open(true, binder(), ai_ready);
         if let Some(name) = select.filter(|n| !n.is_empty()) {
@@ -472,6 +473,16 @@ impl Calc {
             }
         }
         self.macro_dlg = Some(d);
+    }
+
+    /// A document opened by its path and no folder opened: its own folder is the
+    /// binder (the macros live in the document's folder).
+    pub(crate) fn ensure_binder(&self) {
+        if binder().is_none() {
+            if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()).filter(|d| d.is_dir()) {
+                pyrun::set_work_dir(Some(dir.to_path_buf()));
+            }
+        }
     }
 
     /// One press or key of the dialog.

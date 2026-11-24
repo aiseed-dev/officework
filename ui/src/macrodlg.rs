@@ -151,6 +151,8 @@ pub const W0: f32 = 810.0;
 pub const H0: f32 = 512.0;
 pub const MIN_W: f32 = 750.0;
 pub const MIN_H: f32 = 350.0;
+/// The height of the output pane under the code
+const PANE_H: f32 = 124.0;
 
 /// `Macro 3` after `Macro 1` and `Macro 2`: the biggest number in use plus
 /// one, counting the English and the translated word (Euro-Office does the
@@ -518,6 +520,13 @@ impl MacroDialog {
 
     /// Fills the pane after a run. `stdout`/`stderr` are what the process wrote.
     pub fn set_result(&mut self, ok: bool, stdout: &str, stderr: &str, show: bool) {
+        self.set_result_at(ok, stdout, stderr, show, None);
+    }
+
+    /// Like [`Self::set_result`], with the error line (0-based, in the macro's file)
+    /// when the caller knows it better than the traceback does (a macro that runs
+    /// inside a generated script leaves no frame of its own file).
+    pub fn set_result_at(&mut self, ok: bool, stdout: &str, stderr: &str, show: bool, line: Option<usize>) {
         self.running = false;
         if ok && !show {
             self.out = None;
@@ -530,7 +539,7 @@ impl MacroDialog {
             }
             text.push_str(stderr.trim_end());
         }
-        let err_line = if ok { None } else { self.error_line_of(stderr) };
+        let err_line = if ok { None } else { line.or_else(|| self.error_line_of(stderr)) };
         self.out = Some(Output { text, err_line, failed: !ok });
     }
 
@@ -698,9 +707,29 @@ impl MacroDialog {
 
     /// Lines of code that fit now (the output pane takes some).
     pub fn view_lines(&self) -> usize {
-        let pane = if self.out.is_some() { 120.0 } else { 0.0 };
+        let pane = if self.out.is_some() { PANE_H + 10.0 } else { 0.0 };
         (((self.h - 34.0 - 37.0 - 44.0 - pane) / 18.0).floor() as usize).max(3)
     }
+}
+
+/// The line of the macro's own file for an error inside a generated script: the
+/// last frame of `script_name` in the traceback, minus the lines the script puts
+/// before the macro's first line (`offset`). 0-based; `None` when it does not fall
+/// inside the macro.
+pub fn line_in_script(stderr: &str, script_name: &str, offset: usize, macro_lines: usize) -> Option<usize> {
+    let mut n = None;
+    for l in stderr.lines() {
+        if let Some(p) = l.trim_start().strip_prefix("File \"") {
+            if let Some((path, rest)) = p.split_once("\", line ") {
+                if path.ends_with(script_name) {
+                    let d: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+                    n = d.parse::<usize>().ok();
+                }
+            }
+        }
+    }
+    let k = n?.checked_sub(offset)?;
+    (k >= 1 && k <= macro_lines + 1).then(|| k - 1)
 }
 
 // ---------- writing a macro with the AI ----------
@@ -894,8 +923,9 @@ pub struct Look {
     pub dark: bool,
 }
 
+/// The width of a caption at 11px (an estimate: the header collapses its captions by it)
 fn caption_w(s: &str) -> f32 {
-    s.chars().map(|c| if c.is_ascii() { 6.6 } else { 12.0 }).sum::<f32>() + 10.0
+    s.chars().map(|c| if c.is_ascii() { 5.8 } else { 11.0 }).sum::<f32>()
 }
 
 fn icon_button<V: gpui::Render>(
@@ -1002,13 +1032,21 @@ fn text_box(look: &Look, us: f32, ed: &Editor, multi: bool, h: f32, placeholder:
         .text_size(px(us * 12.0))
         .text_color(look.fg)
         .overflow_hidden();
-    if t.is_empty() && multi {
-        b = b.child(div().text_color(look.dim).child(SharedString::from(placeholder.to_string())));
-    }
     if multi {
         b = b.flex().flex_col();
-        for l in shown.split('\n') {
-            b = b.child(div().child(SharedString::from(l.to_string())));
+        if t.is_empty() {
+            // The caret and the hint share the first line
+            b = b.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .child("|")
+                    .child(div().text_color(look.dim).child(SharedString::from(placeholder.to_string()))),
+            );
+        } else {
+            for l in shown.split('\n') {
+                b = b.child(div().child(SharedString::from(l.to_string())));
+            }
         }
     } else {
         b = b.whitespace_nowrap().child(SharedString::from(shown));
@@ -1059,17 +1097,30 @@ fn dlg_button<V: gpui::Render>(
         .into_any_element()
 }
 
+/// The monospace face of the machine; one where a Japanese letter is twice as wide as a half-width one comes first
+fn mono_family() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Menlo"
+    } else if cfg!(windows) {
+        "Consolas"
+    } else {
+        "Noto Sans Mono CJK JP"
+    }
+}
+
 /// The window over the application. `view` is the size of the application
 /// window in px. `send` is called for every press.
 pub fn view<V: gpui::Render>(
     d: &MacroDialog,
     look: &Look,
     us: f32,
-    font: SharedString,
+    _font: SharedString,
     view: (f32, f32),
     cx: &mut Context<V>,
     send: impl Fn(&mut V, Act, &mut Context<V>) + Clone + 'static,
 ) -> AnyElement {
+    // Code is drawn in a monospace face whatever the document's font is
+    let font: SharedString = mono_family().into();
     let w = (d.w * us).min(view.0 - 8.0).max(200.0);
     let h = (d.h * us).min(view.1 - 8.0).max(200.0);
     let (x0, y0) = ((view.0 - w) / 2.0, ((view.1 - h) / 2.0).max(0.0));
@@ -1102,7 +1153,7 @@ pub fn view<V: gpui::Render>(
                     .cursor_pointer()
                     .bg(if on { look.sel } else { look.bg })
                     .when(!on, |s| s.hover(move |st| st.bg(hover)))
-                    .child(SharedString::from(if it.dirty() { format!("{} *", it.name) } else { it.name.clone() }))
+                    .child(SharedString::from(it.name.clone()))
                     .on_mouse_down(
                         gpui::MouseButton::Left,
                         cx.listener(move |v, _, _, cx| {
@@ -1175,15 +1226,14 @@ pub fn view<V: gpui::Render>(
     ];
     // Captions go away from the first button to the last as the window narrows
     // (Euro-Office: `calcHeaderBreakpoints` / `collapseHeaderItems`)
-    let fixed = (28.0 + 8.0) * 2.0 + 24.0;
-    let full: f32 = words.iter().map(|w| 28.0 + 8.0 + caption_w(w.0) + 12.0).sum::<f32>() + fixed;
-    let mut room = right_w / us;
+    // undo and redo, the paddings of the row, then icon + gap + caption for the other five
+    let fixed = 28.0 * 2.0 + 24.0 + 8.0 * 6.0;
+    let full: f32 = words.iter().map(|w| 20.0 + 8.0 + 4.0 + caption_w(w.0)).sum::<f32>() + fixed;
+    let room = right_w / us;
     let mut collapsed = 0;
     while room < full - (0..collapsed).map(|k| caption_w(words[k].0) + 4.0).sum::<f32>() && collapsed < words.len() {
         collapsed += 1;
     }
-    room = 0.0;
-    let _ = room;
     let mut bar = div().flex().flex_row().items_center().flex_none().px(px(us * 12.0)).py(px(us * 7.0)).gap(px(us * 8.0));
     bar = bar.child(icon_button(look, us, "md-undo", "undo", None, crate::t!("macro_tip_undo"), editable, cx, Act::Undo, send.clone()));
     bar = bar.child(icon_button(look, us, "md-redo", "redo", None, crate::t!("macro_tip_redo"), editable, cx, Act::Redo, send.clone()));
@@ -1226,7 +1276,7 @@ pub fn view<V: gpui::Render>(
             right = right.child(separator_h(look)).child(
                 div()
                     .flex_none()
-                    .h(px(us * 110.0))
+                    .h(px(us * PANE_H))
                     .px(px(us * 12.0))
                     .py(px(us * 4.0))
                     .flex()
@@ -1241,7 +1291,7 @@ pub fn view<V: gpui::Render>(
                             .font_family(font.clone())
                             .text_size(px(us * 11.5))
                             .text_color(if o.failed { look.danger } else { look.fg })
-                            .children(tail_lines(&o.text, 6).into_iter().map(|l| div().child(SharedString::from(l)))),
+                            .children(tail_lines(&o.text, 5).into_iter().map(|l| div().child(SharedString::from(l)))),
                     ),
             );
         }
@@ -1674,6 +1724,15 @@ mod tests {
         let msg = finish_ai(None, true, Some(b.clone()), Ok("def main():\n    pass\n".into()));
         assert!(msg.contains(".py") || !msg.is_empty(), "{msg}");
         assert_eq!(entry::discover(Some(&b), &[]).entries.len(), 1);
+    }
+
+    #[test]
+    fn an_error_inside_a_generated_script_maps_to_the_macros_line() {
+        let tb = "Traceback (most recent call last):\n  File \"/tmp/x/run.py\", line 105, in <module>\n    y = 1 / 0\nZeroDivisionError: x\n";
+        // The macro's first line is line 103 of the script (offset 102): line 105 is its third
+        assert_eq!(line_in_script(tb, "run.py", 102, 5), Some(2));
+        assert_eq!(line_in_script(tb, "run.py", 200, 5), None, "a line before the macro");
+        assert_eq!(line_in_script(tb, "other.py", 102, 5), None);
     }
 
     #[test]

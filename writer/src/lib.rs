@@ -1414,8 +1414,7 @@ impl Writer {
     /// **パネルの打鍵は文書を変えない**ので、そちらは今までどおり
     /// `Editor` 自身の取り消しに任せる
     pub(crate) fn in_panel(&self) -> bool {
-        self.macro_dlg.is_some()
-            || self.pw_open
+        self.pw_open
             || self.file_field.is_some()
             || self.find_open
             || self.hf_edit.is_some()
