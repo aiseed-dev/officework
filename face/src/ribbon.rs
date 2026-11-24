@@ -716,6 +716,7 @@ pub const WRITER: &[Tab] = &[
         t("show-statusbar", "Status Bar", "show-statusbar"),
         t("show-left", "Left Panel", "show-left"),
         t("show-right", "Right Panel", "show-right"),
+        c("macros", "Macros", "macros"),
     ]},
     // calc と同じく**マクロの段**へ(2026-08-16)。「一覧」は置き場の
     // .py、「ファイルから」は置き場の外の .py
@@ -988,6 +989,9 @@ pub const CALC: &[Tab] = &[
         // id・同じ札 — 訳が既にあるので新しい鍵は増えない
         t("show-left", "Left Panel", "show-left"),
         t("show-right", "Right Panel", "show-right"),
+        c("macros", "Macros", "macros"),
+        c("macros-record", "Record macro", "macros-record"),
+        c("macros-pause", "Pause recording", "macros-pause"),
     ]},
 ];
 

@@ -126,6 +126,9 @@ VENDOR_JA = {
     "custom-sort|custom-sort": "並べ替え",
     "cut|cut": "切り取り",
     "darkmode|darkmode": "ダークモード",
+    "macros|macros": "マクロ",
+    "macros-record|macros-record": "マクロを記録する",
+    "macros-pause|macros-pause": "記録を一時停止する",
     "darkmode|theme": "ダークモード",
     "data-external-links|data-external-links": "外部リンク(値で取り込む)",
     "data-from-text|data-from-text": "テキストからデータ",
@@ -463,6 +466,8 @@ OVERRIDES = {
         "Encrypt": "Encrypt",
         "Add digital signature": "Add digital signature",
         "Macros": "Macros",
+        "Record macro": "Record macro",
+        "Pause recording": "Pause recording",
         "プラグインの管理": "Manage plugins",
         # 本家の語と言い回しが少し違うもの(Word/Excel の標準語で)
         "Show zeros": "Show zeros",

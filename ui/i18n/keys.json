@@ -6920,10 +6920,6 @@
     "kind": "msg"
   },
   {
-    "key": "wrote_recording_lines_opening",
-    "kind": "msg"
-  },
-  {
     "key": "wrote_recording_lines",
     "kind": "msg"
   },
@@ -9805,6 +9801,22 @@
   },
   {
     "key": "macro_dlg_ai_added",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_view_record",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_view_pause",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_view_resume",
+    "kind": "msg"
+  },
+  {
+    "key": "macro_view_stop",
     "kind": "msg"
   }
 ]

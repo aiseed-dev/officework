@@ -672,7 +672,7 @@ impl Render for Calc {
             ("inschart", "グラフ"), ("inssmartart", "SmartArt"),
             ("autosum", "オートSUM"), ("recent", "最近"),
             ("pagemargins", "余白"), ("pageorient", "向き"), ("pagesize", "サイズ"),
-            ("printarea", "印刷範囲"),
+            ("printarea", "印刷範囲"), ("macros", "マクロ"),
             ("data-from-text", "テキストから"), ("custom-sort", "並べ替え"),
             ("setfilter", "フィルター"), ("python", "Python"),
             ("subtotal", "小計"), ("solver", "ソルバー"), ("group", "グループ化"),
@@ -764,9 +764,16 @@ impl Render for Calc {
             }, |_, _: (), _, _| {}).absolute().size_full()
         };
         let rec_on = self.rec.is_some();
+        let rec_paused = self.rec_paused;
         let mk_btn = |cmd: &ribbon::Cmd, cx: &mut Context<Self>| -> gpui::AnyElement {
-            let label = cmd.label;
-            let icon = cmd.icon;
+            // The record button becomes Stop while recording, and the pause
+            // button becomes Resume while paused (Euro-Office: updateMacroState)
+            let (label, icon) = match cmd.id {
+                "macros-record" if rec_on => (ui::t!("macro_view_stop"), "macros-stop"),
+                "macros-record" => (ui::t!("macro_view_record"), cmd.icon),
+                "macros-pause" if rec_paused => (ui::t!("macro_view_resume"), cmd.icon),
+                _ => (cmd.label, cmd.icon),
+            };
             // gpui の要素の鍵。**絵の名前では足りない** — 段の中で絵が重なると
             // 後のボタンの押下が拾われなくなる(2026-08-16 実機で踏んだ:
             // 利用者が置いたマクロが rec-toggle と同じ py-run の絵を名乗り、
@@ -840,11 +847,13 @@ impl Render for Calc {
             // リボンは1つ: この画面が知らないボタン(文章だけの物)も灰色(2026-09-04)
             let locked = (on_pivot && Calc::PIVOT_LOCKED.contains(&cmd.id))
                 || !self.can_press(cmd.id)
-                || !Calc::HANDLED.contains(&cmd.id);
+                || !Calc::HANDLED.contains(&cmd.id)
+                // Pause is for a recording that is going on
+                || (cmd.id == "macros-pause" && !rec_on);
             // **記録中は「操作を記録」のボタンを赤く**(発注者 2026-08-16
             // 「記録中は、それがわかるようにして」)。下のステータスバーの印と二重にする —
             // 押した所を見ている目と、画面全体を見ている目は別
-            let recording = cmd.id == "rec-toggle" && rec_on;
+            let recording = (cmd.id == "rec-toggle" || cmd.id == "macros-record") && rec_on;
             // **入切のボタンは、入っている間ずっと押された形。**
             // 記録中のボタンだけ前から赤くしていましたが、同じ考えを
             // 入切の全部に広げます(2026-08-21 発注者)

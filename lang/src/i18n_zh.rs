@@ -1732,7 +1732,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("created_but_cannot_open", "已创建 {},但无法打开:{}"),
     ("opened", "已用 {} 打开 {}"),
     ("recording_started_what_becomes", "已开始记录。你的操作会变成 Python 代码(再按一次停止)"),
-    ("wrote_recording_lines_opening", "已将记录写入 {}({} 行)— 正在用 {} 打开"),
     ("wrote_recording_lines", "已将记录写入 {}({} 行)"),
     ("cannot_write_recording", "无法写入记录:{}"),
     ("ai_destination", "AI 去向"),
@@ -2304,4 +2303,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_dlg_installed", "此宏来自已安装的包。可以运行,但不能编辑"),
     ("macro_dlg_output", "输出"),
     ("macro_dlg_ai_added", "AI 写了一个新宏。请先阅读,再保存并运行"),
+    ("macro_view_record", "录制宏"),
+    ("macro_view_pause", "暂停录制"),
+    ("macro_view_resume", "恢复录制"),
+    ("macro_view_stop", "停止录制"),
 ];

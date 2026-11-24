@@ -7887,6 +7887,51 @@ mod combo_tests {
         });
     }
 
+    /// View > Record macro / Pause recording / Stop: a paused recording writes
+    /// nothing, and stopping makes a new macro of the binder and opens the dialog on it.
+    #[gpui::test]
+    fn the_view_tab_records_pauses_and_stops_into_a_new_macro(cx: &mut gpui::TestAppContext) {
+        let _g = crate::tests::BINDER_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let b = std::env::temp_dir().join(format!("ow-rec-binder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&b);
+        std::fs::create_dir_all(&b).unwrap();
+        pyrun::set_work_dir(Some(b.clone()));
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            // Pause does nothing before a recording starts
+            this.run_cmd("macros-pause", cx);
+            assert!(!this.rec_paused);
+            this.run_cmd("macros-record", cx);
+            assert!(this.rec.is_some(), "the recording did not start");
+            this.cursor = Pos::new(0, 0);
+            this.input = Editor::new("before");
+            this.commit();
+            this.run_cmd("macros-pause", cx);
+            assert!(this.rec_paused);
+            this.cursor = Pos::new(1, 0);
+            this.input = Editor::new("while paused");
+            this.commit();
+            this.run_cmd("macros-pause", cx); // resume
+            assert!(!this.rec_paused);
+            this.cursor = Pos::new(2, 0);
+            this.input = Editor::new("after");
+            this.commit();
+            // The same button stops it; the recording is a macro of the binder
+            this.run_cmd("macros-record", cx);
+            assert!(this.rec.is_none(), "the recording did not stop");
+            let d = this.macro_dlg.as_ref().expect("the dialog did not open on the recording");
+            let it = d.selected().expect("no macro selected");
+            assert!(it.orig.is_some(), "the recording was not written");
+            let code = it.edit.ed.text().to_string();
+            assert!(code.contains("def main():"), "{code}");
+            assert!(code.contains("\"before\""), "{code}");
+            assert!(!code.contains("while paused"), "what was done while paused was recorded: {code}");
+            assert!(code.contains("\"after\""), "{code}");
+        });
+        pyrun::set_work_dir(None);
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
     #[gpui::test]
     fn nothing_accumulates_while_not_recording(cx: &mut gpui::TestAppContext) {
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));

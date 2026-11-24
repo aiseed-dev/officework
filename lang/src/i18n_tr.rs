@@ -1732,7 +1732,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("created_but_cannot_open", "{} oluşturuldu ama açılamıyor: {}"),
     ("opened", "{}, {} ile açıldı"),
     ("recording_started_what_becomes", "Kayıt başladı. Yaptıklarınız Python satırlarına dönüşür (durdurmak için tekrar basın)"),
-    ("wrote_recording_lines_opening", "Kayıt {} dosyasına yazıldı ({} satır) — {} ile açılıyor"),
     ("wrote_recording_lines", "Kayıt {} dosyasına yazıldı ({} satır)"),
     ("cannot_write_recording", "Kayıt yazılamıyor: {}"),
     ("ai_destination", "Yapay zekâ hedefi"),
@@ -2304,4 +2303,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_dlg_installed", "Bu makro yüklü bir paketten geliyor. Çalıştırılabilir ancak düzenlenemez"),
     ("macro_dlg_output", "Çıktı"),
     ("macro_dlg_ai_added", "Yapay zeka yeni bir makro yazdı. Kaydetmeden ve çalıştırmadan önce okuyun"),
+    ("macro_view_record", "Makro kaydet"),
+    ("macro_view_pause", "Kaydı duraklat"),
+    ("macro_view_resume", "Kayda devam et"),
+    ("macro_view_stop", "Kaydı durdur"),
 ];

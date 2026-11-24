@@ -1732,7 +1732,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("created_but_cannot_open", "Đã tạo {} nhưng không mở được: {}"),
     ("opened", "Đã mở {} bằng {}"),
     ("recording_started_what_becomes", "Đã bắt đầu ghi. Thao tác của bạn thành mã Python (nhấn lần nữa để dừng)"),
-    ("wrote_recording_lines_opening", "Đã ghi vào {} ({} dòng) — mở bằng {}"),
     ("wrote_recording_lines", "Đã ghi vào {} ({} dòng)"),
     ("cannot_write_recording", "Không ghi được: {}"),
     ("ai_destination", "Đích của AI"),
@@ -2304,4 +2303,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_dlg_installed", "Macro này thuộc một gói đã cài đặt. Có thể chạy nhưng không thể chỉnh sửa"),
     ("macro_dlg_output", "Kết quả"),
     ("macro_dlg_ai_added", "AI đã viết một macro mới. Hãy đọc kỹ trước khi lưu và chạy"),
+    ("macro_view_record", "Ghi macro"),
+    ("macro_view_pause", "Tạm dừng ghi"),
+    ("macro_view_resume", "Tiếp tục ghi"),
+    ("macro_view_stop", "Dừng ghi"),
 ];

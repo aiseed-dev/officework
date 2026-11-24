@@ -1732,7 +1732,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("created_but_cannot_open", "{} создан, но не открывается: {}"),
     ("opened", "{} открыт в {}"),
     ("recording_started_what_becomes", "Запись начата. Ваши действия становятся кодом Python (нажмите ещё раз, чтобы остановить)"),
-    ("wrote_recording_lines_opening", "Запись сохранена в {} ({} строк) — открывается в {}"),
     ("wrote_recording_lines", "Запись сохранена в {} ({} строк)"),
     ("cannot_write_recording", "Не удаётся сохранить запись: {}"),
     ("ai_destination", "Адрес ИИ"),
@@ -2304,4 +2303,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_dlg_installed", "Этот макрос взят из установленного пакета. Его можно запустить, но нельзя изменить"),
     ("macro_dlg_output", "Вывод"),
     ("macro_dlg_ai_added", "ИИ написал новый макрос. Прочитайте его, прежде чем сохранять и запускать"),
+    ("macro_view_record", "Записать макрос"),
+    ("macro_view_pause", "Приостановить запись"),
+    ("macro_view_resume", "Возобновить запись"),
+    ("macro_view_stop", "Остановить запись"),
 ];

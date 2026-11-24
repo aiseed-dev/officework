@@ -1732,7 +1732,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("created_but_cannot_open", "Created {} but cannot open it: {}"),
     ("opened", "Opened {} in {}"),
     ("recording_started_what_becomes", "Recording started. What you do becomes Python (press again to stop)"),
-    ("wrote_recording_lines_opening", "Wrote the recording to {} ({} lines) — opening it in {}"),
     ("wrote_recording_lines", "Wrote the recording to {} ({} lines)"),
     ("cannot_write_recording", "Cannot write the recording: {}"),
     ("ai_destination", "AI destination"),
@@ -2304,4 +2303,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_dlg_installed", "This macro comes from an installed package. It can be run, but not edited"),
     ("macro_dlg_output", "Output"),
     ("macro_dlg_ai_added", "The AI wrote a new macro. Read it before you save and run it"),
+    ("macro_view_record", "Record macro"),
+    ("macro_view_pause", "Pause recording"),
+    ("macro_view_resume", "Resume recording"),
+    ("macro_view_stop", "Stop recording"),
 ];

@@ -108,7 +108,7 @@ READY = {
         "nav": "nav", "fit-page": "fit-page", "fit-width": "fit-width",
         "zoom100": "zoom100", "show-toolbar": "show-toolbar",
         "show-statusbar": "show-statusbar", "show-left": "show-left",
-        "show-right": "show-right",
+        "show-right": "show-right", "macros": "macros",
         "co-chat": "co-chat", "co-history": "co-history",
         "plug-macros": "plug-macros", "plug-manage": "plug-manage",
         "py-edit": "py-edit", "py-new": "py-new", "py-run": "py-run",
@@ -176,6 +176,7 @@ READY = {
         "py-folder": "py-folder",
         # マクロのタブで使う2つ(本家に無い。絵は DYN_ICONS で決める)
         "rec-toggle": "rec-toggle", "ribbon-list": "ribbon-list",
+        "macros": "macros", "macros-record": "macros-record", "macros-pause": "macros-pause",
         "prot-doc": "prot-doc", "prot-encrypt": "prot-encrypt",
         "prot-sign": "prot-sign",
         "cell-lock": "cell-lock", "prot-allow": "prot-allow",
@@ -791,6 +792,8 @@ EXTRA_CMDS = {
         ("View", 'show-toolbar', "show-statusbar", "Status Bar", "show-statusbar", "t"),
         ("View", 'show-statusbar', "show-left", "Left Panel", "show-left", "t"),
         ("View", 'show-left', "show-right", "Right Panel", "show-right", "t"),
+        # Euro-Office's View tab ends with the Macros button (btnMacros in ViewTab.js)
+        ("View", 'show-right', "macros", "Macros", "macros", "c"),
     ],
     "calc": [
         # Added by hand earlier and never written here (ribbon_gen_check drift)
@@ -891,6 +894,11 @@ EXTRA_CMDS = {
         ("View", 'show-headings', "show-zeros", "Show zeros", "show-zeros", "t"),
         ("View", 'show-zeros', "show-left", "Left Panel", "show-left", "t"),
         ("View", 'show-left', "show-right", "Right Panel", "show-right", "t"),
+        # Euro-Office's View tab ends with the Macros button, the record button
+        # (which becomes Stop while recording) and the pause button (ViewTab.js)
+        ("View", 'show-right', "macros", "Macros", "macros", "c"),
+        ("View", 'macros', "macros-record", "Record macro", "macros-record", "c"),
+        ("View", 'macros-record', "macros-pause", "Pause recording", "macros-pause", "c"),
     ],
 }
 

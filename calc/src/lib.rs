@@ -182,6 +182,8 @@ pub struct Calc {
     /// 記録に**最後に書いた選択の範囲**。次の行を書くときにここと違って
     /// いたら、先に `select()` の行を入れる(矢印1回ごとに書くと洪水になる)
     pub(crate) rec_sel: Option<String>,
+    /// Recording is paused (View > Pause recording): nothing is written until it is resumed
+    pub(crate) rec_paused: bool,
     /// フィルハンドル(選択枠の右下の角)のドラッグ中。
     /// (元の選択の左上, 右下, いまの伸ばし先, Ctrl)。離した時に写す。
     /// Ctrl は本家と同じ「既定の裏返し」— 写す↔連続データ

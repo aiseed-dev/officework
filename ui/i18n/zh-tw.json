@@ -1714,7 +1714,6 @@
  "created_but_cannot_open": "已建立 {},但無法開啟:{}",
  "opened": "已用 {} 開啟 {}",
  "recording_started_what_becomes": "已開始記錄。你的操作會變成 Python 程式碼(再按一次停止)",
- "wrote_recording_lines_opening": "已將記錄寫入 {}({} 行)— 正在用 {} 開啟",
  "wrote_recording_lines": "已將記錄寫入 {}({} 行)",
  "cannot_write_recording": "無法寫入記錄:{}",
  "ai_destination": "AI 去向",
@@ -2457,5 +2456,9 @@
  "macro_dlg_saved": "已儲存巨集",
  "macro_dlg_installed": "此巨集來自已安裝的套件。可以執行,但不能編輯",
  "macro_dlg_output": "輸出",
- "macro_dlg_ai_added": "AI 寫了一個新巨集。請先閱讀,再儲存並執行"
+ "macro_dlg_ai_added": "AI 寫了一個新巨集。請先閱讀,再儲存並執行",
+ "macro_view_record": "錄製巨集",
+ "macro_view_pause": "暫停錄製",
+ "macro_view_resume": "繼續錄製",
+ "macro_view_stop": "停止錄製"
 }

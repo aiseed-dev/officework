@@ -1714,7 +1714,6 @@
  "created_but_cannot_open": "{}는 만들었지만 열 수 없습니다: {}",
  "opened": "{}를 {}에서 열었습니다",
  "recording_started_what_becomes": "기록을 시작했습니다. 조작이 Python 코드가 됩니다(다시 누르면 멈춥니다)",
- "wrote_recording_lines_opening": "기록을 {}에 썼습니다({}행) — {}에서 엽니다",
  "wrote_recording_lines": "기록을 {}에 썼습니다({}행)",
  "cannot_write_recording": "기록을 쓸 수 없습니다: {}",
  "ai_destination": "AI 연결 대상",
@@ -2457,5 +2456,9 @@
  "macro_dlg_saved": "매크로를 저장했습니다",
  "macro_dlg_installed": "설치된 패키지의 매크로입니다. 실행할 수는 있지만 편집할 수는 없습니다",
  "macro_dlg_output": "출력",
- "macro_dlg_ai_added": "AI가 새 매크로를 작성했습니다. 저장하고 실행하기 전에 내용을 읽어 보세요"
+ "macro_dlg_ai_added": "AI가 새 매크로를 작성했습니다. 저장하고 실행하기 전에 내용을 읽어 보세요",
+ "macro_view_record": "매크로 기록",
+ "macro_view_pause": "녹음 일시 정지",
+ "macro_view_resume": "녹음 재개",
+ "macro_view_stop": "녹음 중지"
 }

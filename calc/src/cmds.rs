@@ -157,7 +157,7 @@ impl Calc {
         "coauth-mode", "co-delcomment", "co-showcomment", "co-chat",
         "co-history",
         // Python タブ(2026-08-09)
-        "macros", "rec-toggle", "py-new", "py-list", "py-folder", "func-list", "ribbon-list",
+        "macros", "macros-record", "macros-pause", "rec-toggle", "py-new", "py-list", "py-folder", "func-list", "ribbon-list",
         "prot-doc", "prot-book", "prot-range", "prot-encrypt", "prot-sign",
         "view-normal", "view-pagebreak",
         "zoom-in", "zoom-out", "zoom100", "ui-bigger", "ui-smaller", "formula-bar", "show-headings", "show-zeros",
@@ -365,7 +365,7 @@ impl Calc {
 
     /// シートの保護中でも通す操作(見るだけ・保存・保護の操作そのもの)
     pub(crate) const PROTECTED_OK: &'static [&'static str] = &[
-        "open", "save", "pdf", "selectall", "undo", "redo", "macros",
+        "open", "save", "pdf", "selectall", "undo", "redo", "macros", "macros-pause",
         "freeze", "show-formulas", "show-gridlines",
         "setfilter", "clear-filter",
         "trace-prec", "trace-dep", "remove-arrows", "pivot-select",
@@ -2067,49 +2067,45 @@ impl Calc {
             // そのまま走る Python の台本になる。押すたびに 始める/止める
             // View > Macros: the dialog of the macros and custom functions
             "macros" => self.open_macros(None, cx),
-            "rec-toggle" => {
+            // View > Record macro: start; while recording the same button stops
+            // (its caption and icon change). The recording becomes a new macro of
+            // the binder and the dialog opens on it
+            "rec-toggle" | "macros-record" => {
                 if self.rec.is_none() {
                     self.rec_start();
                     return;
                 }
                 let Some(script) = self.rec_stop() else { return };
-                // A recording becomes a new `officework.plugins` entry of the binder
-                // (the binder is the document's folder; the screen asks to save first)
+                // The binder is the document's folder; the screen asks to save first
                 let Some(b) = crate::py::binder() else {
                     self.status = ui::t!("macros_save_document_first").into();
                     return;
                 };
-                let mut n = 1;
                 let found = pyrun::entry::discover_here();
-                while found.get(pyrun::entry::PLUGINS, &format!("記録{n}")).is_some()
-                    || b.join(pyrun::entry::PACKAGE).join(format!("記録{n}.py")).exists()
-                {
-                    n += 1;
-                }
-                let line = script.lines().count();
+                let names: Vec<String> = found.group(pyrun::entry::PLUGINS).map(|e| e.name.clone()).collect();
+                let name = ui::macrodlg::next_name(&names, &["Macro", ui::t!("macro_macro")], " ");
                 match pyrun::entry::add_entry(
                     &b,
                     pyrun::entry::PLUGINS,
-                    &format!("記録{n}"),
+                    &name,
                     Some(&recording_as_macro(&script)),
                 ) {
-                    Ok(e) => {
-                        let path = e.file.clone().unwrap_or_else(|| b.clone());
-                        self.status = match ui::open_for_edit(&path.display().to_string()) {
-                            Ok(tool) => ui::tf!(
-                                "wrote_recording_lines_opening",
-                                path.file_name().unwrap_or_default().to_string_lossy(),
-                                line, tool
-                            )
-                            .into(),
-                            Err(_) => ui::tf!(
-                                "wrote_recording_lines",
-                                path.display().to_string(), line
-                            )
-                            .into(),
-                        };
+                    Ok(_) => {
+                        self.open_macros(Some(&name), cx);
+                        self.status = ui::tf!("wrote_recording_lines", name, script.lines().count()).into();
                     }
                     Err(e) => self.status = ui::tf!("cannot_write_recording", e).into(),
+                }
+            }
+            // View > Pause recording / Resume recording
+            "macros-pause" => {
+                if self.rec.is_some() {
+                    self.rec_paused = !self.rec_paused;
+                    self.status = if self.rec_paused {
+                        ui::t!("macro_view_pause").into()
+                    } else {
+                        ui::t!("macro_view_resume").into()
+                    };
                 }
             }
             // **編集は表計算の仕事ではない**(発注者 2026-08-15)。

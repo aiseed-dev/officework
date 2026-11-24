@@ -1732,7 +1732,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("created_but_cannot_open", "{} dibuat tetapi tidak bisa dibuka: {}"),
     ("opened", "{} dibuka di {}"),
     ("recording_started_what_becomes", "Perekaman dimulai. Yang Anda lakukan menjadi Python (tekan lagi untuk berhenti)"),
-    ("wrote_recording_lines_opening", "Rekaman ditulis ke {} ({} baris) — dibuka di {}"),
     ("wrote_recording_lines", "Rekaman ditulis ke {} ({} baris)"),
     ("cannot_write_recording", "Tidak bisa menulis rekaman: {}"),
     ("ai_destination", "Tujuan AI"),
@@ -2304,4 +2303,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_dlg_installed", "Makro ini berasal dari paket yang terpasang. Makro dapat dijalankan, tetapi tidak dapat diedit"),
     ("macro_dlg_output", "Keluaran"),
     ("macro_dlg_ai_added", "AI telah menulis makro baru. Baca dulu sebelum menyimpan dan menjalankannya"),
+    ("macro_view_record", "Rekam makro"),
+    ("macro_view_pause", "Jeda perekaman"),
+    ("macro_view_resume", "Lanjutkan perekaman"),
+    ("macro_view_stop", "Hentikan perekaman"),
 ];

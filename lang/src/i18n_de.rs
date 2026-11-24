@@ -1732,7 +1732,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("created_but_cannot_open", "{} wurde erstellt, lässt sich aber nicht öffnen: {}"),
     ("opened", "{} in {} geöffnet"),
     ("recording_started_what_becomes", "Aufzeichnung gestartet. Was Sie tun, wird zu Python (nochmals drücken zum Beenden)"),
-    ("wrote_recording_lines_opening", "Aufzeichnung in {} geschrieben ({} Zeilen) — wird in {} geöffnet"),
     ("wrote_recording_lines", "Aufzeichnung in {} geschrieben ({} Zeilen)"),
     ("cannot_write_recording", "Aufzeichnung kann nicht geschrieben werden: {}"),
     ("ai_destination", "KI-Ziel"),
@@ -2304,4 +2303,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_dlg_installed", "Dieses Makro stammt aus einem installierten Paket. Es kann ausgeführt, aber nicht bearbeitet werden"),
     ("macro_dlg_output", "Ausgabe"),
     ("macro_dlg_ai_added", "Die KI hat ein neues Makro geschrieben. Lesen Sie es, bevor Sie es speichern und ausführen"),
+    ("macro_view_record", "Makro aufzeichnen"),
+    ("macro_view_pause", "Aufnahme pausieren"),
+    ("macro_view_resume", "Aufnahme fortsetzen"),
+    ("macro_view_stop", "Aufnahme beenden"),
 ];

@@ -1714,7 +1714,6 @@
  "created_but_cannot_open": "{} a été créé mais ne peut pas être ouvert : {}",
  "opened": "{} ouvert dans {}",
  "recording_started_what_becomes": "Enregistrement démarré. Ce que vous faites devient du Python (appuyez à nouveau pour arrêter)",
- "wrote_recording_lines_opening": "Enregistrement écrit dans {} ({} lignes) — ouverture dans {}",
  "wrote_recording_lines": "Enregistrement écrit dans {} ({} lignes)",
  "cannot_write_recording": "Impossible d'écrire l'enregistrement : {}",
  "ai_destination": "Destination de l'IA",
@@ -2457,5 +2456,9 @@
  "macro_dlg_saved": "Les macros ont été enregistrées",
  "macro_dlg_installed": "Cette macro provient d’un paquet installé. Elle peut être exécutée, mais pas modifiée",
  "macro_dlg_output": "Sortie",
- "macro_dlg_ai_added": "L’IA a écrit une nouvelle macro. Lisez-la avant de l’enregistrer et de l’exécuter"
+ "macro_dlg_ai_added": "L’IA a écrit une nouvelle macro. Lisez-la avant de l’enregistrer et de l’exécuter",
+ "macro_view_record": "Enregistrer une macro",
+ "macro_view_pause": "Mettre en pause l'enregistrement",
+ "macro_view_resume": "Reprendre l'enregistrement",
+ "macro_view_stop": "Arrêter l'enregistrement"
 }

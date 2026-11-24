@@ -1732,7 +1732,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("created_but_cannot_open", "{} foi criado mas não abre: {}"),
     ("opened", "{} aberto em {}"),
     ("recording_started_what_becomes", "Gravação iniciada. O que você fizer vira Python (aperte de novo para parar)"),
-    ("wrote_recording_lines_opening", "Gravação escrita em {} ({} linhas) — abrindo em {}"),
     ("wrote_recording_lines", "Gravação escrita em {} ({} linhas)"),
     ("cannot_write_recording", "Não é possível escrever a gravação: {}"),
     ("ai_destination", "Destino da IA"),
@@ -2304,4 +2303,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_dlg_installed", "Esta macro vem de um pacote instalado. Pode ser executada, mas não editada"),
     ("macro_dlg_output", "Saída"),
     ("macro_dlg_ai_added", "A IA escreveu uma macro nova. Leia-a antes de salvar e executar"),
+    ("macro_view_record", "Registrar macro"),
+    ("macro_view_pause", "Pausar gravação"),
+    ("macro_view_resume", "Retomar a gravação"),
+    ("macro_view_stop", "Interrompa a gravação"),
 ];

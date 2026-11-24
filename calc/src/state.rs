@@ -341,6 +341,7 @@ impl Calc {
             rec: None,
             rec_fmt_partial: false,
             rec_sel: None,
+            rec_paused: false,
             fill_drag: None,
             pane_box: std::cell::Cell::new((0.0, 0.0, 0.0, 0.0)),
             ime_told: std::cell::Cell::new(None),
@@ -567,6 +568,10 @@ impl Calc {
     /// **Python の言葉で書く** — officework.calc(xlwings 流)の形。
     /// 記録した物がそのまま走るのが要件なので、画面の言葉に訳さない
     pub(crate) fn rec_line(&mut self, line: String) {
+        // While recording is paused, what is done is not written
+        if self.rec_paused {
+            return;
+        }
         // **選んでいる所が変わっていたら、先に選択の行を置く**(2026-08-16
         // 発注者「セルの選択等セル操作についても同じ」)。矢印キーやマウスの
         // 一手ごとに書くと洪水になるので、**何かを記録する直前に**、前に
@@ -592,7 +597,7 @@ impl Calc {
 
     /// セルへの書き込みを記録する。値は Python のリテラルにする
     pub(crate) fn rec_set(&mut self, p: Pos, text: &str) {
-        if self.rec.is_none() {
+        if self.rec.is_none() || self.rec_paused {
             return;
         }
         let sheet = self.book.sheets[self.active].name.clone();
@@ -612,6 +617,7 @@ impl Calc {
     pub(crate) fn rec_start(&mut self) {
         self.rec = Some(Vec::new());
         self.rec_sel = None;
+        self.rec_paused = false;
         self.status = ui::t!(
             "recording_started_what_becomes"
         )
@@ -633,6 +639,7 @@ impl Calc {
     /// workbook to apply it to).
     pub(crate) fn rec_stop(&mut self) -> Option<String> {
         let lines = self.rec.take()?;
+        self.rec_paused = false;
         let sheet = self.book.sheets[self.active].name.clone();
         // 何をどこで記録したかは**記録の一部**。走らせる仕掛けではない。
         // まだファイルになっていないブックは行ごと出さない(空の「ブック:」を

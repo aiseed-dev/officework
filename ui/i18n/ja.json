@@ -1714,7 +1714,6 @@
  "created_but_cannot_open": "{} は作りましたが開けません: {}",
  "opened": "{} を {} で開きました",
  "recording_started_what_becomes": "記録を始めました。操作すると Python の行になります(もう一度押すと止まります)",
- "wrote_recording_lines_opening": "記録を {} に書きました({} 行)— {} で開きます",
  "wrote_recording_lines": "記録を {} に書きました({} 行)",
  "cannot_write_recording": "記録を書けません: {}",
  "ai_destination": "AI の宛先",
@@ -2457,5 +2456,9 @@
  "macro_dlg_saved": "マクロを保存しました",
  "macro_dlg_installed": "インストールされたパッケージのマクロです。実行はできますが、編集はできません",
  "macro_dlg_output": "出力",
- "macro_dlg_ai_added": "AI がマクロを書きました。内容を読んでから、保存して動かしてください"
+ "macro_dlg_ai_added": "AI がマクロを書きました。内容を読んでから、保存して動かしてください",
+ "macro_view_record": "マクロを記録する",
+ "macro_view_pause": "記録を一時停止する",
+ "macro_view_resume": "記録を再開する",
+ "macro_view_stop": "記録を停止する"
 }
