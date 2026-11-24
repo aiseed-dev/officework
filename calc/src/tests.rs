@@ -3767,19 +3767,6 @@ mod recalc_tests {
         });
     }
 
-    /// **「マクロ」はマクロタブへ移る。** 段名は骨組み(ribbon::CALC)の
-    /// 英語で引く。小文字の "macros" で探していて移らなかった
-    /// (2026-09-02 の突き合わせで発見)
-    #[gpui::test]
-    fn macros_in_the_file_page_jumps_to_the_macros_tab(cx: &mut gpui::TestAppContext) {
-        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
-        c.update(cx, |this, cx| {
-            this.tab = 0;
-            this.file_menu_click("f-macro", cx);
-            assert_eq!(ui::ribbon::skeleton()[this.tab].name, "Macros", "マクロタブへ移らない");
-        });
-    }
-
     /// **ウィンドウの分割**(2026-08-21 の D群)。
     ///
     /// 固定と同時には立ちません。帯が二重になって、どちらの線か分からなく
@@ -8517,7 +8504,7 @@ mod file_menu_tests {
                 "f-save", "f-saveas", "f-print", "f-csv", "f-html",
                 // **形を選んで書き出す1つの入り口**(2026-08-25)
                 "f-export", "f-protect",
-                "f-macro", "f-info", "f-place", "f-quit", "f-opts", "f-help", "f-req",
+                "f-info", "f-place", "f-quit", "f-opts", "f-help", "f-req",
             ]);
             // 押せないのは3つ(まだ無い物)
             let grey: Vec<&str> = items.iter().filter(|i| !i.ready).map(|i| i.id).collect();
@@ -9548,13 +9535,18 @@ mod binder_macro_tests {
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
         with_env(&b, || {
             c.update(cx, |this, cx| {
-                // The list is built from the binder's pyproject.toml
-                this.run_cmd("py-list", cx);
-                let keys: Vec<String> =
-                    this.pick.as_ref().expect("the list did not open").0.iter().map(|(k, _)| k.clone()).collect();
-                assert!(keys.contains(&"月末の書き込み".to_string()), "{keys:?}");
-                assert!(keys.contains(&"請求書を作る".to_string()), "the ribbon entries are in the list too: {keys:?}");
-                assert_eq!(this.pick_kind, "py-run");
+                // The dialog's list is built from the binder's pyproject.toml
+                this.run_cmd("macros", cx);
+                let names: Vec<String> =
+                    this.macro_dlg.as_ref().expect("the dialog did not open").items.iter().map(|i| i.name.clone()).collect();
+                assert!(names.contains(&"月末の書き込み".to_string()), "{names:?}");
+                assert!(names.contains(&"請求書を作る".to_string()), "the ribbon entries are in the list too: {names:?}");
+                // The custom function is in its own list
+                assert!(
+                    this.macro_dlg.as_ref().unwrap().items.iter().any(|i| i.name == "倍" && i.kind == ui::macrodlg::Kind::Func),
+                    "{names:?}"
+                );
+                this.macro_dlg = None;
                 let (ok, out, err) = run_against_live_book(this, &b, pyrun::entry::PLUGINS, "月末の書き込み");
                 assert!(ok, "the macro failed: {out}\n{err}");
                 assert_eq!(
@@ -9583,6 +9575,12 @@ mod binder_macro_tests {
                 .find(|u| u.cmd.id == "py:請求書を作る")
                 .unwrap_or_else(|| panic!("no ribbon button: {:?}", ui::ribbon::user_btns().len()));
             assert_eq!(btn.cmd.label, "請求書", "the label comes from the リボン dict of the file");
+            // The button stands in the Plugins tab (Euro-Office's place for added features)
+            let plugins = ui::ribbon::skeleton().iter().position(|t| t.name == "Plugins").expect("Plugins tab");
+            assert!(
+                ui::ribbon::user_cmds_for(ui::ribbon::App::Calc, plugins).iter().any(|c| c.id == "py:請求書を作る"),
+                "the ribbon macro is not in the Plugins tab"
+            );
             c.update(cx, |this, _cx| {
                 let (ok, out, err) = run_against_live_book(this, &b, pyrun::entry::RIBBON, "請求書を作る");
                 assert!(ok, "the macro failed: {out}\n{err}");
@@ -9693,14 +9691,20 @@ mod binder_macro_tests {
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
         c.update(cx, |this, cx| {
             let want = ui::t!("macros_save_document_first").to_string();
-            for id in ["py-list", "func-list", "py-new", "rec-toggle"] {
+            // The dialog opens and its add buttons say to save the document first;
+            // so does the recording of a macro that has nowhere to go
+            this.run_cmd("macros", cx);
+            assert!(this.macro_dlg.as_ref().unwrap().items.is_empty());
+            for k in [ui::macrodlg::Kind::Macro, ui::macrodlg::Kind::Func] {
                 this.status = "".into();
-                if id == "rec-toggle" {
-                    this.run_cmd(id, cx); // starts
-                }
-                this.run_cmd(id, cx);
-                assert_eq!(this.status.to_string(), want, "{id}");
+                this.macro_act(ui::macrodlg::Act::Add(k), cx);
+                assert_eq!(this.status.to_string(), want, "{k:?}");
             }
+            this.macro_dlg = None;
+            this.status = "".into();
+            this.run_cmd("macros-record", cx); // starts
+            this.run_cmd("macros-record", cx); // stops: nowhere to put the macro
+            assert_eq!(this.status.to_string(), want);
             assert!(pyrun::entry::discover_here().entries.iter().all(|e| !e.binder));
         });
     }

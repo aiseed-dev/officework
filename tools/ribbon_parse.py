@@ -181,7 +181,9 @@ def _parse_table(src: str, name: str) -> list[Tab]:
     if not tabs:
         raise RibbonError(f"{name}: タブが1つもありません")
     for t in tabs:
-        if not t.cmds:
+        # The Plugins tab has no buttons of its own: it holds the user's own
+        # `officework.ribbon` buttons and is shown only when there is one
+        if not t.cmds and t.name != "Plugins":
             raise RibbonError(f"{name}: タブ「{t.name}」の中身が空です")
     return tabs
 

@@ -16,7 +16,7 @@
 //! なる。借りているのは **GPUI**(zed の描画基盤)で、そこは既に土台。
 
 // `panel` が中で `gpui::prelude::*` を引くので、飾りの trait はここに要らない
-use gpui::{div, px, rgb, SharedString};
+use gpui::rgb;
 use kumihan::Editor;
 
 

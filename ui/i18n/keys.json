@@ -304,10 +304,6 @@
     "kind": "msg"
   },
   {
-    "key": "macros",
-    "kind": "msg"
-  },
-  {
     "key": "there_unsaved_changes_save",
     "kind": "msg"
   },
@@ -769,10 +765,6 @@
   },
   {
     "key": "chat_type_press_enter",
-    "kind": "msg"
-  },
-  {
-    "key": "plugins_put_py_files",
     "kind": "msg"
   },
   {
@@ -2368,14 +2360,6 @@
     "kind": "msg"
   },
   {
-    "key": "plugins_click_run_sandbox",
-    "kind": "msg"
-  },
-  {
-    "key": "none_yet_put_py",
-    "kind": "msg"
-  },
-  {
     "key": "cross_reference_insert_bookmarks",
     "kind": "msg"
   },
@@ -3744,10 +3728,6 @@
     "kind": "msg"
   },
   {
-    "key": "no_py_files_plugins",
-    "kind": "msg"
-  },
-  {
     "key": "show_values_ratio_grand",
     "kind": "msg"
   },
@@ -4172,26 +4152,6 @@
     "kind": "msg"
   },
   {
-    "key": "opened_copy_read_only",
-    "kind": "msg"
-  },
-  {
-    "key": "created_opened",
-    "kind": "msg"
-  },
-  {
-    "key": "built_read_only",
-    "kind": "msg"
-  },
-  {
-    "key": "py_declares_itself_becomes",
-    "kind": "msg"
-  },
-  {
-    "key": "create_example",
-    "kind": "msg"
-  },
-  {
     "key": "calc_cannot_open_not",
     "kind": "msg"
   },
@@ -4365,10 +4325,6 @@
   },
   {
     "key": "turned_off_table_colours",
-    "kind": "msg"
-  },
-  {
-    "key": "picking_one_runs_edit",
     "kind": "msg"
   },
   {
@@ -6904,18 +6860,6 @@
     "kind": "msg"
   },
   {
-    "key": "created_opened_save_can",
-    "kind": "msg"
-  },
-  {
-    "key": "created_but_cannot_open",
-    "kind": "msg"
-  },
-  {
-    "key": "opened",
-    "kind": "msg"
-  },
-  {
     "key": "recording_started_what_becomes",
     "kind": "msg"
   },
@@ -7301,14 +7245,6 @@
   },
   {
     "key": "destination_press_change",
-    "kind": "msg"
-  },
-  {
-    "key": "can_write_name_cell",
-    "kind": "msg"
-  },
-  {
-    "key": "no_functions_can_called",
     "kind": "msg"
   },
   {

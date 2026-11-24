@@ -1512,7 +1512,8 @@ mod cell_target_tests {
             assert!(this.tab_hidden_now(at("Pivot Table")));
             assert!(!this.tab_hidden_now(at("Home")));
             assert!(!this.tab_hidden_now(at("References")));
-            assert!(!this.tab_hidden_now(at("Macros")));
+            // The Plugins tab has no buttons of its own: it shows only with a user button
+            assert!(this.tab_hidden_now(at("Plugins")));
         });
     }
 }

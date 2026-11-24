@@ -207,7 +207,7 @@ pub fn tab_of(id: &str) -> Option<&'static str> {
 /// レイアウトの後ろへ入れ、文脈タブ(ピボット・表のデザイン)は共同編集の前
 pub const TAB_ORDER: &[&str] = &[
     "File", "Home", "Insert", "Draw", "Layout", "Formula", "Data", "References", "Forms",
-    "Pivot Table", "Table Design", "Collaboration", "Protection", "View", "Macros",
+    "Pivot Table", "Table Design", "Collaboration", "Protection", "View", "Plugins",
 ];
 
 /// 同じボタンか。id があれば id、灰色(id 無し)は絵と札で見る
@@ -515,6 +515,11 @@ pub enum App {
 pub fn tab_aliases(_app: App, i: usize) -> Vec<&'static str> {
     let Some(sk) = skeleton().get(i) else { return Vec::new() };
     let mut names = vec![sk.name];
+    // The macros tab was folded into View > Macros; a button that still names
+    // "Macros" (or "マクロ") stands in the Plugins tab
+    if sk.name == "Plugins" {
+        names.extend(["Macros", "マクロ", "プラグイン"]);
+    }
     for lang in ["ja", crate::settings::language()] {
         if let Some(t) = tabs_for(lang).get(i) {
             if !names.contains(&t.name) {
@@ -718,11 +723,10 @@ pub const WRITER: &[Tab] = &[
         t("show-right", "Right Panel", "show-right"),
         c("macros", "Macros", "macros"),
     ]},
-    // calc と同じく**マクロの段**へ(2026-08-16)。「一覧」は置き場の
-    // .py、「ファイルから」は置き場の外の .py
-    Tab { name: "Macros", cmds: &[
-        c("py-list", "Macro list", "plug-manage"),
-        c("py-folder", "Open folder", "py-folder"),
+    // Euro-Office's Plugins tab. Only the user's own ribbon buttons (the
+    // `officework.ribbon` entries of the binder) stand here, so it has no
+    // buttons of its own and the screens show it only when there is one
+    Tab { name: "Plugins", cmds: &[
     ]},
 ];
 
@@ -841,10 +845,6 @@ pub const CALC: &[Tab] = &[
     ]},
     Tab { name: "Formula", cmds: &[
         c("insert-function", "Insert function", "additional-formula"),
-        // **式から呼べる Python の関数**(funcs の置き場)。人が押して
-        // 走るマクロとは別物なので、マクロの段ではなくここに置く
-        // (2026-08-16 発注者「UDF とマクロに区分しないといけないのでは」)
-        c("func-list", "Python functions", "py-list"),
         c("sum", "AutoSum", "autosum"),
         c("fn-recent", "Recently used", "recent"),
         c("fn-financial", "Financial", "financial"),
@@ -888,34 +888,6 @@ pub const CALC: &[Tab] = &[
         c("python", "Python", "python"),
         c("csv-kind", "CSV format", "csv-kind"),
         c("flash-fill", "Fill by example", "flash-fill"),
-    ]},
-        // Python は本家に無いタブ。**このソフトの芯なので独立させる**
-    // (2026-08-09 発注者「python をメインのメニューに追加してきちんとやれ」)。
-    // データタブのボタン1個に埋もれていて、.py を編集するには @edit と
-    // 打つしかなかった — 日本語の名前は IME を挟むので Enter が変換に
-    // 食われて辿り着けない。**打たずに選べる**のがこのタブの目的。
-    // gen_ribbon.py の APP_TABS にも同じ並びを入れてある(生成し直しても出る)
-    // **Python はブックと切り離した。** データとプログラムを分けた以上、
-    // このタブは「いま開いているブックに何かをする」場所ではない
-    // (発注者 2026-08-15 の指摘)。UDF は作れば SUM と同じで、呼ぶのは
-    // セルの式。マクロはマクロ側がブックを新規に作ったり読み込んだりする —
-    // どちらも「いまのブック」を前提にしない。だからここに残るのは
-    // **編集の口だけ**。手続きの実行・一行のコード・計算し直すは外した
-    // **マクロの段は1本**(2026-08-16 発注者「プラグインはマクロだけで
-    // いいのでは」)。**走らせられるのは置き場の .py だけ**(同日
-    // 発注者「calc, writer から起動できるのは、置き場を固定するのがいい」)
-    // — 任意の場所の .py を選んで走らせる口(旧 plug-macros)は外した。
-    // 外から持ってきた物は「置き場を開く」で置いてから、一覧で選ぶ。
-    // **置く手が1つ挟まる**のが門(置く前に読む)。前は Python の段とプラグインの段に割れていて、
-    // `py-list` と `plug-manage` が同じ置き場を2通りに並べていた。
-    // 「プラグイン」は作り手の言葉で、使う人の言葉は「マクロ」
-    // (2026-08-14 の決め)
-    Tab { name: "Macros", cmds: &[
-        c("rec-toggle", "Record actions", "py-run"),
-        c("py-new", "New .py", "py-new"),
-        c("py-list", "Macro list", "py-list"),
-        c("ribbon-list", "Ribbon macros", "py-line"),
-        c("py-folder", "Open folder", "py-folder"),
     ]},
     Tab { name: "Pivot Table", cmds: &[
         c("pivot-insert", "Insert Pivot Table", "pivot-insert"),
@@ -992,6 +964,8 @@ pub const CALC: &[Tab] = &[
         c("macros", "Macros", "macros"),
         c("macros-record", "Record macro", "macros-record"),
         c("macros-pause", "Pause recording", "macros-pause"),
+    ]},
+    Tab { name: "Plugins", cmds: &[
     ]},
 ];
 
@@ -1177,19 +1151,19 @@ mod tests {
     }
 
     #[test]
-    fn a_macro_declared_for_the_japanese_tab_name_lands_on_the_macros_tab() {
-        // 手引き(macro-manual)の例は `"タブ": "マクロ"`、pyrun の既定も
-        // 「マクロ」。骨組みの段名は英語なので、英語と日本語の両方で
-        // その段を引けなければ、利用者のボタンはどの段にも出ない
-        // リボンは1つなので、段の番号は骨組み(skeleton)の物
+    fn a_macro_declared_for_the_old_macros_tab_name_lands_on_the_plugins_tab() {
+        // The old manual's example is `"タブ": "マクロ"`, and the default of
+        // pyrun was "マクロ". The tab of the skeleton is Plugins (English), so
+        // the English and the Japanese names, and the old ones, must all find it
         for app in [App::Writer, App::Calc] {
             let tabs = skeleton();
-            let i = tabs.iter().position(|t| t.name == "Macros").expect("Macros");
+            let i = tabs.iter().position(|t| t.name == "Plugins").expect("Plugins");
             let names = tab_aliases(app, i);
-            assert!(names.contains(&"Macros"), "英語の段名で引けない: {names:?}");
-            assert!(names.contains(&"マクロ"), "日本語の段名で引けない: {names:?}");
+            assert!(names.contains(&"Plugins"), "English name: {names:?}");
+            assert!(names.contains(&"プラグイン"), "Japanese name: {names:?}");
+            assert!(names.contains(&"マクロ"), "old name: {names:?}");
             let home = tabs.iter().position(|t| t.name == "Home").expect("Home");
-            assert!(!tab_aliases(app, home).contains(&"マクロ"), "別の段に出てしまう");
+            assert!(!tab_aliases(app, home).contains(&"マクロ"), "it shows in another tab");
         }
     }
 
@@ -1198,10 +1172,9 @@ mod tests {
         // 発注者確定(2026-08-04): メニューは制限しない。実装しないものも
         // 場所は本家どおり(灰色)。タブごと消すことはしない
         for tabs in [WRITER, CALC] {
-            // **「プラグイン」は「マクロ」に改名した**(2026-08-16 発注者
-            // 「プラグインはマクロだけでいいのでは」)。本家に同じ段はあるが、
-            // 使う人の言葉に寄せた — 段を消したのではなく名を替えた
-            for want in ["Collaboration", "Protection", "Macros"] {
+            // Euro-Office's Plugins tab stands again (2026-11-24): the macros
+            // are in View > Macros, and the user's own buttons are in Plugins
+            for want in ["Collaboration", "Protection", "Plugins"] {
                 assert!(
                     tabs.iter().any(|t| t.name == want),
                     "タブが無い: {want}"

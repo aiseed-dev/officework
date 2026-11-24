@@ -106,8 +106,6 @@ GROUPS = [
     ("グループ化", ["group", "ungroup"],
      "s.row_dimensions.group(始, 終)", "", "ws.column_dimensions[…].outline_level"),
     ("手書き", ["draw-select", "pen", "highlighter", "eraser"], "", "", ""),
-    ("マクロ", ["py-list", "py-folder", "rec-toggle", "py-new", "ribbon-list"],
-     "", "", ""),
     # 記入欄は種類が違っても、値の出し入れは名前で引くので呼び方が同じです。
     # 画像と署名はまだ置けないので、この中に入れません
     ("記入欄", ["form-text", "form-combo", "form-dropdown", "form-checkbox",
@@ -162,7 +160,6 @@ MICHI = {
     "numpages": ('', '', ''),
     "pagenum": ('', '', ''),
     "insrecommend": ('', '', ''),
-    "func-list": ('', '', ''),
     "csv-kind": ('', '', ''),
     "data-from-text": ('', '', ''),
     "open": ('Doc.open(径路) / Book.open(径路)', 'docx.Document(径路)', 'load_workbook(径路)'),
@@ -351,6 +348,12 @@ MICHI = {
     "show-right": ('', '', ''),
     # 端末のパネル(2026-09-08)。画面だけの物
     "terminal": ('', '', ''),
+    # View > Macros, Record macro and Pause recording (2026-11-24): the dialog
+    # and the recording are of the screen. Python runs a macro with
+    # `xw.run_macro(name)` and writes one as a file of the folder
+    "macros": ('', '', ''),
+    "macros-record": ('', '', ''),
+    "macros-pause": ('', '', ''),
 }
 
 # **実装しないと決めた物**(id → 理由)。
@@ -430,7 +433,6 @@ KAKEBA = {
     "numpages": "(ヘッダーの `##`)",
     "pagenum": "(ヘッダーの `#`)",
     "insrecommend": "s.values() を polars に渡して選ぶ",
-    "func-list": "~/.config/officework/funcs/ に自分の .py を置く",
     "csv-kind": "csv モジュールで読む",
     "data-from-text": "csv モジュールで読んで s['A1'] へ",
 }

@@ -853,7 +853,7 @@ impl Render for Calc {
             // **記録中は「操作を記録」のボタンを赤く**(発注者 2026-08-16
             // 「記録中は、それがわかるようにして」)。下のステータスバーの印と二重にする —
             // 押した所を見ている目と、画面全体を見ている目は別
-            let recording = (cmd.id == "rec-toggle" || cmd.id == "macros-record") && rec_on;
+            let recording = cmd.id == "macros-record" && rec_on;
             // **入切のボタンは、入っている間ずっと押された形。**
             // 記録中のボタンだけ前から赤くしていましたが、同じ考えを
             // 入切の全部に広げます(2026-08-21 発注者)
@@ -2281,7 +2281,7 @@ impl Render for Calc {
                     .cursor_pointer()
                     .child(SharedString::from(ui::tf!("recording_lines_click_stop", n.to_string())))
                     .on_click(cx.listener(|this: &mut Calc, _, _, cx| {
-                        this.run_cmd("rec-toggle", cx);
+                        this.run_cmd("macros-record", cx);
                         cx.notify()
                     })),
             );

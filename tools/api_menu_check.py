@@ -90,8 +90,8 @@ MAP = {
     "ui-bigger": "×(画面)", "ui-smaller": "×(画面)", "ruler": "×(画面)",
     "show-toolbar": "×(画面)", "show-statusbar": "×(画面)",
     "show-left": "×(画面)", "show-right": "×(画面)",
-    # マクロ(Python を動かす側なので、Python からは呼ばない)
-    "py-list": "×(Python を動かす側)", "py-folder": "×(同上)",
+    # Macros (the side that runs Python, so Python does not call it)
+    "macros": "×(Python を動かす側)", "macros-record": "×(同上)", "macros-pause": "×(同上)",
 }
 
 

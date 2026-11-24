@@ -395,7 +395,7 @@ impl Writer {
         "review-view", "review-prev", "review-next", "review-accept", "review-reject",
         "crossref", "co-addcomment", "co-delcomment", "co-showcomment",
         "prot-doc", "coauth-mode", "co-history", "co-chat",
-        "py-list", "py-folder", "prot-sign", "macros",
+        "prot-sign", "macros",
         "copy", "cut", "paste",
     ];
 
@@ -808,10 +808,9 @@ impl Writer {
             cx.notify();
             return;
         }
-        if self.hist_open || self.chat_open || self.plug_open {
+        if self.hist_open || self.chat_open {
             self.hist_open = false;
             self.chat_open = false;
-            self.plug_open = false;
             self.status = "".into();
             cx.notify();
             return;

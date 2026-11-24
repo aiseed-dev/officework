@@ -98,7 +98,7 @@ impl Writer {
     /// 「すぐ効く」— 無印で、ここにも入れない
     pub(crate) const DIALOG_IDS: &'static [&'static str] = &[
         "replace", "watermark", "bookmarks", "co-addcomment", "co-history",
-        "co-chat", "py-list", "form-combo",
+        "co-chat", "form-combo",
         "form-dropdown", "form-name", "ruby",
         "insequation",
     ];
@@ -114,7 +114,6 @@ impl Writer {
             || self.bm_open
             || self.cmt_edit
             || self.hist_open
-            || self.plug_open
             || self.pw_open
             || self.sd_open
             || self.ai_open
@@ -330,7 +329,7 @@ impl Writer {
         "zoom-out", "zoom100", "fit-page", "fit-width", "multipage", "printview", "darkmode",
         "ui-bigger", "ui-smaller", "show-toolbar", "show-statusbar", "show-left", "show-right",
         "nav", "terminal", "ruler", "hidenchars", "line-numbers", "co-showcomment", "ai-where",
-        "py-folder", "review-view", "review-prev", "review-next", "macros",
+        "review-view", "review-prev", "review-next", "macros",
     ];
 
     fn run_cmd_inner(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -1255,20 +1254,6 @@ impl Writer {
             }
             // View > Macros: the dialog of the macros
             "macros" => self.open_macros(None),
-            // 表と同じ id(表は py-new / py-list / py-folder で揃っています)
-            "py-list" | "plug-manage" => {
-                self.plug_open = !self.plug_open;
-                if self.plug_open {
-                    self.hist_open = false;
-                    self.chat_open = false;
-                    self.bm_open = false;
-                    self.xr_open = false;
-                    self.status = match crate::py::binder() {
-                        Some(b) => ui::tf!("plugins_put_py_files", b.display()).into(),
-                        None => ui::t!("macros_save_document_first").into(),
-                    };
-                }
-            }
             // **暗号化を掛けるボタンは無い**(2026-08-18 発注者「暗号化は、
             // 開くだけ残す」)。writer が保存するのは adoc で、zip では
             // ないので包めない。パスワード付きの docx を開く道は

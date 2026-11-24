@@ -167,7 +167,7 @@ pub struct RibbonDecl {
     pub label: String,
     /// The icon name (an icons slot). The caller falls back to a default
     pub icon: String,
-    /// The ribbon tab to show it in (default "マクロ")
+    /// The ribbon tab to show it in (default "Plugins"; "マクロ" and "Macros" of older files lead there too)
     pub tab: String,
 }
 
@@ -180,7 +180,7 @@ pub struct RibbonDecl {
 /// itself is the declaration; without the dict the label is the entry name):
 ///
 /// ```python
-/// リボン = {"ラベル": "月次の締め", "アイコン": "py-list", "タブ": "マクロ"}
+/// リボン = {"ラベル": "月次の締め", "アイコン": "py-list", "タブ": "Plugins"}
 /// ```
 ///
 /// The keys can be English (`ribbon` / `label` / `icon` / `tab`). The older
@@ -202,7 +202,7 @@ pub fn ribbon_decls(found: &entry::Found) -> Vec<RibbonDecl> {
             RibbonDecl {
                 label: get(&["ラベル", "label", "札"]).unwrap_or_else(|| e.name.clone()),
                 icon: get(&["アイコン", "icon", "絵"]).unwrap_or_default(),
-                tab: get(&["タブ", "tab", "段"]).unwrap_or_else(|| "マクロ".into()),
+                tab: get(&["タブ", "tab", "段"]).unwrap_or_else(|| "Plugins".into()),
                 name: e.name.clone(),
             }
         })
@@ -2035,7 +2035,7 @@ mod cage_tests {
         assert_eq!(v.len(), 2, "every officework.ribbon entry is a button now");
         assert_eq!(v[0].name, "締め");
         assert_eq!(v[0].label, "月次の締め");
-        assert_eq!(v[0].tab, "マクロ", "段は既定でマクロ");
+        assert_eq!(v[0].tab, "Plugins", "the tab is Plugins unless the file says otherwise");
         assert_eq!(v[0].icon, "", "アイコンは空 — 既定に落とすのは呼ぶ側(icons を知らない)");
         assert_eq!(v[1].label, "名乗らない", "without the dict the label is the entry name");
         let _ = std::fs::remove_dir_all(&d);

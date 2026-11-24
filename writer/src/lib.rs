@@ -454,7 +454,6 @@ pub struct Writer {
     /// バージョン履歴のパネル(上書き保存のたびに残る控えの一覧)
     hist_open: bool,
     /// プラグインのパネル(置き場の .py 一覧)
-    plug_open: bool,
     /// The macros dialog (View > Macros), shared with calc (`ui::macrodlg`)
     macro_dlg: Option<ui::macrodlg::MacroDialog>,
     /// リボンの絵ボタンに乗ったときの説明(下のステータスバーに出す)

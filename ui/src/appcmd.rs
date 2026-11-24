@@ -71,27 +71,6 @@ pub fn run(s: &mut impl Screen, id: &str) -> bool {
             s.say(crate::t!("back_100").to_string());
             true
         }
-        // Opens the binder (the document's folder, where the macros are) in the
-        // file manager. This was only in calc, so writer got it too
-        // (2026-08-21, B-3). The binder is one place, `pyrun::work_dir`
-        "py-folder" => {
-            let Some(dir) = pyrun::work_dir().filter(|d| d.is_dir()) else {
-                s.say(crate::t!("macros_save_document_first").to_string());
-                return true;
-            };
-            let path = dir.display().to_string();
-            let msg = match crate::open_outside(&path) {
-                crate::Opened::Yes => crate::tf!("opening", path),
-                crate::Opened::JustNow => {
-                    crate::t!("just_opened_give_window").into()
-                }
-                crate::Opened::Failed => {
-                    crate::tf!("no_application_associated_file", path)
-                }
-            };
-            s.say(msg.to_string());
-            true
-        }
         // 画面の文字の大きさ。**文章にはボタンがありませんでした**
         // (2026-08-21 発注者「双方でできるようにしたいです」)。表の腕が
         // そのままアプリに依らない形だったので、ここへ移して両方から使います。

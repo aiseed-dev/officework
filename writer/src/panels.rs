@@ -31,7 +31,6 @@ pub(crate) struct Panels {
     pub sd_panel: Option<gpui::Div>,
     pub rb_panel: Option<gpui::Div>,
     pub eq_panel: Option<gpui::Div>,
-    pub plug_panel: Option<gpui::Div>,
     pub xr_panel: Option<gpui::Div>,
     /// 一覧は4つとも `ui::picklist` が描きます(窓の根へ置きます。
     /// 記号はマス目の並び)
@@ -1607,55 +1606,6 @@ impl Writer {
                     .child(ui::t!("e_g_frac_sqrt"))))
         };
 
-        // プラグインのパネル(置き場の .py 一覧。押すとサンドボックスの中で実行)
-        let plug_panel = if !self.plug_open {
-            None
-        } else {
-            let found = pyrun::entry::discover_here();
-            let binder = crate::py::binder();
-            let items: Vec<pyrun::entry::Entry> = found
-                .entries
-                .iter()
-                .filter(|e| e.group == pyrun::entry::PLUGINS || e.group == pyrun::entry::RIBBON)
-                .cloned()
-                .collect();
-            let mut d = div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 420.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
-                .flex().flex_col().gap_2()
-                .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
-                    .child(ui::t!("plugins_click_run_sandbox")))
-                .child(div().text_size(px(us * 11.0)).text_color(rgb(0x66707A))
-                    .child(SharedString::from(match &binder {
-                        Some(b) => ui::tf!("location", b.display()).to_string(),
-                        None => ui::t!("macros_save_document_first").to_string(),
-                    })));
-            if let Some(e) = found.errors.first() {
-                d = d.child(div().text_size(px(us * 11.5)).text_color(rgb(0xB3261E))
-                    .child(SharedString::from(e.clone())));
-            }
-            if items.is_empty() && binder.is_some() {
-                d = d.child(div().text_size(px(us * 11.5)).text_color(rgb(0x66707A))
-                    .child(ui::t!("none_yet_put_py")));
-            }
-            for (i, q) in items.into_iter().enumerate() {
-                let name = q.name.clone();
-                d = d.child(div()
-                    .id(SharedString::from(format!("plug-{i}")))
-                    .px_2().py_0p5().rounded_sm()
-                    .text_size(px(us * 12.5)).cursor_pointer()
-                    .hover(|s| s.bg(rgb(0xEAF2F7)))
-                    .child(SharedString::from(name))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.plug_open = false;
-                        this.run_macro_file(q.clone(), None, cx);
-                        cx.notify()
-                    })));
-            }
-            Some(d)
-        };
-
         // 相互参照のパネル(しおり一覧 → 文字/ページを挿す。更新もここ)
         let xr_panel = if !self.xr_open {
             None
@@ -1849,7 +1799,7 @@ impl Writer {
         Panels {
             find_panel, cmt_panel, wm_panel, bm_panel, style_new_panel, hist_panel,
             chat_panel, pw_panel, url_panel, fm_panel, nav_panel, rp_panel,
-            lk_panel, ai_panel, sd_panel, rb_panel, eq_panel, plug_panel, xr_panel,
+            lk_panel, ai_panel, sd_panel, rb_panel, eq_panel, xr_panel,
             font_panel, size_panel, style_panel, symbol_panel, proof_panel,
             tbl_panel, date_panel, export_panel, fl_panel, user_font_panel,
         }

@@ -2241,7 +2241,6 @@ mod marker_tests {
                 this.bm_open = false;
                 this.cmt_edit = false;
                 this.hist_open = false;
-                this.plug_open = false;
                 this.pw_open = false;
                 this.sd_open = false;
                 this.ai_open = false;
@@ -2249,8 +2248,9 @@ mod marker_tests {
                 this.eq_open = false;
                 this.chat_open = false;
             }
-            // 11 件。暗号化を掛けるボタンを 2026-08-18 に外して1つ減った
-            assert!(seen >= 11, "小窓が開いた命令が {seen} 件しかない — 見張りになっていない");
+            // 10 件。暗号化を掛けるボタンを 2026-08-18 に、マクロの一覧を
+            // 2026-11-24 に外して減った
+            assert!(seen >= 10, "小窓が開いた命令が {seen} 件しかない — 見張りになっていない");
         });
     }
 
@@ -7426,6 +7426,31 @@ mod macros_dialog_tests {
             assert!(!this.macro_dlg.as_ref().unwrap().calc);
         });
         pyrun::set_work_dir(None);
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// The Plugins tab has no buttons of its own: it shows only while the binder
+    /// holds at least one `officework.ribbon` entry (a button of the user's own).
+    #[gpui::test]
+    fn the_plugins_tab_shows_only_with_a_user_button(cx: &mut gpui::TestAppContext) {
+        let _g = BINDER.lock().unwrap_or_else(|e| e.into_inner());
+        let b = std::env::temp_dir().join(format!("ow-wplug-binder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&b);
+        std::fs::create_dir_all(&b).unwrap();
+        pyrun::set_work_dir(Some(b.clone()));
+        ui::ribbon::refresh_user_cmds();
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        let plugins = ui::ribbon::skeleton().iter().position(|t| t.name == "Plugins").expect("Plugins tab");
+        w.update(cx, |this, _| {
+            assert!(this.tab_hidden_now(plugins), "the Plugins tab shows with no button");
+        });
+        pyrun::entry::add_entry(&b, pyrun::entry::RIBBON, "Make invoice", None).unwrap();
+        ui::ribbon::refresh_user_cmds();
+        w.update(cx, |this, _| {
+            assert!(!this.tab_hidden_now(plugins), "the Plugins tab is hidden although there is a button");
+        });
+        pyrun::set_work_dir(None);
+        ui::ribbon::refresh_user_cmds();
         let _ = std::fs::remove_dir_all(&b);
     }
 

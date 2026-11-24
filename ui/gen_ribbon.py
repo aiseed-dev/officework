@@ -110,10 +110,6 @@ READY = {
         "show-statusbar": "show-statusbar", "show-left": "show-left",
         "show-right": "show-right", "macros": "macros",
         "co-chat": "co-chat", "co-history": "co-history",
-        "plug-macros": "plug-macros", "plug-manage": "plug-manage",
-        "py-edit": "py-edit", "py-new": "py-new", "py-run": "py-run",
-        "py-list": "py-list", "py-line": "py-line", "py-calc": "py-calc",
-        "py-folder": "py-folder",
         "prot-encrypt": "prot-encrypt", "prot-sign": "prot-sign",
         # **図形の重なりと束ね**(2026-08-30)。beta.3 で押せるように
         # したのに、この表に足していませんでした。生成し直すと5つとも
@@ -170,12 +166,6 @@ READY = {
         "coauth-mode": "coauth-mode", "co-delcomment": "co-delcomment",
         "co-showcomment": "co-showcomment", "co-chat": "co-chat",
         "co-history": "co-history",
-        "plug-macros": "plug-macros", "plug-manage": "plug-manage",
-        "py-edit": "py-edit", "py-new": "py-new", "py-run": "py-run",
-        "py-list": "py-list", "py-line": "py-line", "py-calc": "py-calc",
-        "py-folder": "py-folder",
-        # マクロのタブで使う2つ(本家に無い。絵は DYN_ICONS で決める)
-        "rec-toggle": "rec-toggle", "ribbon-list": "ribbon-list",
         "macros": "macros", "macros-record": "macros-record", "macros-pause": "macros-pause",
         "prot-doc": "prot-doc", "prot-encrypt": "prot-encrypt",
         "prot-sign": "prot-sign",
@@ -533,27 +523,11 @@ COMMON_TAIL = {
         ("prot-encrypt", "Encrypt"), ("prot-sign", "Add digital signature"),
         ("prot-doc", "Protection"),
     ],
-    # **マクロのタブ**(本家のプラグインの位置)。
-    #
-    # 本家の「プラグイン」と、うちが足していた「Python」「AI」を1つに畳んだ
-    # 形です(「リボンの整理」dba89891)。**再生成でバラバラに戻さない** —
-    # 畳んだのは後からの決めで、こちらが新しい。
-    # 中身はアプリごとに違うので、名前だけ共通で中身は分けます
-    "macros": {
-        "documenteditor": [
-            ("py-list", "Macro list", "plug-manage"),
-            # **表にしか無かった**ので文章にも足しました(2026-08-21 の B-3)。
-            # 置き場は pyrun の1本で、どちらから開いても同じ場所です
-            ("py-folder", "Open folder", "py-folder"),
-        ],
-        "spreadsheeteditor": [
-            ("rec-toggle", "Record actions", "py-run"),
-            ("py-new", "New .py", "py-new"),
-            ("py-list", "Macro list", "py-list"),
-            ("ribbon-list", "Ribbon macros", "py-line"),
-            ("py-folder", "Open folder", "py-folder"),
-        ],
-    },
+    # **The Macros tab is gone** (2026-11-24). Euro-Office's macros are one button
+    # of the View tab (btnMacros) that opens a dialog; the recording buttons stand
+    # beside it. The tab at the end is Euro-Office's Plugins tab: it has no
+    # buttons of its own and holds the user's `officework.ribbon` buttons, so
+    # the screens show it only when there is one.
     # **AI の段は作りません**(2026-08-20 発注者「AI については、固定的にしか
     # できないボタンを使わないでやりたい。だから、メニューは削除して。
     # 左パネルをつかう」)。
@@ -592,7 +566,7 @@ DYNAMIC = {
 TAB_NAME_KEYS = {"draw": "Draw", "headerfooter": "HeaderFooter",
                  "review": "Review", "view": "View",
                  "collaboration": "Collaboration", "protect": "Protection",
-                 "macros": "Macros"}
+                 "plugins": "Plugins"}
 
 
 # **絵の実体がまだ無いボタン。** 本家には在りますが、うちに絵が無いので
@@ -724,19 +698,8 @@ def tabs_of(app, prefix):
         view_at = next((i for i, (n, _) in enumerate(out) if n == "View"), len(out))
         out.insert(view_at, entry)
 
-    # マクロのタブは末尾。**絵も名前もここで決まる**(本家に無いので)
-    macros = COMMON_TAIL["macros"][app]
-    for cid, label, icon in macros:
-        DYN_LABELS[cid] = label
-        DYN_ICONS[cid] = icon
-    entry = (TAB_NAME_KEYS["macros"], [cid for cid, _, _ in macros])
-    # **置き場所はアプリごと。** 表は「データ」の後ろ(Python のタブが居た所)、
-    # 文章は末尾(プラグインのタブが居た所)。畳んだときの位置をそのまま継ぎます
-    if app == "spreadsheeteditor":
-        at = next((i + 1 for i, (n, _) in enumerate(out) if n == "Data"), len(out))
-        out.insert(at, entry)
-    else:
-        out.append(entry)
+    # The Plugins tab is last (Euro-Office's place for it). It has no buttons
+    out.append(("Plugins", []))
     # 絵の実体が無い物は落とす(理由は上の表)
     out = [(n, [i for i in ids if i not in no_icon_for]) for (n, ids) in out]
     return out, loc
@@ -820,7 +783,6 @@ EXTRA_CMDS = {
         ("Layout", 'scale', "fit-pages", "Fit to paper", "fit-pages", "c"),
         ("Layout", 'fit-pages', "printarea-add", "Add to area", "printarea-add", "c"),
         ("Layout", 'printarea-add', "show-breaks", "Page breaks", "show-breaks", "c"),
-        ("Formula", 'insert-function', "func-list", "Python functions", "py-list", "c"),
         ("Formula", 'defname', "paste-name", "Paste name", "paste-name", "c"),
         # **入力規則に合っていない値を洗い出す**(2026-08-21 の D群)。
         # 本家に無い機能なので、絵も語もこちらで用意しました。
@@ -1323,10 +1285,9 @@ mod tests {
         // 発注者確定(2026-08-04): メニューは制限しない。実装しないものも
         // 場所は本家どおり(灰色)。タブごと消すことはしない
         for tabs in [WRITER, CALC] {
-            // **「プラグイン」は「マクロ」に改名した**(2026-08-16 発注者
-            // 「プラグインはマクロだけでいいのでは」)。本家に同じ段はあるが、
-            // 使う人の言葉に寄せた — 段を消したのではなく名を替えた
-            for want in ["Collaboration", "Protection", "Macros"] {
+            // Euro-Office's Plugins tab stands again (2026-11-24): the macros
+            // are in View > Macros, and the user's own buttons are in Plugins
+            for want in ["Collaboration", "Protection", "Plugins"] {
                 assert!(
                     tabs.iter().any(|t| t.name == want),
                     "タブが無い: {want}"

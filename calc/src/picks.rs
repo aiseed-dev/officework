@@ -522,96 +522,6 @@ impl Calc {
                     self.status = ui::tf!("cell_style_applied", label).into();
                 }
             }
-            // **マクロの一覧から選んだ .py は走る。** 打たずに選べる道 —
-            // 日本語の名前は IME を挟むので `@名前` の Enter が変換に
-            // 食われて辿り着けないことがある(2026-08-09 の理由がまだ生きている)
-            "py-run" => {
-                // A macro picked from the list is recorded too (2026-08-16)
-                self.rec_line(format!("xw.run_macro({v:?})"));
-                self.run_macro_named(None, v, cx);
-                self.pick_paths.clear();
-            }
-            // Python タブの一覧から選んだ .py(打たずに選べる道)
-            // 一覧から選んだ .py は**編集の道具で開く**(発注者 2026-08-15。
-            // プログラムの編集は表計算の仕事ではない)。順は
-            // settings の editor → 隣の writer → 機械の既定
-            // リボンのマクロの一覧。3種が混ざる — 名乗ったマクロ(編集)、
-            // 見本を作る、同梱の台本を読む(2026-08-16)
-            "ribbon-macro" => {
-                if let Some(n) = v.strip_prefix('\u{2}') {
-                    // **同梱の台本は控えを書き出して開く。** 直しても効かない —
-                    // 契約が違う(指図を受け取ってブックに触らない純関数)ので、
-                    // 置き場に移しても同じようには走らない
-                    let Some((_, src)) = pyrun::BUNDLED.iter().find(|(k, _)| *k == n) else {
-                        return;
-                    };
-                    let out = std::env::temp_dir().join(format!("officework-同梱-{n}.py"));
-                    self.status = match std::fs::write(&out, src)
-                        .map_err(|e| e.to_string())
-                        .and_then(|_| ui::open_for_edit(&out.display().to_string()))
-                    {
-                        Ok(tool) => ui::tf!(
-                            "opened_copy_read_only",
-                            n,
-                            tool
-                        )
-                        .into(),
-                        Err(e) => ui::tf!("cant_open", e).into(),
-                    };
-                } else if v == "\u{1}見本" {
-                    // An example is **something that runs as it is**: an example that
-                    // does not run wastes the time until one notices it
-                    let Some(b) = crate::py::binder() else {
-                        self.status = ui::t!("macros_save_document_first").into();
-                        return;
-                    };
-                    let found = pyrun::entry::discover_here();
-                    let mut name = "見本".to_string();
-                    let mut i = 2;
-                    while found.get(pyrun::entry::RIBBON, &name).is_some()
-                        || b.join(pyrun::entry::PACKAGE).join(format!("{name}.py")).exists()
-                    {
-                        name = format!("見本{i}");
-                        i += 1;
-                    }
-                    let src = "リボン = {\"ラベル\": \"見本\", \"アイコン\": \"py-run\", \"タブ\": \"マクロ\"}\n\
-                               \n\
-                               from officework import calc as xw\n\
-                               \n\
-                               \n\
-                               def main():\n\
-                               \x20   s = xw.Book.attach().sheets.active\n\
-                               \x20   s[\"A1\"].value = \"見本が走りました\"\n";
-                    self.status = match pyrun::entry::add_entry(&b, pyrun::entry::RIBBON, &name, Some(src))
-                        .and_then(|e| {
-                            let path = e.file.unwrap_or_else(|| b.clone());
-                            ui::open_for_edit(&path.display().to_string()).map(|t| (path, t))
-                        })
-                    {
-                        Ok((path, tool)) => {
-                            ui::tf!("created_opened", path.display().to_string(), tool)
-                                .into()
-                        }
-                        Err(e) => ui::tf!("cant_open", e).into(),
-                    };
-                } else if let Some((_, path)) = self.pick_paths.iter().find(|(n, _)| n == v).cloned()
-                {
-                    self.status = match ui::open_for_edit(&path.display().to_string()) {
-                        Ok(tool) => ui::tf!("opened", v, tool).into(),
-                        Err(e) => ui::tf!("cant_open", e).into(),
-                    };
-                }
-                self.pick_paths.clear();
-            }
-            "py-edit" => {
-                if let Some((_, path)) = self.pick_paths.iter().find(|(n, _)| n == v).cloned() {
-                    self.status = match ui::open_for_edit(&path.display().to_string()) {
-                        Ok(tool) => ui::tf!("opened", v, tool).into(),
-                        Err(e) => ui::tf!("cant_open", e).into(),
-                    };
-                }
-                self.pick_paths.clear();
-            }
             "unhide" => {
                 if let Some((_, path)) = self.pick_paths.iter().find(|(n, _)| n == v).cloned() {
                     if let Ok(i) = path.to_string_lossy().parse::<usize>() {
@@ -4357,7 +4267,7 @@ impl Calc {
                     // 出て、どこの .py でも走らせられた(2026-08-16 に閉じた —
                     // 発注者「calc, writer から起動できるのは、置き場を固定する
                     // のがいい」)。外から来た物は置き場に置いてから選ぶ
-                    self.run_cmd("py-list", cx);
+                    self.open_macros(None, cx);
                 } else if t == "@計算" || t == "@calc" {
                     self.run_py_calc(cx);
                 } else if t == "@" || t == "@list" {

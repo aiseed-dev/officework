@@ -156,8 +156,8 @@ impl Calc {
         "img-movefrwd", "img-movebkwd", "img-align", "shapes-merge", "img-group",
         "coauth-mode", "co-delcomment", "co-showcomment", "co-chat",
         "co-history",
-        // Python タブ(2026-08-09)
-        "macros", "macros-record", "macros-pause", "rec-toggle", "py-new", "py-list", "py-folder", "func-list", "ribbon-list",
+        // View tab: Macros and recording
+        "macros", "macros-record", "macros-pause",
         "prot-doc", "prot-book", "prot-range", "prot-encrypt", "prot-sign",
         "view-normal", "view-pagebreak",
         "zoom-in", "zoom-out", "zoom100", "ui-bigger", "ui-smaller", "formula-bar", "show-headings", "show-zeros",
@@ -338,7 +338,7 @@ impl Calc {
         "pivot-style", "pivot-fields",
         // 格子パレット(border_pal)。真下に落ちるので ▾ の側
         "borders",
-        "merge", "prot-allow", "co-history", "py-list",
+        "merge", "prot-allow", "co-history",
         "insslicer", "edit-header", "paste-name", "csv-kind", "defname",
         "currency", "scenario",
         // 消去(すべて/書式/数式と値/コメント)とセルの挿入・削除
@@ -2070,7 +2070,7 @@ impl Calc {
             // View > Record macro: start; while recording the same button stops
             // (its caption and icon change). The recording becomes a new macro of
             // the binder and the dialog opens on it
-            "rec-toggle" | "macros-record" => {
+            "macros-record" => {
                 if self.rec.is_none() {
                     self.rec_start();
                     return;
@@ -2107,148 +2107,6 @@ impl Calc {
                         ui::t!("macro_view_resume").into()
                     };
                 }
-            }
-            // **編集は表計算の仕事ではない**(発注者 2026-08-15)。
-            // 骨組みだけ書いたファイルを作り、編集の道具に渡す —
-            // 利用者の editor(settings.toml)→ 隣の writer → 機械の既定、の順
-            // **新しい .py は関数の置き場へ**(2026-08-16)。この腕は
-            // 「保存したらセルから呼べます」と言う — それは funcs の話
-            "py-new" => {
-                let Some(b) = crate::py::binder() else {
-                    self.status = ui::t!("macros_save_document_first").into();
-                    return;
-                };
-                let found = pyrun::entry::discover_here();
-                let mut n = 1;
-                while found.get(pyrun::entry::FUNCS, &format!("新しい道具{n}")).is_some()
-                    || b.join(pyrun::entry::PACKAGE).join(format!("新しい道具{n}.py")).exists()
-                {
-                    n += 1;
-                }
-                let name = format!("新しい道具{n}");
-                let path = match pyrun::entry::add_entry(&b, pyrun::entry::FUNCS, &name, None) {
-                    Ok(e) => e.file.unwrap_or_else(|| b.clone()),
-                    Err(e) => {
-                        self.status = ui::tf!("cannot_create", e).into();
-                        return;
-                    }
-                };
-                self.status = match ui::open_for_edit(&path.display().to_string()) {
-                    Ok(tool) => ui::tf!(
-                        "created_opened_save_can",
-                        path.file_name().unwrap_or_default().to_string_lossy(), tool
-                    )
-                    .into(),
-                    Err(e) => ui::tf!("created_but_cannot_open",
-                        path.display().to_string(), e).into(),
-                };
-            }
-            // **式から呼べる Python の関数の一覧**(funcs の置き場)。
-            // 押すと名前と、その中の def が並ぶ — セルに `=名前(...)` と
-            // 書けるのはここに在る物だけ(2026-08-16)
-            "func-list" => {
-                self.prompt = None;
-                let found = pyrun::entry::discover_here();
-                let fs: Vec<&pyrun::entry::Entry> = found.group(pyrun::entry::FUNCS).collect();
-                if fs.is_empty() {
-                    self.status = match (crate::py::binder(), found.errors.first()) {
-                        (_, Some(e)) => e.clone().into(),
-                        (Some(b), None) => ui::tf!(
-                            "no_functions_can_called",
-                            b.display().to_string()
-                        )
-                        .into(),
-                        (None, None) => ui::t!("macros_save_document_first").into(),
-                    };
-                    return;
-                }
-                let at = self.pop_anchor();
-                self.pick_paths = fs
-                    .iter()
-                    .filter_map(|e| e.file.clone().map(|f| (e.name.clone(), f)))
-                    .collect();
-                self.pick_kind = "py-edit";
-                self.pick_note =
-                    Some(ui::t!("can_write_name_cell").into());
-                self.pick = Some((
-                    fs.iter().map(|e| (e.name.clone(), e.name.clone())).collect(),
-                    at,
-                ));
-            }
-            // **リボンに出るマクロの一覧**(ribbon の置き場)。plugins との
-            // 違いは名乗り — 札・絵・段を名乗った .py だけがボタンになる
-            "ribbon-list" => {
-                // A mark mixed into the list. **The value is not shown**: the
-                // heading is. The mark tells which one was picked
-                const MIHON: &str = "\u{1}見本";
-                const BUNDLED_MARK: char = '\u{2}';
-                self.prompt = None;
-                let found = pyrun::entry::discover_here();
-                let decls = pyrun::ribbon_decls(&found);
-                let at = self.pop_anchor();
-                // Three kinds in the list: the ribbon macros / make an example /
-                // the bundled scripts (read only). **The list is shown even
-                // when empty**: starting from it is closer than being told
-                // there is nothing
-                let mut items: Vec<(String, String)> = decls
-                    .iter()
-                    .map(|d| (d.name.clone(), format!("{} — {}", d.name, d.label)))
-                    .collect();
-                self.pick_paths = found
-                    .group(pyrun::entry::RIBBON)
-                    .filter_map(|e| e.file.clone().map(|f| (e.name.clone(), f)))
-                    .collect();
-                items.push((MIHON.into(), ui::t!("create_example").to_string()));
-                for (n, _) in pyrun::BUNDLED {
-                    items.push((
-                        format!("{BUNDLED_MARK}{n}"),
-                        ui::tf!("built_read_only", *n).to_string(),
-                    ));
-                }
-                self.pick_kind = "ribbon-macro";
-                self.pick_note = Some(
-                    ui::t!("py_declares_itself_becomes").into(),
-                );
-                self.pick = Some((items, at));
-            }
-            // 置いてある .py の一覧。**選ぶと走る。**
-            //
-            // 2026-08-15 の主従逆転(fb50fbd)で `py-run` の腕が落ち、以来
-            // マクロの段に**マクロを走らせる道が無かった**(走るのは
-            // データ > Python に `@名前` と打つ1本だけ)。writer は
-            // 落ちておらず、calc だけが失っていた(2026-08-16 発注者
-            // 「普通のマクロは、ファイルからの実行になりませんか」)。
-            // 直すのは「置き場を開く」か `@edit 名前`
-            "py-list" => {
-                self.prompt = None;
-                let found = pyrun::entry::discover_here();
-                let plugs: Vec<&pyrun::entry::Entry> = found
-                    .entries
-                    .iter()
-                    .filter(|e| e.group == pyrun::entry::PLUGINS || e.group == pyrun::entry::RIBBON)
-                    .collect();
-                if plugs.is_empty() {
-                    self.status = match (crate::py::binder(), found.errors.first()) {
-                        (_, Some(e)) => e.clone().into(),
-                        (Some(b), None) => {
-                            ui::tf!("no_py_files_plugins", b.display().to_string()).into()
-                        }
-                        (None, None) => ui::t!("macros_save_document_first").into(),
-                    };
-                    return;
-                }
-                let at = self.pop_anchor();
-                self.pick_paths = plugs
-                    .iter()
-                    .filter_map(|e| e.file.clone().map(|f| (e.name.clone(), f)))
-                    .collect();
-                self.pick_kind = "py-run";
-                self.pick_note =
-                    Some(ui::t!("picking_one_runs_edit").into());
-                self.pick = Some((
-                    plugs.iter().map(|e| (e.name.clone(), e.name.clone())).collect(),
-                    at,
-                ));
             }
             "py-line" => {
                 self.prompt = Some(("py", Editor::new("")));
@@ -4604,7 +4462,6 @@ impl Calc {
             // (手引き `docs/ja/commands/ファイル/エクスポート.adoc`)
             I::new("f-export", ui::t!("export")),
             I::new("f-protect", ui::t!("protect")).on(self.file_view == 5),
-            I::new("f-macro", ui::t!("macros")),
             I::new("f-info", ui::t!("info")).gap().on(self.file_view == 0),
             I::new("f-place", ui::t!("open_file_location")),
             I::new("f-quit", ui::t!("quit")).gap(),
@@ -4645,13 +4502,6 @@ impl Calc {
                 ));
             }
             "f-html" => self.export_html_dialog(cx),
-            "f-macro" => {
-                if let Some(i) = ribbon::skeleton().iter().position(|t| t.name == "Macros") {
-                    self.prev_tab = i;
-                    self.tab = i;
-                }
-                self.run_cmd("py-list", cx);
-            }
             _ => {}
         }
     }
