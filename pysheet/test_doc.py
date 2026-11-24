@@ -216,6 +216,11 @@ with tempfile.TemporaryDirectory() as t:
     with zipfile.ZipFile(out_docx) as z:
         media = [n for n in z.namelist() if n.startswith("word/media/")]
     check(len(media) == 1, f"the loaded picture is embedded in the docx: {media}")
+    out_odt = os.path.join(t, "pic.odt")
+    d.save(out_odt)
+    with zipfile.ZipFile(out_odt) as z:
+        pics = [n for n in z.namelist() if n.startswith("Pictures/")]
+    check(len(pics) == 1, f"the loaded picture is embedded in the odt: {pics}")
 print("markdown pictures: ok")
 print("markdown: ok")
 

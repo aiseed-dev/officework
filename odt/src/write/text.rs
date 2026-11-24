@@ -1216,6 +1216,15 @@ impl W<'_> {
                 }
             }
         }
+        // Pictures put in by this program (loaded from a file named in an .md or .adoc, inserted
+        // on the screen) stand in the line the same way; one that has no bytes is left out
+        for img in &p.images_new {
+            if !img.bytes.is_empty() && img.tex.is_none() && img.shape.is_none() {
+                if let Some(x) = self.inline_image(img) {
+                    ev.push((img.off.min(usize::MAX - 1), x));
+                }
+            }
+        }
         if !p.anchors.is_empty() || p.images.iter().any(|i| i.off == usize::MAX || i.shape.is_some()) {
             let anchored = self.anchored(p);
             ev.extend(anchored);

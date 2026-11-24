@@ -2417,6 +2417,11 @@ pub(super) fn write_para(w: &mut Writer<Cursor<Vec<u8>>>, p: &Paragraph,
         }
         // このアプリで挿した画像。部品(media・rels)は write_with が同じ番号で作る
         for im in &p.images_new {
+            // A picture that was named by a path and could not be loaded has no bytes: there is
+            // nothing to embed (a formula with no picture yet keeps its source in the text)
+            if im.bytes.is_empty() && im.tex.is_none() {
+                continue;
+            }
             let (n, blip) = add_picture(imgn, media, &im.bytes);
             let (cx, cy) = ((im.w_mm * 36000.0) as i64, (im.h_mm * 36000.0) as i64);
             // **数式なら原文(LaTeX)を代替テキストに積む。** 絵は組んだ結果
