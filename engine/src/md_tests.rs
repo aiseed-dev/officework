@@ -349,3 +349,22 @@ fn the_files_of_the_repository_round_trip() {
     }
     assert!(n > 0, "no file was found");
 }
+
+/// A rule is a line on the page, not the characters of its source (`---` or `'''`)
+#[test]
+fn a_rule_is_laid_out_as_a_line() {
+    let (fam, _) = crate::tests::test_family().expect("no font");
+    let data = crate::font::load(fam).expect("font");
+    let m = crate::Metrics::new(&data).expect("metrics");
+    let frame = crate::Frame { measure_mm: 160.0, line_height_mm: 6.0, y0_mm: 20.0 };
+    let md = read("Above.\n\n---\n\nBelow.\n");
+    let adoc = crate::adoc::parse("Above.\n\n'''\n\nBelow.\n").expect("adoc");
+    for d in [&md, &adoc] {
+        let sheet = crate::layout(d, &m, &frame);
+        let all: String = sheet.lines.iter().map(|l| l.cells.iter().map(|c| c.ch).collect::<String>()).collect::<Vec<_>>().join("\n");
+        assert!(!all.contains("'''") && !all.contains("---"), "the source marks are shown: {all}");
+        assert!(sheet.rules.iter().any(|r| r.at[1] == r.at[3] && r.at[2] - r.at[0] > 100.0), "no horizontal line");
+    }
+    assert_eq!(write(&md).0, "Above.\n\n---\n\nBelow.\n");
+    assert_eq!(crate::adoc::write(&adoc), "Above.\n\n'''\n\nBelow.\n");
+}

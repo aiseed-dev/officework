@@ -2095,12 +2095,18 @@ fn parse_with_ledger(src: &str) -> Result<(Document, Ledger), String> {
                     };
                     // 塊の題は先頭の `.` を取った字で見せます(原文は raw_adoc)
                     let shown = if role == "塊の題" { l.trim_start().trim_start_matches('.').to_string() } else { l.to_string() };
-                    p.runs.push(Run {
-                        text: shown,
-                        size_pt: None,
-                        font: None,
-                        fmt: CharFormat::default(),
-                    });
+                    if role == "横の区切り線" {
+                        // A rule is drawn as a line under an empty paragraph (screen and paper
+                        // alike); the source line stays in `raw_adoc`, which is what is written back
+                        p.border = crate::doc::ParaBorder { bottom: true, space_pt: 1.0, w_pt: 0.75, ..Default::default() };
+                    } else {
+                        p.runs.push(Run {
+                            text: shown,
+                            size_pt: None,
+                            font: None,
+                            fmt: CharFormat::default(),
+                        });
+                    }
                     doc.blocks.push(Block::Para(p));
                 };
                 let empty = |it: &mut std::iter::Peekable<_>| -> bool { next_is_blank(it) };
