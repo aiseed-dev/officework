@@ -27,8 +27,11 @@ link:../右クリック/この版で読み飛ばしたもの.adoc[この版で�
 |officework の文書 |`.adoc` `.asciidoc`
 |Word 文書と HTML |`.docx` `.html` `.htm`
 |OpenDocument テキスト |`.odt`
-|マクロ・文字だけのファイル |`.py` `.txt` `.md` `.toml` `.json` `.csv`
+|Markdown |`.md`
+|マクロ・文字だけのファイル |`.py` `.txt` `.toml` `.json` `.csv`
 |===
+
+**Markdown も文書として開きます。** 見出し・段落・箇条書き・表・コード・引用・区切りの線・リンク・画像・脚注を読み取って、officework の文書にします。見た目は新しい文書と同じです。HTML のタグは字のまま出ます。
 
 **HTML も文書として開きます。** 見出し・段落・表・箇条書き・画像を
 読み取って、officework の文書にします。JavaScript は動かしません。
@@ -47,7 +50,7 @@ link:../右クリック/この版で読み飛ばしたもの.adoc[この版で�
 ----
 from officework import doc, sheet
 
-d = doc.Doc.open("報告書.docx")     # 文書
+d = doc.Doc.open("報告書.docx")     # 文書(`.md` も同じ呼び方で開けます)
 b = sheet.Book.open("売上.xlsx")    # 表
 ----
 

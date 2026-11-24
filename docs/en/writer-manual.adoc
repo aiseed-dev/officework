@@ -14,6 +14,7 @@ writer opens these files, each edited in its own way:
 
 |*.adoc* |*You edit the text.* The left side shows the characters of the file, the right side the pages they make. Press a place on a page and the caret goes to its text |The characters as you left them
 |*.odt* |*You edit it on the pages.* The pages are shown as they print; tracked changes work |The odt, written again from the document
+|*.md* |*You edit it on the pages.* Headings, lists, tables, code, quotes and rules are shown as what they are, not as marks |The Markdown, written again from the document
 |*.docx* |*You look at it.* The pages are shown as they print; you can find, copy and write the PDF |Nothing: the file is not changed
 |*.xlsx* |*You look at it.* The pages it prints are shown |Nothing: the file is not changed
 |===
@@ -458,7 +459,7 @@ A `:template:` that names no `.docx` or `.xlsx` is the template of the look, as 
 === An odt is opened to be edited and saved as an odt
 
 An `.odt` (OpenDocument text) opens with its pages shown as they print, and you edit it on those pages.
-Save (`Ctrl+S`) writes an odt back to the file you opened. Save As offers `.odt`, `.docx` and `.adoc`.
+Save (`Ctrl+S`) writes an odt back to the file you opened. Save As offers `.odt`, `.docx`, `.adoc` and `.md`.
 
 The text is moved into the way this app holds a document when it opens. Saving writes the odt again from that, so the file does not come back exactly as it was.
 
@@ -468,6 +469,35 @@ The text is moved into the way this app holds a document when it opens. Saving w
 * When something could not be written, the status bar says "(what the odt could not hold is listed below)" after saving. The list is in "Skipped by this version" of the right-click menu.
 
 Take a copy of an odt that matters before you open it.
+
+=== A Markdown file is opened to be edited and saved as Markdown
+
+An `.md` file opens as a document, with its pages shown as they print, and you edit it on those pages. It is read in GitHub's way of writing Markdown. Markdown has no look of its own, so the document looks like a new one.
+
+[cols="1,3"]
+|===
+|Markdown |Shown as
+
+|`#` to `#####` (and Setext headings) |Heading 1 to 5. `######` is shown as heading 5, the deepest the editor has
+|Paragraphs, `**bold**`, `*italic*`, `~~strike~~`, `` `code` `` |The same text with that formatting. A line break inside a paragraph joins the lines (with no space between Japanese characters); two spaces or `\` at the end of a line make a line break
+|`-` `*` `+` lists, `1.` lists, nested by indenting |Bulleted and numbered lists with their depth. A list that starts at another number keeps its numbers
+|`- [ ]` and `- [x]` |Task items, shown the way an `.adoc` shows them
+|`>` quotes, ```` ``` ```` fenced code (with the language) and indented code, `---` rules |Quote paragraphs, code blocks, and a rule
+|Pipe tables with `:---` `:---:` `---:` |A table whose first row is the header; the column alignment is the alignment of the cells
+|`[text](address)`, `<address>`, `[text][name]` with `[name]: address`, bare `https://…` addresses |Links
+|`![text](file)` |A picture on its own line
+|`[^1]` with `[^1]: text` |A footnote
+|===
+
+HTML tags, formulas (`$…$`) and diagrams (mermaid and the like) are shown as the characters they are. A block at the top of the file between two `---` lines (front matter) is not read as information of the document.
+
+Save (`Ctrl+S`) writes Markdown again. The file does not come back character for character, but with the same meaning: headings are written with `#`, bullets with `-`, numbers with `1.`, rules as `---` with a blank line on each side, tables with `|`, and every character that would mean markup in Markdown (`*` `_` `[` `]` and the like) gets a `\` before it.
+
+Save As offers `.md` for every document. A docx or an odt saved as `.md` becomes the file you are editing. An `.adoc` saved as `.md` stays the file you are editing, as for a docx.
+
+* What Markdown cannot say is not written: the font, size and colour of characters, underline, highlight, the alignment, spacing and background of paragraphs, headers and footers, page setup, shapes, drawn lines, comments, tracked changes, form fields, merged cells, and a table caption.
+* The status bar says "(what Markdown could not hold is listed below)" after saving, and the list is in "Skipped by this version" of the right-click menu. Nothing is left out without being listed.
+* A picture that has no file of its own (one from a docx, or a drawn line) is written as a file next to the Markdown file, in `images/`.
 
 === Word and Excel files are opened to be looked at
 

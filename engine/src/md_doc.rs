@@ -88,7 +88,7 @@ impl Reader {
             Block::Rule => out.extend(adoc_fragment("'''")),
             Block::List { ordered, start, items } => {
                 for (k, item) in items.iter().enumerate() {
-                    self.item(*ordered, *start + k as u32, item, depth, out);
+                    self.item(*ordered, *start, *start + k as u32, item, depth, out);
                 }
             }
             Block::Table { aligns, head, rows } => out.push(DBlock::Table(self.table(aligns, head, rows))),
@@ -109,7 +109,7 @@ impl Reader {
         out.push(DBlock::Para(Paragraph { runs: self.runs(inl), ..Default::default() }));
     }
 
-    fn item(&mut self, ordered: bool, number: u32, item: &Item, depth: u8, out: &mut Vec<DBlock>) {
+    fn item(&mut self, ordered: bool, start: u32, number: u32, item: &Item, depth: u8, out: &mut Vec<DBlock>) {
         let mut rest = item.blocks.as_slice();
         let mut head = Paragraph::default();
         let mut head_runs = Vec::new();
@@ -136,8 +136,8 @@ impl Reader {
             None => {
                 head.list = if ordered { ListKind::Number } else { ListKind::Bullet };
                 head.indent = depth;
-                if ordered && number != 1 {
-                    // An explicit number, the way the AsciiDoc reader keeps `7.`
+                if ordered && start != 1 {
+                    // A list that does not start at 1 numbers each item, the way the AsciiDoc reader keeps `7.`
                     head.list_text = Some(format!("{number}."));
                 }
                 head.runs = head_runs;

@@ -169,6 +169,13 @@ with tempfile.TemporaryDirectory() as t:
     with open(out, encoding="utf-8") as f:
         back = f.read()
     check(back == MD_SRC, f"the Markdown changes in the round trip: {back!r}")
+    # An AI's Markdown report becomes a Word document: the heading is still a heading
+    out_docx = os.path.join(t, "from_md.docx")
+    d.save(out_docx)
+    d_back = doc.Doc.open(out_docx)
+    check(d_back.paragraphs[0].text == "報告" and d_back.paragraphs[0].style == "heading1",
+          f"the heading of the Markdown is a heading in the docx: {d_back.paragraphs[0].text!r} {d_back.paragraphs[0].style!r}")
+    check(len(d_back.tables) == 1, "the table of the Markdown is a table in the docx")
     # A docx (a new document with a colour) saved as Markdown lists what it could not hold
     d2 = doc.Doc()
     d2.add_paragraph("見出しの後の本文")
