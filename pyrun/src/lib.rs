@@ -13,6 +13,8 @@
 
 use std::path::PathBuf;
 
+pub mod entry;
+
 // ---- 設定の置き場 ----------------------------------------------------------
 
 /// The directory for settings and backups. **`~/.config/officework`**.
