@@ -1053,6 +1053,55 @@ impl<'a> Writer<'a> {
                 }
             }
         }
+        // Where a line end cannot be put into the text (a heading, a table cell), emphasis that
+        // does not close or open next to punctuation (`**「重要」**です`) is written with the
+        // punctuation at its edges outside the marks: `「**重要**」です`.
+        if !soft_ok {
+            let plain = |s: &Seg| s.note.is_none() && !s.raw && !s.look.mono && (s.look.bold || s.look.italic || s.look.strike);
+            let mut fixed: Vec<Seg> = Vec::with_capacity(segs.len());
+            for k in 0..segs.len() {
+                let s = &segs[k];
+                if !plain(s) {
+                    fixed.push(Seg { look: s.look.clone(), text: s.text.clone(), note: s.note.clone(), raw: s.raw });
+                    continue;
+                }
+                let mut text = s.text.as_str();
+                let mut head = "";
+                let mut tail = "";
+                let prev = k.checked_sub(1).and_then(|i| (segs[i].note.is_none() && !segs[i].raw).then(|| segs[i].text.chars().next_back()).flatten());
+                let next = segs.get(k + 1).and_then(|n| (n.note.is_none() && !n.raw).then(|| n.text.chars().next()).flatten());
+                let bad = |punct_side: char, other: Option<char>| other.is_some_and(|o| !is_punct(o) && !o.is_whitespace()) && (is_wide(punct_side) || other.is_some_and(is_wide));
+                // Leading punctuation after a character that is not punctuation
+                let lead_len: usize = text.chars().take_while(|c| is_punct(*c)).map(char::len_utf8).sum();
+                if lead_len > 0 && bad(text.chars().next().unwrap_or(' '), prev) {
+                    head = &text[..lead_len];
+                    text = &text[lead_len..];
+                }
+                let trail_len: usize = text.chars().rev().take_while(|c| is_punct(*c)).map(char::len_utf8).sum();
+                if trail_len > 0 && bad(text.chars().next_back().unwrap_or(' '), next) {
+                    tail = &text[text.len() - trail_len..];
+                    text = &text[..text.len() - trail_len];
+                }
+                let off = Look { bold: false, italic: false, strike: false, ..s.look.clone() };
+                if !head.is_empty() {
+                    fixed.push(Seg { look: off.clone(), text: head.to_string(), note: None, raw: false });
+                }
+                if !text.is_empty() {
+                    fixed.push(Seg { look: s.look.clone(), text: text.to_string(), note: None, raw: false });
+                }
+                if !tail.is_empty() {
+                    fixed.push(Seg { look: off, text: tail.to_string(), note: None, raw: false });
+                }
+            }
+            // Pieces of the same look next to each other are one piece again
+            segs = Vec::new();
+            for s in fixed {
+                match segs.last_mut() {
+                    Some(l) if l.note.is_none() && s.note.is_none() && !l.raw && !s.raw && l.look == s.look => l.text.push_str(&s.text),
+                    _ => segs.push(s),
+                }
+            }
+        }
         // The marks each piece is inside. A piece of blanks stays inside the marks both of its
         // neighbours are inside, so a span goes on through it.
         let own: Vec<Vec<Mark>> = segs

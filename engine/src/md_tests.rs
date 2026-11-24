@@ -396,3 +396,40 @@ fn front_matter_is_document_information() {
     let a = crate::adoc::write(&read(src));
     assert!(a.contains(":author: Sato\n") && !a.contains("md:"), "{a}");
 }
+
+#[test]
+fn emphasis_next_to_cjk_punctuation_in_cells_and_headings() {
+    let d = read("# 見出し\n\n| a | b |\n|---|---|\n| x | y |\n");
+    // Build the runs by hand: bold text that starts and ends with punctuation, between wide text
+    let bold = |t: &str| crate::doc::Run { text: t.into(), size_pt: None, font: None, fmt: crate::doc::CharFormat { bold: true, ..Default::default() } };
+    let plain = |t: &str| crate::doc::Run { text: t.into(), size_pt: None, font: None, fmt: crate::doc::CharFormat::default() };
+    let runs = vec![plain("前"), bold("「重要」"), plain("です")];
+    let mut d1 = d.clone();
+    let mut heading = None;
+    for b in &mut d1.blocks {
+        if let Block::Para(p) = b {
+            if matches!(p.style, ParaStyle::Heading(_)) {
+                p.runs = runs.clone();
+                heading = Some(());
+            }
+        }
+    }
+    heading.expect("heading");
+    if let Some(Block::Table(t)) = d1.blocks.iter_mut().find(|b| matches!(b, Block::Table(_))) {
+        t.rows[1][0].paragraphs[0].runs = runs.clone();
+    }
+    let (text, _) = write(&d1);
+    assert!(text.starts_with("# 前「**重要**」です\n"), "{text}");
+    assert!(text.contains("| 前「**重要**」です |"), "{text}");
+    // It reads back as bold text, with the punctuation outside
+    let d2 = read(&text);
+    let p = d2.paragraphs().next().unwrap();
+    assert!(p.runs.iter().any(|r| r.fmt.bold && r.text == "重要"), "{:?}", p.runs.iter().map(|r| (&r.text, r.fmt.bold)).collect::<Vec<_>>());
+    assert_eq!(write(&d2).0, text);
+    // In a paragraph the line-end rule is unchanged
+    let mut d3 = read("x\n");
+    if let Block::Para(p) = &mut d3.blocks[0] {
+        p.runs = runs;
+    }
+    assert!(write(&d3).0.contains("**「重要」**"), "{}", write(&d3).0);
+}
