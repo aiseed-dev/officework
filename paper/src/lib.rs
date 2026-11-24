@@ -686,6 +686,19 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
             .filter(|(t, ri, _)| forced || !sheet.odf_source || sheet.keep_rows.contains(&(*t, *ri)))
             .and_then(|(t, ri, _)| waku.get(&(t, ri)))
             .copied()
+            // A hard page break before a table whose first line to be placed is in a table inside
+            // a cell (a cell centred in its row, say): the page starts at the top of the outer row
+            // that holds it, not at the top of the row inside (LibreOffice 25.2)
+            .map(|(a, b)| {
+                if forced && sheet.odf_source && line.cell.is_some_and(|c| c.0 >= usize::MAX / 2) {
+                    waku.iter()
+                        .filter(|(k, &(oa, ob))| k.0 < usize::MAX / 2 && oa <= a + 0.01 && ob >= b - 0.01)
+                        .map(|(_, &r)| r)
+                        .fold((a, b), |m, r| if r.0 < m.0 { r } else { m })
+                } else {
+                    (a, b)
+                }
+            })
             .or(gazou_hako)
             .filter(|(a, b)| b - a < soko - cur.top_mm);
         // An ODF row that stays whole (`fo:keep-together` "always") and is taller than a page
@@ -1017,6 +1030,28 @@ mod tests {
         };
         assert!(of(1) > 1, "the case this test is for does not arise: the row fits on page 1");
         assert_eq!(of(0), of(1), "the empty cell stayed behind its row");
+    }
+
+    /// A hard page break before a table whose centred cell holds a table: the page starts at the
+    /// top of the outer row, so that the row is not moved up by the height of what is above the
+    /// table inside the cell (LibreOffice 25.2, `6418b60a`: the contents page of a business plan).
+    /// The file has a paragraph, then a table that starts a page, whose row is 24.9cm high: a
+    /// picture 24.8cm high in the left cell, a table and six lines in the right cell, centred
+    #[test]
+    fn a_page_break_before_a_table_with_a_table_in_a_centred_cell_starts_at_the_outer_row() {
+        let bytes = include_bytes!("../../odt/testdata/centred-nested-after-break.odt");
+        let (d, _) = odt::read(std::io::Cursor::new(&bytes[..])).expect("not read");
+        let (sheet, page, _) = doc_to_sheet(&d, None).expect("not laid out");
+        let pg = paginate_full(&sheet, Paper::from_page(&page));
+        let at = |t: &str| {
+            let i = sheet.lines.iter().position(|l| l.cells.iter().map(|x| x.ch).collect::<String>() == t).expect("no such line");
+            (pg.pages[i], (sheet.lines[i].y_mm - pg.offsets[pg.pages[i] - 1]) / 25.4 * 72.0)
+        };
+        let (page_no, y) = at("Heading");
+        // LibreOffice 25.2.3.2 puts the heading of the nested table at 372.0 - 12 (top of the
+        // line) on page 2; the row starts at the top margin, so the content sits in the middle
+        assert_eq!(page_no, 2);
+        assert!((y - 372.0).abs() < 12.0, "the nested table is at {y}pt");
     }
 
     /// A table in a document with `n_before` plain lines in front of it, laid out and paginated;
