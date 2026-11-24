@@ -11,6 +11,40 @@ pub(crate) const MONO: &str = "BIZ UDゴシック";
 
 /// **ネイティブ文書の拡張子**(2026-08-16)。意味だけを持つ AsciiDoc。
 /// `.adoc` が正、`.asciidoc` も受ける(AsciiDoc の世間の綴り)
+pub(crate) const MACRO_LIMIT_SECS: u64 = 60;
+
+/// The command that runs one entry of the binder: a script in a work folder that
+/// puts the binder on `sys.path`, imports the module and calls the function. It is
+/// the sandbox of `pyrun::binder_command` where there is one (the binder writable,
+/// the socket folder writable so that the macro reaches the open document), a plain
+/// Python where there is none. `OFFICEWORK_DOC` tells the macro its document.
+pub(crate) fn macro_command(
+    binder: Option<&std::path::Path>,
+    module: &str,
+    attr: &str,
+    doc: Option<&std::path::Path>,
+) -> Result<(std::process::Command, PathBuf), String> {
+    let script = pyrun::entry::run_script(binder, module, attr);
+    let dir = pyrun::cage_work_dir(&format!("jo-wmacro{}", MACRO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let py_path = dir.join("run.py");
+    std::fs::write(&py_path, script).map_err(|e| e.to_string())?;
+    let py = find_python();
+    #[cfg(unix)]
+    let rw: Vec<PathBuf> = ops::sock_path("writer").parent().map(|d| vec![d.to_path_buf()]).unwrap_or_default();
+    #[cfg(not(unix))]
+    let rw: Vec<PathBuf> = Vec::new();
+    let mut cmd = pyrun::binder_command(&py, &dir, binder, true, &rw);
+    cmd.arg(&py_path);
+    if let Some(p) = doc {
+        cmd.env("OFFICEWORK_DOC", p);
+    }
+    Ok((cmd, dir))
+}
+
+/// Numbers the work folders of the macro runs
+static MACRO_RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub(crate) fn is_native_ext(e: &str) -> bool {
     e.eq_ignore_ascii_case("adoc") || e.eq_ignore_ascii_case("asciidoc")
 }
@@ -1616,11 +1650,17 @@ impl Writer {
         !part && app && docx_edit.is_none_or(|v| v.trim() != "1")
     }
 
-    /// マクロ = **サンドボックス(bubblewrap)の中の Python** が python-docx で文書の
-    /// **複製**を直し、直った複製を読み込む(失敗しても文書は無傷)。
-    /// 文書にコードは載せない — 「開く=実行」を作らない設計はそのまま。
-    /// 台本の中で d が python-docx の Document、fill(名前, 値) が
-    /// 名前つき記入欄への記入(macro_script 参照)。戻すのは Ctrl+Z の1手
+    /// Runs one macro of the binder. The macro attaches to the open document
+    /// through the socket (`officework.writer`) and reads and writes it by block,
+    /// so only the blocks it addresses change. Python is the sandbox of
+    /// `pyrun::binder_command` where there is one, with the binder writable (a
+    /// macro the user pressed may write files next to the document); there is a
+    /// limit of 60 seconds. Everything the run does is one step of Ctrl+Z.
+    ///
+    /// `report` is `Some(debug)` when the macros dialog asked for the run: what
+    /// the macro printed and the whole error text go to its pane, and the line of
+    /// the error is read from the traceback (the macro is imported as a module,
+    /// so the traceback names its own file).
     pub(crate) fn run_macro_file(
         &mut self,
         entry: pyrun::entry::Entry,
@@ -1628,133 +1668,88 @@ impl Writer {
         cx: &mut Context<Self>,
     ) {
         self.flush_target();
-        // The code of an entry of the binder (the binder goes on sys.path)
+        self.run_macro_entry(entry.module.clone(), entry.attr.clone(), entry.name.clone(), report, cx);
+    }
+
+    /// [`Writer::run_macro_file`] for an entry named by module and attribute (the
+    /// ribbon buttons of the Plugins tab come here too).
+    pub(crate) fn run_macro_entry(
+        &mut self,
+        module: String,
+        attr: String,
+        name: String,
+        report: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.macro_batch.is_some() {
+            self.status = ui::tf!("running", name).into();
+            self.macro_stopped();
+            return;
+        }
         let binder = crate::py::binder();
-        let user_code = match crate::py::entry_code(binder.as_deref(), &entry) {
+        let doc_path = self.path.clone();
+        let (mut cmd, dir) = match macro_command(binder.as_deref(), &module, &attr, doc_path.as_deref()) {
             Ok(c) => c,
             Err(e) => {
-                self.status = ui::tf!("cant_read_macro", e).into();
+                self.status = ui::tf!("macro", e).into();
                 self.macro_stopped();
                 return;
             }
         };
-        let dir = std::env::temp_dir().join(format!("jo-wmacro-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let in_d = dir.join("in.docx");
-        let out_d = dir.join("out.docx");
-        // 複製は保存と同じ道で作る(原本の部品も持ち越す。暗号化は解いて)
-        let original: Option<std::io::Cursor<Vec<u8>>> =
-            self.original_plain().map(std::io::Cursor::new);
-        let doc_out = self.doc_for_save(None);
-        let w = std::fs::File::create(&in_d)
-            .map_err(|e| e.to_string())
-            .and_then(|f| ooxml::write_with(&doc_out, original, std::io::BufWriter::new(f)));
-        if let Err(e) = w {
-            self.status = ui::tf!("cant_hand_macro", e).into();
-            self.macro_stopped();
-            return;
-        }
-        let script = macro_script(&in_d, &out_d, &user_code);
-        // Where the macro's own lines begin in the script: a traceback names the
-        // script, not the macro's file, so the dialog maps the line itself.
-        // `entry_code` puts two lines (sys.path) before the file's text
-        let user_off = script.find(&user_code).map(|i| script[..i].matches('\n').count() + 2).unwrap_or(0);
-        let macro_lines = user_code.lines().count();
-        let name = entry.name.clone();
-        self.status = ui::tf!("running_macro_python_sandbox", name).into();
-        // (finished, what it printed, what it wrote to stderr, the document it left)
-        type Ran = (bool, String, String, Option<Vec<u8>>);
+        // Everything the run changes is one step of Ctrl+Z: the first edit takes
+        // the checkpoint and the rest joins it (a run that changes nothing leaves none)
+        self.macro_batch = Some(std::time::Instant::now());
+        self.acted = false;
+        let steps = self.undo_stack.len();
+        self.status = if pyrun::cage_works() {
+            ui::tf!("running_macro_python_sandbox", name.clone()).into()
+        } else {
+            ui::tf!("running", name.clone()).into()
+        };
         let task = cx.background_executor().spawn(async move {
-            let py_path = dir.join("run.py");
-            std::fs::write(&py_path, script).map_err(|e| e.to_string())?;
-            let py = find_python();
-            // 囲いは calc と同じ pyrun(ネット無し)。前はここに bwrap の生の
-            // 写しがあり、Flatpak の分岐が入っていなかった — 共有で自然に直る。
-            // 組めない機械では素の Python(マクロは自分で選んだ .py)
-            // The binder is shown read-write (the macro may write output files
-            // there) and so is its .venv, read-only. Without a sandbox the macro
-            // the user pressed runs with a plain Python
-            let mut cmd = pyrun::binder_command(&py, &dir, binder.as_deref(), true, &[]);
-            let o = cmd
-                .arg(&py_path)
-                .output()
-                .map_err(|e| ui::tf!("cant_start_python", e).to_string())?;
-            let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            let err = String::from_utf8_lossy(&o.stderr).to_string();
-            if !o.status.success() {
-                return Ok::<Ran, String>((false, out, err, None));
-            }
-            let bytes = std::fs::read(&out_d).map_err(|e| ui::tf!("cant_read_result", e).to_string())?;
-            Ok((true, out, err, Some(bytes)))
+            let r = pyrun::run_with_timeout(&mut cmd, MACRO_LIMIT_SECS).map_err(|e| match e {
+                pyrun::RunErr::Spawn(e) => ui::tf!("cant_start_python", e).to_string(),
+                pyrun::RunErr::Timeout(s) => ui::tf!("stopped_after_seconds_endless", s).to_string(),
+                pyrun::RunErr::Wait(e) => e,
+            });
+            let _ = std::fs::remove_dir_all(&dir);
+            r
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| {
+                this.macro_batch = None;
+                this.acted = false;
+                this.macro_stopped();
                 // The pane of the dialog: what it printed and the whole error text
                 if let (Some(debug), Some(d)) = (report, this.macro_dlg.as_mut()) {
                     match &r {
-                        Ok((ok, out, err, _)) => {
-                            let line = ui::macrodlg::line_in_script(err, "run.py", user_off, macro_lines);
-                            d.set_result_at(*ok, out, err, debug, line)
-                        }
+                        Ok((ok, out, err)) => d.set_result(*ok, out, err, debug),
                         Err(e) => d.set_result(false, "", e, debug),
                     }
                 }
-                match r {
-                    Ok((true, out, _, Some(bytes))) => {
-                        // A document that is only shown is not changed by a macro:
-                        // the macro ran, the result is not taken (the existing rule)
-                        if this.view_only || this.protected() {
-                            this.status = this.protection_message().into();
-                            cx.notify();
-                            return;
-                        }
-                        match ooxml::read(std::io::Cursor::new(bytes)) {
-                            Ok((doc, rep)) => {
-                                this.checkpoint(false);
-                                this.target = Target::Body;
-                                this.notes = rep
-                                    .unsupported
-                                    .iter()
-                                    .map(|(n, c)| {
-                                        SharedString::from(format!("{n} × {c}"))
-                                    })
-                                    .collect();
-                                this.pg = doc.page.unwrap_or_default();
-                                this.set_doc(doc);
-                                this.adopt_font();
-                                this.relayout_keep();
-                                this.dirty = true;
-                                this.status = if out.is_empty() {
-                                    ui::tf!("ran_macro_ctrl_z", name)
-                                        .into()
-                                } else {
-                                    ui::tf!("macro_ctrl_z_undoes", name, out.lines().last().unwrap_or_default())
-                                    .into()
-                                };
-                            }
-                            Err(e) => this.status = ui::tf!("cant_read_result", e).into(),
+                let changed = this.undo_stack.len() > steps;
+                this.status = match r {
+                    Ok((true, out, _)) => {
+                        let out = out.trim();
+                        match (changed, out.is_empty()) {
+                            (true, true) => ui::tf!("ran_macro_ctrl_z", name).into(),
+                            (true, false) => ui::tf!("macro_ctrl_z_undoes", name, out.lines().last().unwrap_or_default()).into(),
+                            (false, true) => ui::tf!("macro", name).into(),
+                            (false, false) => format!("{name}: {}", out.lines().last().unwrap_or_default()).into(),
                         }
                     }
-                    Ok((_, _, err, _)) => {
+                    Ok((false, _, err)) => {
                         let last = err
                             .lines()
                             .rev()
                             .find(|l| !l.trim().is_empty())
                             .unwrap_or(ui::t!("cause_unknown"))
                             .to_string();
-                        this.status = ui::tf!(
-                            "macro",
-                            if err.contains("No module named 'docx'") {
-                                ui::t!("python_docx_missing_pip").to_string()
-                            } else {
-                                last
-                            }
-                        )
-                        .into();
+                        ui::tf!("macro", last).into()
                     }
-                    Err(e) => this.status = ui::tf!("macro", e).into(),
-                }
+                    Err(e) => ui::tf!("macro", e).into(),
+                };
                 cx.notify();
             });
         })

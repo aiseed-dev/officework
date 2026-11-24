@@ -1,0 +1,289 @@
+//! Tests that really run Python for the macros of a document (stage 3 of
+//! docs/sekkei/python-macro.ja.adoc): the macro is a process in the sandbox of
+//! the app that attaches to the open document through the socket. Where there is
+//! no Python they say `NOT RUN` on stderr (they do not pass silently).
+
+use crate::*;
+use std::path::{Path, PathBuf};
+
+/// The socket folder and the work folder are process-wide: one test at a time
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn python(test: &str) -> Option<PathBuf> {
+    use std::io::Write as _;
+    let found = ["../.venv/bin/python", ".venv/bin/python"].iter().map(PathBuf::from).find(|p| p.exists());
+    if found.is_none() {
+        let _ = writeln!(std::io::stderr(), "NOT RUN: {test} needs the .venv of the repository (a Python with officework)");
+    }
+    found.and_then(|p| std::fs::canonicalize(p).ok())
+}
+
+fn scratch(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ow-wm-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// A binder with the given macro files (module `macros.<name>`) and the entries of
+/// its pyproject.toml (`"name" = "module:attr"`)
+fn binder(tag: &str, macros: &[(&str, &str)]) -> PathBuf {
+    let b = scratch(tag);
+    std::fs::create_dir_all(b.join("macros")).unwrap();
+    std::fs::write(b.join("macros/__init__.py"), "").unwrap();
+    let mut toml = String::from("[project]\nname = \"t\"\nversion = \"0.1.0\"\n\n[project.entry-points.\"officework.plugins\"]\n");
+    for (n, code) in macros {
+        std::fs::write(b.join(format!("macros/{n}.py")), code).unwrap();
+        toml.push_str(&format!("\"{n}\" = \"macros.{n}:main\"\n"));
+    }
+    std::fs::write(b.join("pyproject.toml"), toml).unwrap();
+    b
+}
+
+/// Runs the entry the way the app does (the command of `macro_command`, one group
+/// of undo) and serves the socket on this thread while it runs.
+/// Returns (finished, stdout, stderr).
+fn run_entry(this: &mut Writer, b: &Path, name: &str, secs: u64) -> (bool, String, String) {
+    let xdg = std::env::temp_dir().join(format!("ow-wx-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&xdg);
+    std::fs::create_dir_all(&xdg).unwrap();
+    unsafe { std::env::set_var("XDG_RUNTIME_DIR", &xdg) };
+    let queue: ops::Queue = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    assert!(ops::listen("writer", queue.clone()), "the test socket did not open");
+    let found = pyrun::entry::discover_here_in(Some(b));
+    let e = found.get(pyrun::entry::PLUGINS, name).unwrap_or_else(|| panic!("{name} is not found: {:?}", found.entries)).clone();
+    let (mut cmd, dir) = crate::doc::macro_command(Some(b), &e.module, &e.attr, this.path.as_deref()).unwrap();
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    for (k, v) in pyrun::py_env() {
+        cmd.env(k, v);
+    }
+    this.macro_batch = Some(std::time::Instant::now());
+    this.acted = false;
+    let mut child = cmd.spawn().expect("python did not start");
+    let start = std::time::Instant::now();
+    let mut finished = true;
+    loop {
+        let reqs: Vec<ops::Req> = std::mem::take(&mut *queue.lock().unwrap());
+        for req in reqs {
+            let resp = crate::rpc::handle(this, &req.line);
+            let _ = req.reply.send(resp);
+        }
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        if start.elapsed().as_secs() >= secs {
+            let _ = child.kill();
+            finished = false;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    this.macro_batch = None;
+    this.acted = false;
+    let o = child.wait_with_output().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&xdg);
+    (
+        finished && o.status.success(),
+        String::from_utf8_lossy(&o.stdout).to_string(),
+        String::from_utf8_lossy(&o.stderr).to_string(),
+    )
+}
+
+/// A document of three paragraphs, the first of which has a field named 氏名
+fn form() -> kumihan::Document {
+    let mut doc = kumihan::Document::plain("氏名: 未記入\n受注は3件。\n末尾の段落。");
+    doc.apply_char_format(8..17, |f| {
+        f.sdt = Some(Box::new(kumihan::Sdt {
+            kind: kumihan::SdtKind::Text,
+            alias: "氏名".into(),
+            tag: "氏名".into(),
+            items: Vec::new(),
+        }))
+    });
+    doc
+}
+
+fn write_file(doc: &kumihan::Document, p: &Path) {
+    if p.extension().is_some_and(|e| e == "odt") {
+        let f = std::fs::File::create(p).unwrap();
+        odt::write_with(doc, std::io::BufWriter::new(f), &odt::WriteOptions::default()).unwrap();
+    } else {
+        let f = std::fs::File::create(p).unwrap();
+        ooxml::write_with(doc, None::<std::io::Cursor<Vec<u8>>>, std::io::BufWriter::new(f)).unwrap();
+    }
+}
+
+const REPLACE: &str = r#"from officework import writer
+
+def main():
+    d = writer.Doc.attach()
+    i = d.find_blocks("受注は3件")[0][0]
+    d.replace_blocks(i, i, "受注は4件。")
+    d.insert_blocks(d.block_count, "|===\n|品目|数\n|外壁|3\n|===\n")
+    print("fields", d.fill("氏名", "山田太郎"), d.fill("無い欄", "x"))
+    print("blocks", d.block_count, [h for h in d.outline()])
+"#;
+
+/// A macro replaces a block, inserts a table and fills a field of the open
+/// document; the run is one step of Ctrl+Z, the paragraph it did not address
+/// is as it was, and the saved file holds the change
+fn replace_insert_fill(ext: &str, cx: &mut gpui::TestAppContext) {
+    let name = format!("replace_insert_fill_{ext}");
+    let Some(_) = python(&name) else { return };
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let b = binder(&name, &[("編集", REPLACE)]);
+    let file = b.join(format!("報告.{ext}"));
+    write_file(&form(), &file);
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    w.update(cx, |this, _| {
+        this.open(file.clone());
+        assert_eq!(this.path.as_deref(), Some(file.as_path()));
+        let before = this.undo_stack.len();
+        let first = this.doc.body_text();
+        let (ok, out, err) = run_entry(this, &b, "編集", 60);
+        assert!(ok, "the macro failed:\n{out}\n{err}");
+        assert!(this.doc.body_text().contains("受注は4件。"), "{}", this.doc.body_text());
+        assert!(this.doc.body_text().contains("末尾の段落。"), "the paragraph it did not address is gone");
+        assert_eq!(this.doc.tables().count(), 1, "the table was not inserted");
+        if ext == "docx" {
+            assert!(out.contains("fields 1 0"), "{out}");
+            assert!(this.doc.body_text().contains("山田太郎"), "{}", this.doc.body_text());
+        }
+        assert_eq!(this.undo_stack.len(), before + 1, "the run is one step of Ctrl+Z");
+        // It is saved as the file it was, with the change in it
+        this.save_to(file.clone());
+        let back: kumihan::Document = if ext == "odt" {
+            odt::read(std::fs::File::open(&file).unwrap()).unwrap().0
+        } else {
+            ooxml::read(std::fs::File::open(&file).unwrap()).unwrap().0
+        };
+        assert!(back.body_text().contains("受注は4件。") && back.tables().count() == 1, "{}", back.body_text());
+        // One Ctrl+Z takes the whole run back
+        this.undo_step();
+        assert_eq!(this.doc.body_text(), first);
+        assert_eq!(this.doc.tables().count(), 0);
+    });
+    let _ = std::fs::remove_dir_all(&b);
+}
+
+#[gpui::test]
+fn a_macro_edits_the_open_docx_in_one_undo_step(cx: &mut gpui::TestAppContext) {
+    replace_insert_fill("docx", cx);
+}
+
+#[gpui::test]
+fn a_macro_edits_the_open_odt_in_one_undo_step(cx: &mut gpui::TestAppContext) {
+    replace_insert_fill("odt", cx);
+}
+
+/// The same macro, with only the open call swapped, does the same on a file
+/// (`officework.doc`) and on the open document (`officework.writer`)
+#[gpui::test]
+fn a_macro_of_the_blocks_runs_unchanged_on_a_file_and_on_the_open_document(cx: &mut gpui::TestAppContext) {
+    let Some(py) = python("a_macro_of_the_blocks_runs_unchanged") else { return };
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    const BODY: &str = "    i = d.find_blocks(\"受注は3件\")[0][0]\n    d.replace_blocks(i, i, \"受注は4件。\\n\\n* 外壁\\n* 屋根\")\n    d.insert_blocks(d.block_count, \"|===\\n|品目|数\\n|外壁|3\\n|===\\n\")\n    d.delete_blocks(0)\n";
+    let live = format!("from officework import writer\n\ndef main():\n    d = writer.Doc.attach()\n{BODY}");
+    let b = binder("swap", &[("編集", &live)]);
+    let file = b.join("報告.docx");
+    write_file(&form(), &file);
+    let on_file = b.join("file.py");
+    std::fs::write(
+        &on_file,
+        format!("import sys\nfrom officework import doc\n\ndef main():\n    d = doc.Document(sys.argv[1])\n{BODY}    print(d.adoc())\n\nmain()\n"),
+    )
+    .unwrap();
+    let o = std::process::Command::new(&py).arg(&on_file).arg(&file).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let from_file = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    w.update(cx, |this, _| {
+        this.open(file.clone());
+        let (ok, out, err) = run_entry(this, &b, "編集", 60);
+        assert!(ok, "{out}\n{err}");
+        let live = kumihan::adoc::write(&this.doc);
+        assert_eq!(live.trim(), from_file, "the file and the open document differ");
+    });
+    let _ = std::fs::remove_dir_all(&b);
+}
+
+/// In a document that is only shown a macro reads, and what it writes is refused
+/// with the protection message
+#[gpui::test]
+fn a_macro_reads_a_view_only_document_and_is_refused_when_it_writes(cx: &mut gpui::TestAppContext) {
+    let Some(_) = python("a_macro_reads_a_view_only_document") else { return };
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let b = binder(
+        "viewonly",
+        &[
+            ("読む", "from officework import writer\n\ndef main():\n    d = writer.Doc.attach()\n    print(\"read_only\", d.read_only, d.block_count, d.find_blocks(\"受注\"))\n    d.export(__import__('os').path.join(__import__('os').environ['OFFICEWORK_BINDER'], 'copy.pdf'))\n"),
+            ("書く", "from officework import writer\n\ndef main():\n    writer.Doc.attach().replace_blocks(1, 1, \"x\")\n"),
+        ],
+    );
+    let file = b.join("報告.docx");
+    write_file(&form(), &file);
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    w.update(cx, |this, _| {
+        this.open(file.clone());
+        this.view_only = true;
+        let (ok, out, err) = run_entry(this, &b, "読む", 60);
+        assert!(ok, "{out}\n{err}");
+        assert!(out.contains("read_only True 3"), "{out}");
+        assert!(b.join("copy.pdf").exists(), "a document that is only shown can be exported");
+        let first = this.doc.body_text();
+        let (ok, _, err) = run_entry(this, &b, "書く", 60);
+        assert!(!ok, "the edit was not refused");
+        assert!(err.contains(&this.protection_message().to_string()), "{err}");
+        assert_eq!(this.doc.body_text(), first);
+        assert_eq!(this.undo_stack.len(), 0);
+    });
+    let _ = std::fs::remove_dir_all(&b);
+}
+
+/// A macro that does not finish is stopped; what it had done is still one step
+#[gpui::test]
+fn a_macro_that_does_not_finish_is_stopped(cx: &mut gpui::TestAppContext) {
+    let Some(_) = python("a_macro_that_does_not_finish_is_stopped") else { return };
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let b = binder(
+        "timeout",
+        &[("止まらない", "import time\nfrom officework import writer\n\ndef main():\n    d = writer.Doc.attach()\n    d.replace_blocks(1, 1, \"変えた。\")\n    time.sleep(60)\n")],
+    );
+    let file = b.join("報告.docx");
+    write_file(&form(), &file);
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    w.update(cx, |this, _| {
+        this.open(file.clone());
+        let start = std::time::Instant::now();
+        let (ok, _, _) = run_entry(this, &b, "止まらない", 3);
+        assert!(!ok);
+        assert!(start.elapsed().as_secs() < 20, "it was not stopped");
+        assert_eq!(this.undo_stack.len(), 1, "what it did before is one step");
+        assert!(this.macro_batch.is_none());
+    });
+    // The limit the app uses is the one of calc
+    assert_eq!(crate::doc::MACRO_LIMIT_SECS, 60);
+    let _ = std::fs::remove_dir_all(&b);
+}
+
+/// An error of the macro: the traceback names the macro's own file and line, which
+/// the dialog marks
+#[gpui::test]
+fn the_traceback_of_a_macro_names_its_own_line(cx: &mut gpui::TestAppContext) {
+    let Some(_) = python("the_traceback_of_a_macro_names_its_own_line") else { return };
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let b = binder("trace", &[("こわれる", "from officework import writer\n\ndef main():\n    d = writer.Doc.attach()\n    d.replace_blocks(99, 99, \"x\")\n")]);
+    let file = b.join("報告.docx");
+    write_file(&form(), &file);
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    w.update(cx, |this, _| {
+        this.open(file.clone());
+        let (ok, _, err) = run_entry(this, &b, "こわれる", 60);
+        assert!(!ok);
+        assert!(err.contains("こわれる.py\", line 5"), "{err}");
+        assert!(err.contains("範囲の外"), "the reason of the app is in the error: {err}");
+        assert_eq!(this.undo_stack.len(), 0, "a refused edit leaves no step");
+    });
+    let _ = std::fs::remove_dir_all(&b);
+}

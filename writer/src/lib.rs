@@ -1636,6 +1636,8 @@ pub use part::PartOptions;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod macro_tests;
 
 /// **アプリを起動する。** `main.rs` はこれを呼ぶだけです
 /// (2026-08-19 に切り出しました。1つのウィンドウに表と文章の両方を
