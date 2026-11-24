@@ -674,7 +674,7 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
         // (足 3.4pt = 1.2mm)を Word より 1 行早く次の頁へ送っていた(裁判所の
         // 訴状)。字の無い行(表の空のセルなど)は今までどおり
         let ji = line.cells.iter().map(|c| c.size_pt).fold(0.0f32, f32::max);
-        let asi = if ji > 0.0 { ji * 0.28 * 25.4 / 72.0 } else { kumihan::LINE_MM - kumihan::BASE_UP_MM };
+        let asi = if ji > 0.0 { ji * 0.28 * 25.4 / 72.0 } else { empty_foot_mm(sheet.odf_source && line.cell.is_some()) };
         // **下の余白は下の余白で見ます**(2026-08-30)。前は左の余白を
         // 上下にも使っていました
         let soko = cur.height_mm - cur.bottom_mm - reserve - hh - asi;
@@ -858,7 +858,7 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
                         let over = |j: usize| {
                             let l = &sheet.lines[j];
                             let ji = l.cells.iter().map(|c| c.size_pt).fold(0.0f32, f32::max);
-                            let asi = if ji > 0.0 { ji * 0.28 * 25.4 / 72.0 } else { kumihan::LINE_MM - kumihan::BASE_UP_MM };
+                            let asi = if ji > 0.0 { ji * 0.28 * 25.4 / 72.0 } else { empty_foot_mm(sheet.odf_source && l.cell.is_some()) };
                             l.y_mm - offsets.last().unwrap() > cur.height_mm - cur.bottom_mm - reserve - hh - asi
                         };
                         // The first line (in the order of placing) of each cell that has none here
@@ -873,7 +873,7 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
                                 // that breaks is not known here
                                 let l = &sheet.lines[li];
                                 let ji = l.cells.iter().map(|x| x.size_pt).fold(0.0f32, f32::max);
-                                let asi = if ji > 0.0 { ji * 0.28 * 25.4 / 72.0 } else { kumihan::LINE_MM - kumihan::BASE_UP_MM };
+                                let asi = if ji > 0.0 { ji * 0.28 * 25.4 / 72.0 } else { empty_foot_mm(sheet.odf_source && l.cell.is_some()) };
                                 if sheet.lines[j].y_mm <= l.y_mm + asi {
                                     firsts.push((c, j));
                                 }
@@ -974,6 +974,18 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
     Pagination { pages, offsets, papers, starts, notes, header_h }
 }
 
+/// How far below its baseline a line with no glyph needs room on the page (mm). A docx keeps the
+/// size of a line box. An empty line of a table cell of an odt needs only what a 12pt line does
+/// below its baseline (LibreOffice 25.2 keeps a row on a page when its text fits, whatever
+/// the empty paragraphs of the other cells, whose baseline stands lower: `tdf103025`)
+fn empty_foot_mm(odf_cell: bool) -> f32 {
+    if odf_cell {
+        12.0 * 0.28 * 25.4 / 72.0
+    } else {
+        kumihan::LINE_MM - kumihan::BASE_UP_MM
+    }
+}
+
 /// 見出しの行1行ぶんの見当(mm)。**行の高さは紙面が持っていない**ので、
 /// 繰り返す高さを測るときの下駄にします
 const LINE_GUESS_MM: f32 = 7.0;
@@ -1052,6 +1064,13 @@ mod tests {
         // line) on page 2; the row starts at the top margin, so the content sits in the middle
         assert_eq!(page_no, 2);
         assert!((y - 372.0).abs() < 12.0, "the nested table is at {y}pt");
+    }
+
+    /// An empty line of an odt table cell needs less room below its baseline than a docx line box
+    #[test]
+    fn an_empty_line_of_an_odt_cell_needs_the_foot_of_a_line_of_text() {
+        assert!((super::empty_foot_mm(true) - 1.19).abs() < 0.01);
+        assert!(super::empty_foot_mm(false) > 2.0);
     }
 
     /// A table in a document with `n_before` plain lines in front of it, laid out and paginated;
