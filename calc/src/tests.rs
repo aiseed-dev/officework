@@ -7858,19 +7858,21 @@ mod combo_tests {
 
             let script = this.rec_stop().expect("記録が取れない");
             assert!(this.rec.is_none(), "止めたのに残っている");
-            // **頭にブックを開く行を足さない**(2026-08-16 発注者「記録だけを
-            // 記述すればいい」)。足しても走らなかった — calc がそのブックを
-            // 開いたままなので断られる。走ると言って走らない方が悪い
-            assert!(!script.contains("xw.Book"), "ブックを開く行が混ざっている: {script}");
-            assert!(!script.contains("import"), "取り込みの行が混ざっている: {script}");
+            // The recording is a macro that runs as it stands: it attaches to the
+            // book calc has open (it does not open it again, which calc refuses)
+            // and binds the sheet it recorded on
+            assert!(script.contains("def main():"), "{script}");
+            assert!(script.contains("b = xw.Book.attach()"), "{script}");
+            assert!(script.contains("    s = b.sheets[\"Sheet1\"]"), "{script}");
+            assert!(!script.contains("xw.Book(") , "the book is opened again: {script}");
             // 何をどこで記録したかは記録の一部
             assert!(script.contains("シート: Sheet1"), "{script}");
             assert!(!script.contains("走りません"), "要らない注意書きが混ざっている: {script}");
             // 打った物が Python の言葉で入っているか
-            assert!(script.contains("s[\"A1\"].value = \"売上\""), "{script}");
-            assert!(script.contains("s[\"A2\"].value = 1200"), "数は数のまま: {script}");
-            assert!(script.contains("s[\"A3\"].value = \"=A2*1.1\""), "{script}");
-            assert!(script.contains("s[\"A1\"].font.bold = True"), "書式が記録されていない: {script}");
+            assert!(script.contains("    s[\"A1\"].value = \"売上\""), "{script}");
+            assert!(script.contains("    s[\"A2\"].value = 1200"), "数は数のまま: {script}");
+            assert!(script.contains("    s[\"A3\"].value = \"=A2*1.1\""), "{script}");
+            assert!(script.contains("    s[\"A1\"].font.bold = True"), "書式が記録されていない: {script}");
         });
     }
 
@@ -9558,6 +9560,75 @@ mod binder_macro_tests {
                 // file into the binder through the sandbox
                 assert_eq!(std::fs::read_to_string(b.join("出力.txt")).ok().as_deref(), Some("ok"));
             });
+        });
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// A recording runs as it stands (docs/sekkei/python-macro.ja.adoc): operations
+    /// are recorded in one book (a value, a number, a formula, bold, a selection and a
+    /// value on another sheet), the recording is written as a macro of a binder and run
+    /// by a real Python against a fresh copy of the book, and the two books are equal.
+    #[gpui::test]
+    fn a_recording_runs_as_it_stands_on_a_fresh_copy_of_the_book(cx: &mut gpui::TestAppContext) {
+        let Some(_) = test_python("a_recording_runs_as_it_stands_on_a_fresh_copy_of_the_book") else { return };
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let b = binder_with("rec", "[project]\nname = \"t\"\nversion = \"0.1.0\"\n", &[]);
+        let recorded = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        let fresh = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        // The same book twice: Sheet1 and a sheet with a name that is not an ASCII word
+        for c in [&recorded, &fresh] {
+            c.update(cx, |this, _| this.book.sheets.push(book::Sheet::new("売上 2")));
+        }
+        with_env(&b, || {
+            let script = recorded.update(cx, |this, cx| {
+                this.rec_start();
+                let put = |this: &mut Calc, r: u32, c: u32, t: &str| {
+                    this.cursor = Pos::new(r, c);
+                    this.anchor = None;
+                    this.input = Editor::new(t);
+                    this.commit();
+                };
+                put(this, 0, 0, "売上");
+                put(this, 1, 0, "1200");
+                put(this, 2, 0, "=A2*1.1");
+                this.cursor = Pos::new(0, 0);
+                this.anchor = None;
+                this.sync_input();
+                this.run_cmd("bold", cx);
+                // A selection and a value on the other sheet
+                this.switch_sheet(1);
+                this.cursor = Pos::new(1, 1);
+                this.anchor = Some(Pos::new(2, 2));
+                this.run_cmd("bold", cx);
+                put(this, 1, 1, "x");
+                put(this, 2, 2, "=1+2");
+                this.rec_stop().expect("no recording")
+            });
+            assert!(script.contains("s_売上_2 = b.sheets[\"売上 2\"]"), "{script}");
+            // The recording is a macro of the binder and runs like any other
+            pyrun::entry::add_entry(&b, pyrun::entry::PLUGINS, "記録", Some(&script)).unwrap();
+            fresh.update(cx, |this, _| {
+                let (ok, out, err) = run_against_live_book(this, &b, pyrun::entry::PLUGINS, "記録");
+                assert!(ok, "the recording did not run: {out}\n{err}\n{script}");
+            });
+            // The result equals what was recorded: every cell, as typed, and its bold
+            let read = |c: &gpui::Entity<Calc>, cx: &mut gpui::TestAppContext| -> Vec<(usize, u32, u32, String, String, bool)> {
+                c.update(cx, |this, _| {
+                    let mut v = Vec::new();
+                    for (si, sh) in this.book.sheets.iter().enumerate() {
+                        for (p, cell) in sh.cells.iter() {
+                            v.push((si, p.row, p.col, cell.editable(), cell.value.display(), cell.fmt.bold));
+                        }
+                    }
+                    v.sort();
+                    v
+                })
+            };
+            let (want, got) = (read(&recorded, cx), read(&fresh, cx));
+            assert!(want.len() >= 5, "the recording left too little to compare: {want:?}");
+            assert_eq!(got, want, "the run of the recording differs from what was recorded:\n{script}");
+            assert!(want.iter().any(|c| c.3 == "=A2*1.1" && c.4 == "1320"), "{want:?}");
+            assert!(want.iter().any(|c| c.0 == 0 && c.1 == 0 && c.5), "bold on A1 is missing: {want:?}");
         });
         let _ = std::fs::remove_dir_all(&b);
     }

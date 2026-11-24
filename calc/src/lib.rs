@@ -182,6 +182,10 @@ pub struct Calc {
     /// 記録に**最後に書いた選択の範囲**。次の行を書くときにここと違って
     /// いたら、先に `select()` の行を入れる(矢印1回ごとに書くと洪水になる)
     pub(crate) rec_sel: Option<String>,
+    /// The names of the sheets the recorded lines refer to (`s`, `s_Data`, ...),
+    /// in the order they came; `rec_stop` binds each to its sheet at the top of
+    /// `main()`
+    pub(crate) rec_sheets: Vec<String>,
     /// Recording is paused (View > Pause recording): nothing is written until it is resumed
     pub(crate) rec_paused: bool,
     /// フィルハンドル(選択枠の右下の角)のドラッグ中。

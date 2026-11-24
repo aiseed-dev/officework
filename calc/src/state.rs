@@ -341,6 +341,7 @@ impl Calc {
             rec: None,
             rec_fmt_partial: false,
             rec_sel: None,
+            rec_sheets: Vec::new(),
             rec_paused: false,
             fill_drag: None,
             pane_box: std::cell::Cell::new((0.0, 0.0, 0.0, 0.0)),
@@ -585,13 +586,45 @@ impl Calc {
                 if let Some(r) = &mut self.rec {
                     r.push(format!("s{v}[{now:?}].select()"));
                 }
+                self.rec_note_sheet(&sheet);
                 self.rec_sel = Some(now);
             }
+        }
+        // A line that starts with `s`, `s_Data`, ... refers to a sheet: remember which
+        if self.rec.is_some() {
+            self.rec_note_line(&line);
         }
         if let Some(r) = &mut self.rec {
             // 同じ行が続くのは押し間違い(太字を2回など)。畳まない —
             // **打った通りを残す**のが記録で、整えるのは人の仕事
             r.push(line);
+        }
+    }
+
+    /// Remember a sheet the recording refers to.
+    fn rec_note_sheet(&mut self, name: &str) {
+        if !self.rec_sheets.iter().any(|n| n == name) {
+            self.rec_sheets.push(name.to_string());
+        }
+    }
+
+    /// The sheet a recorded line starts with (`s["A1"]...` is Sheet1,
+    /// `s_Data["A1"]...` the sheet Data), looked up among the sheets as they
+    /// are now. A sheet renamed later keeps the name it had when it was recorded.
+    fn rec_note_line(&mut self, line: &str) {
+        let Some(rest) = line.strip_prefix('s') else { return };
+        let var: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+        if !matches!(rest[var.len()..].chars().next(), Some('[') | Some('.')) {
+            return;
+        }
+        let name = self
+            .book
+            .sheets
+            .iter()
+            .map(|sh| sh.name.clone())
+            .find(|n| sheet_var(n) == var);
+        if let Some(n) = name {
+            self.rec_note_sheet(&n);
         }
     }
 
@@ -602,7 +635,7 @@ impl Calc {
         }
         let sheet = self.book.sheets[self.active].name.clone();
         let lit = if text.is_empty() {
-            "none".to_string()
+            "None".to_string()
         } else if text.starts_with('=') {
             format!("{text:?}")
         } else if text.parse::<f64>().is_ok() {
@@ -617,6 +650,7 @@ impl Calc {
     pub(crate) fn rec_start(&mut self) {
         self.rec = Some(Vec::new());
         self.rec_sel = None;
+        self.rec_sheets.clear();
         self.rec_paused = false;
         self.status = ui::t!(
             "recording_started_what_becomes"
@@ -624,38 +658,40 @@ impl Calc {
         .into();
     }
 
-    /// Stop recording and return **the recording itself**.
+    /// Stop recording and return the recording as a macro module that runs as it stands.
     ///
-    /// On 2026-08-16 the owner decided that putting `wb = xw.Book(path)` at the top of
-    /// a recorded script is wrong. The recording should only describe what was
-    /// recorded, and trying to run the recording as it stands is wrong.
-    ///
-    /// It used to add a line that opens the workbook and a line that binds the sheet
-    /// at the top, and called itself a script that runs as it is. **It did not run** —
-    /// calc still has that workbook open, so `xw.Book(path)` is refused with a message
-    /// about unsaved changes. Rather than promising to run and then not running, it is
-    /// better to **say that a recording is a recording**. Turning it into something
-    /// runnable is left to a person (only whoever recorded it can decide which
-    /// workbook to apply it to).
+    /// The module has the header (what was recorded and where) as its docstring,
+    /// then `def main():` which attaches to the book that is open in calc
+    /// (`officework.calc`, the way a hand-written macro does), binds a variable
+    /// to each sheet the lines refer to, and then the recorded lines.
+    /// On 2026-08-16 the recording was made only a description (it opened the
+    /// book with `xw.Book(path)`, which calc refuses while it has the book open);
+    /// attaching to the live book does not have that problem. A line for an
+    /// operation Python cannot do yet stays a comment.
     pub(crate) fn rec_stop(&mut self) -> Option<String> {
         let lines = self.rec.take()?;
         self.rec_paused = false;
         let sheet = self.book.sheets[self.active].name.clone();
-        // 何をどこで記録したかは**記録の一部**。走らせる仕掛けではない。
-        // まだファイルになっていないブックは行ごと出さない(空の「ブック:」を
-        // 出すくらいなら黙る。訳の鍵も増やさない — これは画面ではなくファイル)
+        // 何をどこで記録したかは**記録の一部**。まだファイルになっていない
+        // ブックは行ごと出さない(空の「ブック:」を出すくらいなら黙る。
+        // 訳の鍵も増やさない — これは画面ではなくファイル)
         let book = self
             .path
             .as_ref()
             .map(|p| format!("ブック: {}\n", p.display()))
             .unwrap_or_default();
         let mut out = format!(
-            "\"\"\"calc の操作の記録。\n\n{book}シート: {sheet}\n\"\"\"\n\n"
+            "\"\"\"calc の操作の記録。\n\n{book}シート: {sheet}\n\"\"\"\n\nfrom officework import calc as xw\n\n\ndef main():\n    b = xw.Book.attach()\n"
         );
+        // One variable per sheet, in the order the lines came
+        for name in std::mem::take(&mut self.rec_sheets) {
+            out.push_str(&format!("    s{} = b.sheets[{:?}]\n", sheet_var(&name), name));
+        }
         if lines.is_empty() {
-            out.push_str("# 記録された操作はありません\n");
+            out.push_str("    # 記録された操作はありません\n");
         } else {
             for l in &lines {
+                out.push_str("    ");
                 out.push_str(l);
                 out.push('\n');
             }

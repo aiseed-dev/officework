@@ -10,12 +10,12 @@ fn py_bool(b: bool) -> &'static str {
 /// セル1つを Python の値として書く(記録の `value = [[…]]` の材料)。
 /// **式は "=…" の字で書く** — 値を焼き付けず、入れ直せば式のまま入る
 fn py_cell(c: Option<&book::Cell>) -> String {
-    let Some(c) = c else { return "none".into() };
+    let Some(c) = c else { return "None".into() };
     if let Some(f) = &c.formula {
         return format!("{:?}", format!("={f}"));
     }
     match &c.value {
-        book::Value::Empty => "none".into(),
+        book::Value::Empty => "None".into(),
         book::Value::Number(n) => {
             if (n - n.round()).abs() < f64::EPSILON && n.abs() < 1e15 {
                 format!("{}", *n as i64)
@@ -665,8 +665,11 @@ impl Calc {
         let keys: std::collections::BTreeSet<Pos> =
             before.cells.keys().chain(after.cells.keys()).copied().collect();
         for p in keys {
-            let x = before.cells.get(&p).map(|c| (c.value.clone(), c.formula.clone()));
-            let y = after.cells.get(&p).map(|c| (c.value.clone(), c.formula.clone()));
+            // A cell that is not there and an empty one (a format only) hold the same
+            let of = |c: Option<&book::Cell>| {
+                c.map(|c| (c.value.clone(), c.formula.clone())).unwrap_or((book::Value::Empty, None))
+            };
+            let (x, y) = (of(before.cells.get(&p)), of(after.cells.get(&p)));
             if x == y {
                 continue;
             }
@@ -2089,7 +2092,7 @@ impl Calc {
                     &b,
                     pyrun::entry::PLUGINS,
                     &name,
-                    Some(&recording_as_macro(&script)),
+                    Some(&script),
                 ) {
                     Ok(_) => {
                         self.open_macros(Some(&name), cx);
@@ -4529,31 +4532,4 @@ impl Calc {
         self.terminal_open = true;
         self.terminal_focus = true;
     }
-}
-
-/// Puts a recording (a docstring and then the recorded lines) into a macro
-/// shape: the docstring stays at the top of the module and the lines go into
-/// `main()`, which an `officework.plugins` entry calls. The recording is still
-/// a recording: a person decides which book and sheet it applies to.
-fn recording_as_macro(script: &str) -> String {
-    let (head, body) = match script.find("\"\"\"\n\n").map(|i| i + 5) {
-        Some(i) => script.split_at(i),
-        None => ("", script),
-    };
-    let mut out = String::from(head);
-    out.push_str("from officework import calc as xw\n\n\ndef main():\n");
-    let lines: Vec<&str> = body.lines().collect();
-    if lines.iter().all(|l| l.trim().is_empty()) {
-        out.push_str("    pass\n");
-    }
-    for l in lines {
-        if l.trim().is_empty() {
-            out.push('\n');
-        } else {
-            out.push_str("    ");
-            out.push_str(l);
-            out.push('\n');
-        }
-    }
-    out
 }
