@@ -1765,6 +1765,7 @@ impl Writer {
     pub(crate) fn export_as(&mut self, cx: &mut Context<Self>, ext: &'static str) {
         let name = match ext {
             "docx" => ui::t!("word_document"),
+            "md" => "Markdown",
             _ => ui::t!("plain_text_file"),
         };
         let src_of = self.path.clone();
@@ -2868,6 +2869,8 @@ impl Writer {
         self.tmpl_path = tmpl_path;
         // 用紙はテンプレートが持つ(本文は持たない)
         self.pg = self.tmpl.page.unwrap_or_default();
+        let mut doc = doc;
+        self.load_text_pictures(&mut doc, p);
         self.set_doc(doc);
         // 2枚目からは控えへ。0 番は置き場(いま `doc` にあります)
         if n_sheets > 1 {
@@ -2921,12 +2924,22 @@ impl Writer {
         }
     }
 
+    /// Loads the pictures a text file names from its folder (nothing is fetched from the network).
+    /// What could not be loaded is added to the notes the status bar lists
+    fn load_text_pictures(&mut self, doc: &mut kumihan::Document, p: &std::path::Path) {
+        let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+        let svg = |b: &[u8]| ui::svg_to_png(b, 3.0);
+        for n in kumihan::adoc::load_images(doc, &dir, self.pg.measure_mm(), Some(&svg)) {
+            self.notes.push(SharedString::from(n));
+        }
+    }
+
     /// Open a Markdown file (`.md`) as a document. The look is the new document's (the template
     /// of the folder, or the one that comes with the program), as for an `.adoc`: Markdown has
     /// none of its own. Saving writes Markdown again (`save_md`).
     pub(crate) fn open_md(&mut self, p: &std::path::Path, bytes: &[u8]) {
         let text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
-        let doc = kumihan::md::read(&text);
+        let mut doc = kumihan::md::read(&text);
         self.target = Target::Body;
         self.hf_edit = None;
         self.track = false;
@@ -2938,6 +2951,7 @@ impl Writer {
         self.tmpl = tmpl;
         self.tmpl_path = tmpl_path;
         self.pg = self.tmpl.page.unwrap_or_default();
+        self.load_text_pictures(&mut doc, p);
         let paragraphs = doc.blocks.iter().filter(|b| matches!(b, kumihan::Block::Para(_))).count();
         let tables = doc.tables().count();
         self.set_doc(doc);

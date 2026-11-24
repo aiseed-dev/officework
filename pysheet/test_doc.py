@@ -186,6 +186,37 @@ with tempfile.TemporaryDirectory() as t:
     check(any("文字の色" in n for n in notes), f"a colour is listed when saved as Markdown: {d2.unsupported}")
     with open(out2, encoding="utf-8") as f:
         check("見出しの後の本文" in f.read(), "the text of the docx is in the Markdown")
+# Pictures named by a path are loaded from the folder of the file; front matter is kept
+import struct, zlib
+def _png(w, h):
+    raw = b"".join(b"\x00" + bytes([40, 120, 200]) * w for _ in range(h))
+    def ch(tag, data):
+        c = struct.pack(">I", len(data)) + tag + data
+        return c + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    return b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + ch(b"IDAT", zlib.compress(raw)) + ch(b"IEND", b"")
+with tempfile.TemporaryDirectory() as t:
+    os.makedirs(os.path.join(t, "img"))
+    with open(os.path.join(t, "img", "x.png"), "wb") as f:
+        f.write(_png(60, 30))
+    src = os.path.join(t, "pic.md")
+    md = "---\ntitle: \"Report: July\"\nauthor: Sato\ntags:\n  - a\n---\n\nText.\n\n![a](img/x.png)\n\n![b](img/none.png)\n\n![c](https://example.com/c.png)\n"
+    with open(src, "w", encoding="utf-8") as f:
+        f.write(md)
+    d = doc.Doc.open(src)
+    notes = [n for n, _ in d.unsupported]
+    check(len(notes) == 2 and any("none.png" in n for n in notes) and any("ネットワーク" in n for n in notes),
+          f"the pictures that could not be loaded are listed: {d.unsupported}")
+    out = os.path.join(t, "out.md")
+    d.save(out)
+    with open(out, encoding="utf-8") as f:
+        back = f.read()
+    check(back == md, f"front matter and picture paths survive: {back!r}")
+    out_docx = os.path.join(t, "pic.docx")
+    d.save(out_docx)
+    with zipfile.ZipFile(out_docx) as z:
+        media = [n for n in z.namelist() if n.startswith("word/media/")]
+    check(len(media) == 1, f"the loaded picture is embedded in the docx: {media}")
+print("markdown pictures: ok")
 print("markdown: ok")
 
 # --- 実物を読む --------------------------------------------------------------
