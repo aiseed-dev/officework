@@ -544,18 +544,6 @@ impl Calc {
         if let Some(w) = ui::key_warnings().first() {
             c.status = w.clone().into();
         }
-        // **UDF とマクロを分けた**(2026-08-16)。式から呼べるのは funcs の
-        // .py だけになったので、前の置き方のままの人には**黙って #PY? に
-        // しない** — 移し先を言う
-        if pyrun::modules_in(&pyrun::funcs_dir()).is_empty()
-            && !pyrun::plugin_modules().is_empty()
-        {
-            c.status = ui::tf!(
-                "move_functions_call_formulas",
-                pyrun::funcs_dir().display().to_string()
-            )
-            .into();
-        }
         c
     }
 
@@ -3183,11 +3171,12 @@ impl Calc {
         let py_path = p.dir.join("run.py");
         std::fs::write(&py_path, p.script).map_err(|e| e.to_string())?;
         let py = pyrun::find_python();
-        let venv = std::fs::canonicalize(".venv").unwrap_or_default();
-        // 見せる場所: venv・実行ファイルの隣・editable の実体(.pth の先)
-        let mut binds = vec![venv.clone(), p.so_dir];
-        binds.extend(pyrun::editable_paths(&venv));
-        let Some(mut cmd) = pyrun::caged_python(&py, &p.dir, &binds, false) else {
+        // What it shows: the venvs of the binder and of the user, the folder next
+        // to the executable, the real folders behind `.pth`, and the binder
+        // read-only (code an agent wrote reads the binder but does not write it)
+        let (mut binds, rw) = pyrun::binder_binds(&py, pyrun::work_dir().as_deref(), false);
+        binds.push(p.so_dir);
+        let Some(mut cmd) = pyrun::caged_python_open(pyrun::cage_kind(), &py, &p.dir, &binds, &rw, false) else {
             return Err(if cfg!(target_os = "linux") {
                 ui::t!("cant_build_sandbox_code").to_string()
             } else {

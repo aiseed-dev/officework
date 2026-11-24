@@ -9,7 +9,7 @@ Everything was measured on a real machine.
 == Code is a file, data is a file — never mixed
 
 *What gets exchanged is data only.* There is no mechanism, xlsm-style, for putting data and program in one file.
-Both cell functions live in `~/.config/officework/funcs/*.py`, procedures in `~/.config/officework/plugins/*.py`, and *a workbook you receive contains no code at all*.
+Cell functions and procedures live in `.py` files in the document's folder (`officework.funcs` and `officework.plugins` in its `pyproject.toml`), and *a workbook you receive contains no code at all*.
 
 * You receive a sheet (data). *You do the processing with your own code*
 * So `xl/joPython.xml` (workbook-borne code) is *gone*. Code in an old workbook is shown but never run, and disappears on save (the open report says so; `@export name` extracts it to a .py)
@@ -22,7 +22,7 @@ Both cell functions live in `~/.config/officework/funcs/*.py`, procedures in `~/
 |===
 |Place |How you write it |Bindings
 
-|Cell function (UDF) |`=double(A1)` — calls `def double(x)` in funcs |arguments passed as values (below)
+|Cell function (UDF) |`=double(A1)` — calls `def double(x)` of an `officework.funcs` entry |arguments passed as values (below)
 |Procedure |`@module` / `@module.func` |call `xw.Book.caller()` yourself
 |Outside (Jupyter, …) |`from officework import calc as xw` |same
 |calc: Data > Python (one-liner / .py) |typed into the panel |`b` = workbook, `s` = current sheet
@@ -752,7 +752,7 @@ png, w_mm, h_mm = tex.to_png(r"\sqrt{x^2+y^2}", size_pt=11)  # this one goes int
 
 == Cell functions (UDFs) and arrays
 
-Write a plain `def` in `~/.config/officework/funcs/tools.py` and it is callable from a cell by that name. *No decorators* (neither `@xw.func` nor `@xw.ret(expand='table')` — the shape of the return value decides how it spreads).
+Write a plain `def` in `macros/tools.py` of the document's folder and list it under `officework.funcs` in `pyproject.toml` ("New .py" does both), and it is callable from a cell by that name. *No decorators* (neither `@xw.func` nor `@xw.ret(expand='table')` — the shape of the return value decides how it spreads).
 
 ----
 =aggregate(A1:B10, 100, "甲")
@@ -774,7 +774,7 @@ def aggregate(r, limit, kind):   # r = [[r1c1, r1c2], [r2c1, …], …]
 ----
 
 *Do not call an AI from a cell function.* Formulas run on every recalculation, so the answer drifts and you cannot see how often it ran.
-Call the AI from a macro (`ribbon/` or `plugins/`) and write the result into the cell as an ordinary value.
+Call the AI from a macro (`officework.ribbon` or `officework.plugins`) and write the result into the cell as an ordinary value.
 The same holds for a model running on your own machine.
 
 === Cell functions in a program that uses the library — `sheet.register`
@@ -902,7 +902,7 @@ When filling form fields: write to the first run and empty the rest
 formatting)
 
 [procedures — plugin .py files] put them in
-~/.config/officework/plugins/name.py and run them with `@name` or `@name.func`.
+the document's folder (declared in pyproject.toml) and run them with `@name`.
 They drive the running calc directly:
   from officework import calc as xw
   def paste():
@@ -934,7 +934,7 @@ So *reading it before you install it* is the only gate:
 
 The remaining safety net is undo: however many cells a procedure writes, *one Ctrl+Z* returns you to the state before it ran.
 So the right way to try things is *run it, look at the result, undo if you don't like it*.
-Once reviewed, place it in `~/.config/officework/plugins/name.py`. *Code can never be embedded in a workbook* — data and program are separate files.
+Once reviewed, place it in the document's folder and declare it. *Code can never be embedded in a workbook* — data and program are separate files.
 
 === Migrating VBA
 

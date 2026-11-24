@@ -48,58 +48,11 @@ pub fn config_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-// ---- plugins(.py の置き場)-------------------------------------------------
-
-/// **マクロ**(.py)の置き場。`<設定の置き場>/plugins`。
-/// 人が一覧から選んだときだけ走る物がここに居る。
-/// **ここが正** — ui::pyedit と calc/writer は包みで呼ぶ
-pub fn plugins_dir() -> PathBuf {
-    config_dir().join("plugins")
-}
-
-/// **式から呼ぶ関数(UDF)**の置き場。`<設定の置き場>/funcs`。
-///
-/// # マクロと分けた理由(2026-08-16 発注者「UDF とマクロに区分しないと
-/// いけないのでは」)
-///
-/// 前は両方が `plugins` に同居していて、**マクロの中の def が全部**
-/// 表の関数として登録されていた(補助関数まで)。それだけなら散らかるだけ
-/// だが、効くのはその先:
-///
-/// - **UDF は人が押さなくても走る。** 再計算のたびに呼ばれる
-/// - **ブックが名前で呼べる。** `=集計(A1:B9)` は xlsx に保存されるので、
-///   受け取ったブックを開くと、こちらの `集計.py` が走る
-///
-/// 「ブックはコードを運ばない」は守れていても、**ブックはコードの名前を
-/// 運ぶ**。だから、式から呼ばれてよい物だけを別の置き場に置く —
-/// **そこへ置く手が門**になる(マクロの一覧と同じ形)。
-pub fn funcs_dir() -> PathBuf {
-    config_dir().join("funcs")
-}
-
-/// **操作の記録**の置き場(2026-08-16 発注者「記録は、記録のディレクトリに
-/// いれる」)。
-///
-/// 記録は**下書き**で、マクロは**据えた物**。同じ置き場に落とすと、押した
-/// 手がそのまま走る台本になって並ぶ — 読む前に、直す前に。分けておけば
-/// 「記録した物」と「これでいいと決めた物」が目で見て分かれる。
-pub fn records_dir() -> PathBuf {
-    config_dir().join("records")
-}
-
-/// **リボンに出るマクロ**の置き場(2026-08-16 発注者「リボン用のマクロは
-/// 別にしたほうがいいのでは」)。
-///
-/// plugins との違いは**名乗り**にある。plugins の .py は何も名乗らなくてよい
-/// — 一覧に名前が出て、人が選ぶ。リボンに出るには、札(何と書くか)・
-/// 絵(どの印か)・段(どのタブか)を名乗る必要がある。名乗る物と名乗らない
-/// 物を同じ置き場に混ぜると、「名乗り忘れ」と「名乗る気が無い」が区別できない。
-///
-/// 同梱のピボット・グラフ・ソルバー等(下の `*_PY`)は**同じ役目の
-/// システム定義**。利用者の定義はここに置く。
-pub fn ribbon_dir() -> PathBuf {
-    config_dir().join("ribbon")
-}
+// ---- Where macros live ------------------------------------------------------
+//
+// Macros live in the binder (the document's folder), not under the home
+// folder. See `entry` for how they are found and written
+// (docs/sekkei/python-macro.ja.adoc, stage 1).
 
 /// **利用者が足したパッケージ**の置き場。`<設定の置き場>/.venv`。
 ///
@@ -206,52 +159,52 @@ pub fn pip_hint(pkg: &str) -> String {
     }
 }
 
-/// リボンに出るマクロの宣言。
+/// A macro that is shown as a ribbon button (an `officework.ribbon` entry).
 pub struct RibbonDecl {
-    /// .py の名前(= 走らせるモジュール名)
-    pub module: String,
-    /// ボタンに出すラベル。**訳しません** — 利用者自身の言葉です
+    /// The entry name (the button runs this entry)
+    pub name: String,
+    /// The label of the button. **Not translated**: it is the user's own word
     pub label: String,
-    /// アイコンの名前(icons の slot)。無い名前なら呼ぶ側が既定に落とす
+    /// The icon name (an icons slot). The caller falls back to a default
     pub icon: String,
-    /// どのタブに出すか(既定は「マクロ」)
+    /// The ribbon tab to show it in (default "マクロ")
     pub tab: String,
 }
 
-/// 置き場の .py から宣言を読む。**Python は走らせない** — [`def_names`] と
-/// 同じで行を読むだけ(宣言を読むために利用者のコードを走らせたら、
-/// 「押したときだけ走る」が嘘になる)。
+/// The ribbon buttons of the `officework.ribbon` entries. **Python does not
+/// run**: the label, icon and tab are read as lines from the `.py` (running the
+/// user's code to read a declaration would make "it runs only when pressed" a
+/// lie).
 ///
-/// 宣言の形は普通の Python の辞書1つです:
+/// The declaration is one plain Python dict, and it is optional now (the entry
+/// itself is the declaration; without the dict the label is the entry name):
 ///
 /// ```python
 /// リボン = {"ラベル": "月次の締め", "アイコン": "py-list", "タブ": "マクロ"}
 /// ```
 ///
-/// キーは英語の綴り(`ribbon` / `label` / `icon` / `tab`)でも書けます。
-///
-/// **前の書き方も動きます。** はじめは「札」「絵」「段」というキーでしたが、
-/// 普通の言葉ではないので言い換えました(2026-08-21)。既に書いた .py が
-/// 動かなくなると困るので、古いキーも読み続けます。
-///
-/// 宣言の無い .py はリボンに出ない(置き忘れをボタンにしない)。
-pub fn ribbon_decls(dir: &std::path::Path) -> Vec<RibbonDecl> {
-    modules_in(dir)
-        .into_iter()
-        .filter_map(|m| {
-            let src = std::fs::read_to_string(dir.join(format!("{m}.py"))).ok()?;
-            let kv = decl_dict(&src)?;
+/// The keys can be English (`ribbon` / `label` / `icon` / `tab`). The older
+/// keys "札" "絵" "段" are still read (2026-08-21 renamed them; a `.py` that
+/// was already written must not stop working).
+pub fn ribbon_decls(found: &entry::Found) -> Vec<RibbonDecl> {
+    found
+        .group(entry::RIBBON)
+        .map(|e| {
+            let kv = e
+                .file
+                .as_ref()
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .and_then(|src| decl_dict(&src))
+                .unwrap_or_default();
             let get = |names: &[&str]| {
-                kv.iter()
-                    .find(|(k, _)| names.contains(&k.as_str()))
-                    .map(|(_, v)| v.clone())
+                kv.iter().find(|(k, _)| names.contains(&k.as_str())).map(|(_, v)| v.clone())
             };
-            Some(RibbonDecl {
-                label: get(&["ラベル", "label", "札"]).unwrap_or_else(|| m.clone()),
+            RibbonDecl {
+                label: get(&["ラベル", "label", "札"]).unwrap_or_else(|| e.name.clone()),
                 icon: get(&["アイコン", "icon", "絵"]).unwrap_or_default(),
                 tab: get(&["タブ", "tab", "段"]).unwrap_or_else(|| "マクロ".into()),
-                module: m,
-            })
+                name: e.name.clone(),
+            }
         })
         .collect()
 }
@@ -291,44 +244,6 @@ fn decl_dict(src: &str) -> Option<Vec<(String, String)>> {
     Some(out)
 }
 
-/// plugins にある .py の名前(モジュール名)を並べる。
-pub fn plugin_modules() -> Vec<String> {
-    modules_in(&plugins_dir())
-}
-
-/// 置き場の .py の名前(モジュール名)を並べる。**置き場を選べる形**に
-/// したのは、マクロ(plugins)と関数(funcs)で同じ走査を使うため
-pub fn modules_in(dir: &std::path::Path) -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(dir)
-        .ok()
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "py"))
-        .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().to_string()))
-        .collect();
-    v.sort();
-    v
-}
-
-/// plugins の .py の見出し — (モジュール名, その中の def の名前)。
-/// **読むだけで実行しない**(@list の一覧に使う)。
-pub fn plugin_outline() -> Vec<(String, Vec<String>)> {
-    outline_in(&plugins_dir())
-}
-
-/// 置き場の .py の見出し — (モジュール名, その中の def の名前)
-pub fn outline_in(dir: &std::path::Path) -> Vec<(String, Vec<String>)> {
-    modules_in(dir)
-        .into_iter()
-        .map(|m| {
-            let src = std::fs::read_to_string(dir.join(format!("{m}.py"))).unwrap_or_default();
-            (m, def_names(&src))
-        })
-        .collect()
-}
-
 /// .py の中の `def 名前(` を並べる(先頭の桁のものだけ = 入れ子の def は数えない)。
 pub fn def_names(src: &str) -> Vec<String> {
     src.lines()
@@ -336,27 +251,6 @@ pub fn def_names(src: &str) -> Vec<String> {
         .filter_map(|r| r.split_once('(').map(|(n, _)| n.trim().to_string()))
         .filter(|n| !n.starts_with('_'))
         .collect()
-}
-
-/// いまの plugins の姿(名前, 大きさ, 最終更新)。**置き場の時刻だけでは
-/// 足りない** — 中の .py を書き換えても置き場の時刻は動かないので(項目の
-/// 出入りでしか動かない)、1つ1つの名前・大きさ・時刻を見る。
-pub fn plugins_shape() -> Vec<(String, u64, std::time::SystemTime)> {
-    shape_in(&plugins_dir())
-}
-
-/// 置き場の姿(名前・大きさ・時刻)。**中を書き換えても置き場の時刻は
-/// 動かない**ので、1つ1つを見る
-pub fn shape_in(dir: &std::path::Path) -> Vec<(String, u64, std::time::SystemTime)> {
-    let mut v: Vec<_> = modules_in(dir)
-        .into_iter()
-        .filter_map(|m| {
-            let md = std::fs::metadata(dir.join(format!("{m}.py"))).ok()?;
-            Some((m, md.len(), md.modified().ok()?))
-        })
-        .collect();
-    v.sort();
-    v
 }
 
 // ---- サンドボックス(Cage)---------------------------------------------------
@@ -453,6 +347,103 @@ pub fn editable_paths(venv: &std::path::Path) -> Vec<PathBuf> {
     v
 }
 
+/// The places a sandbox must show for a macro of a binder (stage 1 of
+/// docs/sekkei/python-macro.ja.adoc).
+///
+/// * read-only: the binder's `.venv` and the user's `.venv` with the folders
+///   their `.pth` files point at, the folder of the Python in use, and the
+///   folders in `PYTHONPATH`
+/// * the binder itself: read-write when `write_binder` is set (a macro the user
+///   pressed writes its output files there), read-only otherwise (a cell
+///   function only computes a value)
+///
+/// Nothing wider than the binder is opened. The read-only places are listed in
+/// `ro` and the binder in `rw`; [`caged_python_open`] mounts the read-write ones
+/// first, so the binder's `.venv` stays read-only inside the writable binder.
+pub fn binder_binds(
+    py: &std::path::Path,
+    binder: Option<&std::path::Path>,
+    write_binder: bool,
+) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let canon = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let mut ro: Vec<PathBuf> = Vec::new();
+    let mut rw: Vec<PathBuf> = Vec::new();
+    let mut venvs: Vec<PathBuf> = Vec::new();
+    if let Some(b) = binder {
+        venvs.push(b.join(".venv"));
+    }
+    venvs.push(venv_dir());
+    // The root of the Python that was found (the parent of bin) is a venv too
+    // when it has a `lib`. A venv under the home folder is hidden by the
+    // sandbox, so it is shown by name, and so are the folders its `.pth` points at
+    if let Some(root) = py.parent().and_then(|b| b.parent()) {
+        venvs.push(root.to_path_buf());
+    }
+    for v in venvs {
+        if v.is_dir() {
+            let v = canon(&v);
+            ro.extend(editable_paths(&v));
+            ro.push(v);
+        }
+    }
+    if let Some(pp) = std::env::var_os("PYTHONPATH") {
+        ro.extend(std::env::split_paths(&pp).filter_map(|p| std::fs::canonicalize(p).ok()));
+    }
+    if let Some(b) = binder.filter(|b| b.is_dir()) {
+        if write_binder {
+            rw.push(canon(b));
+        } else {
+            ro.push(canon(b));
+        }
+    }
+    (ro, rw)
+}
+
+/// The Command for running a Python script of a binder **inside the sandbox**;
+/// None when no sandbox can be built. An agent's automatic run needs this form
+/// (code an AI wrote does not run outside the sandbox).
+///
+/// `extra_rw` is for places outside the binder that must be writable (the
+/// socket folder of an app). The environment variable `OFFICEWORK_BINDER` tells
+/// the script which folder its binder is.
+pub fn binder_command_caged(
+    py: &std::path::Path,
+    dir: &std::path::Path,
+    binder: Option<&std::path::Path>,
+    write_binder: bool,
+    extra_rw: &[PathBuf],
+) -> Option<std::process::Command> {
+    if !cage_works() {
+        return None;
+    }
+    let (ro, mut rw) = binder_binds(py, binder, write_binder);
+    rw.extend(extra_rw.iter().cloned());
+    let mut c = caged_python_open(cage_kind(), py, dir, &ro, &rw, false)?;
+    if let Some(b) = binder {
+        c.env("OFFICEWORK_BINDER", b);
+    }
+    Some(c)
+}
+
+/// Like [`binder_command_caged`], but a plain Python where no sandbox can be
+/// built (macOS, Windows, or a machine that forbids user namespaces): a macro
+/// the user pressed in his own binder still runs there.
+pub fn binder_command(
+    py: &std::path::Path,
+    dir: &std::path::Path,
+    binder: Option<&std::path::Path>,
+    write_binder: bool,
+    extra_rw: &[PathBuf],
+) -> std::process::Command {
+    binder_command_caged(py, dir, binder, write_binder, extra_rw).unwrap_or_else(|| {
+        let mut c = std::process::Command::new(py);
+        if let Some(b) = binder {
+            c.env("OFFICEWORK_BINDER", b);
+        }
+        c
+    })
+}
+
 /// サンドボックスの中で Python を回す Command を組む。dir = cage_work_dir の作業場。
 /// ro_binds = 読み取り専用で見せたい場所(.venv や .so の隣 — bwrap だけが使う。
 /// Flatpak では /app と runtime が最初から見えている)。None = サンドボックスが組めない
@@ -496,17 +487,20 @@ pub fn caged_python_open(
             // サンドボックス: / は読み取り専用、ホームは空、書けるのは作業場だけ
             let mut c = std::process::Command::new("/usr/bin/bwrap");
             c.args(["--ro-bind", "/", "/", "--tmpfs", "/home", "--tmpfs", "/tmp"]);
+            // The read-write places go first and the read-only ones after them,
+            // so that a read-only place inside a read-write one (the binder's
+            // .venv inside the binder) stays read-only: the later mount wins
+            for p in rw_binds {
+                if p.exists() {
+                    c.arg("--bind").arg(p).arg(p);
+                }
+            }
             for p in ro_binds {
                 if p.exists() {
                     c.arg("--ro-bind").arg(p).arg(p);
                 }
             }
             c.arg("--bind").arg(dir).arg(dir);
-            for p in rw_binds {
-                if p.exists() {
-                    c.arg("--bind").arg(p).arg(p);
-                }
-            }
             if !allow_net {
                 c.arg("--unshare-net");
             }
@@ -875,7 +869,7 @@ pub fn find_python() -> std::path::PathBuf {
 // 答え(画像・CSV・数)を返す。**ブックには触れない** — RPC の口も
 // `officework` の取り込みも持たない。
 //
-// 利用者がリボンに足すマクロ([`ribbon_dir`])は**別の契約**で、押されたら
+// 利用者がリボンに足すマクロ(`officework.ribbon` の entry)は**別の契約**で、押されたら
 // RPC で動いているブックを操る。揃えようとすると、こちらの台本に
 // 今は無いブックへの手を与えることになる — 見た目のために安全を下げる
 // 取引なので、揃えない。**2つの契約があることを書いておく方を選んだ。**
@@ -1874,8 +1868,6 @@ mod venv_tests {
     fn venv_sits_with_the_macros() {
         assert_eq!(venv_dir().parent(), Some(config_dir().as_path()));
         assert_eq!(venv_dir().file_name().unwrap(), ".venv");
-        // funcs と兄弟であること(エディタが1つのフォルダで両方見る)
-        assert_eq!(funcs_dir().parent(), venv_dir().parent());
     }
 
     /// **If the baked-in base Python is gone, the venv is broken.**
@@ -1942,7 +1934,7 @@ mod cage_tests {
         assert!(!args_of(&c2).contains(&"--unshare-net".into()));
     }
 
-    /// ソケットの置き場は読み書きで見せる(作業場の後ろに `--bind` が並ぶ)。
+    /// ソケットの置き場は読み書きで見せる(`--bind` で並ぶ)。
     /// 無い場所は黙って飛ばす — 置き場がまだ無い機械で bwrap が落ちない
     #[test]
     fn bwrap_sandbox_exposes_the_socket_dir_read_write() {
@@ -2019,19 +2011,33 @@ mod cage_tests {
         assert!(decl_dict("設定 = {\"札\": \"x\"}\n").is_none());
     }
 
+    fn ribbon_found(tag: &str, files: &[(&str, &str)]) -> (std::path::PathBuf, entry::Found) {
+        let d = std::env::temp_dir().join(format!("owtest-ribbon-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("macros")).unwrap();
+        let mut toml = String::from("[project.entry-points.\"officework.ribbon\"]\n");
+        for (name, src) in files {
+            std::fs::write(d.join(format!("macros/{name}.py")), src).unwrap();
+            toml.push_str(&format!("\"{name}\" = \"macros.{name}:main\"\n"));
+        }
+        std::fs::write(d.join("pyproject.toml"), toml).unwrap();
+        let f = entry::discover(Some(&d), &[]);
+        (d, f)
+    }
+
     #[test]
     fn ribbon_declaration_gets_defaults() {
-        let d = std::env::temp_dir().join(format!("owtest-ribbon-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("締め.py"), "リボン = {\"札\": \"月次の締め\"}\n").unwrap();
-        std::fs::write(d.join("名乗らない.py"), "def 走る():\n    pass\n").unwrap();
-        let v = ribbon_decls(&d);
-        assert_eq!(v.len(), 1, "名乗った .py だけがリボンに出る");
-        assert_eq!(v[0].module, "締め");
+        let (d, f) = ribbon_found(
+            "def",
+            &[("締め", "リボン = {\"札\": \"月次の締め\"}\n"), ("名乗らない", "def main():\n    pass\n")],
+        );
+        let v = ribbon_decls(&f);
+        assert_eq!(v.len(), 2, "every officework.ribbon entry is a button now");
+        assert_eq!(v[0].name, "締め");
         assert_eq!(v[0].label, "月次の締め");
         assert_eq!(v[0].tab, "マクロ", "段は既定でマクロ");
         assert_eq!(v[0].icon, "", "アイコンは空 — 既定に落とすのは呼ぶ側(icons を知らない)");
+        assert_eq!(v[1].label, "名乗らない", "without the dict the label is the entry name");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -2040,39 +2046,27 @@ mod cage_tests {
         // 「札・絵・段」は普通の言葉ではないので「ラベル・アイコン・タブ」に
         // 言い換えました(2026-08-21)。**既に書いた .py が動かなくなると
         // 困る**ので、古いキーも読み続けます
-        let d = std::env::temp_dir().join(format!("owtest-ribbon2-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(
-            d.join("新しい.py"),
-            "リボン = {\"ラベル\": \"月次\", \"アイコン\": \"py-run\", \"タブ\": \"経理\"}\n",
-        )
-        .unwrap();
-        std::fs::write(
-            d.join("古い.py"),
-            "リボン = {\"札\": \"年次\", \"絵\": \"py-list\", \"段\": \"経理\"}\n",
-        )
-        .unwrap();
-        std::fs::write(
-            d.join("英語.py"),
-            "リボン = {\"label\": \"Monthly\", \"icon\": \"py-run\", \"tab\": \"Books\"}\n",
-        )
-        .unwrap();
-        let mut v = ribbon_decls(&d);
-        v.sort_by(|a, b| a.module.cmp(&b.module));
-        let seen: Vec<_> = v
-            .iter()
-            .map(|r| (r.label.as_str(), r.icon.as_str(), r.tab.as_str()))
-            .collect();
-        assert_eq!(
-            seen,
-            vec![
-                ("年次", "py-list", "経理"),   // 古い.py(札・絵・段)
-                ("月次", "py-run", "経理"),    // 新しい.py(ラベル・アイコン・タブ)
-                ("Monthly", "py-run", "Books"), // 英語.py
+        let (d, f) = ribbon_found(
+            "keys",
+            &[
+                ("新しい", "リボン = {\"ラベル\": \"月次\", \"アイコン\": \"py-run\", \"タブ\": \"経理\"}\n"),
+                ("古い", "リボン = {\"札\": \"年次\", \"絵\": \"py-list\", \"段\": \"経理\"}\n"),
+                ("英語", "リボン = {\"label\": \"Monthly\", \"icon\": \"py-run\", \"tab\": \"Books\"}\n"),
             ],
-            "3つの書き方が同じように読めます"
         );
+        let seen: Vec<_> = ribbon_decls(&f)
+            .iter()
+            .map(|r| (r.label.clone(), r.icon.clone(), r.tab.clone()))
+            .collect();
+        let want: Vec<(String, String, String)> = [
+            ("月次", "py-run", "経理"),
+            ("年次", "py-list", "経理"),
+            ("Monthly", "py-run", "Books"),
+        ]
+        .iter()
+        .map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string()))
+        .collect();
+        assert_eq!(seen, want, "3つの書き方が同じように読めます");
         let _ = std::fs::remove_dir_all(&d);
     }
 

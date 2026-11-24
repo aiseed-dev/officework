@@ -746,30 +746,84 @@ def _grid_to_frame(grid, convert, index=True, header=True):
     return df
 
 
-def run_macro(name, where=None):
-    """置き場のマクロを1つ走らせる(`~/.config/officework/`)。
+def _binder_dir():
+    """マクロの置き場(綴り = 文書のフォルダー)。
 
-    `where` を省くと ribbon → plugins の順に探す。**記録した台本が
-    そのまま走る**ために要る口 — リボンに足したマクロのボタンを押すと、
-    記録には `xw.run_macro("締め")` の1行が残る(2026-08-16)。
-
-    走るのは**この Python の中**で、calc の中ではない。台本が
-    `xw.Book.attach()` で動いているブックを掴む形なら、押したときと
-    同じことが起きる。
+    officework が走らせたときは環境変数 `OFFICEWORK_BINDER` に入っている。
+    自分で走らせたときは、いまのフォルダーから上へたどって
+    `pyproject.toml` のある所を使う。
     """
     import os
-    import runpy
 
-    base = os.path.join(
-        os.environ.get("HOME", "."), ".config", "officework")
-    dirs = [where] if where else ["ribbon", "plugins"]
-    for d in dirs:
-        path = os.path.join(base, d, name + ".py")
-        if os.path.exists(path):
-            runpy.run_path(path, run_name="__main__")
-            return path
-    raise FileNotFoundError(
-        "{} が置き場にありません({} の中を見ました)".format(name, " / ".join(dirs)))
+    b = os.environ.get("OFFICEWORK_BINDER")
+    if b:
+        return b
+    d = os.getcwd()
+    while True:
+        if os.path.isfile(os.path.join(d, "pyproject.toml")):
+            return d
+        up = os.path.dirname(d)
+        if up == d:
+            return None
+        d = up
+
+
+def _find_entry(name, groups, binder):
+    """名前のエントリーを探す → (module, attr)。綴りの pyproject.toml が先、
+    次にこの Python に入っているパッケージ(entry_points)。"""
+    import os
+
+    if binder:
+        try:
+            import tomllib
+
+            with open(os.path.join(binder, "pyproject.toml"), "rb") as f:
+                eps = tomllib.load(f).get("project", {}).get("entry-points", {})
+        except (OSError, ImportError):
+            eps = {}
+        for g in groups:
+            v = eps.get(g, {}).get(name)
+            if isinstance(v, str):
+                module, _, attr = v.partition(":")
+                return module.strip(), attr.split("[")[0].strip()
+    from importlib.metadata import entry_points
+
+    for g in groups:
+        for ep in entry_points(group=g):
+            if ep.name == name:
+                return ep.module, ep.attr or ""
+    return None
+
+
+def run_macro(name, where=None):
+    """綴りのマクロを1つ走らせる。
+
+    マクロは綴り(文書のフォルダー)の `pyproject.toml` の
+    `[project.entry-points."officework.plugins"]` と `"officework.ribbon"` に
+    書かれている。`where` に `"plugins"` か `"ribbon"` を渡すと、その一方だけを探す
+    (省くと plugins → ribbon の順)。**記録した台本がそのまま走る**ために要る入り口。
+
+    走るのは**この Python の中**で、calc の中ではない。マクロが
+    `xw.Book.attach()` で動いているブックを掴む形なら、押したときと
+    同じことが起きる。返りは `"モジュール:関数"`。
+    """
+    import importlib
+    import sys
+
+    groups = ["officework." + where] if where else ["officework.plugins", "officework.ribbon"]
+    binder = _binder_dir()
+    hit = _find_entry(name, groups, binder)
+    if hit is None:
+        raise LookupError(
+            "{} がマクロに登録されていません({} の中を見ました。綴り: {})".format(
+                name, " / ".join(groups), binder))
+    module, attr = hit
+    if binder and binder not in sys.path:
+        sys.path.insert(0, binder)
+    m = importlib.import_module(module)
+    if attr:
+        getattr(m, attr)()
+    return "{}:{}".format(module, attr) if attr else module
 
 
 def _hex_of(v):

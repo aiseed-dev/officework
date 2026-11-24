@@ -155,7 +155,7 @@ Office のソフトを作るのは、もう難しいことではありません�
 
 *VBA 型のマクロはありません。*
 ブック(.sheet.adoc / .xlsx)はデータだけ、コードは .py で、別々のファイルです。
-自作のコードは``~/.config/officework/plugins/`` に .py で置きます。
+自作のコードは、文書のフォルダーに .py で置きます(`pyproject.toml` に宣言します)。
 手続きなら `@名前` で実行、関数なら `=倍(A1)` のような普通の式でセルから呼べます(関数名は日本語でもかまいません)。
 詳しくは link:docs/ja/calc-manual.adoc[calc の手引き]。
 
@@ -206,15 +206,11 @@ mac と Windows は素で動きます。エンジンだけならどの機械で�
 
 == 自分で足した物の置き場
 
-足す物は全部この1つのフォルダに入ります。
+足したパッケージと設定は、この1つのフォルダに入ります。マクロは、文書のフォルダーに置きます。
 どの OS でも同じ場所です(Windows は `%USERPROFILE%\.config\officework`)。
 
 ----
 ~/.config/officework/
-├── funcs/         セルから呼ぶ関数:  =倍(A1)
-├── ribbon/        リボンのボタンになるマクロ
-├── plugins/       一覧から選ぶマクロ
-├── records/       記録した操作(下書き。そのままでは走りません)
 ├── .venv/         足したパッケージ(matplotlib、polars など)
 └── settings.toml  言語、キーの割り当て
 ----

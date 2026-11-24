@@ -1260,8 +1260,10 @@ impl Writer {
                     self.chat_open = false;
                     self.bm_open = false;
                     self.xr_open = false;
-                    self.status = ui::tf!("plugins_put_py_files", plugins_dir().display())
-                    .into();
+                    self.status = match crate::py::binder() {
+                        Some(b) => ui::tf!("plugins_put_py_files", b.display()).into(),
+                        None => ui::t!("macros_save_document_first").into(),
+                    };
                 }
             }
             // **暗号化を掛けるボタンは無い**(2026-08-18 発注者「暗号化は、
@@ -2021,20 +2023,12 @@ impl Writer {
                 .and_then(|_| std::fs::write(&py_path, script))
                 .map_err(|_| ui::t!("cant_write_temporary_file").to_string())?;
             let py = pyrun::find_python();
-            // 囲いの中から .venv が見えるようにする(数式と同じ作法)
-            let mut binds: Vec<std::path::PathBuf> = Vec::new();
-            if let Ok(p) = std::fs::canonicalize(".venv") {
-                binds.push(p);
-            }
-            // 同梱のスクリプトは自分の物なので、サンドボックスが組めない
-            // 機械(bwrap がユーザー名前空間を作れない等)では普通の Python で
-            // 走らせます。表の画面の自分のマクロと同じ扱いです(2026-09-02)。
-            // 他所から来たコードはこの道を通りません
-            let caged = pyrun::cage_works();
-            let mut c = match pyrun::caged_python(&py, &dir, &binds, false) {
-                Some(c) if caged => c,
-                _ => std::process::Command::new(&py),
-            };
+            // The .venv of the binder is shown inside the sandbox (as for equations).
+            // A bundled script is ours, so where no sandbox can be built (bwrap
+            // cannot make a user namespace, say) it runs with a plain Python, the
+            // same as a macro of calc (2026-09-02). Code from elsewhere does not
+            // go this way
+            let mut c = pyrun::binder_command(&py, &dir, pyrun::work_dir().as_deref(), false, &[]);
             let o = c
                 .arg(&py_path)
                 .arg(&json_path)

@@ -363,7 +363,7 @@ Headless tools: `office-spell document.txt` (exit code 0=clean 1=findings 2=unre
 
 == Macros tab
 
-* *List*: the .py files in `~/.config/officework/plugins`; pick one to run it (in the sandbox). Extensions like Aozora annotations or EPUB go here Picking one runs *Python in a sandbox* (bubblewrap) on a copy of the document; the result lands as one undo step. The script gets `d` = the python-docx Document. *Code is never stored in the document* (no executable content in docx — the policy differs from xlsx because python-docx already exists as public infrastructure)
+* *List*: the macros of `officework.plugins` and `officework.ribbon` in the document's folder; pick one to run it (in the sandbox). Extensions like Aozora annotations or EPUB go here Picking one runs *Python in a sandbox* (bubblewrap) on a copy of the document; the result lands as one undo step. The script gets `d` = the python-docx Document. *Code is never stored in the document* (no executable content in docx — the policy differs from xlsx because python-docx already exists as public infrastructure)
 
 *Only .py files in the folder can be launched.* The button that ran a .py from anywhere is gone.
 A file you were given goes into the folder first, then you pick it from the list — *that step is the gate*.

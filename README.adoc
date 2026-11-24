@@ -150,7 +150,7 @@ The highlights only — the full list lives in the link:docs/en/writer-manual.ad
 The ribbon layout follows Euro-Office, so people who switch don't have to relearn where things are. *Commands that don't work yet are shown grayed out* — we never make something look usable when it isn't.
 
 *There are no VBA-style macros.* Workbooks (.sheet.adoc / .xlsx) hold data only, code lives in .py — separate files.
-Procedures and user functions go in `~/.config/officework/plugins/`; run a procedure with `@name`, and call a function from a cell like any other (`=double(A1)`).
+Procedures and user functions go in the document's folder (declared in `pyproject.toml`); run a procedure with `@name`, and call a function from a cell like any other (`=double(A1)`).
 See the link:docs/en/calc-manual.adoc[calc manual].
 
 == Getting it
@@ -197,15 +197,11 @@ macOS and Windows need nothing extra, and the engine alone needs nothing anywher
 
 == Where your own files live
 
-One folder holds everything you add.
+One folder holds the packages and settings you add. Macros live in the document's folder.
 It is the same path on every platform (`%USERPROFILE%\.config\officework` on Windows).
 
 ----
 ~/.config/officework/
-├── funcs/         Python called from cells:  =double(A1)
-├── ribbon/        macros that appear as ribbon buttons
-├── plugins/       macros you pick from a list
-├── records/       recorded actions (drafts, not run)
 ├── .venv/         packages you add (matplotlib, polars …)
 └── settings.toml  language, key bindings
 ----

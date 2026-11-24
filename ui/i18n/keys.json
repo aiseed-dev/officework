@@ -244,10 +244,6 @@
     "kind": "msg"
   },
   {
-    "key": "cant_read_py",
-    "kind": "msg"
-  },
-  {
     "key": "copied",
     "kind": "msg"
   },
@@ -7372,14 +7368,6 @@
     "kind": "msg"
   },
   {
-    "key": "move_functions_call_formulas",
-    "kind": "msg"
-  },
-  {
-    "key": "cannot_create_folder",
-    "kind": "msg"
-  },
-  {
     "key": "cannot_open_text_not",
     "kind": "msg"
   },
@@ -9717,6 +9705,10 @@
   },
   {
     "key": "md_not_written_listed",
+    "kind": "msg"
+  },
+  {
+    "key": "macros_save_document_first",
     "kind": "msg"
   }
 ]

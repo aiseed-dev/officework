@@ -71,12 +71,14 @@ pub fn run(s: &mut impl Screen, id: &str) -> bool {
             s.say(crate::t!("back_100").to_string());
             true
         }
-        // マクロの置き場をファイル管理で開く。**表にしか無かった**ので
-        // 文章にも足しました(2026-08-21 の B-3)。置き場は `pyrun` の1本で、
-        // どちらのアプリから開いても同じ場所です
+        // Opens the binder (the document's folder, where the macros are) in the
+        // file manager. This was only in calc, so writer got it too
+        // (2026-08-21, B-3). The binder is one place, `pyrun::work_dir`
         "py-folder" => {
-            let dir = crate::pyedit::plugins_dir();
-            let _ = std::fs::create_dir_all(&dir);
+            let Some(dir) = pyrun::work_dir().filter(|d| d.is_dir()) else {
+                s.say(crate::t!("macros_save_document_first").to_string());
+                return true;
+            };
             let path = dir.display().to_string();
             let msg = match crate::open_outside(&path) {
                 crate::Opened::Yes => crate::tf!("opening", path),

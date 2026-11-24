@@ -1615,17 +1615,14 @@ impl Writer {
         let plug_panel = if !self.plug_open {
             None
         } else {
-            let dir = plugins_dir();
-            let mut items: Vec<PathBuf> = std::fs::read_dir(&dir)
-                .ok()
-                .map(|rd| {
-                    rd.flatten()
-                        .map(|e| e.path())
-                        .filter(|p| p.extension().is_some_and(|e| e == "py"))
-                        .collect()
-                })
-                .unwrap_or_default();
-            items.sort();
+            let found = pyrun::entry::discover_here();
+            let binder = crate::py::binder();
+            let items: Vec<pyrun::entry::Entry> = found
+                .entries
+                .iter()
+                .filter(|e| e.group == pyrun::entry::PLUGINS || e.group == pyrun::entry::RIBBON)
+                .cloned()
+                .collect();
             let mut d = div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 420.0))
                 .p_3().rounded_md().bg(rgb(0xF7F9FA))
                 .border_1().border_color(rgb(0xC6CDD3))
@@ -1634,16 +1631,20 @@ impl Writer {
                     .text_color(rgb(0x165E83))
                     .child(ui::t!("plugins_click_run_sandbox")))
                 .child(div().text_size(px(us * 11.0)).text_color(rgb(0x66707A))
-                    .child(SharedString::from(ui::tf!("location", dir.display()))));
-            if items.is_empty() {
+                    .child(SharedString::from(match &binder {
+                        Some(b) => ui::tf!("location", b.display()).to_string(),
+                        None => ui::t!("macros_save_document_first").to_string(),
+                    })));
+            if let Some(e) = found.errors.first() {
+                d = d.child(div().text_size(px(us * 11.5)).text_color(rgb(0xB3261E))
+                    .child(SharedString::from(e.clone())));
+            }
+            if items.is_empty() && binder.is_some() {
                 d = d.child(div().text_size(px(us * 11.5)).text_color(rgb(0x66707A))
                     .child(ui::t!("none_yet_put_py")));
             }
             for (i, q) in items.into_iter().enumerate() {
-                let name = q
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default();
+                let name = q.name.clone();
                 d = d.child(div()
                     .id(SharedString::from(format!("plug-{i}")))
                     .px_2().py_0p5().rounded_sm()

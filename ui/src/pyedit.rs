@@ -1,9 +1,9 @@
-//! plugins の .py を編集する面 — **writer と calc が共有する**
+//! The editor for a binder's `.py` — **shared by writer and calc**
 //! (2026-08-09 発注者「zed と ONLYOFFICE の合体」「.py ファイルなので
 //! 両方から使えます」)。
 //!
-//! plugins の置き場は両方で同じ `~/.config/officework/plugins` なので、
-//! 編集する面も1つでいい。ここに置くのは**中身と見せ方**だけで、
+//! The binder (the document's folder) is the same for both, so one editor
+//! is enough. ここに置くのは**中身と見せ方**だけで、
 //! 「どこから開くか・保存したら何をするか」はアプリ側が決める
 //! (calc なら保存でセルの関数が計算し直る)。
 //!
@@ -18,13 +18,6 @@
 // `panel` が中で `gpui::prelude::*` を引くので、飾りの trait はここに要らない
 use gpui::{div, px, rgb, SharedString};
 use kumihan::Editor;
-use std::path::PathBuf;
-
-/// プラグイン(.py)の置き場。**writer と calc で同じ**。
-pub fn plugins_dir() -> PathBuf {
-    // 正は pyrun(calc・writer と3枚で共有)。ここは呼び出し側を変えないための包み
-    pyrun::plugins_dir()
-}
 
 
 /// 編集中の .py。
@@ -154,14 +147,7 @@ impl PyEdit {
 /// 新しい .py の下書き。**関数を1つ置いておく** — 空の画面より、
 /// 直せる例がある方が始めやすい。
 pub fn skeleton(name: &str) -> String {
-    format!(
-        "# {name}.py — plugins に置く Python\n\
-         # ここに書いた def は、そのままセルから呼べる(=倍(A1) のように)。\n\
-         # 保存すると、その場でシートが計算し直ります。\n\
-         \n\
-         def 倍(x):\n\
-         \x20   return x * 2\n"
-    )
+    pyrun::entry::template(pyrun::entry::FUNCS, name)
 }
 
 // ---------- 色分け ----------

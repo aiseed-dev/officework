@@ -11,7 +11,7 @@ _元は英語版(link:../en/python-manual.adoc[python-manual.adoc])です。こ�
 
 *交換されるファイルはデータだけ*。
 xlsm のようにデータとプログラムを1つのファイルに入れる仕組みは持ちません。
-関数も手続きも``~/.config/officework/funcs/*.py``(式から呼ぶ関数)と``~/.config/officework/plugins/*.py``(人が押すマクロ)にあり、*受け取ったブックには1バイトもコードが入っていない*。
+関数も手続きも文書のフォルダーの `.py`(`pyproject.toml` の `officework.funcs` が式から呼ぶ関数、`officework.plugins` が人が押すマクロ)にあり、*受け取ったブックには1バイトもコードが入っていない*。
 
 * 人から受け取るのは表(データ)。*処理は自分のコードでする*
 * だから `xl/joPython.xml`(ブック搭載コード)は**廃止**した。古いブックのコードは読んで見せるが実行せず、保存で消える(開くときに報告します。`@export 名前` で .py に取り出せる)
@@ -22,14 +22,10 @@ xlsm のようにデータとプログラムを1つのファイルに入れる�
 
 matplotlib や polars は最初から入っていません。
 使いたくなったら、自分でインストールします。
-入る場所は**マクロと同じフォルダの中**です。
+入る場所は `~/.config/officework/.venv` です(文書のフォルダーに `.venv` があれば、そちらが先に使われます)。
 
 ----
 ~/.config/officework/
-├── funcs/      セルから呼ぶ関数(=倍(A1) のような)
-├── plugins/    一覧から選んで動かすマクロ
-├── ribbon/     リボンのボタンになるマクロ
-├── records/    記録した操作
 └── .venv/      ← パッケージはここに入る
 ----
 
@@ -92,7 +88,7 @@ Python が要るのは、グラフ・数式・ピボットテーブル・マク�
 |場所 |書き方 |最初から使える変数
 
 |セルの関数(UDF) |`=倍(A1)` — funcs の `def 倍(x)` を呼ぶ |引数が値で渡る(下記)
-|手続き |`@モジュール` / `@モジュール.関数` |自分で `xw.Book.caller()` を呼ぶ
+|手続き |`@名前` |自分で `xw.Book.caller()` を呼ぶ
 |外(Jupyter など) |`from officework import calc as xw` |同上
 |calc: データ > Python(一行 / .py) |パネルに直接書く |`b` = ブック、`s` = いまのシート
 |calc / writer: マクロタブ |— |calc は `b`/`s`、*writer は `d` = python-docx の文書*
@@ -771,7 +767,7 @@ for cell in xw.selection():
 
 === リボンのボタンにする
 
-`~/.config/officework/ribbon/` に `.py` を置くと、**リボンのボタンになります**。
+文書のフォルダーの `pyproject.toml` の `[project.entry-points."officework.ribbon"]` に書いた `.py` は、**リボンのボタンになります**。
 ファイルの先頭で宣言してください。
 
 [source,python]
@@ -1082,7 +1078,7 @@ png, w_mm, h_mm = tex.to_png(r"\sqrt{x^2+y^2}", size_pt=11)  # 文書に入れ�
 
 == セルの関数(UDF)と配列
 
-`~/.config/officework/funcs/道具.py` に普通に `def` を書けば、その名前でセルから呼べます。
+文書のフォルダーの `macros/道具.py` に普通に `def` を書き、`pyproject.toml` の `officework.funcs` に `"倍" = "macros.道具:倍"` と書けば、その名前でセルから呼べます(「新しい .py」が両方を作ります)。
 *デコレータは要りません。* `@xw.func` も ``@xw.ret(expand='table')`` も不要です。返り値の形が広がり方を決めます。
 
 ----
@@ -1105,7 +1101,7 @@ def 集計(r, 上限, 種別):        # r = [[行1列1, 行1列2], [行2列1, �
 ----
 
 *セル関数から AI を呼ばないでください。* 式は再計算のたびに走るので、答えが揺れ、何回走ったかも見えません。
-AI はマクロ(`ribbon/` か `plugins/`)から呼び、結果を普通の値としてセルに置きます。
+AI はマクロ(`officework.ribbon` か `officework.plugins`)から呼び、結果を普通の値としてセルに置きます。
 手元で動くモデルでも同じです。
 
 === ライブラリーを使うプログラムのセル関数 — `sheet.register`
@@ -1210,8 +1206,8 @@ python-docx の普通の API が使える。d.save() は呼ばない。
 様式の欄に書くときは「先頭ランに書き、残りのランを空にする」
 (p.runs[0].text = 値; 以降の run は ""; — 段落の書式が残る作法)
 
-【手続き(plugins の .py)】~/.config/officework/plugins/名前.py に置き、
-`@名前` か `@名前.関数` で動かす。動いている calc をそのまま操る:
+【手続き(officework.plugins のマクロ)】文書のフォルダーの macros/名前.py に置いて pyproject.toml に宣言し、
+`@名前` で動かす。動いている calc をそのまま操る:
   from officework import calc as xw
   def 貼り付け():
       s = xw.Book.caller().sheets.active
@@ -1242,7 +1238,7 @@ polars・scipy・matplotlib も使える。
 
 残る安全網は undo です。手続きが何回書いても、Ctrl+Z 一回で手続きの前に戻ります。
 だから**まず回して、結果を見て、気に入らなければ戻す**が正しい試し方。
-検分の済んだものを `~/.config/officework/plugins/名前.py` に置く(以後 `@名前`)。
+検分の済んだものを文書のフォルダーに置いて宣言する(以後 `@名前`)。
 *ブックにコードは載せられません。* データとプログラムは別のファイルです。
 
 === VBA の移し替え

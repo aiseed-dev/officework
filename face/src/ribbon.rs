@@ -458,8 +458,8 @@ pub struct Tab {
 // 利用者の札は利用者自身の言葉なので、そもそも訳さない — 対訳の表にも
 // 入れない(2026-08-16 発注者「システム定義とユーザー定義に分ける」)。
 
-/// 利用者のボタンの id の頭。押されたら `~/.config/officework/ribbon/<名前>.py`
-/// を走らせる、という約束
+/// The head of the id of a user's button. When pressed, the `officework.ribbon`
+/// entry of that name runs
 pub const USER_PREFIX: &str = "py:";
 
 /// 名乗りに絵が無い(または知らない絵の名前だった)ときの既定
@@ -471,11 +471,12 @@ pub struct UserBtn {
     pub tab: &'static str,
 }
 
-type Shape = Vec<(String, u64, std::time::SystemTime)>;
+type Shape = Vec<(std::path::PathBuf, u64, std::time::SystemTime)>;
 static USER: std::sync::RwLock<Option<(Shape, &'static [UserBtn])>> =
     std::sync::RwLock::new(None);
 
-/// 利用者が `~/.config/officework/ribbon` に置いたマクロのボタン。
+/// The buttons of the `officework.ribbon` entries of the binder (and of the
+/// installed packages).
 ///
 /// **描くたびに置き場を読まない。** 画面は1秒に何十回も組み直されるので、
 /// 走査は [`refresh_user_cmds`] が姿の変わったときだけ行う(UDF の見張りと
@@ -530,20 +531,19 @@ pub fn tab_aliases(_app: App, i: usize) -> Vec<&'static str> {
 /// 扱えるようにするため — 漏れるのは**置き場を書き換えた回数**だけで、
 /// 1回あたり数十バイト。描くたびに漏れる作りではない。
 pub fn refresh_user_cmds() -> bool {
-    let dir = pyrun::ribbon_dir();
-    let now = pyrun::shape_in(&dir);
+    let now = pyrun::entry::shape(pyrun::work_dir().as_deref());
     let Ok(mut g) = USER.write() else { return false };
     if g.as_ref().map(|(s, _)| s) == Some(&now) {
         return false;
     }
-    let btns: Vec<UserBtn> = pyrun::ribbon_decls(&dir)
+    let btns: Vec<UserBtn> = pyrun::ribbon_decls(&pyrun::entry::discover_here())
         .into_iter()
         .map(|d| {
             let icon =
                 if crate::icons::find(&d.icon).is_some() { d.icon } else { USER_ICON.into() };
             UserBtn {
                 cmd: Cmd {
-                    id: Box::leak(format!("{USER_PREFIX}{}", d.module).into_boxed_str()),
+                    id: Box::leak(format!("{USER_PREFIX}{}", d.name).into_boxed_str()),
                     label: Box::leak(d.label.into_boxed_str()),
                     icon: Box::leak(icon.into_boxed_str()),
                     ready: true,

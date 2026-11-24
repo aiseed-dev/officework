@@ -2071,18 +2071,28 @@ impl Calc {
                     return;
                 }
                 let Some(script) = self.rec_stop() else { return };
-                // **記録は記録の置き場へ**(2026-08-16)。plugins に落とすと、
-                // 読む前・直す前の台本がそのままマクロの一覧に並ぶ
-                let dir = pyrun::records_dir();
-                let _ = std::fs::create_dir_all(&dir);
+                // A recording becomes a new `officework.plugins` entry of the binder
+                // (the binder is the document's folder; the screen asks to save first)
+                let Some(b) = crate::py::binder() else {
+                    self.status = ui::t!("macros_save_document_first").into();
+                    return;
+                };
                 let mut n = 1;
-                while dir.join(format!("記録{n}.py")).exists() {
+                let found = pyrun::entry::discover_here();
+                while found.get(pyrun::entry::PLUGINS, &format!("記録{n}")).is_some()
+                    || b.join(pyrun::entry::PACKAGE).join(format!("記録{n}.py")).exists()
+                {
                     n += 1;
                 }
-                let path = dir.join(format!("記録{n}.py"));
                 let line = script.lines().count();
-                match std::fs::write(&path, script) {
-                    Ok(()) => {
+                match pyrun::entry::add_entry(
+                    &b,
+                    pyrun::entry::PLUGINS,
+                    &format!("記録{n}"),
+                    Some(&recording_as_macro(&script)),
+                ) {
+                    Ok(e) => {
+                        let path = e.file.clone().unwrap_or_else(|| b.clone());
                         self.status = match ui::open_for_edit(&path.display().to_string()) {
                             Ok(tool) => ui::tf!(
                                 "wrote_recording_lines_opening",
@@ -2106,17 +2116,25 @@ impl Calc {
             // **新しい .py は関数の置き場へ**(2026-08-16)。この腕は
             // 「保存したらセルから呼べます」と言う — それは funcs の話
             "py-new" => {
-                let dir = pyrun::funcs_dir();
-                let _ = std::fs::create_dir_all(&dir);
+                let Some(b) = crate::py::binder() else {
+                    self.status = ui::t!("macros_save_document_first").into();
+                    return;
+                };
+                let found = pyrun::entry::discover_here();
                 let mut n = 1;
-                while dir.join(format!("新しい道具{n}.py")).exists() {
+                while found.get(pyrun::entry::FUNCS, &format!("新しい道具{n}")).is_some()
+                    || b.join(pyrun::entry::PACKAGE).join(format!("新しい道具{n}.py")).exists()
+                {
                     n += 1;
                 }
-                let path = dir.join(format!("新しい道具{n}.py"));
-                if let Err(e) = std::fs::write(&path, ui::pyedit::skeleton(&format!("新しい道具{n}"))) {
-                    self.status = ui::tf!("cannot_create", e).into();
-                    return;
-                }
+                let name = format!("新しい道具{n}");
+                let path = match pyrun::entry::add_entry(&b, pyrun::entry::FUNCS, &name, None) {
+                    Ok(e) => e.file.unwrap_or_else(|| b.clone()),
+                    Err(e) => {
+                        self.status = ui::tf!("cannot_create", e).into();
+                        return;
+                    }
+                };
                 self.status = match ui::open_for_edit(&path.display().to_string()) {
                     Ok(tool) => ui::tf!(
                         "created_opened_save_can",
@@ -2132,57 +2150,55 @@ impl Calc {
             // 書けるのはここに在る物だけ(2026-08-16)
             "func-list" => {
                 self.prompt = None;
-                let dir = pyrun::funcs_dir();
-                let fs = pyrun::outline_in(&dir);
+                let found = pyrun::entry::discover_here();
+                let fs: Vec<&pyrun::entry::Entry> = found.group(pyrun::entry::FUNCS).collect();
                 if fs.is_empty() {
-                    self.status = ui::tf!(
-                        "no_functions_can_called",
-                        dir.display().to_string()
-                    )
-                    .into();
+                    self.status = match (crate::py::binder(), found.errors.first()) {
+                        (_, Some(e)) => e.clone().into(),
+                        (Some(b), None) => ui::tf!(
+                            "no_functions_can_called",
+                            b.display().to_string()
+                        )
+                        .into(),
+                        (None, None) => ui::t!("macros_save_document_first").into(),
+                    };
                     return;
                 }
                 let at = self.pop_anchor();
-                self.pick_paths =
-                    fs.iter().map(|(m, _)| (m.clone(), dir.join(format!("{m}.py")))).collect();
+                self.pick_paths = fs
+                    .iter()
+                    .filter_map(|e| e.file.clone().map(|f| (e.name.clone(), f)))
+                    .collect();
                 self.pick_kind = "py-edit";
                 self.pick_note =
                     Some(ui::t!("can_write_name_cell").into());
                 self.pick = Some((
-                    fs.iter()
-                        .map(|(m, d)| {
-                            // def が無い .py もある(上から下まで走る形)。
-                            // 尻の「—」を残すと、見出しが途中で切れたように見える
-                            let defs = d.join(" ");
-                            let head =
-                                if defs.is_empty() { m.clone() } else { format!("{m} — {defs}") };
-                            (m.clone(), head)
-                        })
-                        .collect(),
+                    fs.iter().map(|e| (e.name.clone(), e.name.clone())).collect(),
                     at,
                 ));
             }
             // **リボンに出るマクロの一覧**(ribbon の置き場)。plugins との
             // 違いは名乗り — 札・絵・段を名乗った .py だけがボタンになる
             "ribbon-list" => {
-                // 一覧に混ぜる印。**値は画面に出ない** — 出るのは見出しの方で、
-                // こちらは選ばれた物を見分けるための印
+                // A mark mixed into the list. **The value is not shown**: the
+                // heading is. The mark tells which one was picked
                 const MIHON: &str = "\u{1}見本";
                 const BUNDLED_MARK: char = '\u{2}';
                 self.prompt = None;
-                let dir = pyrun::ribbon_dir();
-                let decls = pyrun::ribbon_decls(&dir);
+                let found = pyrun::entry::discover_here();
+                let decls = pyrun::ribbon_decls(&found);
                 let at = self.pop_anchor();
-                // 一覧は3段: 名乗ったマクロ / 見本を作る / 同梱の台本(読むだけ)。
-                // **空でも一覧を出す** — 何も無いと言われるより、そこから
-                // 作り始められる方が近い
+                // Three kinds in the list: the ribbon macros / make an example /
+                // the bundled scripts (read only). **The list is shown even
+                // when empty**: starting from it is closer than being told
+                // there is nothing
                 let mut items: Vec<(String, String)> = decls
                     .iter()
-                    .map(|d| (d.module.clone(), format!("{} — {}", d.module, d.label)))
+                    .map(|d| (d.name.clone(), format!("{} — {}", d.name, d.label)))
                     .collect();
-                self.pick_paths = decls
-                    .iter()
-                    .map(|d| (d.module.clone(), dir.join(format!("{}.py", d.module))))
+                self.pick_paths = found
+                    .group(pyrun::entry::RIBBON)
+                    .filter_map(|e| e.file.clone().map(|f| (e.name.clone(), f)))
                     .collect();
                 items.push((MIHON.into(), ui::t!("create_example").to_string()));
                 for (n, _) in pyrun::BUNDLED {
@@ -2207,33 +2223,32 @@ impl Calc {
             // 直すのは「置き場を開く」か `@edit 名前`
             "py-list" => {
                 self.prompt = None;
-                let dir = plugins_dir();
-                let plugs = crate::py::plugin_outline();
+                let found = pyrun::entry::discover_here();
+                let plugs: Vec<&pyrun::entry::Entry> = found
+                    .entries
+                    .iter()
+                    .filter(|e| e.group == pyrun::entry::PLUGINS || e.group == pyrun::entry::RIBBON)
+                    .collect();
                 if plugs.is_empty() {
-                    self.status =
-                        ui::tf!("no_py_files_plugins", dir.display().to_string()).into();
+                    self.status = match (crate::py::binder(), found.errors.first()) {
+                        (_, Some(e)) => e.clone().into(),
+                        (Some(b), None) => {
+                            ui::tf!("no_py_files_plugins", b.display().to_string()).into()
+                        }
+                        (None, None) => ui::t!("macros_save_document_first").into(),
+                    };
                     return;
                 }
                 let at = self.pop_anchor();
                 self.pick_paths = plugs
                     .iter()
-                    .map(|(m, _)| (m.clone(), dir.join(format!("{m}.py"))))
+                    .filter_map(|e| e.file.clone().map(|f| (e.name.clone(), f)))
                     .collect();
                 self.pick_kind = "py-run";
                 self.pick_note =
                     Some(ui::t!("picking_one_runs_edit").into());
                 self.pick = Some((
-                    plugs
-                        .iter()
-                        .map(|(m, d)| {
-                            // def が無い .py もある(上から下まで走る形)。
-                            // 尻の「—」を残すと、見出しが途中で切れたように見える
-                            let defs = d.join(" ");
-                            let head =
-                                if defs.is_empty() { m.clone() } else { format!("{m} — {defs}") };
-                            (m.clone(), head)
-                        })
-                        .collect(),
+                    plugs.iter().map(|e| (e.name.clone(), e.name.clone())).collect(),
                     at,
                 ));
             }
@@ -4249,12 +4264,12 @@ impl Calc {
                 self.commit();
                 self.sync_input();
             }
-            // **利用者がリボンに足したマクロ**(~/.config/officework/ribbon/名前.py)。
-            // 静的な表に無い id はここだけを通る — 名乗った .py と1対1で、
-            // 名前を作れるのは置き場に .py を置いた人だけ(2026-08-16)
+            // **A macro the user added to the ribbon** (an `officework.ribbon` entry
+            // of the binder). An id that is not in the static table comes only
+            // through here: one entry, one button (2026-08-16)
             other if other.starts_with(ribbon::USER_PREFIX) => {
                 let m = other[ribbon::USER_PREFIX.len()..].to_string();
-                self.run_plugin_in(pyrun::ribbon_dir(), &m, None, cx);
+                self.run_macro_named(Some(pyrun::entry::RIBBON), &m, cx);
             }
             other => {
                 // ここに来たら結線漏れ。黙らず画面に出す
@@ -4665,4 +4680,31 @@ impl Calc {
         self.terminal_open = true;
         self.terminal_focus = true;
     }
+}
+
+/// Puts a recording (a docstring and then the recorded lines) into a macro
+/// shape: the docstring stays at the top of the module and the lines go into
+/// `main()`, which an `officework.plugins` entry calls. The recording is still
+/// a recording: a person decides which book and sheet it applies to.
+fn recording_as_macro(script: &str) -> String {
+    let (head, body) = match script.find("\"\"\"\n\n").map(|i| i + 5) {
+        Some(i) => script.split_at(i),
+        None => ("", script),
+    };
+    let mut out = String::from(head);
+    out.push_str("from officework import calc as xw\n\n\ndef main():\n");
+    let lines: Vec<&str> = body.lines().collect();
+    if lines.iter().all(|l| l.trim().is_empty()) {
+        out.push_str("    pass\n");
+    }
+    for l in lines {
+        if l.trim().is_empty() {
+            out.push('\n');
+        } else {
+            out.push_str("    ");
+            out.push_str(l);
+            out.push('\n');
+        }
+    }
+    out
 }

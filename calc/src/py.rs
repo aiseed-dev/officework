@@ -23,18 +23,22 @@ pub(crate) fn py_literal(v: &book::Value) -> String {
     }
 }
 
-/// @計算 の台本。plugins の .py を**それぞれ別のモジュールとして**読み込み、
-/// 各 PY セルを評価して区切りの印(\x1c セル / \x1e 行 / \x1f 欄)で吐く。
-/// mods は (モジュール名, .py の中身)、calls は (セルA1, モジュール名, 関数名, 引数)。
+/// The script for @計算. It puts the binder on `sys.path`, imports each module
+/// (`macros.計算` and the like) by name, evaluates every PY cell and writes the
+/// results with separators (\x1c cell / \x1e row / \x1f column).
+/// `mods` are module names, `calls` are (cell A1, module, function, arguments).
 pub(crate) fn build_udf_script(
-    mods: &[(String, String)],
+    binder: Option<&std::path::Path>,
+    mods: &[String],
     calls: &[(String, String, String, Vec<book::calc::PyArg>)],
     out_path: &std::path::Path,
 ) -> String {
     let mut defs = String::new();
-    for (name, src) in mods {
-        // 中身は文字列として渡す(名前が Python の識別子でなくてもよい)
-        defs.push_str(&format!("_jo_mod({name:?}, {src:?})\n"));
+    if let Some(b) = binder {
+        defs.push_str(&format!("sys.path.insert(0, {:?})\n", b.to_string_lossy()));
+    }
+    for name in mods {
+        defs.push_str(&format!("_jo_mod({name:?})\n"));
     }
     let mut body = String::new();
     for (cell, module, fname, args) in calls {
@@ -67,19 +71,16 @@ pub(crate) fn build_udf_script(
     }
     format!(
         concat!(
-            "# aiseed calc の PY(UDF)評価。関数の定義は plugins の .py にある\n",
-            "# (ブックはコードを運ばない — データとプログラムは別のファイル)\n",
-            "import types\n",
+            "# aiseed calc PY (UDF) evaluation. The functions are defined in the .py files\n",
+            "# of the binder (a book does not carry code: data and programs are separate files)\n",
+            "import sys, importlib\n",
             "_jo_mods = {{}}\n",
-            "def _jo_mod(name, src):\n",
-            "    m = types.ModuleType(name)\n",
-            "    m.__file__ = name + '.py'\n",
-            "    exec(compile(src, m.__file__, 'exec'), m.__dict__)\n",
-            "    _jo_mods[name] = m\n",
+            "def _jo_mod(name):\n",
+            "    _jo_mods[name] = importlib.import_module(name)\n",
             "def _jo_fn(module, fname):\n",
             "    f = getattr(_jo_mods[module], fname, None)\n",
             "    if f is None:\n",
-            "        raise NameError(module + '.py に ' + fname + ' がありません')\n",
+            "        raise NameError(module + ' に ' + fname + ' がありません')\n",
             "    return f\n",
             "import datetime as _jo_datetime\n",
             "def _jo_dt(unix, zone):\n",
@@ -225,7 +226,7 @@ pub(crate) fn apply_py_results(
 }
 
 pub(crate) use pyrun::{
-    cage_work_dir, caged_python, find_python, CHART_PY, CSV_PY, SOLVER_PY,
+    cage_work_dir, find_python, CHART_PY, CSV_PY, SOLVER_PY,
     TEXTART_PY,
 };
 
@@ -308,91 +309,78 @@ pub(crate) fn import_delims() -> Vec<(&'static str, &'static str, &'static str)>
     ]
 }
 
-/// サンドボックスの中で走る Command を組む。組めない機械(bwrap が無い・
-/// macOS・Windows)では普通の Python を返す — 自分で置いたマクロは、サンドボックスが
-/// 無くても今までどおり走る(他所から来たコードとは扱いが違う)。
+/// Builds the Command that runs inside the sandbox. Where none can be built
+/// (no bwrap, macOS, Windows) it returns a plain Python: a macro the user put in
+/// the binder still runs there (it is not code that travelled from elsewhere).
 ///
-/// サンドボックスの中に見せる物:
-/// * 読み取り専用 — `.venv`(綴りの物と利用者の物)・`pip install -e` の実体・
-///   Python 本体の置き場・`extra_ro`(plugins / ribbon / funcs の置き場)
-/// * 読み書き — 作業場 `dir` と、**calc のソケットの置き場**。表のマクロは
-///   開いているブックをソケット越しに書くので、ここが見えないと
-///   `cannot connect to officework` で止まる
+/// What the sandbox shows:
+/// * read-only: the `.venv` of the binder and of the user, the folders that
+///   `pip install -e` points at, the folder of the Python in use
+/// * read-write: the work folder `dir`, the **calc socket folder** (a macro
+///   writes the open book through the socket, so `cannot connect to officework`
+///   appears without it) and, when `write_binder` is set, the binder (a macro
+///   the user pressed writes its output files there; a cell function only
+///   reads it). Nothing wider than the binder is opened.
 pub(crate) fn caged_or_plain(
     py: &std::path::Path,
     dir: &std::path::Path,
-    extra_ro: &[std::path::PathBuf],
+    binder: Option<&std::path::Path>,
+    write_binder: bool,
 ) -> std::process::Command {
-    // bwrap があっても起動できない機械(AppArmor がユーザー名前空間を
-    // 禁じている)では、普通の Python で走らせる
-    if !pyrun::cage_works() {
-        return std::process::Command::new(py);
-    }
-    let mut ro: Vec<std::path::PathBuf> = Vec::new();
-    for venv in [std::fs::canonicalize(".venv").ok(), Some(pyrun::venv_dir())]
-        .into_iter()
-        .flatten()
-    {
-        ro.extend(pyrun::editable_paths(&venv));
-        ro.push(venv);
-    }
-    // 見つけた Python の置き場(venv の根 = bin の親)。ホームの下の venv は
-    // 隠れるので、名指しで見せる
-    if let Some(root) = py.parent().and_then(|b| b.parent()) {
-        ro.push(root.to_path_buf());
-    }
-    if let Some(pp) = std::env::var_os("PYTHONPATH") {
-        ro.extend(std::env::split_paths(&pp).filter_map(|p| std::fs::canonicalize(p).ok()));
-    }
-    ro.extend(extra_ro.iter().cloned());
-    // ソケットは unix だけ(Windows にはこのサンドボックスも無い)
+    // The socket is unix only (Windows has no such sandbox either)
     #[cfg(unix)]
-    let rw: Vec<std::path::PathBuf> = ops::sock_path("calc")
-        .parent()
-        .map(|d| vec![d.to_path_buf()])
-        .unwrap_or_default();
+    let rw: Vec<std::path::PathBuf> =
+        ops::sock_path("calc").parent().map(|d| vec![d.to_path_buf()]).unwrap_or_default();
     #[cfg(not(unix))]
     let rw: Vec<std::path::PathBuf> = Vec::new();
-    match pyrun::caged_python_open(pyrun::cage_kind(), py, dir, &ro, &rw, false) {
-        Some(c) => c,
-        None => std::process::Command::new(py),
-    }
+    pyrun::binder_command(py, dir, binder, write_binder, &rw)
 }
 
-/// プラグイン(.py)の置き場。**正は pyrun**(writer と共有)。
-/// 呼び出し側を変えないための包み
-pub(crate) fn plugins_dir() -> PathBuf {
-    pyrun::plugins_dir()
+/// The Command that runs an entry's script: the script is written into the
+/// work folder `dir`, and the command is the sandbox of [`caged_or_plain`].
+/// The binder is shown read-write (a macro writes output files there); the
+/// sandbox hides the home folder, so without it `import` fails.
+pub(crate) fn entry_command(
+    dir: &std::path::Path,
+    script: &str,
+    binder: Option<&std::path::Path>,
+) -> Result<std::process::Command, String> {
+    let py_path = dir.join("plugin.py");
+    std::fs::write(&py_path, script).map_err(|e| e.to_string())?;
+    let py = find_python();
+    let mut c = caged_or_plain(&py, dir, binder, true);
+    c.arg(&py_path);
+    Ok(c)
 }
 
-pub(crate) use pyrun::{def_names, plugin_outline};
+/// The binder: the folder of the open document. Macros live there. None while
+/// no folder is known (an unsaved document): the lists are empty then.
+pub(crate) fn binder() -> Option<PathBuf> {
+    pyrun::work_dir().filter(|d| d.is_dir())
+}
 
 /// UDF の登録簿。**大文字にした関数名** → その名前を持つ (モジュール, 実際の名前)。
 /// 字句解析が ASCII を大文字にするので、こちらも大文字で引く(日本語はそのまま)。
 static UDF_MAP: std::sync::RwLock<Option<OwnFuncTable>> =
     std::sync::RwLock::new(None);
 
-/// plugins を読み直して UDF の登録簿を作り、sheet に名前を渡す。
-/// 返りは**組み込み関数と名前がぶつかって見送ったもの**(黙って握り潰さない)。
-/// 中身は実行しない — `def` の行を数えるだけ。
+/// Reads the `officework.funcs` entries again and builds the UDF table, giving
+/// sheet the names. Returns the names that clash with a built-in function and
+/// were skipped (not dropped silently). Nothing is run.
 pub(crate) fn refresh_udfs() -> Vec<String> {
     let mut map: HashMap<String, Vec<(String, String)>> = HashMap::new();
     let mut clash: Vec<String> = Vec::new();
-    // **式から呼べるのは funcs の .py だけ**(2026-08-16)。前は plugins を
-    // 舐めていて、マクロの補助関数まで表の関数になっていた
-    for m in pyrun::modules_in(&pyrun::funcs_dir()) {
-        let Ok(src) = std::fs::read_to_string(pyrun::funcs_dir().join(format!("{m}.py"))) else {
+    let found = pyrun::entry::discover_here();
+    // **Only `officework.funcs` can be called from a formula** (2026-08-16):
+    // the helpers of a macro are not functions of the sheet
+    for e in found.group(pyrun::entry::FUNCS) {
+        let up = e.name.to_ascii_uppercase();
+        // A built-in name is not given up (overwriting SUM would break a form)
+        if up == "PY" || crate::funcs::FUNCS.iter().any(|x| x.name == up) {
+            clash.push(e.name.clone());
             continue;
-        };
-        for f in def_names(&src) {
-            let up = f.to_ascii_uppercase();
-            // 組み込みの関数名は譲らない(SUM を上書きされたら帳票が壊れる)
-            if up == "PY" || crate::funcs::FUNCS.iter().any(|x| x.name == up) {
-                clash.push(format!("{m}.{f}"));
-                continue;
-            }
-            map.entry(up).or_default().push((m.clone(), f));
         }
+        map.entry(up).or_default().push((e.module.clone(), e.attr.clone()));
     }
     book::calc::set_udf_names(map.keys().cloned());
     if let Ok(mut g) = UDF_MAP.write() {
@@ -401,15 +389,15 @@ pub(crate) fn refresh_udfs() -> Vec<String> {
     clash
 }
 
-/// plugins を最後に見たときの姿。**置き場の時刻だけでは足りない** —
-/// 中の .py を書き換えても置き場の時刻は動かないので(項目の出入りでしか
-/// 動かない)、**1つ1つの名前・大きさ・時刻**を見る。
-static PLUGINS_SEEN: std::sync::Mutex<Option<Vec<(String, u64, std::time::SystemTime)>>> =
+/// What the binder looked like the last time: the pyproject.toml and the files
+/// of its entries. **The time of a folder is not enough** — rewriting a `.py`
+/// does not move it.
+static PLUGINS_SEEN: std::sync::Mutex<Option<Vec<(PathBuf, u64, std::time::SystemTime)>>> =
     std::sync::Mutex::new(None);
 
-/// plugins が変わっていれば登録簿を作り直す。返りは作り直したか。
+/// Builds the table again when the binder changed. Returns whether it did.
 pub(crate) fn refresh_udfs_if_changed() -> bool {
-    let now = pyrun::shape_in(&pyrun::funcs_dir());
+    let now = pyrun::entry::shape(pyrun::work_dir().as_deref());
     let Ok(mut last) = PLUGINS_SEEN.lock() else { return false };
     if last.as_ref() == Some(&now) {
         return false;
@@ -449,61 +437,57 @@ pub(crate) fn start_udf_watch(view: gpui::Entity<Calc>, cx: &mut gpui::App) {
     .detach();
 }
 
-/// 式に書かれた名前を plugins の .py に結ぶ。返すのは (モジュール名, 関数名)。
-/// 普段は関数名だけでよい。同じ名前が2つの .py にあるときだけ
-/// "モジュール.関数" と書いて選ぶ — 無い・複数あるときは、そう言う
-/// (黙って選ばない)。
+/// Ties a name written in a formula to an `officework.funcs` entry. Returns
+/// (module, attribute). When there is none, it says so (no silent choice).
 pub(crate) fn resolve_udf(name: &str) -> Result<(String, String), String> {
-    if let Some((m, f)) = name.rsplit_once('.') {
-        return if pyrun::funcs_dir().join(format!("{m}.py")).exists() {
-            Ok((m.to_string(), f.to_string()))
-        } else {
-            Err(format!("{m}.py がありません"))
-        };
-    }
     let hits: Vec<(String, String)> = UDF_MAP
         .read()
         .ok()
         .and_then(|g| g.as_ref().and_then(|m| m.get(&name.to_ascii_uppercase()).cloned()))
         .unwrap_or_default();
     match hits.len() {
-        0 => Err(format!("「{name}」の定義が funcs にありません")),
+        0 => Err(format!("「{name}」の定義が officework.funcs にありません")),
         1 => Ok(hits[0].clone()),
         _ => Err(format!(
-            "「{name}」が {} にあります — {}.{name} のようにモジュール名を付けてください",
-            hits.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>().join(" と "),
-            hits[0].0
+            "「{name}」が {} にあります",
+            hits.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>().join(" と ")
         )),
     }
 }
 
 impl Calc {
 
-    /// .py を開く(無ければ下書きを置く)。
+    /// Opens a `.py` of the binder in the editor (a draft when there is none yet).
     ///
-    /// **置き場は中身で決める**(2026-08-16): funcs に在ればそちら、
-    /// plugins に在ればそちら、どちらにも無ければ **funcs**(新しく書く物は
-    /// たいてい式から呼ぶ関数で、保存したら見張りが拾って計算し直る)
+    /// The file is found by entry name, in `officework.funcs` first and then
+    /// `officework.plugins`. A new name becomes an `officework.funcs` entry when
+    /// it is saved (what one writes new is mostly a function called from a cell).
     pub(crate) fn open_py_edit(&mut self, name: &str) {
         let name = name.trim();
         if name.is_empty() {
             self.status = ui::t!("write_edit_name_example").into();
             return;
         }
-        let dir = if plugins_dir().join(format!("{name}.py")).exists()
-            && !pyrun::funcs_dir().join(format!("{name}.py")).exists()
-        {
-            plugins_dir()
-        } else {
-            pyrun::funcs_dir()
+        let Some(b) = binder() else {
+            self.status = ui::t!("macros_save_document_first").into();
+            return;
         };
-        let path = dir.join(format!("{name}.py"));
-        let text = match std::fs::read_to_string(&path) {
-            Ok(s) => s,
-            Err(_) => ui::pyedit::skeleton(name),
+        let found = pyrun::entry::discover_here();
+        let file = [pyrun::entry::FUNCS, pyrun::entry::PLUGINS]
+            .iter()
+            .find_map(|g| found.get(g, name))
+            .and_then(|e| e.file.clone());
+        let (dir, stem, text) = match &file {
+            Some(f) => (
+                f.parent().map(PathBuf::from).unwrap_or_else(|| b.clone()),
+                f.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+                std::fs::read_to_string(f).unwrap_or_default(),
+            ),
+            None => (b.join(pyrun::entry::PACKAGE), name.to_string(), ui::pyedit::skeleton(name)),
         };
+        let path = dir.join(format!("{stem}.py"));
         self.py_edit = Some(ui::pyedit::PyEdit {
-            name: name.to_string(),
+            name: stem,
             dir,
             ed: Editor::new(&text),
             top: 0,
@@ -518,23 +502,29 @@ impl Calc {
                 .into();
     }
 
-    /// 書き出す。**保存した時点で見張りが気づき、シートが計算し直る。**
+    /// Writes it out. **The watcher notices the save and the sheet is
+    /// calculated again.** A draft that has no file yet is registered as a new
+    /// `officework.funcs` entry (the file name is the entry name).
     pub(crate) fn save_py_edit(&mut self) {
         let Some(p) = &mut self.py_edit else { return };
-        // **開いた置き場へ書き戻す**(funcs か plugins か)
-        let dir = p.dir.clone();
-        if let Err(e) = std::fs::create_dir_all(&dir) {
-            self.status = ui::tf!("cannot_create_folder", e.to_string()).into();
+        let Some(b) = binder() else {
+            self.status = ui::t!("macros_save_document_first").into();
             return;
-        }
-        let path = dir.join(format!("{}.py", p.name));
-        match std::fs::write(&path, p.ed.text()) {
-            Ok(_) => {
-                p.saved = p.ed.text().to_string();
+        };
+        let path = p.dir.join(format!("{}.py", p.name));
+        let text = p.ed.text().to_string();
+        let res = if path.exists() {
+            std::fs::write(&path, &text).map_err(|e| ui::tf!("cant_write", e.to_string()).to_string())
+        } else {
+            pyrun::entry::add_entry(&b, pyrun::entry::FUNCS, &p.name, Some(&text)).map(|_| ())
+        };
+        match res {
+            Ok(()) => {
+                p.saved = text;
                 let n = p.name.clone();
                 self.status = ui::tf!("saved_py_cell_functions", n).into();
             }
-            Err(e) => self.status = ui::tf!("cant_write", e.to_string()).into(),
+            Err(e) => self.status = e.into(),
         }
     }
 
@@ -1167,13 +1157,13 @@ impl Calc {
             let py = find_python();
             // サンドボックスはあれば必ず使う(深層防御)。他所から来たかもしれないコード
             // (sandbox=true)は、サンドボックスが組めなければ実行しない
-            let venv = std::fs::canonicalize(".venv").unwrap_or_default();
-            // 見せる場所: venv・実行ファイルの隣・editable の実体(.pth の先)。
-            // pip install -e の形は実体が venv の外にあり、見せないと
-            // サンドボックスの中で officework が読めない
-            let mut binds = vec![venv.clone(), so_dir2];
-            binds.extend(pyrun::editable_paths(&venv));
-            let mut cmd = match caged_python(&py, &dir, &binds, allow_net) {
+            // What it shows: the venvs of the binder and of the user, the folder next
+            // to the executable, the real folders behind `.pth`, and the binder
+            // itself read-only. A `pip install -e` keeps its files outside the
+            // venv, and without them officework cannot be read in the sandbox
+            let (mut binds, rw) = pyrun::binder_binds(&py, binder().as_deref(), false);
+            binds.push(so_dir2);
+            let mut cmd = match pyrun::caged_python_open(pyrun::cage_kind(), &py, &dir, &binds, &rw, allow_net) {
                 Some(c) => c,
                 // **案内は OS で変える。** 前は3つの OS すべてに
                 // 「apt install bubblewrap」と出していましたが、macOS と
@@ -1304,7 +1294,7 @@ impl Calc {
     }
 
     /// UDF のセルを別スレッドでまとめて計算し、答えが揃ってから1手で書き戻す。
-    /// 関数の定義は **plugins の .py**(ブックはコードを運ばない)。
+    /// 関数の定義は **綴りの .py**(ブックはコードを運ばない)。
     /// auto=true は自動の計算 — undo の節目を作らず、書きかけの印も動かさない。
     /// **サンドボックスは着せない**: 回すのは自分で plugins に置いたコードだけで、
     /// ブックから旅して来たコードではない(2026-08-09 発注者確定)。
@@ -1353,7 +1343,8 @@ impl Calc {
             }
             return;
         }
-        // 呼ばれている名前を plugins の .py に結ぶ。足りなければ名指しで言う
+        // Tie the called names to officework.funcs entries. When one is missing,
+        // say which
         let names: Vec<String> = {
             let mut v: Vec<String> = per_sheet
                 .iter()
@@ -1374,22 +1365,17 @@ impl Calc {
             }
         }
         if !missing.is_empty() {
-            // **式から呼ぶ関数の置き場は funcs**(2026-08-16)
-            self.status = ui::tf!("put_py", missing.join(" / "), pyrun::funcs_dir().display()).into();
+            self.status = match binder() {
+                Some(b) => ui::tf!("put_py", missing.join(" / "), b.display()).into(),
+                None => ui::t!("macros_save_document_first").into(),
+            };
             return;
         }
-        // 使うモジュールだけ読む(呼ばれていない .py は動かさない)
-        let mut mods: Vec<(String, String)> = Vec::new();
+        // Only the modules that are called are imported (the rest does not run)
+        let mut mods: Vec<String> = Vec::new();
         for (m, _) in resolved.values() {
-            if mods.iter().any(|(n, _)| n == m) {
-                continue;
-            }
-            match std::fs::read_to_string(pyrun::funcs_dir().join(format!("{m}.py"))) {
-                Ok(src) => mods.push((m.clone(), src)),
-                Err(e) => {
-                    self.status = ui::tf!("cant_read_py", m, e).into();
-                    return;
-                }
+            if !mods.contains(m) {
+                mods.push(m.clone());
             }
         }
         // (セル, モジュール, 関数, 引数)へ組み替える
@@ -1409,6 +1395,7 @@ impl Calc {
                 .collect();
         let dir = cage_work_dir("jo-udf");
         let _ = std::fs::create_dir_all(&dir);
+        let binder_dir = binder();
         let mut scripts = Vec::new();
         for (i, calls) in &per_sheet {
             let out = dir.join(format!("out{i}.txt"));
@@ -1416,7 +1403,7 @@ impl Calc {
                 *i,
                 dir.join(format!("udf{i}.py")),
                 out.clone(),
-                build_udf_script(&mods, calls, &out),
+                build_udf_script(binder_dir.as_deref(), &mods, calls, &out),
             ));
         }
         if !auto {
@@ -1425,7 +1412,6 @@ impl Calc {
         self.udf_busy = true;
         let task = cx.background_executor().spawn(async move {
             let py = find_python();
-            let funcs = pyrun::funcs_dir();
             let mut results = Vec::new();
             for (i, py_path, out_path, script) in scripts {
                 std::fs::write(&py_path, script).map_err(|e| e.to_string())?;
@@ -1433,7 +1419,8 @@ impl Calc {
                 // 1回にまとめてあるので、サンドボックスの起動(数十ミリ秒)は1セルごとには
                 // 掛からない。funcs の置き場は読み取り専用で見せる。
                 // 時間制限つき(30秒)。関数は値の計算だけ — それより長いのは異常
-                let mut c = caged_or_plain(&py, &dir, std::slice::from_ref(&funcs));
+                // The binder is shown read-only: a cell function only computes
+                let mut c = caged_or_plain(&py, &dir, binder_dir.as_deref(), false);
                 let (ok, _, err) = run_with_timeout(c.arg(&py_path), 30)?;
                 if !ok {
                     let last = err
@@ -1526,44 +1513,39 @@ impl Calc {
     /// **サンドボックスの中で走らせる**(手引き macro-manual「サンドボックス」)。
     /// 開いているブックへの書き込みはソケット越しなので、ソケットの置き場だけ
     /// サンドボックスの中に見せる。bwrap が無い機械では今までどおり普通に走らせる。
-    pub(crate) fn run_plugin(&mut self, module: &str, func: Option<&str>, cx: &mut Context<Self>) {
-        self.run_plugin_in(plugins_dir(), module, func, cx);
+    pub(crate) fn run_macro_named(&mut self, group: Option<&str>, name: &str, cx: &mut Context<Self>) {
+        let found = pyrun::entry::discover_here();
+        let hit = match group {
+            Some(g) => found.get(g, name),
+            None => found
+                .get(pyrun::entry::PLUGINS, name)
+                .or_else(|| found.get(pyrun::entry::RIBBON, name)),
+        }
+        .cloned();
+        match hit {
+            Some(e) => self.run_entry(&e.module, &e.attr, name, cx),
+            None => {
+                self.status = match binder() {
+                    Some(b) => ui::tf!("there_no_py_files", name, b.display().to_string()).into(),
+                    None => ui::t!("macros_save_document_first").into(),
+                }
+            }
+        }
     }
 
-    /// 置き場を選んで手続きを走らせる。**置き場は2つ** — plugins(人が一覧から
-    /// 選ぶ)と ribbon(利用者がリボンに足したボタン)。走り方は同じで、
-    /// 違うのは呼ばれ方だけ
-    pub(crate) fn run_plugin_in(
-        &mut self,
-        dir_py: std::path::PathBuf,
-        module: &str,
-        func: Option<&str>,
-        cx: &mut Context<Self>,
-    ) {
+    /// Runs one entry (`module:attr`) of the binder. The binder goes on
+    /// `sys.path`, so `macros.x` imports without pip. What a macro receives is
+    /// the same as before: nothing (it drives the open book through the socket).
+    /// `name` is what the status line shows.
+    pub(crate) fn run_entry(&mut self, module: &str, attr: &str, name: &str, cx: &mut Context<Self>) {
         if !self.commit() {
             return;
         }
-        let script = format!(
-            concat!(
-                "import sys\n",
-                "sys.path.insert(0, {dir:?})\n",
-                "import importlib\n",
-                "m = importlib.import_module({module:?})\n",
-                "{call}"
-            ),
-            dir = dir_py.to_string_lossy(),
-            module = module,
-            call = match func {
-                Some(f) => format!("getattr(m, {f:?})()\n"),
-                None => String::new(), // 取り込むだけ(昔ながらの「上から下まで走る .py」)
-            }
-        );
+        let binder_dir = binder();
+        let script = pyrun::entry::run_script(binder_dir.as_deref(), module, attr);
         let dir = cage_work_dir("jo-plugin");
         let _ = std::fs::create_dir_all(&dir);
-        let name = match func {
-            Some(f) => format!("{module}.{f}"),
-            None => module.to_string(),
-        };
+        let name = name.to_string();
         self.checkpoint_book();
         self.rpc_batch = true;
         let caged = pyrun::cage_works();
@@ -1573,14 +1555,9 @@ impl Calc {
             ui::tf!("running", name.clone()).into()
         };
         let task = cx.background_executor().spawn(async move {
-            let py_path = dir.join("plugin.py");
-            std::fs::write(&py_path, script).map_err(|e| e.to_string())?;
-            let py = find_python();
-            // 置き場(plugins / ribbon)は読み取り専用で見せる。サンドボックスは
-            // ホームを隠すので、見せないと import で落ちる
-            let mut c = caged_or_plain(&py, &dir, std::slice::from_ref(&dir_py));
+            let mut c = entry_command(&dir, &script, binder_dir.as_deref())?;
             // 時間制限つき(60秒)。返りは (終わったか, 出力, 誤り)
-            let (ok, out, err) = run_with_timeout(c.arg(&py_path), 60)?;
+            let (ok, out, err) = run_with_timeout(&mut c, 60)?;
             if !ok {
                 let last = err
                     .lines()

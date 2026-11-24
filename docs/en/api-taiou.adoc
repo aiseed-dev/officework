@@ -239,7 +239,7 @@ package" in link:python-manual.adoc[the Python manual].
 |Name in English |Name in Japanese |Mark |officework |python-docx |openpyxl
 
 |image:../../face/icons/additional-formula.svg[,16,16] Insert function |関数の挿入 |✅ |s['A1'] = '=…' |— |ws['A1'] = '=…'
-|image:../../face/icons/py-list.svg[,16,16] Python functions |Python の関数 |✍ |~/.config/officework/funcs/ に自分の .py を置く |— |—
+|image:../../face/icons/py-list.svg[,16,16] Python functions |Python の関数 |✍ |文書のフォルダーの pyproject.toml に officework.funcs として置く |— |—
 |image:../../face/icons/autosum.svg[,16,16] AutoSum |オートSUM |✅ |*Same as Home* — s['A1'] = '=SUM(…)' |— |ws['A1'] = '=SUM(…)'
 |image:../../face/icons/recent.svg[,16,16] Recently used |最近使った関数 |❌ |関数の挿入の小窓を、この族で絞り込みます。文書は変わりません |— |—
 |image:../../face/icons/financial.svg[,16,16] Financial |財務 |❌ |関数の挿入の小窓を、この族で絞り込みます。文書は変わりません |— |—

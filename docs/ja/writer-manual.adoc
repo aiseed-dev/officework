@@ -372,7 +372,7 @@ docx には sectPr の``textDirection tbRl`` で入り、LibreOffice で開け�
 
 == マクロタブ
 
-* *一覧*: `~/.config/officework/plugins` の .py を並べ、選ぶと走る(サンドボックスの中)。青空注記・EPUB などの拡張は、ここに足していきます。選ぶと、サンドボックス(bubblewrap)の中の Python が文書のコピーを直し、結果が1手として入ります(Ctrl+Z で戻せます)。スクリプトには、python-docx の文書が `d` という名前で渡ります。*コードは文書には載せない*(docx に実行コードを入れない — xlsx と方針が違うのは、python-docx という公共財が既にあるから)
+* *一覧*: 文書のフォルダーの `officework.plugins` と `officework.ribbon` のマクロを並べ、選ぶと走る(サンドボックスの中)。青空注記・EPUB などの拡張は、ここに足していきます。選ぶと、サンドボックス(bubblewrap)の中の Python が文書のコピーを直し、結果が1手として入ります(Ctrl+Z で戻せます)。スクリプトには、python-docx の文書が `d` という名前で渡ります。*コードは文書には載せない*(docx に実行コードを入れない — xlsx と方針が違うのは、python-docx という公共財が既にあるから)
 
 **走らせられるのは置き場の .py だけです。
 **置き場の外の .py を選ぶ口は閉じました。

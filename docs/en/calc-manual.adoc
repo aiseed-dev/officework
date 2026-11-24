@@ -402,7 +402,7 @@ This section is the operations side.
 Think of it as VS Code and Excel merged: the sheet is an .xlsx, the code is a .py, and they are separate files.
 
 * What people exchange is *data only*. A workbook you receive contains no code
-* Cell functions live in `~/.config/officework/funcs/*.py`, procedures (macros) in `~/.config/officework/plugins/*.py` — installed once per machine
+* Cell functions and procedures (macros) live in `macros/*.py` of the document's folder and are listed under `officework.funcs` and `officework.plugins` in its `pyproject.toml`. Macros of installed packages work too
 * So "opening a file runs someone else's code" cannot happen by construction
 * Because the code is only ever your own, *no sandbox is applied* — the same treatment as running a script from VS Code
 
@@ -410,9 +410,10 @@ Think of it as VS Code and Excel merged: the sheet is an .xlsx, the code is a .p
 
 * Python is found as `JO_PYTHON` → `.venv/bin/python` → `python3`
 * Put the `officework` package *next to the calc executable*, or install it with `pip install officework`. calc adds its own directory to `sys.path` and does `from officework import sheet`, so what has to be there is the `officework/` package directory — not a bare `.so`. To build it from this tree: `maturin build -m pysheet/Cargo.toml --release` and install the wheel
-* Two folders (create them if missing):
-** `~/.config/officework/funcs/` — *functions called from cell formulas* (UDFs)
-** `~/.config/officework/plugins/` — *macros a person runs by hand*
+* The place is the document's folder; an unsaved document has none, so save it first:
+** `officework.funcs` — *functions called from cell formulas* (UDFs)
+** `officework.plugins` — *macros a person runs by hand*
+** `officework.ribbon` — macros that are also ribbon buttons
 
 === Why the folder was split in two
 
@@ -432,11 +433,9 @@ The risk is not the same:
 
 **What is left in a formula keeps running without anyone pressing anything. **So the folders are split, and "callable from a formula" now means "put in funcs".
 
-If you already keep functions in plugins, move them to funcs (if funcs is empty while plugins has .py files, calc says so at startup).
-
 === Writing cell functions in Python
 
-Just write a plain `def` in `~/.config/officework/funcs/tools.py`:
+Write a plain `def` in `macros/tools.py` of the document's folder and add `"double" = "macros.tools:double"` under `officework.funcs` ("New .py" creates both):
 
 [source,python]
 ----
@@ -476,7 +475,7 @@ The cost and the "my text left the building" worry go away; the drift and the in
 
 === Procedures (what replaces macros)
 
-`~/.config/officework/plugins/inbox.py`:
+`macros/inbox.py` of the document's folder (listed under `officework.plugins` as `"inbox" = "macros.inbox:main"`; `main` is called):
 
 [source,python]
 ----
@@ -510,8 +509,7 @@ s["A30"] = "Sample Trading Co., Ltd."   # value only; formatting is left alone
 |===
 |What you type |What happens
 
-|`@module` |run `~/.config/officework/plugins/module.py` top to bottom
-|`@module.func` |call just that function in that .py
+|`@name` |run the macro of that name from `officework.plugins` (or `officework.ribbon`)
 |`@edit name` |*open that .py for editing inside calc* (creates a starter file if missing)
 |`@list` (or `@`) |the .py files in funcs and plugins, and the defs inside them
 |`@計算` |compute cell functions by hand (normally automatic, so rarely needed)
@@ -582,7 +580,7 @@ Picking one *shows it below without opening anything*; it opens when you press *
 
 This is one tab now. It used to be split between "Python" and "Plugins", listing the same folder of .py files two different ways.
 
-* *Record actions*: what you do by hand accumulates as Python lines; stop and it lands in `~/.config/officework/records/` as a .py. *It contains only the record* — no line that opens a workbook (which workbook to apply it to is yours to decide)
+* *Record actions*: what you do by hand accumulates as Python lines; stop and it lands in the `macros/` folder of the document as a new macro (`officework.plugins`). *It contains only the record* — no line that opens a workbook (which workbook to apply it to is yours to decide)
 
 === What a recording contains
 
@@ -619,17 +617,14 @@ They leave
 in the recording. *Nothing is dropped silently.* That line is the to-do list for the Python API.
 The same note appears when only part of a format change could be written — a macro that runs halfway is worse than one that does not run at all.
 
-* *New .py*: create a script in the folder and open it
-* *List*: the .py files in `~/.config/officework/plugins`; *picking one runs it*. To edit one, use "Open the folder" or `@edit name`
+* *New .py*: create a new function in the document's folder and open it
+* *List*: the macros of `officework.plugins` and `officework.ribbon`; *picking one runs it*. To edit one, use "Open the folder" or `@edit name`
 * *File > Macros* opens the same list (where the original puts it)
-* *Open the folder*: opens `~/.config/officework/plugins` in your file manager
-
-The folder is still named `plugins` — renaming it would strand files people have already put there.
-Only the words on screen changed.
+* *Open the folder*: opens the document's folder in your file manager
 
 === Putting a macro on the ribbon
 
-*A .py in `~/.config/officework/ribbon/` that declares itself becomes a ribbon button.* Macros tab > "Ribbon macros" shows what is currently there.
+*A macro listed under `officework.ribbon` becomes a ribbon button.* Macros tab > "Ribbon macros" shows what is currently there.
 
 [source,python]
 ----
@@ -654,17 +649,15 @@ New files show up within about a second; no restart.
 
 [cols="1,1,1"]
 |===
-|Folder |Called by |Runs when
+|Group |Called by |Runs when
 
-|`funcs/` |a *formula* (`=with_tax(A1)`) |every open, every recalc
-|`ribbon/` |a *ribbon button* |only when pressed
-|`plugins/` |*picked from a list* (`@name`) |only when picked
-|`records/` |— (just stored) |*never*
+|`officework.funcs` |a *formula* (`=with_tax(A1)`) |every open, every recalc
+|`officework.ribbon` |a *ribbon button* |only when pressed
+|`officework.plugins` |*picked from a list* (`@name`) |only when picked
 |===
 
-`records/` is where *recordings land* (Macros > Record actions).
-A recording is a draft: it does not appear in the list and does not run.
-Read it, fix it, and when you are happy with it move it to `plugins/` or `ribbon/`.
+A recording (Macros > Record actions) becomes a new `officework.plugins` macro.
+It appears in the list: read it and add which workbook it applies to before you use it.
 
 Pivot tables, charts and the solver are the *built-in side* (polars and matplotlib underneath).
 They appear further down the same list as "Built in: chart (read only)"; picking one opens a copy so you can read it.
@@ -676,7 +669,7 @@ They are there to be read, not to be used as a template.
 
 === Only .py files in the folder can be launched
 
-*Macros launched from calc must live in `~/.config/officework/plugins `*.
+*Macros launched from calc must be declared in the document's folder or by an installed package.*
 There used to be a "From a file" button, and pressing Enter on an empty Data > Python prompt did the same thing.
 Both are closed.
 

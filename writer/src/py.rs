@@ -143,8 +143,31 @@ def tpl_fields():
     )
 }
 
-/// プラグイン(.py)の置き場。~/.config/officework/plugins(正は pyrun)
-pub(crate) use pyrun::plugins_dir;
+/// The binder: the folder of the open document, where the macros live. None
+/// while no folder is known (an unsaved document).
+pub(crate) fn binder() -> Option<std::path::PathBuf> {
+    pyrun::work_dir().filter(|d| d.is_dir())
+}
+
+/// The Python text that a document macro runs for an entry: the binder on
+/// `sys.path` (so `macros.x` imports), then the source of the file. When the
+/// entry names a function (`module:main`) and the file defines it, the function
+/// is called after the source: `d` and `fill()` are globals of the script, so
+/// they are visible inside it. A file without the function runs from top to
+/// bottom, as the macros of this panel always did.
+pub(crate) fn entry_code(binder: Option<&std::path::Path>, e: &pyrun::entry::Entry) -> Result<String, String> {
+    let file = e.file.as_ref().ok_or_else(|| format!("{}: the file was not found", e.name))?;
+    let src = std::fs::read_to_string(file).map_err(|er| er.to_string())?;
+    let mut code = String::new();
+    if let Some(b) = binder {
+        code.push_str(&format!("import sys\nsys.path.insert(0, {:?})\n", b.to_string_lossy()));
+    }
+    code.push_str(&src);
+    if !e.attr.is_empty() && src.lines().any(|l| l.starts_with(&format!("def {}(", e.attr))) {
+        code.push_str(&format!("\n{}()\n", e.attr));
+    }
+    Ok(code)
+}
 
 /// What formulas are laid out with right now (the text shown in the status bar).
 /// **Fixed to typst in the engine.** The owner decided this on 2026-09-02; before that

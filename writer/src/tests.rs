@@ -583,6 +583,62 @@ mod menu_run_tests {
         }
     }
 
+    /// A document macro of a binder really runs: the entry is found from the
+    /// binder's pyproject.toml, `macros.x` imports from the binder (no pip), the
+    /// function the entry names is called with `d` as a global, and the sandbox
+    /// command of the app shows the binder. `d` is a small stand-in for the
+    /// python-docx Document so that the test needs no python-docx. Where there
+    /// is no Python, the test says `NOT RUN` on stderr (it does not pass silently).
+    #[test]
+    fn a_document_macro_of_a_binder_really_runs() {
+        use std::io::Write as _;
+        let py = ["../.venv/bin/python", ".venv/bin/python"]
+            .iter()
+            .map(std::path::PathBuf::from)
+            .find(|p| p.exists())
+            .and_then(|p| std::fs::canonicalize(p).ok());
+        let Some(py) = py else {
+            let _ = writeln!(std::io::stderr(), "NOT RUN: a_document_macro_of_a_binder_really_runs needs the .venv of the repository");
+            return;
+        };
+        let b = std::env::temp_dir().join(format!("ow-wbinder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&b);
+        std::fs::create_dir_all(b.join("macros")).unwrap();
+        std::fs::write(b.join("macros/__init__.py"), "").unwrap();
+        std::fs::write(b.join("macros/補助.py"), "def 値():\n    return \"binder text\"\n").unwrap();
+        std::fs::write(
+            b.join("macros/入れる.py"),
+            "from macros.補助 import 値\n\ndef main():\n    d.paragraphs[0].add_run(\"+\" + 値())\n    open(__import__('os').path.join(__import__('os').environ['OFFICEWORK_BINDER'], '出力.txt'), 'w').write('ok')\n",
+        )
+        .unwrap();
+        std::fs::write(
+            b.join("pyproject.toml"),
+            "[project.entry-points.\"officework.plugins\"]\n\"本文に足す\" = \"macros.入れる:main\"\n",
+        )
+        .unwrap();
+        let found = pyrun::entry::discover_here_in(Some(&b));
+        let e = found.get(pyrun::entry::PLUGINS, "本文に足す").expect("the entry was not found").clone();
+        let code = crate::py::entry_code(Some(&b), &e).unwrap();
+        assert!(code.contains("sys.path.insert") && code.trim_end().ends_with("main()"), "{code}");
+
+        let dir = std::env::temp_dir().join(format!("jo-wbinder-run-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let script = format!(
+            "class _P:\n    def __init__(s): s.t = []\n    def add_run(s, t): s.t.append(t)\n\
+             class _D:\n    paragraphs = [_P()]\nd = _D()\n{code}\nprint(''.join(d.paragraphs[0].t))\n"
+        );
+        let py_path = dir.join("run.py");
+        std::fs::write(&py_path, script).unwrap();
+        // The same command the app builds: the sandbox where there is one
+        let mut cmd = pyrun::binder_command(&py, &dir, Some(&b), true, &[]);
+        let o = cmd.arg(&py_path).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "+binder text");
+        assert_eq!(std::fs::read_to_string(b.join("出力.txt")).ok().as_deref(), Some("ok"), "the macro could not write into the binder");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
     /// マクロの fill(名前, 値) が名前つき記入欄に本当に書く。
     /// サンドボックスの外で同じ台本を回す(bwrap の無い試験環境でも通る)。
     /// python-docx が無い環境では黙って飛ばす

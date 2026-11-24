@@ -616,8 +616,9 @@ impl Writer {
         let py_path = p.dir.join("run.py");
         std::fs::write(&py_path, p.script).map_err(|e| e.to_string())?;
         let py = pyrun::find_python();
-        let venv = std::fs::canonicalize(".venv").unwrap_or_default();
-        let Some(mut cmd) = pyrun::caged_python(&py, &p.dir, &[venv], false) else {
+        // The binder is shown read-only: code an agent wrote reads it, never writes it
+        let (binds, rw) = pyrun::binder_binds(&py, pyrun::work_dir().as_deref(), false);
+        let Some(mut cmd) = pyrun::caged_python_open(pyrun::cage_kind(), &py, &p.dir, &binds, &rw, false) else {
             return Err(if cfg!(target_os = "linux") {
                 ui::t!("cant_build_sandbox_code").to_string()
             } else {

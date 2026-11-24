@@ -1620,9 +1620,11 @@ impl Writer {
     /// 文書にコードは載せない — 「開く=実行」を作らない設計はそのまま。
     /// 台本の中で d が python-docx の Document、fill(名前, 値) が
     /// 名前つき記入欄への記入(macro_script 参照)。戻すのは Ctrl+Z の1手
-    pub(crate) fn run_macro_file(&mut self, py_file: PathBuf, cx: &mut Context<Self>) {
+    pub(crate) fn run_macro_file(&mut self, entry: pyrun::entry::Entry, cx: &mut Context<Self>) {
         self.flush_target();
-        let user_code = match std::fs::read_to_string(&py_file) {
+        // The code of an entry of the binder (the binder goes on sys.path)
+        let binder = crate::py::binder();
+        let user_code = match crate::py::entry_code(binder.as_deref(), &entry) {
             Ok(c) => c,
             Err(e) => {
                 self.status = ui::tf!("cant_read_macro", e).into();
@@ -1645,10 +1647,7 @@ impl Writer {
             return;
         }
         let script = macro_script(&in_d, &out_d, &user_code);
-        let name = py_file
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
+        let name = entry.name.clone();
         self.status = ui::tf!("running_macro_python_sandbox", name).into();
         let task = cx.background_executor().spawn(async move {
             let py_path = dir.join("run.py");
@@ -1657,11 +1656,10 @@ impl Writer {
             // 囲いは calc と同じ pyrun(ネット無し)。前はここに bwrap の生の
             // 写しがあり、Flatpak の分岐が入っていなかった — 共有で自然に直る。
             // 組めない機械では素の Python(マクロは自分で選んだ .py)
-            let venv = std::fs::canonicalize(".venv").unwrap_or_default();
-            let mut cmd = match pyrun::caged_python(&py, &dir, &[venv], false) {
-                Some(c) => c,
-                None => std::process::Command::new(&py),
-            };
+            // The binder is shown read-write (the macro may write output files
+            // there) and so is its .venv, read-only. Without a sandbox the macro
+            // the user pressed runs with a plain Python
+            let mut cmd = pyrun::binder_command(&py, &dir, binder.as_deref(), true, &[]);
             let o = cmd
                 .arg(&py_path)
                 .output()
@@ -2392,18 +2390,27 @@ impl Writer {
                 self.status = ui::t!("ai_script_empty_nothing").into();
                 return;
             }
-            let dir = plugins_dir();
-            let _ = std::fs::create_dir_all(&dir);
-            // 1つ目も訳を通す(ここだけ生の字だと、ja 以外で名前が揃わない)
+            let Some(b) = crate::py::binder() else {
+                self.status = ui::t!("macros_save_document_first").into();
+                return;
+            };
+            // The first one goes through the translation too (a raw string only
+            // here would leave the names uneven outside ja). It is registered as
+            // an officework.plugins entry that runs from top to bottom
+            let found = pyrun::entry::discover_here();
+            let stem_of = |i: usize| {
+                ui::tf!("ai_script_py", i).trim_end_matches(".py").to_string()
+            };
             let mut i = 1;
-            let mut path = dir.join(ui::tf!("ai_script_py", i));
-            while path.exists() {
+            while found.get(pyrun::entry::PLUGINS, &stem_of(i)).is_some()
+                || b.join(pyrun::entry::PACKAGE).join(format!("{}.py", stem_of(i))).exists()
+            {
                 i += 1;
-                path = dir.join(ui::tf!("ai_script_py", i));
             }
-            match std::fs::write(&path, &code) {
-                Ok(()) => {
-                    self.plug_open = true; // 置いた台本がすぐ見えるように
+            match pyrun::entry::add_script_entry(&b, pyrun::entry::PLUGINS, &stem_of(i), &code) {
+                Ok(e) => {
+                    self.plug_open = true; // so that the script just placed is seen at once
+                    let path = e.file.unwrap_or_default();
                     self.status = ui::tf!("script_placed_read_first", path.display())
                     .into();
                 }

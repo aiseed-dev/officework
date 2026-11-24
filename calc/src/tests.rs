@@ -13,6 +13,34 @@
 //! かったためです。2026-08-30 に設定と OS を見るようにし、どれも無ければ
 //! en にしました。CI も同じ環境変数を渡しています。
 
+/// The Python that the tests that really run a macro use: `JO_PYTHON`, or the
+/// `.venv` of the repository. Where there is none, it writes that the test did
+/// **not run** straight to stderr (the test harness keeps `eprintln!` of a
+/// passing test, this stays visible) and returns None.
+/// The tests that set the process-wide binder (`pyrun::set_work_dir`) take this
+/// lock, so that they do not see each other's folder.
+pub(crate) static BINDER_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub(crate) fn test_python(test: &str) -> Option<std::path::PathBuf> {
+    let found = std::env::var_os("JO_PYTHON")
+        .map(std::path::PathBuf::from)
+        .into_iter()
+        .chain(
+            ["../.venv/bin/python", ".venv/bin/python", "../.venv/Scripts/python.exe"]
+                .iter()
+                .map(std::path::PathBuf::from),
+        )
+        .find(|p| p.exists());
+    if found.is_none() {
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr(),
+            "NOT RUN: {test} needs a Python (set JO_PYTHON or make the .venv of the repository)"
+        );
+    }
+    found.and_then(|p| std::fs::canonicalize(p).ok())
+}
+
 #[cfg(test)]
 mod freeze_tests {
     use crate::*;
@@ -4473,6 +4501,7 @@ mod lock_tests {
 
 #[cfg(test)]
 mod udf_tests {
+    use crate::tests::test_python;
     use crate::*;
 
     #[test]
@@ -4537,31 +4566,29 @@ mod udf_tests {
 
     #[test]
     fn the_script_really_runs_on_python() {
-        // .venv が無い機械では黙って飛ぶ(HIKITSUGI の作法)。
-        // cargo test の cwd は calc/ なので、リポジトリ直下の .venv も見る
-        let py = ["../.venv/bin/python", ".venv/bin/python"]
-            .iter()
-            .map(std::path::PathBuf::from)
-            .find(|p| p.exists());
-        let Some(py) = py else { return };
+        // Where there is no Python the test says so in the test output (it does
+        // not pass silently)
+        let Some(py) = test_python("a_python_function_computes_a_cell_through_the_udf_script") else { return };
         let dir = std::env::temp_dir().join(format!("jo-udf-test-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::create_dir_all(dir.join("macros"));
         let out = dir.join("out.txt");
-        let mods = vec![(
-            "道具".to_string(),
-            "def 倍(x):\n    return x * 2\ndef 表(r):\n    return [[v * 10 for v in row] for row in r]"
-                .to_string(),
-        )];
+        std::fs::write(dir.join("macros/__init__.py"), "").unwrap();
+        std::fs::write(
+            dir.join("macros/道具.py"),
+            "def 倍(x):\n    return x * 2\ndef 表(r):\n    return [[v * 10 for v in row] for row in r]",
+        )
+        .unwrap();
+        let mods = vec!["macros.道具".to_string()];
         let calls = vec![
             (
                 "B1".to_string(),
-                "道具".to_string(),
+                "macros.道具".to_string(),
                 "倍".to_string(),
                 vec![book::calc::PyArg::One(book::Value::Number(21.0))],
             ),
             (
                 "D1".to_string(),
-                "道具".to_string(),
+                "macros.道具".to_string(),
                 "表".to_string(),
                 vec![book::calc::PyArg::Rect(
                     2,
@@ -4574,7 +4601,7 @@ mod udf_tests {
                 )],
             ),
         ];
-        let script = build_udf_script(&mods, &calls, &out);
+        let script = build_udf_script(Some(&dir), &mods, &calls, &out);
         let py_path = dir.join("t.py");
         std::fs::write(&py_path, script).unwrap();
         let o = std::process::Command::new(&py).arg(&py_path).output().unwrap();
@@ -4591,37 +4618,35 @@ mod udf_tests {
     // returns one; the cell gets a moment with a zone (2026-09-24)
     #[test]
     fn a_python_function_takes_and_returns_moments_with_a_zone() {
-        let py = ["../.venv/bin/python", ".venv/bin/python"]
-            .iter()
-            .map(std::path::PathBuf::from)
-            .find(|p| p.exists());
-        let Some(py) = py else { return };
+        let Some(py) = test_python("a_python_function_takes_and_returns_moments_with_a_zone") else { return };
         let dir = std::env::temp_dir().join(format!("jo-udf-zone-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::create_dir_all(dir.join("macros"));
         let out = dir.join("out.txt");
-        let mods = vec![(
-            "旅".to_string(),
+        std::fs::write(dir.join("macros/__init__.py"), "").unwrap();
+        std::fs::write(
+            dir.join("macros/旅.py"),
             "from zoneinfo import ZoneInfo\n\
              def 現地(t, z):\n    return t.astimezone(ZoneInfo(z))\n\
-             def 時差(t):\n    return t.utcoffset().total_seconds() / 3600\n"
-                .to_string(),
-        )];
+             def 時差(t):\n    return t.utcoffset().total_seconds() / 3600\n",
+        )
+        .unwrap();
+        let mods = vec!["macros.旅".to_string()];
         // 2026-10-01 01:00 UTC = 10:00 in Tokyo
         let unix = 1_790_816_400.0;
         let tokyo = book::Value::Zoned { unix, serial: unix / 86400.0 + 25569.0, zone: "Asia/Tokyo".into() };
         let calls = vec![
             (
                 "B1".to_string(),
-                "旅".to_string(),
+                "macros.旅".to_string(),
                 "現地".to_string(),
                 vec![
                     book::calc::PyArg::One(tokyo.clone()),
                     book::calc::PyArg::One(book::Value::Text("Europe/Paris".into())),
                 ],
             ),
-            ("B2".to_string(), "旅".to_string(), "時差".to_string(), vec![book::calc::PyArg::One(tokyo)]),
+            ("B2".to_string(), "macros.旅".to_string(), "時差".to_string(), vec![book::calc::PyArg::One(tokyo)]),
         ];
-        let script = build_udf_script(&mods, &calls, &out);
+        let script = build_udf_script(Some(&dir), &mods, &calls, &out);
         let py_path = dir.join("t.py");
         std::fs::write(&py_path, script).unwrap();
         let o = std::process::Command::new(&py).arg(&py_path).output().unwrap();
@@ -4705,6 +4730,10 @@ mod udf_tests {
     #[gpui::test]
     fn the_editor_opens_for_a_japanese_name_too(cx: &mut gpui::TestAppContext) {
         // 発注者報告 2026-08-09:「道具.py は、編集できません」
+        let _g = crate::tests::BINDER_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let b = std::env::temp_dir().join(format!("ow-edit-binder-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&b);
+        pyrun::set_work_dir(Some(b.clone()));
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
         c.update(cx, |this, cx| {
             // 無い名前は下書きを作る(disk には触らない — 開くだけ)
@@ -4726,7 +4755,19 @@ mod udf_tests {
             this.finish_prompt(cx);
             assert!(this.py_edit.is_none());
             assert!(this.status.contains("@edit 名前"), "案内が出ない: {}", this.status);
+
+            // Saving the draft writes the file in the binder and registers it
+            // as an officework.funcs entry
+            this.prompt = Some(("py", Editor::new("@edit 試し用モジュール")));
+            this.finish_prompt(cx);
+            this.save_py_edit();
+            let found = pyrun::entry::discover_here();
+            let e = found.get(pyrun::entry::FUNCS, "試し用モジュール").expect("the entry was not written");
+            assert!(e.file.as_ref().is_some_and(|f| f.starts_with(&b)), "{e:?}");
+            assert!(b.join("pyproject.toml").is_file());
         });
+        pyrun::set_work_dir(None);
+        let _ = std::fs::remove_dir_all(&b);
     }
 
     #[test]
@@ -6161,7 +6202,7 @@ mod autocorrect_tests {
         c.update(cx, |this, cx| {
             this.py_edit = Some(ui::pyedit::PyEdit {
                 name: "t".into(),
-                dir: pyrun::funcs_dir(),
+                dir: std::env::temp_dir(),
                 ed: Editor::new(""),
                 top: 0,
                 saved: String::new(),
@@ -6184,7 +6225,7 @@ mod autocorrect_tests {
             assert!(this.math_autocorrect(), "そもそも入っていない");
             this.py_edit = Some(ui::pyedit::PyEdit {
                 name: "t".into(),
-                dir: pyrun::funcs_dir(),
+                dir: std::env::temp_dir(),
                 ed: Editor::new(""),
                 top: 0,
                 saved: String::new(),
@@ -8544,6 +8585,8 @@ mod file_menu_tests {
     /// **表の画面でもフォルダを開けます**(文章の画面と同じ物)。
     /// 手引き `docs/ja/commands/ファイル/フォルダーを開く.adoc`
     fn open_folder_shows_list(cx: &mut gpui::TestAppContext) {
+        // It sets the process-wide binder: take the lock the binder tests take
+        let _g = crate::tests::BINDER_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
         c.update(cx, |this, _cx| {
             let ids: Vec<&str> = this.file_menu().iter().map(|i| i.id).collect();
@@ -8553,6 +8596,7 @@ mod file_menu_tests {
             assert!(this.right_open, "一覧が開いていません");
             assert_eq!(this.right_face, 2, "フォルダの中身の面になっていません");
             assert_eq!(pyrun::work_dir(), Some(d), "綴りが Python に伝わっていません");
+            pyrun::set_work_dir(None);
         });
     }
 
@@ -9343,6 +9387,229 @@ mod headings_tests {
             this.run_cmd("show-headings", cx);
             assert!(this.show_headers);
             assert_eq!(this.cell_origin_px(Pos::new(0, 0)), Some((HEAD_W, ROW_H)));
+        });
+    }
+}
+
+/// Tests that really run Python for the macros of a binder (stage 1 of
+/// docs/sekkei/python-macro.ja.adoc): a cell function, a macro from the list
+/// against a live book, and a ribbon macro. Where there is no Python they say
+/// `NOT RUN` on stderr (see `test_python`).
+#[cfg(test)]
+mod binder_macro_tests {
+    use crate::tests::test_python;
+    use crate::*;
+    use std::path::{Path, PathBuf};
+
+    use crate::tests::BINDER_SERIAL as SERIAL;
+
+    fn binder_with(tag: &str, toml: &str, files: &[(&str, &str)]) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ow-binder-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("macros")).unwrap();
+        std::fs::write(d.join("macros/__init__.py"), "").unwrap();
+        for (n, t) in files {
+            std::fs::write(d.join(format!("macros/{n}.py")), t).unwrap();
+        }
+        std::fs::write(d.join("pyproject.toml"), toml).unwrap();
+        d
+    }
+
+    /// Runs the entry the way the app does (the script and the sandbox command
+    /// of `run_entry`) and serves the calc socket on this thread while it runs,
+    /// so the macro writes the live book of `this`. Returns (ok, stdout, stderr).
+    fn run_against_live_book(
+        this: &mut Calc,
+        binder: &Path,
+        group: &str,
+        name: &str,
+    ) -> (bool, String, String) {
+        let found = pyrun::entry::discover_here();
+        let e = found.get(group, name).unwrap_or_else(|| panic!("{name} is not in {group}: {:?}", found.entries));
+        // The socket first: the sandbox shows the socket folder only when it exists
+        let queue: ops::Queue = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        assert!(ops::listen("calc", queue.clone()), "the test socket did not open");
+        let script = pyrun::entry::run_script(Some(binder), &e.module, &e.attr);
+        let dir = cage_work_dir("jo-plugin-test");
+        let _ = std::fs::create_dir_all(&dir);
+        let mut cmd = crate::py::entry_command(&dir, &script, Some(binder)).unwrap();
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let mut child = cmd.spawn().expect("python did not start");
+        let start = std::time::Instant::now();
+        loop {
+            let reqs: Vec<ops::Req> = std::mem::take(&mut *queue.lock().unwrap());
+            for req in reqs {
+                let resp = ops::handle(this, &req.line);
+                let _ = req.reply.send(resp);
+            }
+            if child.try_wait().unwrap().is_some() {
+                break;
+            }
+            if start.elapsed().as_secs() > 60 {
+                let _ = child.kill();
+                panic!("the macro did not finish in 60 seconds");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let o = child.wait_with_output().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        (
+            o.status.success(),
+            String::from_utf8_lossy(&o.stdout).to_string(),
+            String::from_utf8_lossy(&o.stderr).to_string(),
+        )
+    }
+
+    fn with_env<T>(binder: &Path, f: impl FnOnce() -> T) -> T {
+        let xdg = std::env::temp_dir().join(format!("ow-xdg-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&xdg);
+        let old = std::env::var_os("XDG_RUNTIME_DIR");
+        unsafe { std::env::set_var("XDG_RUNTIME_DIR", &xdg) };
+        pyrun::set_work_dir(Some(binder.to_path_buf()));
+        let r = f();
+        pyrun::set_work_dir(None);
+        match old {
+            Some(v) => unsafe { std::env::set_var("XDG_RUNTIME_DIR", v) },
+            None => unsafe { std::env::remove_var("XDG_RUNTIME_DIR") },
+        }
+        let _ = std::fs::remove_dir_all(&xdg);
+        r
+    }
+
+    const MACRO_TOML: &str = "[project]\nname = \"t\"\nversion = \"0.1.0\"\n\n\
+        [project.entry-points.\"officework.plugins\"]\n\"月末の書き込み\" = \"macros.書く:main\"\n\n\
+        [project.entry-points.\"officework.ribbon\"]\n\"請求書を作る\" = \"macros.帳票:請求書\"\n\n\
+        [project.entry-points.\"officework.funcs\"]\n\"倍\" = \"macros.計算:倍\"\n";
+
+    const WRITE_PY: &str = "import os\nfrom officework import calc as xw\nfrom macros.補助 import 文言\n\n\
+        def main():\n    s = xw.Book.attach().sheets.active\n    s[\"A1\"].value = 文言()\n    \
+        open(os.path.join(os.environ[\"OFFICEWORK_BINDER\"], \"出力.txt\"), \"w\", encoding=\"utf-8\").write(\"ok\")\n";
+
+    const RIBBON_PY: &str = "リボン = {\"ラベル\": \"請求書\", \"アイコン\": \"py-run\"}\n\
+        from officework import calc as xw\n\n\
+        def 請求書():\n    xw.Book.attach().sheets.active[\"B2\"].value = \"請求書を作りました\"\n";
+
+    fn files() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("書く", WRITE_PY),
+            ("補助", "def 文言():\n    return \"binder macro ran\"\n"),
+            ("帳票", RIBBON_PY),
+            ("計算", "def 倍(x):\n    return x * 2\n"),
+        ]
+    }
+
+    #[gpui::test]
+    fn a_binder_macro_from_the_list_writes_the_live_book(cx: &mut gpui::TestAppContext) {
+        let Some(_) = test_python("a_binder_macro_from_the_list_writes_the_live_book") else { return };
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let b = binder_with("list", MACRO_TOML, &files());
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        with_env(&b, || {
+            c.update(cx, |this, cx| {
+                // The list is built from the binder's pyproject.toml
+                this.run_cmd("py-list", cx);
+                let keys: Vec<String> =
+                    this.pick.as_ref().expect("the list did not open").0.iter().map(|(k, _)| k.clone()).collect();
+                assert!(keys.contains(&"月末の書き込み".to_string()), "{keys:?}");
+                assert!(keys.contains(&"請求書を作る".to_string()), "the ribbon entries are in the list too: {keys:?}");
+                assert_eq!(this.pick_kind, "py-run");
+                let (ok, out, err) = run_against_live_book(this, &b, pyrun::entry::PLUGINS, "月末の書き込み");
+                assert!(ok, "the macro failed: {out}\n{err}");
+                assert_eq!(
+                    this.sheet().get(Pos::new(0, 0)).map(|c| c.value.display()),
+                    Some("binder macro ran".to_string()),
+                    "the macro did not write the live book. stderr: {err}"
+                );
+                // It imported `macros.補助` from the binder (no pip), and wrote a
+                // file into the binder through the sandbox
+                assert_eq!(std::fs::read_to_string(b.join("出力.txt")).ok().as_deref(), Some("ok"));
+            });
+        });
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[gpui::test]
+    fn a_ribbon_macro_of_a_binder_shows_as_a_button_and_runs(cx: &mut gpui::TestAppContext) {
+        let Some(_) = test_python("a_ribbon_macro_of_a_binder_shows_as_a_button_and_runs") else { return };
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let b = binder_with("ribbon", MACRO_TOML, &files());
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        with_env(&b, || {
+            ui::ribbon::refresh_user_cmds();
+            let btn = ui::ribbon::user_btns()
+                .iter()
+                .find(|u| u.cmd.id == "py:請求書を作る")
+                .unwrap_or_else(|| panic!("no ribbon button: {:?}", ui::ribbon::user_btns().len()));
+            assert_eq!(btn.cmd.label, "請求書", "the label comes from the リボン dict of the file");
+            c.update(cx, |this, _cx| {
+                let (ok, out, err) = run_against_live_book(this, &b, pyrun::entry::RIBBON, "請求書を作る");
+                assert!(ok, "the macro failed: {out}\n{err}");
+                assert_eq!(
+                    this.sheet().get(Pos::new(1, 1)).map(|c| c.value.display()),
+                    Some("請求書を作りました".to_string())
+                );
+            });
+        });
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[gpui::test]
+    fn a_cell_function_of_a_binder_computes(cx: &mut gpui::TestAppContext) {
+        let Some(_) = test_python("a_cell_function_of_a_binder_computes") else { return };
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let b = binder_with("udf", MACRO_TOML, &files());
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        with_env(&b, || {
+            assert!(crate::py::refresh_udfs().is_empty(), "a name clashed with a built-in");
+            c.update(cx, |this, _cx| {
+                this.book.sheets[0].set(Pos::new(0, 0), book::Cell::input("21"));
+                this.book.sheets[0].set(Pos::new(0, 1), book::Cell::input("=倍(A1)"));
+                recalc_book(&mut this.book, 0);
+                // The name resolves to the entry of the binder
+                assert_eq!(
+                    crate::py::resolve_udf("倍").unwrap(),
+                    ("macros.計算".to_string(), "倍".to_string())
+                );
+            });
+            // The same script run_udfs builds, through the same sandbox command
+            let calls = vec![(
+                "B1".to_string(),
+                "macros.計算".to_string(),
+                "倍".to_string(),
+                vec![book::calc::PyArg::One(book::Value::Number(21.0))],
+            )];
+            let dir = cage_work_dir("jo-udf-binder-test");
+            let _ = std::fs::create_dir_all(&dir);
+            let out = dir.join("out.txt");
+            let script = crate::py::build_udf_script(Some(&b), &["macros.計算".to_string()], &calls, &out);
+            let mut cmd = crate::py::entry_command(&dir, &script, Some(&b)).unwrap();
+            let o = cmd.output().unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            let results = crate::py::parse_udf_output(&std::fs::read_to_string(&out).unwrap());
+            assert_eq!(results[0].1[0][0], "42");
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[gpui::test]
+    fn without_a_binder_the_lists_are_empty_and_say_to_save_first(cx: &mut gpui::TestAppContext) {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        pyrun::set_work_dir(None);
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            let want = ui::t!("macros_save_document_first").to_string();
+            for id in ["py-list", "func-list", "py-new", "rec-toggle"] {
+                this.status = "".into();
+                if id == "rec-toggle" {
+                    this.run_cmd(id, cx); // starts
+                }
+                this.run_cmd(id, cx);
+                assert_eq!(this.status.to_string(), want, "{id}");
+            }
+            assert!(pyrun::entry::discover_here().entries.iter().all(|e| !e.binder));
         });
     }
 }

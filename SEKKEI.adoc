@@ -3637,6 +3637,21 @@ officework.ribbon: 請求書を作る → 会社の様式.帳票:請求書
 (2026-08-24 発注者)。
 両方読む仕掛けを作ると、その仕掛けを後で消す仕事が増えます。
 
+=== 作った分(2026-11-24、段1)
+
+置き場と見つけ方を作りました(docs/sekkei/python-macro.ja.adoc の段1)。
+
+* 見つけ方は `pyrun::entry` にあります。綴り(開いている文書のフォルダー)の `pyproject.toml` の
+  `[project.entry-points."officework.*"]` と、使う Python の環境の `*.dist-info/entry_points.txt` を、Python を動かさずに読みます。
+  同じグループ・同じ名前は、綴りが先です。環境は綴りの `.venv`、次に `~/.config/officework/.venv` の順です
+* `pip install -e .` との違い。入れる手順を挟まず、`pyproject.toml` を直に読みます。動かすときは綴りを `sys.path` の先頭に足すので、
+  `macros.x` は pip なしで import できます。書き方は `pip install -e .` と同じなので、配るときはそのまま `pip install` できます。
+  違うのは、パッケージの名前・依存・組み立ての道具の指定を見ないことと、`.dist-info` を作らないことです
+* 書く側(作る・名前を変える・写す・消す)は、`[project.entry-points]` の表だけを直し、ほかの内容(コメント・順序)は残します
+* ホームの下の `funcs/`・`plugins/`・`ribbon/`・`records/` は読みません。移す処理は作っていません
+* サンドボックスには、綴りの `.venv` とその `.pth` の先、綴り本体を見せます。人が押したマクロとリボンのマクロは綴りに書けます。
+  セルの関数と AI のマクロは読むだけです。サンドボックスが無い OS では、人が押したマクロは今までどおり普通の Python で動きます
+
 === 綴りの姿
 
 ....

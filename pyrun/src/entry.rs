@@ -261,29 +261,38 @@ pub fn venvs_for(binder: Option<&Path>) -> Vec<PathBuf> {
 
 /// Discovery for the folder the app has open ([`crate::work_dir`]).
 pub fn discover_here() -> Found {
-    let b = crate::work_dir();
-    discover(b.as_deref(), &venvs_for(b.as_deref()))
+    discover_here_in(crate::work_dir().as_deref())
 }
 
-/// What the lists and the watcher look at: (path, size, modified) of the
-/// pyproject.toml and of every file an entry resolves to in the binder. When
-/// any of them changes, the lists must be built again.
-pub fn shape(found_binder: Option<&Path>) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
-    let mut v = Vec::new();
-    let Some(b) = found_binder else { return v };
-    let mut paths = vec![pyproject_path(b)];
-    let (es, _) = binder_entries(b);
-    paths.extend(es.into_iter().filter_map(|e| e.file));
+/// Discovery for a given binder with the venvs that go with it (the user's
+/// venv is searched too).
+pub fn discover_here_in(binder: Option<&Path>) -> Found {
+    discover(binder, &venvs_for(binder))
+}
+
+/// What the lists and the watchers look at: (path, size, modified) of the
+/// pyproject.toml, of every file a binder entry resolves to, and of the
+/// site-packages folders (a package installed or removed changes their time).
+/// When any of them changes, the lists must be built again.
+pub fn shape(binder: Option<&Path>) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
+    let mut paths = Vec::new();
+    if let Some(b) = binder {
+        paths.push(pyproject_path(b));
+        let (es, _) = binder_entries(b);
+        paths.extend(es.into_iter().filter_map(|e| e.file));
+    }
+    for v in venvs_for(binder) {
+        paths.extend(site_packages(&v));
+    }
     paths.sort();
     paths.dedup();
-    for p in paths {
-        if let Ok(md) = std::fs::metadata(&p) {
-            if let Ok(t) = md.modified() {
-                v.push((p, md.len(), t));
-            }
-        }
-    }
-    v
+    paths
+        .into_iter()
+        .filter_map(|p| {
+            let md = std::fs::metadata(&p).ok()?;
+            Some((p, md.len(), md.modified().ok()?))
+        })
+        .collect()
 }
 
 /// The Python text that runs one entry: the binder goes first on `sys.path`, the
@@ -441,6 +450,23 @@ pub fn add_entry(
     name: &str,
     source: Option<&str>,
 ) -> Result<Entry, String> {
+    add_entry_at(binder, group, name, source, false)
+}
+
+/// Like [`add_entry`] for a script that runs from top to bottom (the entry
+/// names only the module, no function). A document macro of writer is such a
+/// script: `d` is a global of it.
+pub fn add_script_entry(binder: &Path, group: &str, name: &str, source: &str) -> Result<Entry, String> {
+    add_entry_at(binder, group, name, Some(source), true)
+}
+
+fn add_entry_at(
+    binder: &Path,
+    group: &str,
+    name: &str,
+    source: Option<&str>,
+    top_level: bool,
+) -> Result<Entry, String> {
     check_group(group)?;
     check_name(name)?;
     if group == FUNCS && !is_identifier(name) {
@@ -454,7 +480,13 @@ pub fn add_entry(
     }
     let stem = stem_of(name);
     let module = format!("{PACKAGE}.{stem}");
-    let attr = if group == FUNCS { name.to_string() } else { "main".to_string() };
+    let attr = if top_level {
+        String::new()
+    } else if group == FUNCS {
+        name.to_string()
+    } else {
+        "main".to_string()
+    };
     let pkg = binder.join(PACKAGE);
     let file = pkg.join(format!("{stem}.py"));
     if file.exists() {
@@ -464,7 +496,8 @@ pub fn add_entry(
     // Insert the line first: when the table cannot take it, nothing was written.
     let t = group_table_mut(&mut doc, group, true)?.ok_or("cannot create the table")?;
     let fresh = t.is_empty();
-    t.insert(name, toml_edit::value(format!("{module}:{attr}")));
+    let target = if attr.is_empty() { module.clone() } else { format!("{module}:{attr}") };
+    t.insert(name, toml_edit::value(target));
     if fresh {
         if let Some(tab) = doc
             .get_mut("project")
