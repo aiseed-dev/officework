@@ -2281,7 +2281,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_ai_create", "Oluştur"),
     ("macro_ai_placeholder", "Sorgu için bir istem girin"),
     ("macro_dlg_ok", "Tamam"),
-    ("macro_dlg_cancel", "İptal Et"),
+    ("macro_dlg_cancel", "İptal"),
     ("macro_dlg_cant_read", "Makrolar okunamadı. Önce pyproject.toml dosyasını düzeltin: {}"),
     ("macro_dlg_saved", "Makrolar kaydedildi"),
     ("macro_dlg_installed", "Bu makro yüklü bir paketten geliyor. Çalıştırılabilir ancak düzenlenemez"),

@@ -2440,7 +2440,7 @@
  "macro_dlg_saved": "マクロを保存しました",
  "macro_dlg_installed": "インストールされたパッケージのマクロです。実行はできますが、編集はできません",
  "macro_dlg_output": "出力",
- "macro_dlg_ai_added": "AI がマクロを書きました。内容を読んでから、保存して動かしてください",
+ "macro_dlg_ai_added": "AI がマクロを書きました。内容を読んでから、保存して実行してください",
  "macro_view_record": "マクロを記録する",
  "macro_view_pause": "記録を一時停止する",
  "macro_view_resume": "記録を再開する",
