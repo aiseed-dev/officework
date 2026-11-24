@@ -33,6 +33,9 @@
 
 use crate::*;
 
+/// A macro that began a group and never ended it (it died) lets go after this long
+pub(crate) const MACRO_BATCH_LIMIT_SECS: u64 = 120;
+
 /// ソケットを開いて要求を主スレッドへ流す。**Windows ではソケットを作らない**
 /// (2026-08-20 発注者)ので、ここだけが `#[cfg(unix)]`。捌き手 [`handle`] は
 /// OS を問わず組む(エージェントのパネルが直に呼ぶ)
@@ -120,7 +123,14 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
     // もう控えた」の印(acted)が立っていると取らない。印はキーやボタンの操作の
     // 始めに戻るが、受け口には戻す所が無く、前の操作の印が残ったままだと
     // 書き替えが Ctrl+Z で戻らなかった(2026-09-05、実機で見つけた)
-    w.acted = false;
+    // Inside a macro run (`macro_begin` … `macro_end`) the first edit takes the
+    // checkpoint and the rest of the run joins it, so the flag stays
+    if w.macro_batch.is_some_and(|t| t.elapsed() > std::time::Duration::from_secs(MACRO_BATCH_LIMIT_SECS)) {
+        w.macro_batch = None;
+    }
+    if w.macro_batch.is_none() {
+        w.acted = false;
+    }
     let Some(o) = ops::Jobj::parse(line) else { return ops::err("JSON が読めません") };
     let Some(cmd) = o.str("cmd") else { return ops::err("cmd がありません") };
     // In the split view the document is the file's text, one paragraph a
@@ -222,12 +232,15 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
         "status" => {
             let path = w.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
             ok(&format!(
-                "\"path\":{},\"dirty\":{},\"docs\":{},\"doc_at\":{},\"status\":{}",
+                "\"path\":{},\"dirty\":{},\"docs\":{},\"doc_at\":{},\"status\":{},\"view_only\":{},\"blocks\":{},\"track\":{}",
                 q(&path),
                 w.dirty,
                 w.doc_count(),
                 w.doc_at,
-                q(&w.status)
+                q(&w.status),
+                w.protected(),
+                w.doc.blocks.len(),
+                w.track
             ))
         }
         // **本文を読む。** いま見ている文書の分だけ(何枚目かは status)
@@ -262,7 +275,15 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
         // 記入欄(様式の穴)の名前
         "fields" => {
             let name: Vec<String> = w.sdt_names().iter().map(|n| q(n)).collect();
-            ok(&format!("\"fields\":[{}]", name.join(",")))
+            // `values` is one {name, value} per field of the document, in reading
+            // order (the same name twice when there are two fields)
+            let values: Vec<String> = w
+                .doc
+                .sdt_values()
+                .iter()
+                .map(|(n, v)| format!("{{\"name\":{},\"value\":{}}}", q(n), q(v)))
+                .collect();
+            ok(&format!("\"fields\":[{}],\"values\":[{}]", name.join(","), values.join(",")))
         }
         // **差し込みの穴(`{{member}}`)の名前**(2026-08-21 の C-2)。
         //
@@ -390,6 +411,31 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
         // ── ブロックの語彙(2026-09-04。docs/sekkei/agent.ja.adoc「writer にも同じパネル」)──
         // 本文の丸ごとではなく、ブロックの番号で AsciiDoc の字を読み書きする。
         // エージェント・Python・MCP が同じ名前で呼ぶ。実体は kumihan::blocks
+        // The whole document as AsciiDoc (what `officework.doc` calls `adoc()`)
+        "adoc" => ok(&format!("\"adoc\":{}", q(&kumihan::adoc::write(&w.doc)))),
+        // **A group of edits is one step of Ctrl+Z.** `macro_begin` opens it (it
+        // takes no checkpoint itself: a macro that changes nothing leaves no step),
+        // the first edit takes the checkpoint, and `macro_end` closes it
+        "macro_begin" => {
+            w.macro_batch = Some(std::time::Instant::now());
+            w.acted = false;
+            ok("")
+        }
+        "macro_end" => {
+            w.macro_batch = None;
+            w.acted = false;
+            ok("")
+        }
+        // Write a copy of the document in another format (pdf, docx, odt, md, adoc)
+        // through the app's own save paths. The document keeps its place, its
+        // name and its unsaved mark
+        "export" => {
+            let Some(p) = o.str("out") else { return ops::err("out がありません") };
+            match w.export_copy(PathBuf::from(&p)) {
+                Ok(()) => ok(""),
+                Err(e) => ops::err(&e),
+            }
+        }
         "outline" => {
             let items: Vec<String> = kumihan::blocks::outline(&w.doc)
                 .iter()
@@ -577,6 +623,7 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
 /// **書き替えの1手。** 控えを取ってから直し、断ったら控えを捨てる(断った
 /// 要求の控えが残ると、次の Ctrl+Z がそれを戻して見た目が変わらない)
 fn one_step(w: &mut Writer, f: impl FnOnce(&mut Writer) -> Result<String, String>) -> String {
+    let (depth, was) = (w.undo_stack.len(), w.acted);
     w.checkpoint(false);
     match f(w) {
         Ok(body) => {
@@ -584,11 +631,19 @@ fn one_step(w: &mut Writer, f: impl FnOnce(&mut Writer) -> Result<String, String
             ok(&body)
         }
         Err(e) => {
-            w.undo_stack.pop();
-            w.acted = false;
+            drop_checkpoint(w, depth, was);
             ops::err(&e)
         }
     }
+}
+
+/// Takes back the checkpoint a refused edit took (only that one: inside a macro's
+/// group the checkpoint of the earlier edits stays)
+fn drop_checkpoint(w: &mut Writer, depth: usize, was_acted: bool) {
+    if w.undo_stack.len() > depth {
+        w.undo_stack.pop();
+    }
+    w.acted = was_acted;
 }
 
 /// One change of a drawing, as one step that Ctrl+Z takes back
@@ -603,19 +658,64 @@ fn kind_name(k: paper::BoxKind) -> String {
 }
 
 fn drawing_step(w: &mut Writer, f: impl FnOnce(&mut Writer) -> bool, index: f64) -> String {
+    let (depth, was) = (w.undo_stack.len(), w.acted);
     w.checkpoint(false);
     if f(w) {
         w.dirty = true;
         w.lay();
         ok("")
     } else {
-        w.undo_stack.pop();
-        w.acted = false;
+        drop_checkpoint(w, depth, was);
         ops::err(&format!("{index} 番の図形がありません"))
     }
 }
 
 impl Writer {
+    /// Writes a copy of the document to `p`; the format is the extension (pdf, docx,
+    /// odt, md, adoc). It goes through the same code as Save as, and then puts back
+    /// what Save as changes (the place and the name of the document, its unsaved
+    /// mark, the lock), so the document goes on being the file it was. A document
+    /// that is only shown can be exported, but not onto its own file.
+    pub(crate) fn export_copy(&mut self, p: PathBuf) -> Result<(), String> {
+        if p.as_os_str().is_empty() {
+            return Err("the path is empty".into());
+        }
+        if self.path.as_ref().is_some_and(|me| me == &p) {
+            return Err("the path is the document's own file (use save)".into());
+        }
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !["pdf", "docx", "odt", "md", "adoc"].contains(&ext.as_str()) {
+            return Err(format!("cannot export to .{ext} (pdf, docx, odt, md, adoc)"));
+        }
+        self.flush_target();
+        let stamp = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        let before = stamp(&p);
+        if ext == "pdf" {
+            self.write_pdf(&p);
+        } else {
+            let (path, dirty, odt_source, view_only) =
+                (self.path.clone(), self.dirty, self.odt_source, self.view_only);
+            let native = self.native;
+            self.view_only = false;
+            self.save_to(p.clone());
+            self.view_only = view_only;
+            self.path = path.clone();
+            self.dirty = dirty;
+            self.odt_source = odt_source;
+            self.native = native;
+            match &path {
+                Some(orig) => self.acquire_lock(orig),
+                None => self.release_lock(),
+            }
+        }
+        // A file that is new or has a new time was written; otherwise the status
+        // line says why not
+        match stamp(&p) {
+            Some(t) if Some(t) != before => Ok(()),
+            _ => Err(self.status.to_string()),
+        }
+    }
+
     /// ブロックの語彙で文書を書き替えた後の整え(画面の字・書きかけの印・組み直し)
     pub(crate) fn after_block_edit(&mut self) {
         self.ed = Editor::new(&self.doc.body_text());
@@ -701,6 +801,126 @@ mod tests {
             assert!(r.contains("\"replaced\":1"), "{r}");
             this.undo_step();
             assert!(!this.doc.body_text().contains("受注は9件"), "印が残っていると1手で戻らない");
+        });
+    }
+
+    /// **A group of edits (`macro_begin` … `macro_end`) is one step of Ctrl+Z**, a
+    /// refused edit inside it does not take the group's step away, and a group
+    /// that changes nothing leaves no step
+    #[gpui::test]
+    fn a_macro_group_is_one_undo_step(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _| {
+            this.native = false;
+            let d = kumihan::adoc::parse("= 報告\n\n== 概況\n\n受注は3件。\n\n== 予定\n\n8月に着手。\n").unwrap();
+            this.set_doc(d);
+            let before = this.undo_stack.len();
+            let first = this.doc.body_text();
+            // A group that only reads
+            crate::rpc::handle(this, r#"{"cmd":"macro_begin"}"#);
+            crate::rpc::handle(this, r#"{"cmd":"read_blocks","from":2}"#);
+            crate::rpc::handle(this, r#"{"cmd":"macro_end"}"#);
+            assert_eq!(this.undo_stack.len(), before, "a macro that changes nothing leaves no step");
+            // A group of edits, with a refused one in the middle
+            crate::rpc::handle(this, r#"{"cmd":"macro_begin"}"#);
+            let r = crate::rpc::handle(this, r#"{"cmd":"replace_blocks","from":2,"to":2,"adoc":"受注は4件。\n"}"#);
+            assert!(r.contains("\"replaced\":1"), "{r}");
+            let r = crate::rpc::handle(this, r#"{"cmd":"insert_blocks","at":99,"adoc":"x\n"}"#);
+            assert!(r.contains("範囲の外"), "{r}");
+            let r = crate::rpc::handle(this, "{\"cmd\":\"insert_blocks\",\"at\":5,\"adoc\":\"|===\\n|品目|数\\n|外壁|3\\n|===\\n\"}");
+            assert!(r.contains("\"inserted\":1"), "{r}");
+            let r = crate::rpc::handle(this, r#"{"cmd":"delete_blocks","from":3}"#);
+            assert!(r.contains("\"deleted\":1"), "{r}");
+            crate::rpc::handle(this, r#"{"cmd":"macro_end"}"#);
+            assert_eq!(this.undo_stack.len(), before + 1, "the whole run is one step");
+            assert!(this.doc.tables().count() == 1 && this.doc.body_text().contains("受注は4件"));
+            this.undo_step();
+            assert_eq!(this.doc.body_text(), first, "one Ctrl+Z takes the whole run back");
+            assert_eq!(this.doc.tables().count(), 0);
+            // Outside a group every request is a step of its own again
+            let n = this.undo_stack.len();
+            crate::rpc::handle(this, r#"{"cmd":"replace_blocks","from":2,"to":2,"adoc":"a\n"}"#);
+            crate::rpc::handle(this, r#"{"cmd":"replace_blocks","from":2,"to":2,"adoc":"b\n"}"#);
+            assert_eq!(this.undo_stack.len(), n + 2);
+        });
+    }
+
+    /// The read verbs work in a document that is only shown; the edit verbs are
+    /// refused with the protection message, and `macro_begin` is only a flag
+    #[gpui::test]
+    fn a_view_only_document_is_read_but_not_edited_by_the_rpc(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _| {
+            this.native = false;
+            let d = kumihan::adoc::parse("= 報告\n\n== 概況\n\n受注は3件。\n").unwrap();
+            this.set_doc(d);
+            this.view_only = true;
+            for cmd in [r#"{"cmd":"outline"}"#, r#"{"cmd":"read_blocks","from":2}"#, r#"{"cmd":"find","text":"受注"}"#, r#"{"cmd":"adoc"}"#, r#"{"cmd":"fields"}"#, r#"{"cmd":"macro_begin"}"#] {
+                let r = crate::rpc::handle(this, cmd);
+                assert!(r.starts_with("{\"ok\":true"), "{cmd}: {r}");
+            }
+            let r = crate::rpc::handle(this, r#"{"cmd":"adoc"}"#);
+            assert!(r.contains("受注は3件"), "{r}");
+            let msg = ops::jesc(&this.protection_message().to_string());
+            for cmd in [
+                r#"{"cmd":"replace_blocks","from":2,"to":2,"adoc":"x\n"}"#,
+                r#"{"cmd":"insert_blocks","at":0,"adoc":"x\n"}"#,
+                r#"{"cmd":"delete_blocks","from":2}"#,
+                r#"{"cmd":"fill_fields","values":[["a","b"]]}"#,
+            ] {
+                let r = crate::rpc::handle(this, cmd);
+                assert!(r.contains("\"err\"") && r.contains(&msg), "{cmd}: {r}");
+            }
+            assert!(this.doc.body_text().contains("受注は3件"));
+        });
+    }
+
+    /// A macro's edits are recorded as tracked changes while Track changes is on,
+    /// as a user's typing is, and the paragraphs it did not address are not marked
+    #[gpui::test]
+    fn a_macro_edit_is_a_tracked_change_when_recording_is_on(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _| {
+            this.native = false;
+            this.set_doc(kumihan::adoc::parse("一行目。\n\n二行目。\n\n三行目。\n").unwrap());
+            this.track = true;
+            this.track_base = Some(this.doc.paragraphs().map(|p| p.runs.iter().map(|r| r.text.as_str()).collect::<String>()).collect());
+            crate::rpc::handle(this, r#"{"cmd":"macro_begin"}"#);
+            let r = crate::rpc::handle(this, r#"{"cmd":"replace_blocks","from":1,"to":1,"adoc":"二行目(改)。\n"}"#);
+            assert!(r.contains("\"replaced\":1"), "{r}");
+            crate::rpc::handle(this, r#"{"cmd":"macro_end"}"#);
+            let out = this.doc_for_save(None);
+            let xml = ooxml::write_document_xml(&out);
+            assert!(xml.contains("<w:ins "), "the edit is not a tracked change: {xml}");
+            assert!(this.track && this.track_base.is_some(), "recording stays on");
+            // The paragraphs that were not addressed carry no change
+            assert_eq!(xml.matches("<w:ins ").count(), 1, "{xml}");
+            assert!(!xml.contains("一行目。</w:t></w:r><w:ins") && !xml.contains("三行目。</w:t></w:r><w:ins"), "{xml}");
+        });
+    }
+
+    /// `fields` lists the values, `export` writes a copy in another format and
+    /// leaves the document as it was
+    #[gpui::test]
+    fn the_rpc_exports_a_copy_and_the_document_stays_itself(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _| {
+            this.native = false;
+            this.set_doc(kumihan::adoc::parse("= 報告\n\n本文です。\n").unwrap());
+            let dir = std::env::temp_dir().join(format!("jo-export-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&dir);
+            let (path, dirty) = (this.path.clone(), this.dirty);
+            for ext in ["docx", "odt", "md", "adoc", "pdf"] {
+                let p = dir.join(format!("copy.{ext}"));
+                let r = crate::rpc::handle(this, &format!("{{\"cmd\":\"export\",\"out\":{:?}}}", p.to_string_lossy()));
+                assert!(r.starts_with("{\"ok\":true"), "{ext}: {r}");
+                assert!(std::fs::metadata(&p).map(|m| m.len() > 0).unwrap_or(false), "{ext} was not written");
+                assert_eq!(this.path, path, "{ext}: the document kept its place");
+                assert_eq!(this.dirty, dirty, "{ext}: the unsaved mark is as it was");
+            }
+            let r = crate::rpc::handle(this, r#"{"cmd":"export","out":"/tmp/x.exe"}"#);
+            assert!(r.contains("\"err\""), "{r}");
+            let _ = std::fs::remove_dir_all(&dir);
         });
     }
 

@@ -456,6 +456,13 @@ pub struct Writer {
     /// プラグインのパネル(置き場の .py 一覧)
     /// The macros dialog (View > Macros), shared with calc (`ui::macrodlg`)
     macro_dlg: Option<ui::macrodlg::MacroDialog>,
+    /// While a macro runs (or between the socket's `macro_begin` and
+    /// `macro_end`): all its edits are one step of Ctrl+Z. The time is when it
+    /// began, so that a macro that died without `macro_end` does not hold it
+    /// for ever
+    macro_batch: Option<std::time::Instant>,
+    /// The macro recorder (View > Record macro); None while not recording
+    rec: Option<crate::rec::Recording>,
     /// リボンの絵ボタンに乗ったときの説明(下のステータスバーに出す)
     hover_hint: Option<&'static str>,
     /// 編集領域の幅(px。ページ幅に合わせるの計算に使う)
@@ -1600,6 +1607,7 @@ mod review;
 mod io;
 pub(crate) use io::*;
 mod py;
+mod rec;
 pub(crate) use py::*;
 mod util;
 pub(crate) use util::*;

@@ -40,7 +40,9 @@ fn dest(line: &str) -> Option<String> {
     let o = ops::Jobj::parse(line)?;
     match o.str("cmd")?.as_str() {
         "open" | "save" | "to_pdf" => None,
-        _ => o.str("path"),
+        // `doc` names the document a macro was started from, so that it goes on
+        // writing there when the user looks at another tab meanwhile
+        _ => o.str("doc").or_else(|| o.str("path")),
     }
 }
 

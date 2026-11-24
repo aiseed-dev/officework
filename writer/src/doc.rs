@@ -201,6 +201,8 @@ impl Writer {
             bm_ed: Editor::new(""),
             hist_open: false,
             macro_dlg: None,
+            macro_batch: None,
+            rec: None,
             hover_hint: None,
             view_w_px: 900.0,
             nav_open: false,

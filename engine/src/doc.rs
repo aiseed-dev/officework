@@ -3605,6 +3605,42 @@ impl Document {
     /// **run の境(部分書式)・段落の性質・表の位置が編集で流されない**
     /// (以前の「段落番号で写す」方式は、段落の増減で下の性質がずれ、
     /// 表が末尾へ動いていた)。
+    /// The named fields (`w:tag`) of the body and of the table cells as
+    /// `(name, text now)`, one per field, in reading order. A field that is
+    /// split over several runs counts once. Field kinds' own default tags
+    /// (a tag equal to the kind name) are not names a person gave.
+    pub fn sdt_values(&self) -> Vec<(String, String)> {
+        fn scan(p: &Paragraph, out: &mut Vec<(String, String)>) {
+            let mut i = 0;
+            while i < p.runs.len() {
+                let Some(sd) = p.runs[i].fmt.sdt.as_deref() else {
+                    i += 1;
+                    continue;
+                };
+                let tag = sd.tag.clone();
+                let start = i;
+                while i < p.runs.len() && p.runs[i].fmt.sdt.as_deref().is_some_and(|s| s.tag == tag) {
+                    i += 1;
+                }
+                if !tag.is_empty() && tag != sd.kind.as_tag() {
+                    out.push((tag, p.runs[start..i].iter().map(|r| r.text.as_str()).collect()));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for b in &self.blocks {
+            match b {
+                Block::Para(p) => scan(p, &mut out),
+                Block::Table(t) => {
+                    for p in t.all_paragraphs() {
+                        scan(p, &mut out);
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// 名前(`w:tag`)の付いた記入欄に字を入れる。返りは書いた欄の数。
     ///
     /// 同じ名前の欄が何か所あっても全部に書きます(表紙と2枚目に同じ欄が
