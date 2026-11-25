@@ -2654,3 +2654,32 @@ fn the_number_cells_of_a_table_with_formulas_are_written_as_numbers() {
     assert!(c.contains(r#"office:value-type="float" office:value="2""#), "{c}");
     assert!(c.contains(r#"table:formula="ooow:sum &lt;A1:A1&gt;""#), "{c}");
 }
+
+#[test]
+fn the_rows_that_stay_whole_and_the_fixed_heights_come_back_the_same() {
+    // fo:keep-together "always" (a row that does not break across pages), style:row-height (a
+    // fixed height, which LibreOffice never splits) and style:min-row-height (a floor) are written
+    // and read back as they were
+    let rows = r##"<style:style style:name="K" style:family="table-row"><style:table-row-properties fo:keep-together="always"/></style:style><style:style style:name="E" style:family="table-row"><style:table-row-properties style:row-height="3cm" style:use-optimal-row-height="false" fo:keep-together="auto"/></style:style><style:style style:name="M" style:family="table-row"><style:table-row-properties style:min-row-height="2cm" style:use-optimal-row-height="false"/></style:style><style:style style:name="B" style:family="table-row"><style:table-row-properties style:row-height="2cm" style:use-optimal-row-height="false" fo:keep-together="always"/></style:style>"##;
+    let cell = "<table:table-cell><text:p>a</text:p></table:table-cell>";
+    let table = format!(
+        r#"<table:table table:name="T"><table:table-column/><table:table-row table:style-name="K">{cell}</table:table-row><table:table-row table:style-name="E">{cell}</table:table-row><table:table-row table:style-name="M">{cell}</table:table-row><table:table-row table:style-name="B">{cell}</table:table-row><table:table-row>{cell}</table:table-row></table:table>"#
+    );
+    let d = built(&table, rows, "");
+    let kumihan::Block::Table(t) = &d.blocks[0] else { panic!("not a table") };
+    assert_eq!(t.row_keep, vec![true, false, false, true, false]);
+    assert_eq!(t.row_exact, vec![false, true, false, true, false]);
+    let (back, bytes) = again(&d);
+    let kumihan::Block::Table(u) = &back.blocks[0] else { panic!("not a table") };
+    assert_eq!(u.row_keep, t.row_keep);
+    assert_eq!(u.row_exact, t.row_exact);
+    assert_eq!(u.row_mm.len(), t.row_mm.len());
+    for (a, b) in u.row_mm.iter().zip(&t.row_mm) {
+        assert!((a - b).abs() < 0.01, "{:?} {:?}", u.row_mm, t.row_mm);
+    }
+    // The file says so too: keep-together, the fixed height and the floor each in their own word
+    let c = part(&bytes, "content.xml");
+    assert_eq!(c.matches(r#"fo:keep-together="always""#).count(), 2, "{c}");
+    assert_eq!(c.matches("style:row-height=").count(), 2, "{c}");
+    assert_eq!(c.matches("style:min-row-height=").count(), 1, "{c}");
+}
