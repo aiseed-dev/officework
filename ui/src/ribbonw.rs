@@ -313,6 +313,15 @@ pub struct Sample {
     pub border: Option<Rgba>,
 }
 
+/// The parts of a sample that [`Sample`] does not carry: the style's own font, italic and
+/// underline, so that a paragraph style's thumbnail looks like the style.
+#[derive(Clone, Debug, Default)]
+pub struct SampleLook {
+    pub italic: bool,
+    pub underline: bool,
+    pub font: Option<SharedString>,
+}
+
 /// The gallery's measures: `cols` x `rows` samples in the row, each `item_w` x `item_h` px,
 /// 2 px apart, and the expand arrow at the right (Euro-Office: 3 x 2 samples of 105 x 22 for the
 /// cell styles, 3 x 1 of 84 x 48 for the paragraph styles).
@@ -334,6 +343,7 @@ impl GalleryShape {
 fn sample_el<V: 'static>(
     id: &SharedString,
     it: &Sample,
+    look: &SampleLook,
     selected: bool,
     shape: &GalleryShape,
     c: &Chrome,
@@ -357,6 +367,9 @@ fn sample_el<V: 'static>(
         .text_color(it.fg)
         .text_size(px(s * it.size))
         .when(it.bold, |d| d.font_weight(gpui::FontWeight::BOLD))
+        .when(look.italic, |d| d.italic())
+        .when(look.underline, |d| d.underline())
+        .when_some(look.font.clone(), |d, f| d.font_family(f))
         .border_1()
         .border_color(if selected { c.primary } else { it.border.unwrap_or(c.control_border) })
         .when(selected, |d| d.border_2())
@@ -386,6 +399,26 @@ pub fn gallery<V: 'static>(
     on_pick: impl Fn(&mut V, &str, &mut Context<V>) + 'static,
     on_expand: impl Fn(&mut V, bool, &mut Context<V>) + 'static,
 ) -> Div {
+    gallery_looks(id, items, &[], selected, shape, expanded, c, scale, cx, on_pick, on_expand)
+}
+
+/// [`gallery`] with the font, italic and underline of each sample (`looks[i]` belongs to
+/// `items[i]`; a missing one means the plain look).
+#[allow(clippy::too_many_arguments)]
+pub fn gallery_looks<V: 'static>(
+    id: impl Into<SharedString>,
+    items: &[Sample],
+    looks: &[SampleLook],
+    selected: Option<&str>,
+    shape: GalleryShape,
+    expanded: bool,
+    c: &Chrome,
+    scale: f32,
+    cx: &mut Context<V>,
+    on_pick: impl Fn(&mut V, &str, &mut Context<V>) + 'static,
+    on_expand: impl Fn(&mut V, bool, &mut Context<V>) + 'static,
+) -> Div {
+    let plain = SampleLook::default();
     let (c, s) = (*c, scale);
     let id: SharedString = id.into();
     let on: Rc<dyn Fn(&mut V, &str, &mut Context<V>)> = Rc::new(on_pick);
@@ -393,8 +426,8 @@ pub fn gallery<V: 'static>(
     let mut grid = div().flex().flex_col().gap(px(s * 2.0));
     for r in 0..shape.rows {
         let mut row = div().flex().flex_row().gap(px(s * 2.0));
-        for it in items.iter().skip(r * shape.cols).take(shape.cols) {
-            row = row.child(sample_el(&id, it, selected == Some(it.id.as_ref()), &shape, &c, s, cx, on.clone()));
+        for (k, it) in items.iter().enumerate().skip(r * shape.cols).take(shape.cols) {
+            row = row.child(sample_el(&id, it, looks.get(k).unwrap_or(&plain), selected == Some(it.id.as_ref()), &shape, &c, s, cx, on.clone()));
         }
         grid = grid.child(row);
     }
@@ -435,10 +468,11 @@ pub fn gallery<V: 'static>(
             .border_color(c.control_border)
             .shadow_md()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        for chunk in items.chunks(shape.panel_cols.max(1)) {
+        for (ci, chunk) in items.chunks(shape.panel_cols.max(1)).enumerate() {
             let mut row = div().flex().flex_row().gap(px(s * 2.0));
-            for it in chunk {
-                row = row.child(sample_el(&id, it, selected == Some(it.id.as_ref()), &shape, &c, s, cx, on.clone()));
+            for (j, it) in chunk.iter().enumerate() {
+                let k = ci * shape.panel_cols.max(1) + j;
+                row = row.child(sample_el(&id, it, looks.get(k).unwrap_or(&plain), selected == Some(it.id.as_ref()), &shape, &c, s, cx, on.clone()));
             }
             panel = panel.child(row);
         }

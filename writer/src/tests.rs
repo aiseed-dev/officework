@@ -1553,9 +1553,14 @@ mod paged_view_tests {
                 .map(|q| (q.width_mm.round(), q.height_mm.round())).collect();
             assert!(sizes.len() >= 2, "頁が2つ以上無い: {sizes:?}");
             assert_ne!(sizes[0], sizes[1], "頁ごとに紙が変わっていない: {sizes:?}");
-            let widest = sizes.iter().map(|s| s.0).fold(0.0f32, f32::max);
-            assert!(this.paper_w_mm() >= widest - 0.5,
-                "広い紙がはみ出す: 紙の幅 {} < {widest}", this.paper_w_mm());
+            // The column is as wide as the widest paper of the section shown, so that every
+            // section's pages are centred by their own width
+            for (gi, (first, last)) in this.sections().into_iter().enumerate() {
+                this.sect_view = gi;
+                let widest = sizes[first..=last.min(sizes.len() - 1)].iter().map(|s| s.0).fold(0.0f32, f32::max);
+                assert!((this.paper_w_mm() - widest).abs() <= 0.5,
+                    "section {gi}: column {} for paper {widest}", this.paper_w_mm());
+            }
         });
     }
 

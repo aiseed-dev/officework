@@ -4207,6 +4207,36 @@ impl Writer {
     pub(crate) fn wear_style(&mut self, name: &str) {
         self.switch_target(Target::Body);
         self.checkpoint(false);
+    /// Gives the paragraph at the caret (or the selected paragraphs) the style `name`: a role's
+    /// fixed name (normal, title, quote, headings) sets the role, any other name is the style id.
+    /// Unlike [`Self::wear_style`] it never turns a selection into a character style.
+    pub(crate) fn wear_para_style(&mut self, name: &str) {
+        self.switch_target(Target::Body);
+        self.checkpoint(false);
+        self.flush_target();
+        let sel = self.ed.selection();
+        let role = match name {
+            "本文" => Some(kumihan::ParaStyle::Body),
+            "表題" => Some(kumihan::ParaStyle::Title),
+            "引用" => Some(kumihan::ParaStyle::Quote),
+            _ => None,
+        };
+        let n = name.to_string();
+        self.doc.apply_para(sel, |p| match role {
+            Some(r) => {
+                p.style = r;
+                p.style_id = None;
+            }
+            None => {
+                p.style = kumihan::ParaStyle::Body;
+                p.style_id = Some(n.clone());
+            }
+        });
+        self.dirty = true;
+        self.relayout_keep();
+        self.status = ui::tf!("now_using", name.to_string()).into();
+    }
+
         self.flush_target();
         let sel = self.ed.selection();
         let role = match name {

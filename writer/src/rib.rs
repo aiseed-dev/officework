@@ -238,39 +238,87 @@ impl Writer {
         }
     }
 
-    /// The paragraph styles of the gallery: the normal paragraph and the headings, drawn with
-    /// the sizes of the document's template
-    fn style_samples(&self, ch: &ui::theme::Chrome) -> Vec<rw::Sample> {
+    /// The paragraph styles of the gallery with the look of each: the document's own styles
+    /// (docx / odt named paragraph styles shown in the quick style list, in the document's
+    /// order), behind the normal style and before the other defaults of the template (the headings, title, quote), as Euro-Office lists the styles of a document. Ids:
+    /// `r0`..`r5` (normal, headings), `rt` title, `rq` quote, `n:<style id>` a named style.
+    fn style_samples(&self, ch: &ui::theme::Chrome) -> (Vec<rw::Sample>, Vec<rw::SampleLook>) {
         let th = &self.tmpl;
-        (0u8..=5)
-            .map(|n| {
-                let label = match n {
-                    0 => ui::t!("normal"),
-                    1 => ui::t!("heading_1"),
-                    2 => ui::t!("heading_2"),
-                    3 => ui::t!("heading_3"),
-                    4 => ui::t!("heading_4"),
-                    _ => ui::t!("heading_5"),
-                };
-                let def = (n > 0).then(|| th.style(&format!("見出し{n}"))).flatten();
-                rw::Sample {
-                    id: n.to_string().into(),
-                    label: label.into(),
-                    bg: None,
-                    fg: ch.text,
-                    size: def.and_then(|d| d.size_pt).unwrap_or(11.0).clamp(11.0, 16.0),
-                    bold: def.map(|d| d.bold).unwrap_or(false),
-                    border: None,
-                }
-            })
-            .collect()
+        let hex = |c: &str| u32::from_str_radix(c.trim_start_matches('#'), 16).ok().map(gpui::rgb);
+        // A colour that would vanish on the ribbon's background gives way to the text colour
+        let lum = |c: gpui::Rgba| 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
+        let fit = |c: Option<gpui::Rgba>| match c {
+            Some(c) if ch.dark == (lum(c) > 0.45) || (!ch.dark && lum(c) < 0.8) => c,
+            _ => ch.text,
+        };
+        let mut items = Vec::new();
+        let mut looks = Vec::new();
+        let role_names = [
+            "normal", "standard", "default paragraph style", "title", "quote", "heading 1", "heading 2", "heading 3", "heading 4",
+            "heading 5", "text body", "body text",
+        ];
+        for st in self.doc.styles.iter().chain(self.doc.styles_new.iter()) {
+            if st.kind != "paragraph" || st.hidden || !st.quick_style || st.default {
+                continue;
+            }
+            if role_names.contains(&st.name.to_lowercase().as_str()) || items.iter().any(|i: &rw::Sample| i.id == format!("n:{}", st.id)) {
+                continue;
+            }
+            let Some((lk, _)) = self.doc.style_chain(&st.id) else { continue };
+            items.push(rw::Sample {
+                id: format!("n:{}", st.id).into(),
+                label: st.name.clone().into(),
+                bg: None,
+                fg: fit(lk.color.as_deref().and_then(hex)),
+                size: lk.size_pt.unwrap_or(11.0).clamp(11.0, 18.0),
+                bold: lk.bold.unwrap_or(false),
+                border: None,
+            });
+            looks.push(rw::SampleLook { italic: lk.italic.unwrap_or(false), underline: lk.underline.unwrap_or(false), font: lk.font.clone().map(Into::into) });
+        }
+        let defaults: [(&str, String, &str); 8] = [
+            ("r0", ui::t!("normal").to_string(), "本文"),
+            ("r1", ui::t!("heading_1").to_string(), "見出し1"),
+            ("r2", ui::t!("heading_2").to_string(), "見出し2"),
+            ("r3", ui::t!("heading_3").to_string(), "見出し3"),
+            ("r4", ui::t!("heading_4").to_string(), "見出し4"),
+            ("r5", ui::t!("heading_5").to_string(), "見出し5"),
+            ("rt", ui::t!("title").to_string(), "表題"),
+            ("rq", ui::t!("quote").to_string(), "引用"),
+        ];
+        for (id, label, key) in defaults {
+            let def = th.style(key);
+            let at = if id == "r0" { 0 } else { items.len() };
+            items.insert(at, rw::Sample {
+                id: id.into(),
+                label: label.into(),
+                bg: None,
+                fg: fit(def.and_then(|d| d.color.as_deref()).and_then(hex)),
+                size: def.and_then(|d| d.size_pt).unwrap_or(11.0).clamp(11.0, 18.0),
+                bold: def.map(|d| d.bold).unwrap_or(false),
+                border: None,
+            });
+            looks.insert(at, rw::SampleLook {
+                italic: def.map(|d| d.italic).unwrap_or(false),
+                underline: def.map(|d| d.underline).unwrap_or(false),
+                font: def.and_then(|d| d.font.clone()).map(Into::into),
+            });
+        }
+        (items, looks)
     }
 
-    /// The number of the style the paragraph at the caret has
-    fn style_now(&self) -> u8 {
-        match self.rp_para().map(|p| p.style) {
-            Some(kumihan::ParaStyle::Heading(n)) if n <= 5 => n,
-            _ => 0,
+    /// The id (see [`Self::style_samples`]) of the style the paragraph at the caret has
+    fn style_now(&self) -> String {
+        let Some(p) = self.rp_para() else { return "r0".into() };
+        match p.style {
+            kumihan::ParaStyle::Heading(n) if n <= 5 => return format!("r{n}"),
+            kumihan::ParaStyle::Title => return "rt".into(),
+            kumihan::ParaStyle::Quote => return "rq".into(),
+            _ => {}
+        }
+        match p.style_id {
+            Some(id) => format!("n:{id}"),
+            None => "r0".into(),
         }
     }
 
@@ -319,12 +367,13 @@ impl Writer {
                 }
                 Cell::Gallery => {
                     let shape = rw::GalleryShape { cols: gallery_cols, rows: 1, item_w: 108.0, item_h: 48.0, panel_cols: 3 };
-                    let samples = self.style_samples(ch);
+                    let (samples, looks) = self.style_samples(ch);
                     let w = us * (shape.item_w * shape.cols as f32 + 2.0 * (shape.cols as f32 - 1.0) + 2.0 + 16.0);
-                    let sel = self.style_now().to_string();
-                    let el = rw::gallery(
+                    let sel = self.style_now();
+                    let el = rw::gallery_looks(
                         "rb-styles",
                         &samples,
+                        &looks,
                         Some(&sel),
                         shape,
                         self.gallery_open,
@@ -333,8 +382,17 @@ impl Writer {
                         cx,
                         |v: &mut Writer, id, _cx| {
                             v.gallery_open = false;
-                            if let Ok(n) = id.parse::<u8>() {
-                                v.set_para_style(n);
+                            match id {
+                                "rt" => v.wear_para_style("表題"),
+                                "rq" => v.wear_para_style("引用"),
+                                _ => match id.strip_prefix("r").and_then(|n| n.parse::<u8>().ok()) {
+                                    Some(n) => v.set_para_style(n),
+                                    None => {
+                                        if let Some(n) = id.strip_prefix("n:") {
+                                            v.wear_para_style(n)
+                                        }
+                                    }
+                                },
                             }
                         },
                         |v: &mut Writer, open, _cx| v.gallery_open = open,

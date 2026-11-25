@@ -1403,7 +1403,19 @@ impl Writer {
             return (self.view_w_px / crate::PX_PER_MM).max(60.0);
         }
         if self.sheets() {
-            // 頁ごとに紙が違いうる(節)。いちばん広い紙に合わせる
+            // The screen shows one section at a time, so the column is as wide as the widest
+            // paper of the section shown: a portrait section is centred in the window even
+            // when another section of the document is landscape (Euro-Office centres every
+            // page by its own width)
+            let groups = self.sections();
+            if groups.len() > 1 {
+                let (first, last) = groups[self.sect_view.min(groups.len() - 1)];
+                let shown = self.page_papers.iter().enumerate().filter(|(k, _)| *k >= first && *k <= last);
+                let w = shown.map(|(_, q)| q.width_mm).fold(0.0f32, f32::max);
+                if w > 0.0 {
+                    return w;
+                }
+            }
             return self.page_papers.iter().map(|q| q.width_mm)
                 .fold(self.pg.w_mm, f32::max);
         }
