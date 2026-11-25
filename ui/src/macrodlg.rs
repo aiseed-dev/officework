@@ -107,9 +107,10 @@ pub enum Act {
     PlaceTo(usize),
     /// The wheel over the code: lines down, unscaled px to the right
     Wheel(f32, f32),
-    /// The scroll bars: where the pointer is along the track (0..1)
-    VBar(f32),
-    HBar(f32),
+    /// The scroll bars (`ui::scrollbar`): the new first line, and the new sideways offset in
+    /// unscaled px
+    VBarTo(f32),
+    HBarTo(f32),
     Noop,
 }
 
@@ -122,9 +123,6 @@ pub enum Grab {
     Size { edge: u8, mx: f32, my: f32, x: f32, y: f32, w: f32, h: f32 },
     /// A drag selection in the code
     Select,
-    /// The scroll bar thumbs
-    VBar,
-    HBar,
 }
 
 pub const EDGE_L: u8 = 1;
@@ -764,16 +762,14 @@ impl MacroDialog {
                     }
                 }
             }
-            Act::VBar(f) => {
-                self.grab = Some(Grab::VBar);
+            Act::VBarTo(top) => {
                 if let Some(p) = self.code_any() {
-                    p.scroll_to_frac(f);
+                    p.scroll_to(top);
                 }
             }
-            Act::HBar(f) => {
-                self.grab = Some(Grab::HBar);
+            Act::HBarTo(x) => {
                 if let Some(p) = self.code_any() {
-                    p.scroll_x_to_frac(f);
+                    p.scroll_x_to(x);
                 }
             }
         }
@@ -1234,7 +1230,7 @@ fn code_view<V: gpui::Render>(
                     window.text_system().shape_line(SharedString::from(line.to_string()), fsz, runs, None)
                 };
                 let (bw, bh) = (f32::from(b.size.width), f32::from(b.size.height));
-                let room = ((bw - us * GUTTER) / us - 10.0).max(10.0);
+                let room = ((bw - us * GUTTER) / us - crate::scrollbar::THICKNESS).max(10.0);
                 sc.view_w.set(room);
                 // How wide the text is: all of it when it is short, else what shows
                 let (from, to) = if lines.len() <= 2000 { (0, lines.len()) } else { (top, (top + view_rows + 2).min(lines.len())) };
@@ -1368,76 +1364,39 @@ fn code_view<V: gpui::Render>(
                 cx.notify();
             }));
     }
-    let thumb = look.dim;
-    let track_w = us * 10.0;
-    if n_lines > view_rows {
-        let f0 = p.top as f32 / n_lines as f32;
-        let f1 = ((p.top + view_rows) as f32 / n_lines as f32).min(1.0);
+    // The bars are Euro-Office's (ui::scrollbar): the vertical one at the right edge, the
+    // horizontal one along the bottom beside the line numbers
+    let chrome = crate::theme::chrome(look.dark, crate::theme::App::Doc);
+    let bar_w = us * crate::scrollbar::THICKNESS;
+    let vm = crate::scrollbar::Metrics { content: n_lines as f32, view: view_rows as f32, offset: top as f32, step: 1.0 };
+    let (cw, vw) = (sc.content_w.get(), sc.view_w.get());
+    let hm = crate::scrollbar::Metrics { content: cw, view: vw, offset: sc.hx.get(), step: 20.0 };
+    if vm.scrolls() {
         let s = send.clone();
-        let sc3 = sc.clone();
         area = area.child(
-            div()
-                .id("md-vbar")
-                .absolute()
-                .top(px(0.0))
-                .bottom(px(0.0))
-                .right(px(0.0))
-                .w(px(track_w))
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(us * 2.0))
-                        .right(px(us * 2.0))
-                        .top(gpui::relative(f0))
-                        .h(gpui::relative(f1 - f0))
-                        .rounded_sm()
-                        .bg(gpui::Hsla::from(Rgba { a: 0.45, ..thumb })),
-                )
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
-                    cx.listener(move |v, e: &gpui::MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        let [_, by, _, bh] = sc3.bounds.get();
-                        s(v, Act::VBar(((f32::from(e.position.y) - by) / bh.max(1.0)).clamp(0.0, 1.0)), cx);
-                        cx.notify();
-                    }),
-                ),
+            div().absolute().top(px(0.0)).bottom(px(0.0)).right(px(0.0)).child(crate::scrollbar::vbar(
+                "md-vbar",
+                &sc.vbar,
+                vm,
+                &chrome,
+                us,
+                cx,
+                move |v, off, cx| s(v, Act::VBarTo(off), cx),
+            )),
         );
     }
-    let (cw, vw) = (sc.content_w.get(), sc.view_w.get());
-    if vw > 0.0 && cw > vw {
-        let f0 = sc.hx.get() / cw;
-        let f1 = ((sc.hx.get() + vw) / cw).min(1.0);
+    if hm.scrolls() {
         let s = send.clone();
-        let sc4 = sc.clone();
         area = area.child(
-            div()
-                .id("md-hbar")
-                .absolute()
-                .left(px(us * GUTTER))
-                .right(px(track_w))
-                .bottom(px(0.0))
-                .h(px(track_w))
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(us * 2.0))
-                        .bottom(px(us * 2.0))
-                        .left(gpui::relative(f0))
-                        .w(gpui::relative(f1 - f0))
-                        .rounded_sm()
-                        .bg(gpui::Hsla::from(Rgba { a: 0.45, ..thumb })),
-                )
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
-                    cx.listener(move |v, e: &gpui::MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        let [bx, _, bw, _] = sc4.bounds.get();
-                        let x0 = bx + us * GUTTER;
-                        s(v, Act::HBar(((f32::from(e.position.x) - x0) / (bw - us * GUTTER - track_w).max(1.0)).clamp(0.0, 1.0)), cx);
-                        cx.notify();
-                    }),
-                ),
+            div().absolute().left(px(us * GUTTER)).right(px(bar_w)).bottom(px(0.0)).child(crate::scrollbar::hbar(
+                "md-hbar",
+                &sc.hbar,
+                hm,
+                &chrome,
+                us,
+                cx,
+                move |v, off, cx| s(v, Act::HBarTo(off), cx),
+            )),
         );
     }
     (area.into_any_element(), locate)
@@ -1966,15 +1925,6 @@ pub fn view<V: gpui::Render>(
                 }
                 let act = match (grab, &loc, &sc) {
                     (Some(Grab::Select), Some(l), _) => Act::PlaceTo(l(window, x, y)),
-                    (Some(Grab::VBar), _, Some(sc)) => {
-                        let [_, by, _, bh] = sc.bounds.get();
-                        Act::VBar(((y - by) / bh.max(1.0)).clamp(0.0, 1.0))
-                    }
-                    (Some(Grab::HBar), _, Some(sc)) => {
-                        let [bx, _, bw, _] = sc.bounds.get();
-                        let x0 = bx + us * crate::pyedit::GUTTER;
-                        Act::HBar(((x - x0) / (bw - us * crate::pyedit::GUTTER - us * 10.0).max(1.0)).clamp(0.0, 1.0))
-                    }
                     _ => Act::Drag(x, y),
                 };
                 s1(v, act, cx);

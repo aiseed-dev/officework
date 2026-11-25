@@ -25,6 +25,8 @@ pub mod filelist;
 pub mod tabrow;
 /// Colours and sizes of the window chrome (Euro-Office's themes)
 pub mod theme;
+/// Scroll bars as Euro-Office draws them
+pub mod scrollbar;
 pub use lang::ai;
 pub use lang::i18n::{language, language_label, languages, tr, tr_dyn, trf};
 

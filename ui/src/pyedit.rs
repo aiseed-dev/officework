@@ -37,6 +37,9 @@ pub struct Scroll {
     pub reveal: Cell<bool>,
     /// Whole lines that fit in the area at the last drawing (0 before the first)
     pub rows: Cell<usize>,
+    /// What the two scroll bars remember between frames
+    pub vbar: Rc<crate::scrollbar::BarState>,
+    pub hbar: Rc<crate::scrollbar::BarState>,
 }
 
 /// Width of the line number column (unscaled px)
@@ -357,20 +360,15 @@ impl PyEdit {
         self.top = top.clamp(0, self.max_top() as isize) as usize;
     }
 
-    /// The vertical scroll bar: `frac` is where the pointer is along the track
-    /// (0 = top). The thumb is centred on it.
-    pub fn scroll_to_frac(&mut self, frac: f32) {
-        let n = self.count() as f32;
-        let t = (frac * n - self.view.max(1) as f32 / 2.0).round();
-        self.top = (t.max(0.0) as usize).min(self.max_top());
+    /// The vertical scroll bar: the first visible line (0 = top).
+    pub fn scroll_to(&mut self, top: f32) {
+        self.top = (top.round().max(0.0) as usize).min(self.max_top());
     }
 
-    /// The horizontal scroll bar (`frac` along the track).
-    pub fn scroll_x_to_frac(&mut self, frac: f32) {
-        let total = self.sc.content_w.get();
-        let view = self.sc.view_w.get();
-        let x = frac * total - view / 2.0;
-        self.sc.hx.set(x.clamp(0.0, (total - view).max(0.0)));
+    /// The horizontal scroll bar: the sideways offset in unscaled px.
+    pub fn scroll_x_to(&mut self, x: f32) {
+        let max = (self.sc.content_w.get() - self.sc.view_w.get()).max(0.0);
+        self.sc.hx.set(x.clamp(0.0, max));
     }
 
     /// Sideways wheel, `dx` unscaled px.
@@ -810,15 +808,15 @@ mod tests {
     }
 
     #[test]
-    fn the_scroll_bar_puts_the_pointer_in_the_middle_of_the_thumb() {
+    fn the_scroll_bar_sets_the_first_line_and_stops_at_the_ends() {
         let text: String = (0..100).map(|i| format!("l{i}\n")).collect();
         let mut e = q(&text);
         e.view = 20;
-        e.scroll_to_frac(0.5);
-        assert_eq!(e.top, 41, "50% of 101 lines minus half a page");
-        e.scroll_to_frac(0.0);
+        e.scroll_to(41.4);
+        assert_eq!(e.top, 41);
+        e.scroll_to(-3.0);
         assert_eq!(e.top, 0);
-        e.scroll_to_frac(1.0);
+        e.scroll_to(1e6);
         assert_eq!(e.top, e.max_top());
     }
 
