@@ -11270,5 +11270,77 @@
   {
     "key": "cf_rules_saved",
     "kind": "msg"
+  },
+  {
+    "key": "nm_title",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_name",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_value",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_scope",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_range",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_workbook",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_new",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_edit",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_delete",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_title_new",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_title_edit",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_paste_title",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_names",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_empty",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_invalid_name",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_invalid_range",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_name_exists",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_saved",
+    "kind": "msg"
   }
 ]

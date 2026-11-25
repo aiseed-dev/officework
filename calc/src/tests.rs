@@ -1590,6 +1590,7 @@ mod pivot_tests {
                 this.prompt = None;
                 this.fn_dlg = None;
                 this.fmt_panel = None;
+                this.form = None;
             };
             this.run_cmd("borders", cx);
             assert!(this.border_pal.is_some(), "罫線のパレットが開かない");
@@ -1604,7 +1605,6 @@ mod pivot_tests {
                 ("merge", "merge-pick"), // 結合は範囲が要る(下で anchor を張る)
                 ("format", "numfmt-pick"),
                 ("cell-styles", "cell-style"),
-                ("defname", "names-pick"),
             ] {
                 if id == "merge" {
                     this.anchor = Some(Pos::new(0, 0));
@@ -1632,6 +1632,9 @@ mod pivot_tests {
             close(this);
             this.run_cmd("cell-format", cx);
             assert!(this.fmt_panel.is_some(), "書式の小窓が開かない");
+            close(this);
+            this.run_cmd("defname", cx);
+            assert!(this.form.is_some(), "the name manager does not open");
             close(this);
             this.run_cmd("replace", cx);
             assert!(matches!(this.prompt, Some(("find", _))), "置換のパネルが開かない");
@@ -2864,37 +2867,24 @@ mod recalc_tests {
             assert!(this.sheet().names.is_empty(), "範囲を選ぶ前に入っている");
             this.apply_pick("whole_workbook_use_any", cx);
             assert_eq!(this.sheet().names, vec![book::DefinedName::new("単価表", "B2:C3")]);
-            // 一覧に出る
+            // The name manager lists it with its range
             this.anchor = None;
             this.cursor = Pos::parse("A1").unwrap();
             this.sync_input();
             this.run_cmd("defname", cx);
-            assert_eq!(this.pick_kind, "names-pick");
             {
-                let (items, _) = this.pick.as_ref().unwrap();
-                // 鍵は `name:名前`、見出しは範囲つき — 両方見て割れ方を書き残す
-                assert!(
-                    items.iter().any(|(k, l)| k == "name:単価表" && l == "単価表 = B2:C3"),
-                    "{items:?}"
-                );
+                let Some(crate::form::Form { data: crate::form::FormData::NameMgr(m), .. }) = this.form.as_ref() else {
+                    panic!("the name manager does not open")
+                };
+                assert_eq!((m.rows.len(), m.rows[0].def.name.as_str(), m.rows[0].def.range.as_str()), (1, "単価表", "B2:C3"));
             }
-            // 移動
-            this.apply_pick("name:単価表", cx);
-            assert_eq!(this.pick_kind, "name-act-pick");
-            this.apply_pick("go_there", cx);
-            assert_eq!(this.cursor, Pos::parse("C3").unwrap());
-            assert_eq!(this.anchor, Some(Pos::parse("B2").unwrap()));
-            // 打ち直し
-            this.run_cmd("defname", cx);
-            this.apply_pick("name:単価表", cx);
-            this.apply_pick("retype_contents", cx);
-            this.prompt = Some(("name-range", Editor::new("B2:D9")));
-            this.finish_prompt(cx);
+            // Edit: retype the range
+            this.name_manager_act(1);
+            this.form.as_mut().unwrap().eds[1] = Editor::new("=B2:D9");
+            this.form_ok(cx);
             assert_eq!(this.sheet().names[0].range, "B2:D9");
-            // 削除
-            this.run_cmd("defname", cx);
-            this.apply_pick("name:単価表", cx);
-            this.apply_pick("delete_name", cx);
+            // Delete
+            this.name_manager_act(2);
             assert!(this.sheet().names.is_empty(), "名前が消えない");
         });
     }
@@ -9911,6 +9901,48 @@ mod cf_dialog_tests {
                 book::CondKind::Cmp(book::CondOp::Gt, 2.0),
                 book::CondKind::Cmp(book::CondOp::Gt, 3.0),
             ]);
+        });
+    }
+}
+
+mod name_dialog_tests {
+    use crate::*;
+
+    #[gpui::test]
+    fn names_are_made_edited_and_deleted_in_the_manager(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            this.open_name_manager();
+            this.name_manager_act(0);
+            // A new name: a bad one is refused and the window stays
+            {
+                let f = this.form.as_mut().unwrap();
+                f.eds[0] = Editor::new("1bad");
+            }
+            this.form_ok(cx);
+            assert!(matches!(this.form.as_ref().map(|f| &f.data), Some(crate::form::FormData::NameEdit(_))));
+            {
+                let f = this.form.as_mut().unwrap();
+                f.eds[0] = Editor::new("Total");
+                f.eds[1] = Editor::new("=$B$2:$B$9");
+            }
+            this.form_ok(cx);
+            let names = &this.book.sheets[this.active].names;
+            assert_eq!((names[0].name.as_str(), names[0].range.as_str(), names[0].scoped), ("Total", "B2:B9", false));
+            // Back in the manager, Edit moves the name to the sheet's own scope and renames it
+            assert!(matches!(this.form.as_ref().map(|f| &f.data), Some(crate::form::FormData::NameMgr(_))));
+            this.name_manager_act(1);
+            {
+                let f = this.form.as_mut().unwrap();
+                f.eds[0] = Editor::new("Sum_Col");
+                let crate::form::FormData::NameEdit(d) = &mut f.data else { panic!() };
+                d.scope = 1;
+            }
+            this.form_ok(cx);
+            let names = &this.book.sheets[this.active].names;
+            assert_eq!((names[0].name.as_str(), names[0].scoped, names.len()), ("Sum_Col", true, 1));
+            this.name_manager_act(2);
+            assert!(this.book.sheets[this.active].names.is_empty());
         });
     }
 }

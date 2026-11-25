@@ -14,6 +14,9 @@ pub(crate) enum FormData {
     Top10(crate::filt::Top10Dlg),
     CfEdit(crate::cfdlg::CfEdit),
     CfManager(crate::cfdlg::CfManager),
+    NameMgr(crate::namedlg::NameMgr),
+    NameEdit(crate::namedlg::NameEdit),
+    NamePaste(crate::namedlg::NamePaste),
 }
 
 /// An open dialog.
@@ -35,18 +38,21 @@ impl Form {
             FormData::Custom(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::Top10(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::CfEdit(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
-            FormData::CfManager(_) => 0,
+            FormData::NameEdit(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
+            FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) => 0,
         }
     }
 
     /// The open drop-down list of the dialog (0 when none).
-    pub(crate) fn menu_mut(&mut self) -> &mut u8 {
+    pub(crate) fn menu_mut(&mut self) -> Option<&mut u8> {
         match &mut self.data {
-            FormData::NumFmt(d) => &mut d.menu,
-            FormData::Custom(d) => &mut d.menu,
-            FormData::Top10(d) => &mut d.menu,
-            FormData::CfEdit(d) => &mut d.menu,
-            FormData::CfManager(d) => &mut d.menu,
+            FormData::NumFmt(d) => Some(&mut d.menu),
+            FormData::Custom(d) => Some(&mut d.menu),
+            FormData::Top10(d) => Some(&mut d.menu),
+            FormData::CfEdit(d) => Some(&mut d.menu),
+            FormData::CfManager(d) => Some(&mut d.menu),
+            FormData::NameEdit(d) => Some(&mut d.menu),
+            FormData::NameMgr(_) | FormData::NamePaste(_) => None,
         }
     }
 }
@@ -87,15 +93,14 @@ impl Calc {
         match &mut f.data {
             FormData::NumFmt(d) => d.edited(&mut f.eds, i),
             FormData::Top10(d) => d.edited(&mut f.eds, i),
-            FormData::Custom(_) | FormData::CfEdit(_) | FormData::CfManager(_) => {}
+            _ => {}
         }
     }
 
     /// Enter: closes the list that is open, else OK.
     pub(crate) fn form_enter(&mut self, cx: &mut Context<Self>) {
         if let Some(f) = self.form.as_mut() {
-            let m = f.menu_mut();
-            if *m != 0 {
+            if let Some(m) = f.menu_mut().filter(|m| **m != 0) {
                 *m = 0;
                 return;
             }
@@ -106,8 +111,7 @@ impl Calc {
     /// Esc: closes the list that is open, else the dialog.
     pub(crate) fn form_esc(&mut self) {
         if let Some(f) = self.form.as_mut() {
-            let m = f.menu_mut();
-            if *m != 0 {
+            if let Some(m) = f.menu_mut().filter(|m| **m != 0) {
                 *m = 0;
                 return;
             }
@@ -119,6 +123,7 @@ impl Calc {
     pub(crate) fn form_cancel(&mut self) {
         match self.form.take() {
             Some(Form { data: FormData::CfEdit(d), .. }) => self.cf_edit_cancel(d),
+            Some(Form { data: FormData::NameEdit(d), .. }) => self.name_edit_cancel(d),
             _ => {}
         }
     }
@@ -142,12 +147,14 @@ impl Calc {
                 d.menu = 0;
                 f.focus = d.next_slot(f.focus, back);
             }
-            FormData::CfManager(_) => {}
+            FormData::NameEdit(d) => f.focus = d.next_slot(f.focus, back),
+            FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) => {}
         }
     }
 
     /// Up and Down.
     pub(crate) fn form_updown(&mut self, down: bool) {
+        let sheets = self.book.sheets.len();
         let Some(f) = self.form.as_mut() else { return };
         match &mut f.data {
             FormData::NumFmt(d) => d.step(f.focus, down, &mut f.eds),
@@ -155,6 +162,9 @@ impl Calc {
             FormData::Top10(d) => d.step(f.focus, down, &mut f.eds),
             FormData::CfEdit(d) => d.step(f.focus, down),
             FormData::CfManager(d) => d.step(down),
+            FormData::NameMgr(d) => d.step(down),
+            FormData::NamePaste(d) => d.step(down),
+            FormData::NameEdit(d) => d.step(f.focus, down, sheets),
         }
     }
 
@@ -166,6 +176,9 @@ impl Calc {
             FormData::Top10(d) => self.top10_ok(d, f.eds),
             FormData::CfEdit(d) => self.cf_edit_ok(d, f.eds),
             FormData::CfManager(d) => self.cf_manager_ok(d),
+            FormData::NameMgr(_) => {}
+            FormData::NameEdit(d) => self.name_edit_ok(d, f.eds),
+            FormData::NamePaste(d) => self.name_paste_ok(d),
         }
     }
 
@@ -177,6 +190,9 @@ impl Calc {
             FormData::Top10(d) => Some(self.top10_view(d, f, ch, us, cx)),
             FormData::CfEdit(d) => Some(self.cf_edit_view(d, f, ch, us, cx)),
             FormData::CfManager(d) => Some(self.cf_manager_view(d, f, ch, us, cx)),
+            FormData::NameMgr(d) => Some(self.name_manager_view(d, ch, us, cx)),
+            FormData::NameEdit(d) => Some(self.name_edit_view(d, f, ch, us, cx)),
+            FormData::NamePaste(d) => Some(self.name_paste_view(d, ch, us, cx)),
         }
     }
 }

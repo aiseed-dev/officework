@@ -63,6 +63,7 @@ mod sortdlg;
 mod cfdlg;
 mod filt;
 mod form;
+mod namedlg;
 mod numdlg;
 mod numfmt;
 mod input;

@@ -3368,38 +3368,7 @@ impl Calc {
             }
             // 名前の貼り付け(本家の「数式で使用」)。**式を書いている途中に
             // 名前を差し込む** — 覚えていなくても使える
-            "paste-name" => {
-                let at = self.pop_anchor();
-                // 鍵は「何を指しているか」だけ(`name:` / `table:` + 名前)。
-                // 名前と範囲は**中身**なので見出しにそのまま出す(訳さない)
-                let mut items: Vec<(String, String)> = self
-                    .sheet()
-                    .names
-                    .iter()
-                    .map(|d| {
-                        // 適用範囲も見せる — 同じ名前が2つ並ぶことがある
-                        let scope = if d.scoped { " (このシート)" } else { "" };
-                        (format!("name:{}", d.name), format!("{} = {}{scope}", d.name, d.range))
-                    })
-                    .collect();
-                for t in &self.sheet().tables {
-                    items.push((
-                        format!("table:{}", t.name),
-                        ui::tf!("table", t.name, t.a.a1(), t.b.a1()),
-                    ));
-                }
-                if items.is_empty() {
-                    self.status = ui::t!(
-                        "no_names_yet_formulas"
-                    )
-                    .into();
-                } else {
-                    self.pick_kind = "paste-name";
-                    self.pick_note =
-                        Some(ui::t!("name_put_formula_goes").into());
-                    self.pick = Some((items, at));
-                }
-            }
+            "paste-name" => self.open_name_paste(),
             // **中身に合わせる**(本家の「列の幅の自動調整」「行の高さの
             // 自動調整」)。見出しの境界を両押しでも同じことが起きる
             "autofit-col" | "autofit-row" => {
@@ -3800,34 +3769,7 @@ impl Calc {
             }
             // 名前の管理。右クリックの「名前の定義」と同じパネル
             // 名前マネージャー(本家の一覧+新規/編集/削除に相当)
-            "defname" => {
-                self.commit();
-                let at = self.pop_anchor();
-                // 鍵は「何を指しているか」だけ(`name:` / `table:` + 名前)。
-                // 名前と範囲は中身なので見出しにそのまま出す — 訳さない
-                let mut items: Vec<(String, String)> = self
-                    .sheet()
-                    .names
-                    .iter()
-                    .map(|d| {
-                        let scope = if d.scoped { " (このシート)" } else { "" };
-                        (format!("name:{}", d.name), format!("{} = {}{scope}", d.name, d.range))
-                    })
-                    .collect();
-                for t in &self.sheet().tables {
-                    items.push((
-                        format!("table:{}", t.name),
-                        ui::tf!("table", t.name, t.a.a1(), t.b.a1()),
-                    ));
-                }
-                // 「→ 」は鍵の一部(picks.rs が starts_with で見る)
-                items.extend(menu(&[ui::item!("new_name_current_selection")]));
-                self.pick_note = Some(
-                    ui::t!("name_manager_pick_name").into(),
-                );
-                self.pick_kind = "names-pick";
-                self.pick = Some((items, at));
-            }
+            "defname" => self.open_name_manager(),
             // ピボットグラフ。**ピボットに連動する図** — ピボットを作り直す
             // たびに描き直します。図だけが古いまま残ることがありません
             "pivot-chart" => {
