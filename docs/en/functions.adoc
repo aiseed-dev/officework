@@ -57,9 +57,12 @@ Arguments in `[ ]` can be omitted.
 |`LOG(number, [base])` |Returns the logarithm of a number to the base you specify.
 |`LOG10(number)` |Returns the base-10 logarithm of a number.
 |`MDETERM(array)` |Returns the matrix determinant of an array.
+|`MINVERSE(array)` |Returns the inverse matrix for the matrix stored in an array.
+|`MMULT(array1, array2)` |Returns the matrix product of two arrays, an array with the same number of rows as array1 and columns as array2.
 |`MOD(number, divisor)` |Returns the remainder after a number is divided by a divisor.
 |`MROUND(number, multiple)` |Returns a number rounded to the desired multiple.
 |`MULTINOMIAL(number1, [number2], ...)` |Returns the multinomial of a set of numbers.
+|`MUNIT(dimension)` |Returns the unit matrix for the specified dimension.
 |`ODD(number)` |Rounds a positive number up and negative number down to the nearest odd integer.
 |`PERMUT(number, number_chosen)` |Returns the number of permutations for a given number of objects that can be selected from the total objects.
 |`PI()` |Returns the value of Pi, 3.14159265358979, accurate to 15 digits.
@@ -120,6 +123,8 @@ Arguments in `[ ]` can be omitted.
 |`CHISQ.DIST.RT(x, deg_freedom)` |Returns the right-tailed probability of the chi-squared distribution.
 |`CHISQ.INV(probability, deg_freedom)` |Returns the inverse of the left-tailed probability of the chi-squared distribution.
 |`CHISQ.INV.RT(probability, deg_freedom)` |Returns the inverse of the right-tailed probability of the chi-squared distribution.
+|`CHISQ.TEST(actual_range, expected_range)` |Returns the test for independence: the value from the chi-squared distribution for the statistic and the appropriate degrees of freedom.
+|`CHITEST(actual_range, expected_range)` |Returns the test for independence: the value from the chi-squared distribution for the statistic and the appropriate degrees of freedom.
 |`CONFIDENCE(alpha, standard_dev, size)` |Returns the confidence interval for a population mean, using a normal distribution.
 |`CONFIDENCE.NORM(alpha, standard_dev, size)` |Returns the confidence interval for a population mean, using a normal distribution.
 |`CONFIDENCE.T(alpha, standard_dev, size)` |Returns the confidence interval for a population mean, using a Student's T distribution.
@@ -129,21 +134,26 @@ Arguments in `[ ]` can be omitted.
 |`COUNTBLANK(range)` |Counts the number of empty cells in a specified range of cells.
 |`COUNTIF(range, criteria)` |Counts the number of cells within a range that meet the given condition.
 |`COUNTIFS(criteria_range, criteria, ...)` |Counts the number of cells specified by a given set of conditions or criteria.
+|`COVAR(array1, array2)` |Returns covariance, the average of the products of deviations for each data point pair in two data sets.
 |`COVARIANCE.P(array1, array2)` |Returns population covariance, the average of the products of deviations for each data point pair in two data sets.
 |`COVARIANCE.S(array1, array2)` |Returns sample covariance, the average of the products of deviations for each data point pair in two data sets.
 |`CRITBINOM(trials, probability_s, alpha)` |Returns the smallest value for which the cumulative binomial distribution is greater than or equal to a criterion value.
 |`DEVSQ(number1, [number2], ...)` |Returns the sum of squares of deviations of data points from their sample mean.
 |`EXPON.DIST(x, lambda, cumulative)` |Returns the exponential distribution.
+|`EXPONDIST(x, lambda, cumulative)` |Returns the exponential distribution.
 |`F.DIST(x, deg_freedom1, deg_freedom2, cumulative)` |Returns the (left-tailed) F probability distribution (degree of diversity) for two data sets.
 |`F.DIST.RT(x, deg_freedom1, deg_freedom2)` |Returns the (right-tailed) F probability distribution (degree of diversity) for two data sets.
 |`F.INV(probability, deg_freedom1, deg_freedom2)` |Returns the inverse of the (left-tailed) F probability distribution: if p = F.DIST(x,...), then F.INV(p,...) = x.
 |`F.INV.RT(probability, deg_freedom1, deg_freedom2)` |Returns the inverse of the (right-tailed) F probability distribution: if p = F.DIST.RT(x,...), then F.INV.RT(p,...) = x.
+|`F.TEST(array1, array2)` |Returns the result of an F-test, the two-tailed probability that the variances in Array1 and Array2 are not significantly different.
 |`FDIST(x, deg_freedom1, deg_freedom2)` |Returns the (right-tailed) F probability distribution (degree of diversity) for two data sets.
 |`FINV(probability, deg_freedom1, deg_freedom2)` |Returns the inverse of the (right-tailed) F probability distribution: if p = FDIST(x,...), then FINV(p,...) = x.
 |`FISHER(x)` |Returns the Fisher transformation.
 |`FISHERINV(y)` |Returns the inverse of the Fisher transformation: if y = FISHER(x), then FISHERINV(y) = x.
 |`FORECAST(x, known_y's, known_x's)` |Calculates, or predicts, a future value along a linear trend by using existing values.
 |`FORECAST.LINEAR(x, known_y's, known_x's)` |Calculates, or predicts, a future value along a linear trend by using existing values.
+|`FREQUENCY(data_array, bins_array)` |Calculates how often values occur within a range of values and then returns a vertical array of numbers that have one more element than Bins_array.
+|`FTEST(array1, array2)` |Returns the result of an F-test, the two-tailed probability that the variances in Array1 and Array2 are not significantly different.
 |`GAMMA(x)` |Returns the Gamma function value.
 |`GAMMA.DIST(x, alpha, beta, cumulative)` |Returns the gamma distribution.
 |`GAMMA.INV(probability, alpha, beta)` |Returns the inverse of the gamma cumulative distribution: if p = GAMMA.DIST(x,...), then GAMMA.INV(p,...) = x.
@@ -153,14 +163,19 @@ Arguments in `[ ]` can be omitted.
 |`GAMMALN.PRECISE(x)` |Returns the natural logarithm of the gamma function.
 |`GAUSS(x)` |Returns 0.5 less than the standard normal cumulative distribution.
 |`GEOMEAN(number1, [number2], ...)` |Returns the geometric mean of an array or range of positive numeric data.
+|`GROWTH(known_y's, [known_x's], [new_x's], [const])` |Returns numbers in an exponential growth trend matching known data points.
 |`HARMEAN(number1, [number2], ...)` |Returns the harmonic mean of a data set of positive numbers: the reciprocal of the arithmetic mean of reciprocals.
 |`HYPGEOM.DIST(sample_s, number_sample, population_s, number_pop, cumulative)` |Returns the hypergeometric distribution.
 |`HYPGEOMDIST(sample_s, number_sample, population_s, number_pop)` |Returns the hypergeometric distribution.
 |`INTERCEPT(known_ys, known_xs)` |Calculates the point at which a line will intersect the y-axis by using a best-fit regression line plotted through the known x-values and y-values.
 |`KURT(number1, [number2], ...)` |Returns the kurtosis of a data set.
 |`LARGE(array, k)` |Returns the k-th largest value in a data set. For example, the fifth largest number.
+|`LINEST(known_y's, [known_x's], [const], [stats])` |Returns statistics that describe a linear trend matching known data points, by fitting a straight line using the least squares method.
+|`LOGEST(known_y's, [known_x's], [const], [stats])` |Returns statistics that describe an exponential curve matching known data points.
+|`LOGINV(probability, mean, standard_dev)` |Returns the inverse of the lognormal cumulative distribution function of x, where ln(x) is normally distributed with parameters Mean and Standard_dev.
 |`LOGNORM.DIST(x, mean, standard_dev, cumulative)` |Returns the lognormal distribution of x, where ln(x) is normally distributed with parameters Mean and Standard_dev.
 |`LOGNORM.INV(probability, mean, standard_dev)` |Returns the inverse of the lognormal cumulative distribution function of x, where ln(x) is normally distributed with parameters Mean and Standard_dev.
+|`LOGNORMDIST(x, mean, standard_dev)` |Returns the cumulative lognormal distribution of x, where ln(x) is normally distributed with parameters Mean and Standard_dev.
 |`MAX(number1, [number2], ...)` |Returns the largest value in a set of values. Ignores logical values and text.
 |`MAXA(value1, [value2], ...)` |Returns the largest value in a set of values. Does not ignore logical values and text.
 |`MAXIFS(max_range, criteria_range, criteria, ...)` |Returns the maximum value among cells specified by a given set of conditions or criteria.
@@ -192,6 +207,7 @@ Arguments in `[ ]` can be omitted.
 |`PHI(x)` |Returns the value of the density function for a standard normal distribution.
 |`POISSON(x, mean, cumulative)` |Returns the Poisson distribution.
 |`POISSON.DIST(x, mean, cumulative)` |Returns the Poisson distribution.
+|`PROB(x_range, prob_range, lower_limit, [upper_limit])` |Returns the probability that values in a range are between two limits or equal to a lower limit.
 |`QUARTILE(array, quart)` |Returns the quartile of a data set.
 |`QUARTILE.EXC(array, quart)` |Returns the quartile of a data set, based on percentile values from 0..1, exclusive.
 |`QUARTILE.INC(array, quart)` |Returns the quartile of a data set, based on percentile values from 0..1, inclusive.
@@ -218,9 +234,12 @@ Arguments in `[ ]` can be omitted.
 |`T.DIST.RT(x, deg_freedom)` |Returns the right-tailed Student's t-distribution.
 |`T.INV(probability, deg_freedom)` |Returns the left-tailed inverse of the Student's t-distribution.
 |`T.INV.2T(probability, deg_freedom)` |Returns the two-tailed inverse of the Student's t-distribution.
+|`T.TEST(array1, array2, tails, type)` |Returns the probability associated with a Student's t-Test.
 |`TDIST(x, deg_freedom, tails)` |Returns the Student's t-distribution.
 |`TINV(probability, deg_freedom)` |Returns the two-tailed inverse of the Student's t-distribution.
+|`TREND(known_y's, [known_x's], [new_x's], [const])` |Returns numbers in a linear trend matching known data points, using the least squares method.
 |`TRIMMEAN(array, percent)` |Returns the mean of the interior portion of a set of data values.
+|`TTEST(array1, array2, tails, type)` |Returns the probability associated with a Student's t-Test.
 |`VAR(number1, [number2], ...)` |Estimates variance based on a sample (ignores logical values and text in the sample).
 |`VAR.P(number1, [number2], ...)` |Calculates variance based on the entire population (ignores logical values and text in the population).
 |`VAR.S(number1, [number2], ...)` |Estimates variance based on a sample (ignores logical values and text in the sample).
@@ -229,6 +248,8 @@ Arguments in `[ ]` can be omitted.
 |`VARPA(value1, [value2], ...)` |Calculates variance based on the entire population, including logical values and text. Text and the logical value FALSE have the value 0; the logical value TRUE has the value 1.
 |`WEIBULL(x, alpha, beta, cumulative)` |Returns the Weibull distribution.
 |`WEIBULL.DIST(x, alpha, beta, cumulative)` |Returns the Weibull distribution.
+|`Z.TEST(array, x, [sigma])` |Returns the one-tailed P-value of a z-test.
+|`ZTEST(array, x, [sigma])` |Returns the one-tailed P-value of a z-test.
 |===
 
 == Text
@@ -381,33 +402,61 @@ Arguments in `[ ]` can be omitted.
 |===
 |Function |Description
 
+|`ACCRINT(issue, first_interest, settlement, rate, par, frequency, [basis], [calc_method])` |Returns the accrued interest for a security that pays periodic interest.
+|`ACCRINTM(issue, settlement, rate, par, [basis])` |Returns the accrued interest for a security that pays interest at maturity.
+|`AMORDEGRC(cost, date_purchased, first_period, salvage, period, rate, [basis])` |Returns the prorated linear depreciation of an asset for each accounting period.
+|`AMORLINC(cost, date_purchased, first_period, salvage, period, rate, [basis])` |Returns the prorated linear depreciation of an asset for each accounting period.
+|`COUPDAYBS(settlement, maturity, frequency, [basis])` |Returns the number of days from the beginning of the coupon period to the settlement date.
+|`COUPDAYS(settlement, maturity, frequency, [basis])` |Returns the number of days in the coupon period that contains the settlement date.
+|`COUPDAYSNC(settlement, maturity, frequency, [basis])` |Returns the number of days from the settlement date to the next coupon date.
+|`COUPNCD(settlement, maturity, frequency, [basis])` |Returns the next coupon date after the settlement date.
+|`COUPNUM(settlement, maturity, frequency, [basis])` |Returns the number of coupons payable between the settlement date and maturity date.
+|`COUPPCD(settlement, maturity, frequency, [basis])` |Returns the previous coupon date before the settlement date.
 |`CUMIPMT(rate, nper, pv, start_period, end_period, type)` |Returns the cumulative interest paid between two periods.
 |`CUMPRINC(rate, nper, pv, start_period, end_period, type)` |Returns the cumulative principal paid on a loan between two periods.
 |`DB(cost, salvage, life, period, [month])` |Returns the depreciation of an asset for a specified period using the fixed-declining balance method.
 |`DDB(cost, salvage, life, period, [factor])` |Returns the depreciation of an asset for a specified period using the double-declining balance method or some other method you specify.
+|`DISC(settlement, maturity, pr, redemption, [basis])` |Returns the discount rate for a security.
 |`DOLLARDE(fractional_dollar, fraction)` |Converts a dollar price, expressed as a fraction, into a dollar price, expressed as a decimal number.
 |`DOLLARFR(decimal_dollar, fraction)` |Converts a dollar price, expressed as a decimal number, into a dollar price, expressed as a fraction.
+|`DURATION(settlement, maturity, coupon, yld, frequency, [basis])` |Returns the annual duration of a security with periodic interest payments.
 |`EFFECT(nominal_rate, npery)` |Returns the effective annual interest rate.
 |`FV(rate, nper, pmt, [pv], [type])` |Returns the future value of an investment based on periodic, constant payments and a constant interest rate.
 |`FVSCHEDULE(principal, schedule)` |Returns the future value of an initial principal after applying a series of compound interest rates.
+|`INTRATE(settlement, maturity, investment, redemption, [basis])` |Returns the interest rate for a fully invested security.
 |`IPMT(rate, per, nper, pv, [fv], [type])` |Returns the interest payment for a given period for an investment, based on periodic, constant payments and a constant interest rate.
 |`IRR(values, [guess])` |Returns the internal rate of return for a series of cash flows.
 |`ISPMT(rate, per, nper, pv)` |Returns the interest paid during a specific period of an investment.
+|`MDURATION(settlement, maturity, coupon, yld, frequency, [basis])` |Returns the Macauley modified duration for a security with an assumed par value of $100.
 |`MIRR(values, finance_rate, reinvest_rate)` |Returns the internal rate of return for a series of periodic cash flows, considering both cost of investment and interest on reinvestment of cash.
 |`NOMINAL(effect_rate, npery)` |Returns the annual nominal interest rate.
 |`NPER(rate, pmt, pv, [fv], [type])` |Returns the number of periods for an investment based on periodic, constant payments and a constant interest rate.
 |`NPV(rate, value1, [value2], ...)` |Returns the net present value of an investment based on a discount rate and a series of future payments (negative values) and income (positive values).
+|`ODDFPRICE(settlement, maturity, issue, first_coupon, rate, yld, redemption, frequency, [basis])` |Returns the price per $100 face value of a security with an odd first period.
+|`ODDFYIELD(settlement, maturity, issue, first_coupon, rate, pr, redemption, frequency, [basis])` |Returns the yield of a security with an odd first period.
+|`ODDLPRICE(settlement, maturity, last_interest, rate, yld, redemption, frequency, [basis])` |Returns the price per $100 face value of a security with an odd last period.
+|`ODDLYIELD(settlement, maturity, last_interest, rate, pr, redemption, frequency, [basis])` |Returns the yield of a security with an odd last period.
 |`PDURATION(rate, pv, fv)` |Returns the number of periods required by an investment to reach a specified value.
 |`PMT(rate, nper, pv, [fv], [type])` |Calculates the payment for a loan based on constant payments and a constant interest rate.
 |`PPMT(rate, per, nper, pv, [fv], [type])` |Returns the payment on the principal for a given investment based on periodic, constant payments and a constant interest rate.
+|`PRICE(settlement, maturity, rate, yld, redemption, frequency, [basis])` |Returns the price per $100 face value of a security that pays periodic interest.
+|`PRICEDISC(settlement, maturity, discount, redemption, [basis])` |Returns the price per $100 face value of a discounted security.
+|`PRICEMAT(settlement, maturity, issue, rate, yld, [basis])` |Returns the price per $100 face value of a security that pays interest at maturity.
 |`PV(rate, nper, pmt, [fv], [type])` |Returns the present value of an investment: the total amount that a series of future payments is worth now.
 |`RATE(nper, pmt, pv, [fv], [type], [guess])` |Returns the interest rate per period of a loan or an investment. For example, use 6%/4 for quarterly payments at 6% APR.
+|`RECEIVED(settlement, maturity, investment, discount, [basis])` |Returns the amount received at maturity for a fully invested security.
 |`RRI(nper, pv, fv)` |Returns an equivalent interest rate for the growth of an investment.
 |`SLN(cost, salvage, life)` |Returns the straight-line depreciation of an asset for one period.
 |`SYD(cost, salvage, life, per)` |Returns the sum-of-years' digits depreciation of an asset for a specified period.
+|`TBILLEQ(settlement, maturity, discount)` |Returns the bond-equivalent yield for a treasury bill.
+|`TBILLPRICE(settlement, maturity, discount)` |Returns the price per $100 face value for a treasury bill.
+|`TBILLYIELD(settlement, maturity, pr)` |Returns the yield for a treasury bill.
 |`VDB(cost, salvage, life, start_period, end_period, [factor], [no_switch])` |Returns the depreciation of an asset for any period you specify, including partial periods, using the double-declining balance method or some other method you specify.
 |`XIRR(values, dates, [guess])` |Returns the internal rate of return for a schedule of cash flows.
 |`XNPV(rate, values, dates)` |Returns the net present value for a schedule of cash flows.
+|`YIELD(settlement, maturity, rate, pr, redemption, frequency, [basis])` |Returns the yield on a security that pays periodic interest.
+|`YIELDDISC(settlement, maturity, pr, redemption, [basis])` |Returns the annual yield for a discounted security. For example, a treasury bill.
+|`YIELDMAT(settlement, maturity, issue, rate, pr, [basis])` |Returns the annual yield of a security that pays interest at maturity.
 |===
 
 == Information

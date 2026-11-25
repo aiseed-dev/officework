@@ -434,6 +434,16 @@
       "a": "(data_ora; fuso_orario)",
       "d": "Restituisce lo stesso istante mostrato in un altro fuso orario",
       "ad": "è una data e ora creata con ZONED, o un numero seriale nel fuso orario della cartella di lavoro!è il nome del fuso orario IANA in cui mostrare l’istante"
+    },
+    "F.TEST": {
+      "a": "(matrice1; matrice2)",
+      "d": "Restituisce il risultato di un test F, ovvero la probabilità a due code che le varianze di Matrice1 e Matrice2 non siano significativamente diverse.",
+      "ad": "è il primo intervallo o matrice di dati; può contenere numeri, nomi, matrici o riferimenti a numeri (gli spazi vuoti vengono ignorati)!è il secondo intervallo o matrice di dati; può contenere numeri, nomi, matrici o riferimenti a numeri (gli spazi vuoti vengono ignorati)"
+    },
+    "FTEST": {
+      "a": "(matrice1; matrice2)",
+      "d": "Restituisce il risultato di un test F, ovvero la probabilità a due code che le varianze di Matrice1 e Matrice2 non siano significativamente diverse.",
+      "ad": "è il primo intervallo o matrice di dati; può contenere numeri, nomi, matrici o riferimenti a numeri (gli spazi vuoti vengono ignorati)!è il secondo intervallo o matrice di dati; può contenere numeri, nomi, matrici o riferimenti a numeri (gli spazi vuoti vengono ignorati)"
     }
   },
   "ko": {

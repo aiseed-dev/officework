@@ -1561,6 +1561,202 @@
   "XMATCH": {
    "a": "(查閱值, 查閱陣列, [比對模式], [搜尋模式])",
    "ad": "要搜尋的值!要搜尋的陣列或範圍!指定如何以查閱值比對查閱陣列中的值!指定要使用的搜尋模式。預設從第一項搜尋到最後一項"
+  },
+  "LINEST": {
+   "a": "(已知的y值, [已知的x值], [常數], [統計])",
+   "ad": "y = mx + b 關係中已知的 y 值集合!y = mx + b 關係中已知的 x 值集合 (選用)!邏輯值: 若 Const = TRUE 或省略，則正常計算常數 b；若 Const = FALSE，則將 b 設為 0!邏輯值: 若為 TRUE，則傳回額外的迴歸統計資料；若為 FALSE 或省略，則傳回係數 m 與常數 b"
+  },
+  "LOGEST": {
+   "a": "(已知的y值, [已知的x值], [常數], [統計])",
+   "ad": "y = b*m^x 關係中已知的 y 值集合!y = b*m^x 關係中已知的 x 值集合 (選用)!邏輯值: 若 Const = TRUE 或省略，則正常計算常數 b；若 Const = FALSE，則將 b 設為 1!邏輯值: 若為 TRUE，則傳回額外的迴歸統計資料；若為 FALSE 或省略，則傳回係數 m 與常數 b"
+  },
+  "TREND": {
+   "a": "(已知的y值, [已知的x值], [新的x值], [常數])",
+   "ad": "y = mx + b 關係中已知的 y 值範圍或陣列!y = mx + b 關係中已知的 x 值範圍或陣列 (選用)，大小與 Known_y's 相同!要讓 TREND 傳回對應 y 值的新 x 值範圍或陣列!邏輯值: 若 Const = TRUE 或省略，則正常計算常數 b；若 Const = FALSE，則將 b 設為 0"
+  },
+  "GROWTH": {
+   "a": "(已知的y值, [已知的x值], [新的x值], [常數])",
+   "ad": "y = b*m^x 關係中已知的 y 值集合，為正數的陣列或範圍!y = b*m^x 關係中已知的 x 值集合 (選用)，為與 Known_y's 大小相同的陣列或範圍!要讓 GROWTH 傳回對應 y 值的新 x 值!邏輯值: 若 Const = TRUE，則正常計算常數 b；若 Const = FALSE 或省略，則將 b 設為 1"
+  },
+  "FREQUENCY": {
+   "a": "(資料陣列, 分組陣列)",
+   "ad": "要計算次數的一組數值的陣列或參照 (空白與文字會被忽略)!用來將 data_array 中的數值分組的區間陣列或參照"
+  },
+  "PROB": {
+   "a": "(x範圍, 機率範圍, 下限, [上限])",
+   "ad": "具有相對應機率的 x 數值範圍!與 X_range 中數值相對應的機率集合，介於 0 和 1 之間且不含 0!要計算機率之數值的下限!數值的上限 (選用)。若省略，PROB 會傳回 X_range 的值等於 Lower_limit 的機率"
+  },
+  "T.TEST": {
+   "a": "(陣列1, 陣列2, 尾數, 付款時間類型)",
+   "ad": "第一組資料!第二組資料!指定要傳回的分配尾數: 單尾分配 = 1；雙尾分配 = 2!t 檢定的類型: 成對 = 1，兩個樣本變異數相等 (同質) = 2，兩個樣本變異數不相等 = 3"
+  },
+  "TTEST": {
+   "a": "(陣列1, 陣列2, 尾數, 付款時間類型)",
+   "ad": "第一組資料!第二組資料!指定要傳回的分配尾數: 單尾分配 = 1；雙尾分配 = 2!t 檢定的類型: 成對 = 1，兩個樣本變異數相等 (同質) = 2，兩個樣本變異數不相等 = 3"
+  },
+  "F.TEST": {
+   "a": "(陣列1, 陣列2)",
+   "ad": "第一個資料陣列或範圍，可以是數字，或包含數字的名稱、陣列或參照 (空白會被忽略)!第二個資料陣列或範圍，可以是數字，或包含數字的名稱、陣列或參照 (空白會被忽略)"
+  },
+  "FTEST": {
+   "a": "(陣列1, 陣列2)",
+   "ad": "第一個資料陣列或範圍，可以是數字，或包含數字的名稱、陣列或參照 (空白會被忽略)!第二個資料陣列或範圍，可以是數字，或包含數字的名稱、陣列或參照 (空白會被忽略)"
+  },
+  "CHISQ.TEST": {
+   "a": "(實際範圍, 預期範圍)",
+   "ad": "含有要與預期值比較之觀察值的資料範圍!含有 (列總計 × 欄總計) ÷ 總計 之比值的資料範圍"
+  },
+  "CHITEST": {
+   "a": "(實際範圍, 預期範圍)",
+   "ad": "含有要與預期值比較之觀察值的資料範圍!含有 (列總計 × 欄總計) ÷ 總計 之比值的資料範圍"
+  },
+  "Z.TEST": {
+   "a": "(陣列, x, [sigma])",
+   "ad": "用來檢定 X 的資料陣列或範圍!要檢定的值!母體 (已知) 的標準差。若省略，則使用樣本標準差"
+  },
+  "ZTEST": {
+   "a": "(陣列, x, [sigma])",
+   "ad": "用來檢定 X 的資料陣列或範圍!要檢定的值!母體 (已知) 的標準差。若省略，則使用樣本標準差"
+  },
+  "COVAR": {
+   "a": "(陣列1, 陣列2)",
+   "ad": "第一個整數儲存格範圍，必須是數字，或包含數字的陣列或參照!第二個整數儲存格範圍，必須是數字，或包含數字的陣列或參照"
+  },
+  "EXPONDIST": {
+   "a": "(x, lambda, 累積)",
+   "ad": "函數的值，為非負數!參數值，為正數!函數要傳回的邏輯值: 累積分配函數 = TRUE；機率密度函數 = FALSE"
+  },
+  "LOGINV": {
+   "a": "(機率, 平均數, 標準差)",
+   "ad": "對數常態分配的機率，為介於 0 和 1 之間 (含) 的數字!ln(x) 的平均數!ln(x) 的標準差，為正數"
+  },
+  "LOGNORMDIST": {
+   "a": "(x, 平均數, 標準差)",
+   "ad": "要計算函數的值，為正數!ln(x) 的平均數!ln(x) 的標準差，為正數"
+  },
+  "MMULT": {
+   "a": "(陣列1, 陣列2)",
+   "ad": "要相乘的第一個數字陣列，其欄數必須與 Array2 的列數相同"
+  },
+  "MINVERSE": {
+   "a": "(陣列)",
+   "ad": "列數與欄數相等的數值陣列，可以是儲存格範圍或陣列常數"
+  },
+  "MUNIT": {
+   "a": "(維度)",
+   "ad": "指定要傳回之單位矩陣維度的整數"
+  },
+  "ACCRINT": {
+   "a": "(發行日, 首次付息日, 結算日, 各期利率, 面額, 頻率, [日計基準], [計算方法])",
+   "ad": "證券的發行日，以日期序列值表示!證券的首次付息日，以日期序列值表示!證券的結算日，以日期序列值表示!證券的年票面利率!證券的面額!每年的利息支付次數!要使用的日計數基準類型!邏輯值: 從發行日起計算應計利息 = TRUE 或省略；從最後一次付息日起計算 = FALSE"
+  },
+  "ACCRINTM": {
+   "a": "(發行日, 結算日, 各期利率, 面額, [日計基準])",
+   "ad": "證券的發行日，以日期序列值表示!證券的到期日，以日期序列值表示!證券的年票面利率!證券的面額!要使用的日計數基準類型"
+  },
+  "AMORDEGRC": {
+   "a": "(成本, 購入日期, 第一期結束日, 殘值, 期間, 各期利率, [日計基準])",
+   "ad": "資產的成本!資產的購入日期!第一期的結束日期!資產使用年限結束時的殘值!期間!折舊率!年基準: 0 表示一年 360 天，1 表示實際天數，3 表示一年 365 天"
+  },
+  "AMORLINC": {
+   "a": "(成本, 購入日期, 第一期結束日, 殘值, 期間, 各期利率, [日計基準])",
+   "ad": "資產的成本!資產的購入日期!第一期的結束日期!資產使用年限結束時的殘值!期間!折舊率!年基準: 0 表示一年 360 天，1 表示實際天數，3 表示一年 365 天"
+  },
+  "COUPDAYBS": {
+   "a": "(結算日, 到期日, 頻率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!每年的利息支付次數!要使用的日計數基準類型"
+  },
+  "COUPDAYS": {
+   "a": "(結算日, 到期日, 頻率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!每年的利息支付次數!要使用的日計數基準類型"
+  },
+  "COUPDAYSNC": {
+   "a": "(結算日, 到期日, 頻率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!每年的利息支付次數!要使用的日計數基準類型"
+  },
+  "COUPNCD": {
+   "a": "(結算日, 到期日, 頻率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!每年的利息支付次數!要使用的日計數基準類型"
+  },
+  "COUPNUM": {
+   "a": "(結算日, 到期日, 頻率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!每年的利息支付次數!要使用的日計數基準類型"
+  },
+  "COUPPCD": {
+   "a": "(結算日, 到期日, 頻率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!每年的利息支付次數!要使用的日計數基準類型"
+  },
+  "DISC": {
+   "a": "(結算日, 到期日, 價格, 贖回值, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!證券每 $100 面額的價格!證券每 $100 面額的贖回值!要使用的日計數基準類型"
+  },
+  "DURATION": {
+   "a": "(結算日, 到期日, 票面利率, 收益率, 頻率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!證券的年票面利率!證券的年收益率!每年的利息支付次數!要使用的日計數基準類型"
+  },
+  "MDURATION": {
+   "a": "(結算日, 到期日, 票面利率, 收益率, 頻率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!證券的年票面利率!證券的年收益率!每年的利息支付次數!要使用的日計數基準類型"
+  },
+  "INTRATE": {
+   "a": "(結算日, 到期日, 投資額, 贖回值, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!投資於證券的金額!到期時收到的金額!要使用的日計數基準類型"
+  },
+  "ODDFPRICE": {
+   "a": "(結算日, 到期日, 發行日, 首次付息日, 各期利率, 收益率, 贖回值, 頻率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!證券的發行日，以日期序列值表示!證券的首次付息日，以日期序列值表示!證券的利率!證券的年收益率!證券每 $100 面額的贖回值!每年的利息支付次數!要使用的日計數基準類型"
+  },
+  "ODDFYIELD": {
+   "a": "(結算日, 到期日, 發行日, 首次付息日, 各期利率, 價格, 贖回值, 頻率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!證券的發行日，以日期序列值表示!證券的首次付息日，以日期序列值表示!證券的利率!證券的價格!證券每 $100 面額的贖回值!每年的利息支付次數!要使用的日計數基準類型"
+  },
+  "ODDLPRICE": {
+   "a": "(結算日, 到期日, 最後付息日, 各期利率, 收益率, 贖回值, 頻率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!證券的最後付息日，以日期序列值表示!證券的利率!證券的年收益率!證券每 $100 面額的贖回值!每年的利息支付次數!要使用的日計數基準類型"
+  },
+  "ODDLYIELD": {
+   "a": "(結算日, 到期日, 最後付息日, 各期利率, 價格, 贖回值, 頻率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!證券的最後付息日，以日期序列值表示!證券的利率!證券的價格!證券每 $100 面額的贖回值!每年的利息支付次數!要使用的日計數基準類型"
+  },
+  "PRICE": {
+   "a": "(結算日, 到期日, 各期利率, 收益率, 贖回值, 頻率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!證券的年票面利率!證券的年收益率!證券每 $100 面額的贖回值!每年的利息支付次數!要使用的日計數基準類型"
+  },
+  "PRICEDISC": {
+   "a": "(結算日, 到期日, 貼現率, 贖回值, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!證券的貼現率!證券每 $100 面額的贖回值!要使用的日計數基準類型"
+  },
+  "PRICEMAT": {
+   "a": "(結算日, 到期日, 發行日, 各期利率, 收益率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!證券的發行日，以日期序列值表示!證券發行日的利率!證券的年收益率!要使用的日計數基準類型"
+  },
+  "RECEIVED": {
+   "a": "(結算日, 到期日, 投資額, 貼現率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!投資於證券的金額!證券的貼現率!要使用的日計數基準類型"
+  },
+  "TBILLEQ": {
+   "a": "(結算日, 到期日, 貼現率)",
+   "ad": "國庫券的結算日，以日期序列值表示!國庫券的到期日，以日期序列值表示!國庫券的貼現率"
+  },
+  "TBILLPRICE": {
+   "a": "(結算日, 到期日, 貼現率)",
+   "ad": "國庫券的結算日，以日期序列值表示!國庫券的到期日，以日期序列值表示!國庫券的貼現率"
+  },
+  "TBILLYIELD": {
+   "a": "(結算日, 到期日, 價格)",
+   "ad": "國庫券的結算日，以日期序列值表示!國庫券的到期日，以日期序列值表示!國庫券每 $100 面額的價格"
+  },
+  "YIELD": {
+   "a": "(結算日, 到期日, 各期利率, 價格, 贖回值, 頻率, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!證券的年票面利率!證券每 $100 面額的價格!證券每 $100 面額的贖回值!每年的利息支付次數!要使用的日計數基準類型"
+  },
+  "YIELDDISC": {
+   "a": "(結算日, 到期日, 價格, 贖回值, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!證券每 $100 面額的價格!證券每 $100 面額的贖回值!要使用的日計數基準類型"
+  },
+  "YIELDMAT": {
+   "a": "(結算日, 到期日, 發行日, 各期利率, 價格, [日計基準])",
+   "ad": "證券的結算日，以日期序列值表示!證券的到期日，以日期序列值表示!證券的發行日，以日期序列值表示!證券發行日的利率!證券每 $100 面額的價格!要使用的日計數基準類型"
   }
  },
  "id": {
@@ -2727,6 +2923,153 @@
   },
   "CELL": {
    "a": "(tipe_info, [referensi])"
+  },
+  "LINEST": {
+   "a": "(y_diketahui, [x_diketahui], [konstanta], [statistik])"
+  },
+  "LOGEST": {
+   "a": "(y_diketahui, [x_diketahui], [konstanta], [statistik])"
+  },
+  "TREND": {
+   "a": "(y_diketahui, [x_diketahui], [x_baru], [konstanta])"
+  },
+  "GROWTH": {
+   "a": "(y_diketahui, [x_diketahui], [x_baru], [konstanta])"
+  },
+  "FREQUENCY": {
+   "a": "(array_data, array_bin)"
+  },
+  "PROB": {
+   "a": "(rentang_x, rentang_probabilitas, batas_bawah, [batas_atas])"
+  },
+  "T.TEST": {
+   "a": "(array1, array2, ekor, tipe)"
+  },
+  "TTEST": {
+   "a": "(array1, array2, ekor, tipe)"
+  },
+  "F.TEST": {
+   "a": "(array1, array2)"
+  },
+  "FTEST": {
+   "a": "(array1, array2)"
+  },
+  "CHISQ.TEST": {
+   "a": "(rentang_aktual, rentang_harapan)"
+  },
+  "CHITEST": {
+   "a": "(rentang_aktual, rentang_harapan)"
+  },
+  "Z.TEST": {
+   "a": "(array, x, [sigma])"
+  },
+  "ZTEST": {
+   "a": "(array, x, [sigma])"
+  },
+  "COVAR": {
+   "a": "(array1, array2)"
+  },
+  "EXPONDIST": {
+   "a": "(x, lambda, kumulatif)"
+  },
+  "LOGINV": {
+   "a": "(probabilitas, rata_rata, simpangan_baku)"
+  },
+  "LOGNORMDIST": {
+   "a": "(x, rata_rata, simpangan_baku)"
+  },
+  "MMULT": {
+   "a": "(array1, array2)"
+  },
+  "MINVERSE": {
+   "a": "(array)"
+  },
+  "MUNIT": {
+   "a": "(dimensi)"
+  },
+  "ACCRINT": {
+   "a": "(penerbitan, bunga_pertama, penyelesaian, suku_bunga, nilai_par, frekuensi, [basis], [metode_hitung])"
+  },
+  "ACCRINTM": {
+   "a": "(penerbitan, penyelesaian, suku_bunga, nilai_par, [basis])"
+  },
+  "AMORDEGRC": {
+   "a": "(biaya, tanggal_pembelian, periode_pertama, nilai_sisa, periode, suku_bunga, [basis])"
+  },
+  "AMORLINC": {
+   "a": "(biaya, tanggal_pembelian, periode_pertama, nilai_sisa, periode, suku_bunga, [basis])"
+  },
+  "COUPDAYBS": {
+   "a": "(penyelesaian, jatuh_tempo, frekuensi, [basis])"
+  },
+  "COUPDAYS": {
+   "a": "(penyelesaian, jatuh_tempo, frekuensi, [basis])"
+  },
+  "COUPDAYSNC": {
+   "a": "(penyelesaian, jatuh_tempo, frekuensi, [basis])"
+  },
+  "COUPNCD": {
+   "a": "(penyelesaian, jatuh_tempo, frekuensi, [basis])"
+  },
+  "COUPNUM": {
+   "a": "(penyelesaian, jatuh_tempo, frekuensi, [basis])"
+  },
+  "COUPPCD": {
+   "a": "(penyelesaian, jatuh_tempo, frekuensi, [basis])"
+  },
+  "DISC": {
+   "a": "(penyelesaian, jatuh_tempo, harga, penebusan, [basis])"
+  },
+  "DURATION": {
+   "a": "(penyelesaian, jatuh_tempo, kupon, imbal_hasil, frekuensi, [basis])"
+  },
+  "MDURATION": {
+   "a": "(penyelesaian, jatuh_tempo, kupon, imbal_hasil, frekuensi, [basis])"
+  },
+  "INTRATE": {
+   "a": "(penyelesaian, jatuh_tempo, investasi, penebusan, [basis])"
+  },
+  "ODDFPRICE": {
+   "a": "(penyelesaian, jatuh_tempo, penerbitan, kupon_pertama, suku_bunga, imbal_hasil, penebusan, frekuensi, [basis])"
+  },
+  "ODDFYIELD": {
+   "a": "(penyelesaian, jatuh_tempo, penerbitan, kupon_pertama, suku_bunga, harga, penebusan, frekuensi, [basis])"
+  },
+  "ODDLPRICE": {
+   "a": "(penyelesaian, jatuh_tempo, bunga_terakhir, suku_bunga, imbal_hasil, penebusan, frekuensi, [basis])"
+  },
+  "ODDLYIELD": {
+   "a": "(penyelesaian, jatuh_tempo, bunga_terakhir, suku_bunga, harga, penebusan, frekuensi, [basis])"
+  },
+  "PRICE": {
+   "a": "(penyelesaian, jatuh_tempo, suku_bunga, imbal_hasil, penebusan, frekuensi, [basis])"
+  },
+  "PRICEDISC": {
+   "a": "(penyelesaian, jatuh_tempo, diskon, penebusan, [basis])"
+  },
+  "PRICEMAT": {
+   "a": "(penyelesaian, jatuh_tempo, penerbitan, suku_bunga, imbal_hasil, [basis])"
+  },
+  "RECEIVED": {
+   "a": "(penyelesaian, jatuh_tempo, investasi, diskon, [basis])"
+  },
+  "TBILLEQ": {
+   "a": "(penyelesaian, jatuh_tempo, diskon)"
+  },
+  "TBILLPRICE": {
+   "a": "(penyelesaian, jatuh_tempo, diskon)"
+  },
+  "TBILLYIELD": {
+   "a": "(penyelesaian, jatuh_tempo, harga)"
+  },
+  "YIELD": {
+   "a": "(penyelesaian, jatuh_tempo, suku_bunga, harga, penebusan, frekuensi, [basis])"
+  },
+  "YIELDDISC": {
+   "a": "(penyelesaian, jatuh_tempo, harga, penebusan, [basis])"
+  },
+  "YIELDMAT": {
+   "a": "(penyelesaian, jatuh_tempo, penerbitan, suku_bunga, harga, [basis])"
   }
  },
  "ko": {
@@ -3872,6 +4215,153 @@
   },
   "CELL": {
    "a": "(정보_유형, [참조])"
+  },
+  "LINEST": {
+   "a": "(기존_y값, [기존_x값], [상수], [통계])"
+  },
+  "LOGEST": {
+   "a": "(기존_y값, [기존_x값], [상수], [통계])"
+  },
+  "TREND": {
+   "a": "(기존_y값, [기존_x값], [새_x값], [상수])"
+  },
+  "GROWTH": {
+   "a": "(기존_y값, [기존_x값], [새_x값], [상수])"
+  },
+  "FREQUENCY": {
+   "a": "(데이터_배열, 구간_배열)"
+  },
+  "PROB": {
+   "a": "(x_범위, 확률_범위, 하한, [상한])"
+  },
+  "T.TEST": {
+   "a": "(배열1, 배열2, 꼬리, 지급시기)"
+  },
+  "TTEST": {
+   "a": "(배열1, 배열2, 꼬리, 지급시기)"
+  },
+  "F.TEST": {
+   "a": "(배열1, 배열2)"
+  },
+  "FTEST": {
+   "a": "(배열1, 배열2)"
+  },
+  "CHISQ.TEST": {
+   "a": "(실제_범위, 기대_범위)"
+  },
+  "CHITEST": {
+   "a": "(실제_범위, 기대_범위)"
+  },
+  "Z.TEST": {
+   "a": "(배열, x, [시그마])"
+  },
+  "ZTEST": {
+   "a": "(배열, x, [시그마])"
+  },
+  "COVAR": {
+   "a": "(배열1, 배열2)"
+  },
+  "EXPONDIST": {
+   "a": "(x, 람다, 누적)"
+  },
+  "LOGINV": {
+   "a": "(확률, 평균, 표준_편차)"
+  },
+  "LOGNORMDIST": {
+   "a": "(x, 평균, 표준_편차)"
+  },
+  "MMULT": {
+   "a": "(배열1, 배열2)"
+  },
+  "MINVERSE": {
+   "a": "(배열)"
+  },
+  "MUNIT": {
+   "a": "(차원)"
+  },
+  "ACCRINT": {
+   "a": "(발행일, 첫_이자일, 결산일, 이율, 액면가, 빈도, [기준], [계산_방법])"
+  },
+  "ACCRINTM": {
+   "a": "(발행일, 결산일, 이율, 액면가, [기준])"
+  },
+  "AMORDEGRC": {
+   "a": "(취득가액, 구입일, 첫_기간_종료일, 잔존가치, 기간, 이율, [기준])"
+  },
+  "AMORLINC": {
+   "a": "(취득가액, 구입일, 첫_기간_종료일, 잔존가치, 기간, 이율, [기준])"
+  },
+  "COUPDAYBS": {
+   "a": "(결산일, 만기일, 빈도, [기준])"
+  },
+  "COUPDAYS": {
+   "a": "(결산일, 만기일, 빈도, [기준])"
+  },
+  "COUPDAYSNC": {
+   "a": "(결산일, 만기일, 빈도, [기준])"
+  },
+  "COUPNCD": {
+   "a": "(결산일, 만기일, 빈도, [기준])"
+  },
+  "COUPNUM": {
+   "a": "(결산일, 만기일, 빈도, [기준])"
+  },
+  "COUPPCD": {
+   "a": "(결산일, 만기일, 빈도, [기준])"
+  },
+  "DISC": {
+   "a": "(결산일, 만기일, 가격, 상환액, [기준])"
+  },
+  "DURATION": {
+   "a": "(결산일, 만기일, 연이율, 수익률, 빈도, [기준])"
+  },
+  "MDURATION": {
+   "a": "(결산일, 만기일, 연이율, 수익률, 빈도, [기준])"
+  },
+  "INTRATE": {
+   "a": "(결산일, 만기일, 투자액, 상환액, [기준])"
+  },
+  "ODDFPRICE": {
+   "a": "(결산일, 만기일, 발행일, 첫_이자일, 이율, 수익률, 상환액, 빈도, [기준])"
+  },
+  "ODDFYIELD": {
+   "a": "(결산일, 만기일, 발행일, 첫_이자일, 이율, 가격, 상환액, 빈도, [기준])"
+  },
+  "ODDLPRICE": {
+   "a": "(결산일, 만기일, 마지막_이자일, 이율, 수익률, 상환액, 빈도, [기준])"
+  },
+  "ODDLYIELD": {
+   "a": "(결산일, 만기일, 마지막_이자일, 이율, 가격, 상환액, 빈도, [기준])"
+  },
+  "PRICE": {
+   "a": "(결산일, 만기일, 이율, 수익률, 상환액, 빈도, [기준])"
+  },
+  "PRICEDISC": {
+   "a": "(결산일, 만기일, 할인율, 상환액, [기준])"
+  },
+  "PRICEMAT": {
+   "a": "(결산일, 만기일, 발행일, 이율, 수익률, [기준])"
+  },
+  "RECEIVED": {
+   "a": "(결산일, 만기일, 투자액, 할인율, [기준])"
+  },
+  "TBILLEQ": {
+   "a": "(결산일, 만기일, 할인율)"
+  },
+  "TBILLPRICE": {
+   "a": "(결산일, 만기일, 할인율)"
+  },
+  "TBILLYIELD": {
+   "a": "(결산일, 만기일, 가격)"
+  },
+  "YIELD": {
+   "a": "(결산일, 만기일, 이율, 가격, 상환액, 빈도, [기준])"
+  },
+  "YIELDDISC": {
+   "a": "(결산일, 만기일, 가격, 상환액, [기준])"
+  },
+  "YIELDMAT": {
+   "a": "(결산일, 만기일, 발행일, 이율, 가격, [기준])"
   }
  },
  "vi": {
@@ -4996,6 +5486,153 @@
   },
   "XMATCH": {
    "a": "(giá_trị_tra_cứu, mảng_tra_cứu, [chế_độ_khớp], [chế_độ_tìm_kiếm])"
+  },
+  "LINEST": {
+   "a": "(y_đã_biết, [x_đã_biết], [hằng_số], [thống_kê])"
+  },
+  "LOGEST": {
+   "a": "(y_đã_biết, [x_đã_biết], [hằng_số], [thống_kê])"
+  },
+  "TREND": {
+   "a": "(y_đã_biết, [x_đã_biết], [x_mới], [hằng_số])"
+  },
+  "GROWTH": {
+   "a": "(y_đã_biết, [x_đã_biết], [x_mới], [hằng_số])"
+  },
+  "FREQUENCY": {
+   "a": "(mảng_dữ_liệu, mảng_nhóm)"
+  },
+  "PROB": {
+   "a": "(phạm_vi_x, phạm_vi_xác_suất, giới_hạn_dưới, [giới_hạn_trên])"
+  },
+  "T.TEST": {
+   "a": "(mảng1, mảng2, số_đuôi, loại)"
+  },
+  "TTEST": {
+   "a": "(mảng1, mảng2, số_đuôi, loại)"
+  },
+  "F.TEST": {
+   "a": "(mảng1, mảng2)"
+  },
+  "FTEST": {
+   "a": "(mảng1, mảng2)"
+  },
+  "CHISQ.TEST": {
+   "a": "(phạm_vi_thực_tế, phạm_vi_kỳ_vọng)"
+  },
+  "CHITEST": {
+   "a": "(phạm_vi_thực_tế, phạm_vi_kỳ_vọng)"
+  },
+  "Z.TEST": {
+   "a": "(mảng, x, [sigma])"
+  },
+  "ZTEST": {
+   "a": "(mảng, x, [sigma])"
+  },
+  "COVAR": {
+   "a": "(mảng1, mảng2)"
+  },
+  "EXPONDIST": {
+   "a": "(x, lambda, lũy_tích)"
+  },
+  "LOGINV": {
+   "a": "(xác_suất, trung_bình, độ_lệch_chuẩn)"
+  },
+  "LOGNORMDIST": {
+   "a": "(x, trung_bình, độ_lệch_chuẩn)"
+  },
+  "MMULT": {
+   "a": "(mảng1, mảng2)"
+  },
+  "MINVERSE": {
+   "a": "(mảng)"
+  },
+  "MUNIT": {
+   "a": "(kích_thước)"
+  },
+  "ACCRINT": {
+   "a": "(ngày_phát_hành, ngày_lãi_đầu, ngày_thanh_khoản, lãi_suất, mệnh_giá, tần_suất, [cơ_sở], [phương_pháp_tính])"
+  },
+  "ACCRINTM": {
+   "a": "(ngày_phát_hành, ngày_thanh_khoản, lãi_suất, mệnh_giá, [cơ_sở])"
+  },
+  "AMORDEGRC": {
+   "a": "(nguyên_giá, ngày_mua, ngày_cuối_kỳ_đầu, giá_trị_thu_hồi, kỳ, lãi_suất, [cơ_sở])"
+  },
+  "AMORLINC": {
+   "a": "(nguyên_giá, ngày_mua, ngày_cuối_kỳ_đầu, giá_trị_thu_hồi, kỳ, lãi_suất, [cơ_sở])"
+  },
+  "COUPDAYBS": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, tần_suất, [cơ_sở])"
+  },
+  "COUPDAYS": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, tần_suất, [cơ_sở])"
+  },
+  "COUPDAYSNC": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, tần_suất, [cơ_sở])"
+  },
+  "COUPNCD": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, tần_suất, [cơ_sở])"
+  },
+  "COUPNUM": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, tần_suất, [cơ_sở])"
+  },
+  "COUPPCD": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, tần_suất, [cơ_sở])"
+  },
+  "DISC": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, giá, giá_hoàn_trả, [cơ_sở])"
+  },
+  "DURATION": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, cu-pôn, lợi_suất, tần_suất, [cơ_sở])"
+  },
+  "MDURATION": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, cu-pôn, lợi_suất, tần_suất, [cơ_sở])"
+  },
+  "INTRATE": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, đầu_tư, giá_hoàn_trả, [cơ_sở])"
+  },
+  "ODDFPRICE": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, ngày_phát_hành, ngày_cu-pôn_đầu, lãi_suất, lợi_suất, giá_hoàn_trả, tần_suất, [cơ_sở])"
+  },
+  "ODDFYIELD": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, ngày_phát_hành, ngày_cu-pôn_đầu, lãi_suất, giá, giá_hoàn_trả, tần_suất, [cơ_sở])"
+  },
+  "ODDLPRICE": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, ngày_lãi_cuối, lãi_suất, lợi_suất, giá_hoàn_trả, tần_suất, [cơ_sở])"
+  },
+  "ODDLYIELD": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, ngày_lãi_cuối, lãi_suất, giá, giá_hoàn_trả, tần_suất, [cơ_sở])"
+  },
+  "PRICE": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, lãi_suất, lợi_suất, giá_hoàn_trả, tần_suất, [cơ_sở])"
+  },
+  "PRICEDISC": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, chiết_khấu, giá_hoàn_trả, [cơ_sở])"
+  },
+  "PRICEMAT": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, ngày_phát_hành, lãi_suất, lợi_suất, [cơ_sở])"
+  },
+  "RECEIVED": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, đầu_tư, chiết_khấu, [cơ_sở])"
+  },
+  "TBILLEQ": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, chiết_khấu)"
+  },
+  "TBILLPRICE": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, chiết_khấu)"
+  },
+  "TBILLYIELD": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, giá)"
+  },
+  "YIELD": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, lãi_suất, giá, giá_hoàn_trả, tần_suất, [cơ_sở])"
+  },
+  "YIELDDISC": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, giá, giá_hoàn_trả, [cơ_sở])"
+  },
+  "YIELDMAT": {
+   "a": "(ngày_thanh_khoản, ngày_đáo_hạn, ngày_phát_hành, lãi_suất, giá, [cơ_sở])"
   }
  },
  "zh": {
@@ -5037,6 +5674,18 @@
   },
   "FISHERINV": {
    "a": "(y)"
+  },
+  "LINEST": {
+   "a": "(已知y值, [已知x值], [常量], [统计])"
+  },
+  "LOGEST": {
+   "a": "(已知y值, [已知x值], [常量], [统计])"
+  },
+  "TREND": {
+   "a": "(已知y值, [已知x值], [新x值], [常量])"
+  },
+  "GROWTH": {
+   "a": "(已知y值, [已知x值], [新x值], [常量])"
   }
  },
  "fr": {
