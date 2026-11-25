@@ -2041,9 +2041,11 @@ impl Calc {
             "colw" => {
                 // The dialog speaks Excel's digits, as Excel's does
                 let basis = self.book.col_basis;
+                // The current width, also when the column has the sheet's default width
                 let cur = self
                     .sheet()
                     .col_xlsx_to_write(self.cursor.col, &basis)
+                    .or_else(|| self.sheet().default_col_xlsx_to_write(&basis))
                     .map(|w| format!("{w:.2}"))
                     .unwrap_or_default();
                 self.prompt = Some(("col-width", Editor::new(&cur)));
@@ -2053,8 +2055,11 @@ impl Calc {
                     .sheet()
                     .row_height
                     .get(&self.cursor.row)
-                    .map(|h| format!("{h:.1}"))
-                    .unwrap_or_default();
+                    .copied()
+                    .or(self.sheet().default_row_height)
+                    .unwrap_or(book::DEFAULT_ROW_PT);
+                // The box shows the current height, also when the row has the default one
+                let cur = format!("{cur:.1}");
                 self.prompt = Some(("row-height", Editor::new(&cur)));
             }
             "picklist" => self.open_pick_list(),
