@@ -207,6 +207,13 @@ pub struct Calc {
     /// The first sheet tab drawn in the tab bar; the arrows beside the tabs move it
     /// (Euro-Office's "scroll sheet list left/right").
     pub(crate) tab_first: usize,
+    /// The ribbon's "more" panel is open.
+    pub(crate) more_open: bool,
+    /// State of the grid's scroll bars (ui::scrollbar).
+    pub(crate) vbar: Rc<ui::scrollbar::BarState>,
+    pub(crate) hbar: Rc<ui::scrollbar::BarState>,
+    /// The list of zooms of the status bar is open.
+    pub(crate) zoom_open: bool,
     /// The columns' hidden values when the filter list was opened, so that Cancel and Esc can
     /// put them back (the list takes effect at once, as a preview, and OK keeps it).
     pub(crate) filter_backup: Option<std::collections::BTreeMap<u32, std::collections::BTreeSet<String>>>,

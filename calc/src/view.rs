@@ -489,89 +489,35 @@ impl Render for Calc {
                 window.focus(&h, cx);
             }
         }
-        let (ready, all) = ribbon::progress_for(ribbon::App::Calc);
         // 画面の明暗(インターフェイステーマ)。**セルは白のまま** —
         // 暗くするのは周り(リボン・タブ・ボタン・見出し)だけ
         let dk = self.dark;
         // The colours are Euro-Office's (ui::theme): theme-white, or theme-night in dark mode
         let chrome = ui::theme::chrome(dk, ui::theme::App::Sheet);
         ui::theme::set_dark(dk);
-        let th_bar = chrome.header_bg;
         let th_band = chrome.toolbar;
         let th_fg = chrome.text;
         let th_gray = chrome.text3;
         let th_hover = chrome.hover;
         let th_line = chrome.divider;
         let th_head = chrome.cell_title_bg;
-        let qa = |id: &'static str, icon: &'static str| {
-            // A quick button is a 24 px square with a 16 px icon (Euro-Office's header)
-            div().id(id).w(px(us * 24.0)).h(px(us * 24.0)).flex().items_center().justify_center()
-                .rounded_sm().cursor_pointer()
-                .hover(move |s| s.bg(chrome.header_hover))
-                .child(gpui::svg()
-                    .path(SharedString::from(format!("icons/{icon}.svg")))
-                    .size(px(us * 16.0)).text_color(chrome.header_fg))
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        };
         let title = self
             .path
             .as_ref()
             .and_then(|q| q.file_name().map(|n| n.to_string_lossy().to_string()))
             .unwrap_or_else(|| ui::t!("untitled_workbook").into());
-        let winbtn = |id: &'static str, label: &'static str| {
-            div().id(id).px_2p5().h(px(us * 24.0)).flex().items_center().rounded_sm()
-                .text_size(px(us * 12.0)).text_color(chrome.header_fg)
-                .cursor_pointer()
-                .hover(move |s| if id == "close" { s.bg(rgb(0xC0392B)).text_color(rgb(0xFFFFFF)) }
-                                else { s.bg(chrome.header_hover) })
-                .child(label)
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        };
-        let top = div().id("titlebar").flex().flex_row().items_center().gap_0p5()
-            .px_2().h(px(us * ui::theme::size::HEADER_H)).bg(th_bar)
-            .on_mouse_down(gpui::MouseButton::Left, cx.listener(
-                |_, e: &gpui::MouseDownEvent, window, _| {
-                    if e.click_count >= 2 {
-                        window.zoom_window();
-                    } else {
-                        window.start_window_move();
-                    }
-                }))
-            .child(qa("qa-save", "save").on_click(cx.listener(|this, _, _, cx| {
-                this.run_cmd("save", cx);
+        // The title row is the shared one (ui::winbar); the shell draws the window buttons.
+        let top = ui::winbar::title_row(
+            &[("save", "save"), ("pdf", "print"), ("undo", "undo"), ("redo", "redo")],
+            &title, self.dirty, "", &chrome, us, cx,
+            |this: &mut Calc, id, cx| {
+                this.run_cmd(id, cx);
                 cx.notify()
-            })))
-            .child(qa("qa-print", "print").on_click(cx.listener(|this, _, _, cx| {
-                this.run_cmd("pdf", cx);
-                cx.notify()
-            })))
-            .child(qa("qa-undo", "undo").on_click(cx.listener(|this, _, _, cx| {
-                this.run_cmd("undo", cx);
-                cx.notify()
-            })))
-            .child(qa("qa-redo", "redo").on_click(cx.listener(|this, _, _, cx| {
-                this.run_cmd("redo", cx);
-                cx.notify()
-            })))
-            .child(div().flex_1())
-            .child(div().text_size(px(us * 12.5)).text_color(chrome.header_fg)
-                .whitespace_nowrap().overflow_hidden()
-                .child(SharedString::from(format!(
-                    "{}{title}",
-                    if self.dirty { "*" } else { "" }
-                ))))
-            .child(div().flex_1())
-            .child(div().pr_2().text_size(px(us * 10.5)).text_color(chrome.text3)
-                .child(SharedString::from(ui::tf!("calc_implemented", ready, all))))
-            .child(winbtn("min", "─").on_click(cx.listener(|_, _, window, _| {
-                window.minimize_window();
-            })))
-            .child(winbtn("max", "▢").on_click(cx.listener(|_, _, window, _| {
-                window.zoom_window();
-            })))
-            .child(winbtn("close", "✕").on_click(cx.listener(|this, _, _, cx| {
-                this.request_quit(cx);
-            })));
+            },
+            (!ui::winbar::shell_has_controls()).then(|| {
+                Box::new(|this: &mut Calc, _w: &mut Window, cx: &mut Context<Calc>| this.request_quit(cx)) as _
+            }),
+        );
 
         // ピボットテーブル・表のデザインは**文脈タブ**(本家 Toolbar.js の
         // _state.inpivot / intabledesign と同じ) — カーソルがピボット/
@@ -1071,20 +1017,26 @@ impl Render for Calc {
                 (&["replace"], &["selectall"]),
             ];
             let mut used: std::collections::HashSet<&str> = Default::default();
-            let mut band = div().flex().flex_row().items_center().gap_1();
-            let mut first = true;
+            // The groups go to the shared card (ui::ribbonw::card): those that do not fit
+            // the width move into its "more" panel. Widths are estimates.
+            let mut groups: Vec<ui::ribbonw::Group> = Vec::new();
+            let est = |ids: &[&str]| -> f32 {
+                ids.iter().map(|i| match *i {
+                    "fontname" => ui::ribbonw::FONT_NAME_W + 4.0,
+                    "fontsize" => ui::ribbonw::FONT_SIZE_W + 4.0,
+                    "format" => ui::ribbonw::NUMBER_FORMAT_W + 4.0,
+                    _ => 30.0,
+                }).sum::<f32>()
+            };
             for (topr, botr) in HOME_PAIRS {
                 if topr.iter().chain(botr.iter())
                     .all(|id| !items.iter().any(|c| c.id == *id))
                 {
                     continue; // 表に無い組は出さない(将来の並び替えでも落ちない)
                 }
-                if !first {
-                    band = band.child(div().w(px(1.0)).h(px(us * 54.0))
-                        .bg(th_cmd_border).mx_1());
-                }
-                first = false;
-                let mut col = div().flex().flex_col().gap_0p5();
+                let gw = est(topr).max(est(botr)) + 14.0;
+                let mut col = div().flex().flex_col().gap_0p5().mr(px(us * 6.0)).pr(px(us * 6.0))
+                    .border_r_1().border_color(th_cmd_border);
                 for ids in [*topr, *botr] {
                     let mut r = div().flex().flex_row().items_center()
                         .gap_0p5().h(px(us * 26.0));
@@ -1096,15 +1048,14 @@ impl Render for Calc {
                     }
                     col = col.child(r);
                 }
-                band = band.child(col);
+                groups.push(ui::ribbonw::Group { el: col.into_any_element(), width: gw * us });
             }
             // 対の表に無いボタンも**黙って落とさない** — 右端に半々で足す
             let rest: Vec<&ribbon::Cmd> =
                 items.iter().copied().filter(|c| !used.contains(c.id)).collect();
             if !rest.is_empty() {
-                band = band.child(div().w(px(1.0)).h(px(us * 54.0))
-                    .bg(th_cmd_border).mx_1());
                 let half = rest.len().div_ceil(2);
+                let gw = (half as f32 * 30.0 + 14.0) * us;
                 let mut col = div().flex().flex_col().gap_0p5();
                 for chunk in rest.chunks(half.max(1)) {
                     let mut r = div().flex().flex_row().items_center()
@@ -1114,26 +1065,38 @@ impl Render for Calc {
                     }
                     col = col.child(r);
                 }
-                band = band.child(col);
+                groups.push(ui::ribbonw::Group { el: col.into_any_element(), width: gw });
             }
-            cmds = cmds.child(band);
+            let avail = self.view_w_px - us * 32.0;
+            cmds = cmds.child(ui::ribbonw::card("ribbon", groups, avail, self.more_open, &chrome, us, cx,
+                |this: &mut Calc, open, _cx| this.more_open = open));
         } else if let Some((_, toks)) =
             TAB_ROWS.iter().find(|(n, _)| *n == ribbon::skeleton()[self.tab].name)
         {
-            let mut row = div().flex().flex_row().items_center().gap_0p5();
+            // Groups end at each separator; they go to the shared card, and those that do
+            // not fit move into its "more" panel (widths are estimates)
+            let mut groups: Vec<ui::ribbonw::Group> = Vec::new();
+            let mut cur: Vec<gpui::AnyElement> = Vec::new();
+            let mut cur_w = 0.0f32;
             let mut stack: Option<Vec<gpui::AnyElement>> = None;
             let mut used: std::collections::HashSet<&str> = Default::default();
+            let flush = |cur: &mut Vec<gpui::AnyElement>, w: &mut f32, groups: &mut Vec<ui::ribbonw::Group>| {
+                if !cur.is_empty() {
+                    let el = div().flex().flex_row().items_center().gap_0p5()
+                        .pr(px(us * 6.0)).mr(px(us * 6.0)).border_r_1().border_color(th_cmd_border)
+                        .children(std::mem::take(cur));
+                    groups.push(ui::ribbonw::Group { el: el.into_any_element(), width: (*w + 14.0) * us });
+                    *w = 0.0;
+                }
+            };
             for &tok in *toks {
                 match tok {
-                    "‖" => {
-                        row = row.child(div().w(px(1.0)).h(px(us * 54.0))
-                            .bg(th_cmd_border).mx_1());
-                    }
+                    "‖" => flush(&mut cur, &mut cur_w, &mut groups),
                     "[" => stack = Some(Vec::new()),
                     "]" => {
                         if let Some(v) = stack.take() {
-                            row = row.child(div().flex().flex_col().items_stretch()
-                                .gap_0p5().children(v));
+                            cur.push(div().flex().flex_col().items_stretch().gap_0p5().children(v).into_any_element());
+                            cur_w += 84.0;
                         }
                     }
                     _ => {
@@ -1147,12 +1110,16 @@ impl Render for Calc {
                             let el = mk_btn_ex(cmd, cap, in_stack, cx);
                             match stack.as_mut() {
                                 Some(v) => v.push(el),
-                                None => row = row.child(el),
+                                None => {
+                                    cur.push(el);
+                                    cur_w += 60.0;
+                                }
                             }
                         }
                     }
                 }
             }
+            flush(&mut cur, &mut cur_w, &mut groups);
             // Buttons the table does not name (the user's own buttons too) stand last
             // (the buttons of the document screen that this screen does not handle are left out)
             let rest: Vec<&&ribbon::Cmd> = items
@@ -1160,13 +1127,14 @@ impl Render for Calc {
                 .filter(|c| !used.contains(c.id))
                 .filter(|c| c.id.starts_with(ribbon::USER_PREFIX) || Calc::HANDLED.contains(&c.id))
                 .collect();
-            if !rest.is_empty() {
-                row = row.child(div().w(px(1.0)).h(px(us * 54.0)).bg(th_cmd_border).mx_1());
-                for cmd in rest {
-                    row = row.child(mk_btn(cmd, cx));
-                }
+            for cmd in rest {
+                cur.push(mk_btn(cmd, cx));
+                cur_w += 60.0;
             }
-            cmds = cmds.child(row);
+            flush(&mut cur, &mut cur_w, &mut groups);
+            let avail = self.view_w_px - us * 32.0;
+            cmds = cmds.child(ui::ribbonw::card("ribbon", groups, avail, self.more_open, &chrome, us, cx,
+                |this: &mut Calc, open, _cx| this.more_open = open));
         } else {
             let mut row = div().flex().flex_row().items_center().gap_0p5();
             // The macro buttons stand last, whatever order the merged table has them in
@@ -2640,33 +2608,20 @@ impl Render for Calc {
                     .child(divider())
                     .children(math_labels.into_iter().map(SharedString::from))
             }))
-            // ---- the zoom at the bottom right (Euro-Office's place) ----
-            // Its separator at the left, then the smaller button, the label that opens the
-            // list of zooms, and the bigger button
+            // ---- the zoom at the bottom right: the shared control (ui::zoom) ----
             .child(div().flex().flex_row().items_center().gap(px(us * 10.0)).pr(px(us * 12.0))
                 .child(divider())
-                .child(sb_btn("zoom-out", "−", true)
-                    .on_click(cx.listener(|this: &mut Calc, _, _, cx| {
-                        this.zoom_step(false);
-                        cx.notify()
-                    })))
-                .child(div()
-                    .id("zoom-now")
-                    .px_1().rounded_sm().cursor_pointer()
-                    .text_size(px(us * 11.0)).text_color(chrome.text)
-                    .whitespace_nowrap()
-                    .hover(move |s| s.bg(chrome.hover))
-                    .child(SharedString::from(
-                        ui::tf!("sb_zoom", (self.zoom * 100.0).round() as i32).to_string()))
-                    .on_click(cx.listener(|this: &mut Calc, e: &gpui::ClickEvent, _, cx| {
-                        this.open_zoom_list(f32::from(e.position().x));
-                        cx.notify()
-                    })))
-                .child(sb_btn("zoom-in", "+", true)
-                    .on_click(cx.listener(|this: &mut Calc, _, _, cx| {
-                        this.zoom_step(true);
-                        cx.notify()
-                    }))));
+                .child(ui::zoom::control("zoom", (self.zoom * 100.0).round() as u32,
+                    self.zoom_open, false, &chrome, us, cx,
+                    |this: &mut Calc, a, _cx| {
+                        let cur = (this.zoom * 100.0).round() as u32;
+                        if let Some(p) = a.apply(cur) {
+                            this.zoom = p as f32 / 100.0;
+                            this.status = ui::tf!("zoom", p).into();
+                        }
+                        this.zoom_open = false;
+                    },
+                    |this: &mut Calc, open, _cx| this.zoom_open = open)));
 
         // ---- 右クリックのメニュー ----
         // **並びと名前は Euro-Office の右クリックメニューに合わせる**(リボンと
@@ -2847,121 +2802,57 @@ impl Render for Calc {
             let mx = mx.min((grid_w - 250.0).max(0.0));
             let my = my.min((grid_h - h_est).max(0.0));
 
-            // Euro-Office's menu: the panel colour of the toolbar with a thin border and
-            // rounded corners; every line has a column for its icon, so that the words of
-            // the lines without one start at the same place
-            let menu_w = us * 245.0;
-            let item = move |label: &'static str, icon: Option<&'static str>, ready: bool, sub: bool| {
-                let fg = if ready { chrome.text } else { chrome.text3 };
-                div().flex().flex_row().items_center().h(px(item_h)).mx(px(4.0)).px(px(4.0))
-                    .gap(px(us * 6.0)).rounded(px(3.0))
-                    .child(div().w(px(us * 20.0)).h(px(us * 20.0)).flex().items_center().justify_center()
-                        .children(icon.map(|n| {
-                            gpui::svg().path(SharedString::from(format!("icons/{n}.svg")))
-                                .size(px(us * 16.0)).text_color(fg)
-                        })))
-                    .child(div().flex_1().text_size(px(us * 12.5)).text_color(fg)
-                        .whitespace_nowrap().child(label))
-                    .children(sub.then(|| {
-                        div().text_size(px(us * 9.0)).text_color(fg).child("▸")
-                    }))
-            };
-            let mut m = div().absolute().left(px(mx)).top(px(my)).w(px(menu_w))
-                .py(px(4.0)).bg(chrome.toolbar)
-                .border_1().border_color(chrome.border).rounded(px(6.0)).shadow_lg()
-                // メニューの余白を押してもセルに抜けない
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
-            // 開いている子メニューの縦位置(親項目の高さに合わせる)
-            let mut sub_panel: Option<gpui::Div> = None;
-            let mut y_acc = 4.0f32;
-            for (i, (id, label, _hint, ready, is_sub)) in entries.iter().enumerate() {
-                let (id, label, ready, is_sub) = (*id, *label, *ready, *is_sub);
+            // The menu is the shared one (ui::menu): Euro-Office's item look, icons and
+            // submenu arrows.
+            let mut items: Vec<ui::menu::Item> = Vec::new();
+            for (id, label, hint, ready, is_sub) in entries.iter() {
                 if id.is_empty() && label.is_empty() {
-                    m = m.child(div().h(px(1.0)).mx(px(4.0)).my(px(4.0)).bg(chrome.divider));
-                    y_acc += sep_h;
+                    items.push(ui::menu::Item::separator());
                     continue;
                 }
-                let row_y = y_acc;
-                y_acc += item_h;
-                let icon = menu_icon(id, self.menu_head.is_some());
-                if !ready {
-                    // 未実装。押せるように見せない(場所だけ本家どおりに残す)
-                    m = m.child(item(label, icon, false, is_sub));
-                    continue;
+                let mut it = ui::menu::Item::new(*id, *label);
+                if let Some(ic) = menu_icon(id, self.menu_head.is_some()) {
+                    it = it.icon(ic);
                 }
-                if is_sub {
-                    let open = self.menu_sub == Some(id);
-                    m = m.child(item(label, icon, true, true)
-                        .id(SharedString::from(format!("m{i}")))
-                        .cursor_pointer()
-                        .when(open, |d| d.bg(chrome.hover))
-                        .hover(move |s| s.bg(chrome.hover))
-                        // 触れたら開く(本家と同じ)。押しても開く
-                        .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                            if this.menu_sub != Some(id) {
-                                this.menu_sub = Some(id);
-                                this.menu_direct = false;
-                                cx.notify();
-                            }
-                        }))
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(
-                            move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.menu_sub = Some(id);
-                                this.menu_direct = false;
-                                cx.notify();
-                            })));
-                    if open {
-                        // 子のパネル。親項目の右横に出す
-                        let mut sp = div().absolute()
-                            .left(px(mx + menu_w)).top(px(my + row_y - 4.0))
-                            .min_w(px(us * 210.0)).py(px(4.0)).bg(chrome.toolbar)
-                            .border_1().border_color(chrome.border).rounded(px(6.0)).shadow_lg()
-                            .on_mouse_down(gpui::MouseButton::Left,
-                                |_, _, cx| cx.stop_propagation());
-                        for (j, (sid, slabel, sready)) in
-                            self.menu_sub_entries(id).into_iter().enumerate()
-                        {
-                            if !sready {
-                                sp = sp.child(item(slabel, None, false, false).pl(px(us * 10.0)));
-                                continue;
-                            }
-                            sp = sp.child(item(slabel, None, true, false)
-                                .id(SharedString::from(format!("s{i}-{j}")))
-                                .pl(px(us * 10.0))
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(chrome.hover))
-                                .on_mouse_down(gpui::MouseButton::Left, cx.listener(
-                                    move |this, _, window, cx| {
-                                        cx.stop_propagation();
-                                        this.menu_action(sid, window, cx);
-                                    })));
+                if !hint.is_empty() {
+                    it = it.shortcut(*hint);
+                }
+                if !*ready {
+                    it = it.disabled();
+                }
+                if *is_sub {
+                    let subs = self.menu_sub_entries(id).into_iter().map(|(sid, sl, sr)| {
+                        let mut x = ui::menu::Item::new(sid, sl);
+                        if !sr {
+                            x = x.disabled();
                         }
-                        sub_panel = Some(sp);
-                    }
-                    continue;
+                        x
+                    }).collect();
+                    it = it.submenu(subs);
                 }
-                // 普通の項目
-                m = m.child(item(label, icon, true, false)
-                    .id(SharedString::from(format!("m{i}")))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(chrome.hover))
-                    // 実行できる普通の項目に触れたら、開いていた子は閉じる
-                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                        if this.menu_sub.is_some() {
-                            this.menu_sub = None;
-                            cx.notify();
-                        }
-                    }))
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(
-                        move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.menu_action(id, window, cx);
-                        })));
+                items.push(it);
             }
+            let open_sub = self.menu_sub;
+            let mx = mx.min((self.view_w_px - ui::menu::width(&items, us) - 8.0).max(0.0));
+            let menu_el = ui::menu::menu("ctxmenu", &items, open_sub, &chrome, us, cx,
+                |this: &mut Calc, id, window, cx| {
+                    this.menu_action(id, window, cx);
+                    cx.notify();
+                },
+                |this: &mut Calc, sub, cx| {
+                    const SUBS: [&str; 15] = ["ins", "del", "clr", "sort", "filter", "numfmt", "cond",
+                        "pastesp", "subtotal", "rowh-sub", "colw-sub", "sh-order", "sh-align",
+                        "sh-bool", "sh-rotate"];
+                    let next = sub.and_then(|s| SUBS.iter().find(|k| **k == s.as_ref()).copied());
+                    if this.menu_sub != next {
+                        this.menu_sub = next;
+                        this.menu_direct = false;
+                        cx.notify();
+                    }
+                });
+            let _ = (my, h_est, sep_h, item_h);
             div().absolute().left(px(0.0)).top(px(0.0)).size_full()
-                .child(m)
-                .children(sub_panel)
+                .child(div().absolute().left(px(mx)).top(px(my)).child(menu_el))
         });
 
         // ---- 参照のトレースの矢印(参照元 → 参照先。セルの中心から中心へ) ----
@@ -5841,6 +5732,38 @@ impl Render for Calc {
                            cx.notify();
                        }
                    });
+        // Scroll bars around the grid (ui::scrollbar), in rows and columns: the
+        // vertical one at the right, the horizontal one along the bottom
+        let scroll_bars: Vec<gpui::AnyElement> = if part { Vec::new() } else {
+            let (ext_r, ext_c) = self.sheet().extent();
+            let fit_r = self.rows_snug();
+            let fit_c = self.cols_fit().saturating_sub(1).max(1);
+            let content_r = (ext_r.max(self.view.row + fit_r) + 40) as f32;
+            let content_c = (ext_c.max(self.view.col + fit_c) + 10) as f32;
+            let bw = us * ui::scrollbar::THICKNESS;
+            let vm = ui::scrollbar::Metrics { content: content_r, view: fit_r as f32,
+                offset: self.view.row as f32, step: 1.0 };
+            let hm = ui::scrollbar::Metrics { content: content_c, view: fit_c as f32,
+                offset: self.view.col as f32, step: 1.0 };
+            let mut v = Vec::new();
+            if vm.scrolls() {
+                v.push(div().absolute().right(px(0.0)).top(px(self.head_h())).bottom(px(bw))
+                    .child(ui::scrollbar::vbar("grid-vbar", &self.vbar, vm, &chrome, us, cx,
+                        |this: &mut Calc, off, cx| {
+                            this.view.row = off.round().max(0.0) as u32;
+                            cx.notify();
+                        })).into_any_element());
+            }
+            if hm.scrolls() {
+                v.push(div().absolute().left(px(self.head_w())).right(px(bw)).bottom(px(0.0))
+                    .child(ui::scrollbar::hbar("grid-hbar", &self.hbar, hm, &chrome, us, cx,
+                        |this: &mut Calc, off, cx| {
+                            this.view.col = off.round().max(0.0) as u32;
+                            cx.notify();
+                        })).into_any_element());
+            }
+            v
+        };
         let pane_base = div().flex_1().min_w(px(0.0)).overflow_hidden().relative().on_scroll_wheel(wheel);
         div().size_full().flex().flex_col().bg(rgb(0xF3F5F7)).relative()
             .key_context("jo_sheet")
@@ -5961,6 +5884,7 @@ impl Render for Calc {
                    .child({
                    pane_base
                    .child(grid)
+                   .children(scroll_bars)
                    .children(merge_overlays)
                    .children(fill_handle_overlay)
                    .children(pivot_frames)
