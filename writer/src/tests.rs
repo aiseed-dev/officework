@@ -4957,6 +4957,32 @@ mod tebiki_ni_awaseta_tests {
         });
     }
 
+    /// Shift+Home / Shift+End select to the start / end of the line, Shift+PageDown by a page
+    #[gpui::test]
+    fn shift_home_end_and_page_select_text(cx: &mut gpui::TestAppContext) {
+        let long: String = "あ".repeat(120);
+        let w = open(cx, &format!("{long}\n{long}"));
+        w.update(cx, |this, _| {
+            let second = long.len() + 1;
+            let mid = second + "あ".len() * 60;
+            this.ed.move_to(mid, false);
+            this.line_home_end_select(false, true);
+            let sel = this.ed.selection();
+            assert!(sel.end == mid && sel.start > second && sel.start < mid, "Shift+Home: {sel:?}");
+            this.ed.move_to(mid, false);
+            this.line_home_end_select(true, true);
+            let sel = this.ed.selection();
+            assert!(sel.start == mid && sel.end > mid && sel.end < this.ed.text().len(), "Shift+End: {sel:?}");
+            this.ed.move_to(0, false);
+            this.page_move_select(true, true);
+            let sel = this.ed.selection();
+            assert!(sel.start == 0 && sel.end > 0, "Shift+PageDown selects nothing: {sel:?}");
+            let end = sel.end;
+            this.page_move_select(false, true);
+            assert!(this.ed.selection().end < end, "Shift+PageUp does not shrink it");
+        });
+    }
+
     /// 表の中の Tab は隣のセルへ。最後のセルでは行を足す。Shift+Tab は前へ
     #[gpui::test]
     fn tab_moves_between_cells_and_adds_a_row_at_the_end(cx: &mut gpui::TestAppContext) {

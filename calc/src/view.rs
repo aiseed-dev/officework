@@ -5598,6 +5598,10 @@ impl Render for Calc {
             .on_action(cx.listener(Calc::a_page_down))
             .on_action(cx.listener(Calc::a_home))
             .on_action(cx.listener(Calc::a_end))
+            .on_action(cx.listener(Calc::a_select_home))
+            .on_action(cx.listener(Calc::a_select_end))
+            .on_action(cx.listener(Calc::a_select_page_up))
+            .on_action(cx.listener(Calc::a_select_page_down))
             .on_action(cx.listener(Calc::a_doc_home))
             .on_action(cx.listener(Calc::a_doc_end))
             // Ctrl+矢印(データの端へ)と Ctrl+Shift+矢印(端まで選ぶ)。

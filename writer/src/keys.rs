@@ -1063,6 +1063,51 @@ impl Writer {
         self.page_move(true);
         cx.notify();
     }
+    /// Shift+PageUp / Shift+PageDown: select by a page
+    pub(crate) fn select_page_up(&mut self, _: &ui::SelectPageUp, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_page(false);
+        cx.notify();
+    }
+    pub(crate) fn select_page_down(&mut self, _: &ui::SelectPageDown, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_page(true);
+        cx.notify();
+    }
+    fn select_page(&mut self, down: bool) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.page(down, true);
+            }
+            return;
+        }
+        if self.keys_go_to_body() {
+            self.page_move_select(down, true);
+        } else {
+            let n = if down { self.editor_ref().text().len() } else { 0 };
+            self.editor().move_to(n, true);
+        }
+    }
+    /// Shift+Home / Shift+End: select to the start (end) of the line
+    pub(crate) fn select_home(&mut self, _: &ui::SelectHome, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_line_edge(false);
+        cx.notify();
+    }
+    pub(crate) fn select_end(&mut self, _: &ui::SelectEnd, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_line_edge(true);
+        cx.notify();
+    }
+    fn select_line_edge(&mut self, end: bool) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                if end { p.end(true) } else { p.home(true) }
+                return;
+            }
+        } else if self.keys_go_to_body() {
+            self.line_home_end_select(end, true);
+            return;
+        }
+        let n = if end { self.editor_ref().text().len() } else { 0 };
+        self.editor().move_to(n, true);
+    }
     pub(crate) fn up(&mut self, _: &ui::Up, _: &mut Window, cx: &mut Context<Self>) {
         if self.macro_dlg.is_some() {
             if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {

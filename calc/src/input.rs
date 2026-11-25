@@ -886,6 +886,72 @@ impl Calc {
         }
         cx.notify();
     }
+    /// Shift+Home / Shift+End. The code of the macros dialog and the text of a cell being
+    /// edited select to the start (end) of the line; on the grid the selection reaches the
+    /// first column (the last used column) of the row
+    pub(crate) fn select_row_edge(&mut self, last: bool, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                if last { p.end(true) } else { p.home(true) }
+            } else {
+                let n = if last { self.editor_ref().text().len() } else { 0 };
+                self.editor().move_to(n, true);
+            }
+        } else if self.name_edit.is_some()
+            || self.fn_args.is_some()
+            || self.fn_dlg.is_some()
+            || self.pick_filter.is_some()
+            || self.solver.is_some()
+            || self.prompt.is_some()
+        {
+        } else if self.editing() || self.edit_armed {
+            let n = if last { self.input.text().len() } else { 0 };
+            self.input.move_to(n, true);
+        } else {
+            let row = self.cursor.row;
+            let to = if last {
+                self.sheet()
+                    .cells
+                    .iter()
+                    .filter(|(p, c)| p.row == row && (c.formula.is_some() || !c.value.is_empty()))
+                    .map(|(p, _)| p.col)
+                    .max()
+                    .unwrap_or(self.cursor.col)
+            } else {
+                0
+            };
+            self.extend(0, to as i32 - self.cursor.col as i32);
+        }
+        cx.notify();
+    }
+    pub(crate) fn a_select_home(&mut self, _: &ui::SelectHome, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_row_edge(false, cx);
+    }
+    pub(crate) fn a_select_end(&mut self, _: &ui::SelectEnd, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_row_edge(true, cx);
+    }
+    /// Shift+PageUp / Shift+PageDown: select by a page (the code and a cell being edited go
+    /// to the start or the end of their text)
+    pub(crate) fn select_page(&mut self, down: bool, cx: &mut Context<Self>) {
+        if self.macro_dlg.is_some() {
+            if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
+                p.page(down, true);
+            }
+        } else if self.editing() || self.edit_armed {
+            let n = if down { self.input.text().len() } else { 0 };
+            self.input.move_to(n, true);
+        } else if self.name_edit.is_none() && self.fn_args.is_none() && self.fn_dlg.is_none() && self.solver.is_none() && self.prompt.is_none() {
+            let page = (self.rows_snug() as i32 - 1).max(1);
+            self.extend(if down { page } else { -page }, 0);
+        }
+        cx.notify();
+    }
+    pub(crate) fn a_select_page_up(&mut self, _: &ui::SelectPageUp, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_page(false, cx);
+    }
+    pub(crate) fn a_select_page_down(&mut self, _: &ui::SelectPageDown, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_page(true, cx);
+    }
     /// いまの行の端へ。`last` が偽なら A 列、真ならその行で中身のある
     /// 最後の列です。行に中身が無ければ動きません
     pub(crate) fn row_edge(&mut self, last: bool) {

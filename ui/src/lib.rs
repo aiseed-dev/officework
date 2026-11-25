@@ -601,6 +601,8 @@ actions!(
     [
         Backspace, Delete, Left, Right, SelectLeft, SelectRight, SelectAll,
         SelectUp, SelectDown,
+        // Shift+Home / End / PageUp / PageDown
+        SelectHome, SelectEnd, SelectPageUp, SelectPageDown,
         Home, End, Enter, Undo, Redo, Save, Open, Up, Down, Tab, ShiftTab,
         Copy, Cut, Paste, PasteValues, Quit, ContextMenu, Cancel,
         WordLeft, WordRight, SelectWordLeft, SelectWordRight, PageUp, PageDown,
@@ -706,7 +708,7 @@ fn make_binding(key: &str, name: &str, context: &'static str) -> Option<KeyBindi
     }
     table!(
         Backspace, Delete, Left, Right, SelectLeft, SelectRight, SelectAll,
-        SelectUp, SelectDown, Home, End, Enter, Undo, Redo, Save, Open, Up,
+        SelectUp, SelectDown, SelectHome, SelectEnd, SelectPageUp, SelectPageDown, Home, End, Enter, Undo, Redo, Save, Open, Up,
         Down, Tab, ShiftTab, Copy, Cut, Paste, PasteValues, Quit, ContextMenu,
         Cancel, WordLeft, WordRight, SelectWordLeft, SelectWordRight, PageUp,
         PageDown, EdgeUp, EdgeDown, SelectEdgeUp, SelectEdgeDown, Find,

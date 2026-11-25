@@ -63,6 +63,11 @@ impl Writer {
     /// Home / End。見た目の行の頭(`end` なら末尾)へ動かします。
     /// 既に行頭(行末)にいるときは、段落の頭(末尾)へ動かします。
     pub(crate) fn line_home_end(&mut self, end: bool) {
+        self.line_home_end_select(end, false);
+    }
+
+    /// Home / End; `extend` (Shift) keeps the other end of the selection where it was
+    pub(crate) fn line_home_end_select(&mut self, end: bool, extend: bool) {
         let text = self.ed.text().to_string();
         let pos = self.ed.cursor().min(text.len());
         let want = match self.target {
@@ -100,16 +105,21 @@ impl Writer {
         } else {
             ls
         };
-        self.ed.move_to(target.min(text.len()), false);
+        self.ed.move_to(target.min(text.len()), extend);
         self.follow_caret();
     }
 
     /// 1画面ぶん(PageUp/PageDown)。見た目の行を数えて動く。
     pub(crate) fn page_move(&mut self, down: bool) {
+        self.page_move_select(down, false);
+    }
+
+    /// PageUp / PageDown; `extend` (Shift) selects what the caret passes over
+    pub(crate) fn page_move_select(&mut self, down: bool, extend: bool) {
         let pxmm = PX_PER_MM * self.zoom;
         let step = ((self.view_h_px / (LINE_MM * pxmm)) as i32 - 2).max(1);
         for _ in 0..step {
-            self.move_line(down, false);
+            self.move_line(down, extend);
         }
     }
 

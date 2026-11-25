@@ -8890,6 +8890,43 @@ mod manual_promises_tests {
         });
     }
 
+    /// Shift+Home / Shift+End / Shift+PageDown: on the grid the selection reaches the first
+    /// and the last used column of the row, and a page down; in a cell being edited the text
+    /// is selected to its start and its end
+    #[gpui::test]
+    fn shift_home_end_and_page_select(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            put(this, 2, 0, "x");
+            put(this, 2, 4, "y");
+            this.cursor = Pos::new(2, 2);
+            this.anchor = None;
+            this.select_row_edge(true, cx);
+            assert_eq!((this.anchor, this.cursor), (Some(Pos::new(2, 2)), Pos::new(2, 4)), "Shift+End");
+            this.select_row_edge(false, cx);
+            assert_eq!((this.anchor, this.cursor), (Some(Pos::new(2, 2)), Pos::new(2, 0)), "Shift+Home");
+            let page = (this.rows_snug() as i32 - 1).max(1) as u32;
+            this.cursor = Pos::new(2, 2);
+            this.anchor = None;
+            this.sync_input();
+            this.select_page(true, cx);
+            assert_eq!((this.anchor, this.cursor), (Some(Pos::new(2, 2)), Pos::new(2 + page, 2)), "Shift+PageDown");
+            this.select_page(false, cx);
+            assert_eq!(this.cursor, Pos::new(2, 2), "Shift+PageUp");
+            // A cell being edited: the text, not the grid
+            this.anchor = None;
+            this.cursor = Pos::new(2, 4);
+            this.input = Editor::new("abcdef");
+            this.input.move_to(3, false);
+            this.edit_armed = true;
+            this.select_row_edge(true, cx);
+            assert_eq!(this.input.selection(), 3..6, "Shift+End in the cell editor");
+            this.input.move_to(3, false);
+            this.select_row_edge(false, cx);
+            assert_eq!(this.input.selection(), 0..3, "Shift+Home in the cell editor");
+        });
+    }
+
     #[gpui::test]
     fn subtotals_use_the_function_chosen_from_the_list(cx: &mut gpui::TestAppContext) {
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
@@ -9591,6 +9628,11 @@ mod binder_macro_tests {
                 put(this, 0, 0, "売上");
                 put(this, 1, 0, "1200");
                 put(this, 2, 0, "=A2*1.1");
+                // Operators, a quote and a Japanese sheet name inside formulas
+                put(this, 3, 0, "=A2/4+A2^2");
+                put(this, 4, 0, "=A1&\"と\"&\"\"\"\"");
+                put(this, 5, 0, "=SUM('売上 2'!B2:C3)*2");
+                put(this, 6, 0, "a\\b\tc");
                 this.cursor = Pos::new(0, 0);
                 this.anchor = None;
                 this.sync_input();
@@ -9628,6 +9670,10 @@ mod binder_macro_tests {
             assert!(want.len() >= 5, "the recording left too little to compare: {want:?}");
             assert_eq!(got, want, "the run of the recording differs from what was recorded:\n{script}");
             assert!(want.iter().any(|c| c.3 == "=A2*1.1" && c.4 == "1320"), "{want:?}");
+            for f in ["=A2/4+A2^2", "=A1&\"と\"&\"\"\"\"", "=SUM('売上 2'!B2:C3)*2", "a\\b\tc"] {
+                assert!(script.contains(&crate::state::py_str(f)), "the formula {f} is not in the recording:\n{script}");
+                assert!(want.iter().any(|c| c.0 == 0 && c.3 == f), "{f} was not recorded: {want:?}");
+            }
             assert!(want.iter().any(|c| c.0 == 0 && c.1 == 0 && c.5), "bold on A1 is missing: {want:?}");
         });
         let _ = std::fs::remove_dir_all(&b);
