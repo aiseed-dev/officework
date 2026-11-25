@@ -1792,15 +1792,12 @@ impl Render for Writer {
                 // grey fill and an outline, 2mm from the page's left edge, hanging from the line of
                 // a header and standing on the line of a footer. The text is 9px in a fixed-pitch
                 // face whatever the zoom is, with 10px of room on each side and 5px above and below.
-                // Euro-Office's box covers the body when the label is longer than the margin; here
-                // such a box goes to the other side of the line (into the header's own area, which
-                // is empty at the left of its text) so that the body stays readable
+                // The box is always drawn in this one place, also when it is longer than the margin
+                // and so covers the first letters of the body, as Euro-Office does
                 let h = 17.0;
                 let label = self.hf_label(footer, k);
-                let w: f32 = 22.0 + label.chars().map(|c| if c.is_ascii() { 4.5 } else { 9.0 }).sum::<f32>();
                 let left = page_left + 2.0 * pxmm;
-                let covers_body = 2.0 * pxmm + w > q.margin_mm * pxmm;
-                let below = footer == covers_body;
+                let below = !footer;
                 paper = paper.child(div().absolute().left(px(left))
                     .top(px(if below { y } else { y - h }))
                     .h(px(h)).px(px(10.0)).bg(rgb(0xE1E1E1)).border_1().border_color(rgb(0xCBCBCB))
