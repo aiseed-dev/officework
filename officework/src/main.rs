@@ -1165,4 +1165,42 @@ mod tests {
         // An ods is edited on the spreadsheet screen (the document screen cannot read it)
         assert!(table_by_name(p("/tmp/台帳.ods"), false));
     }
+
+    /// **Two documents in two tabs; a macro started from tab 2 edits tab 2 only.** The macro
+    /// library sends `doc` (the path in `OFFICEWORK_DOC`) with every request, so the request goes
+    /// to that tab while the person is looking at tab 1, and tab 1 stays as it was.
+    #[gpui::test]
+    fn a_macro_of_the_second_tab_edits_the_second_tab_only(cx: &mut gpui::TestAppContext) {
+        let d = std::env::temp_dir().join(format!("jo-route-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (a, b) = (d.join("一つ目.md"), d.join("二つ目.md"));
+        std::fs::write(&a, "# 一つ目\n\n甲\n").unwrap();
+        std::fs::write(&b, "# 二つ目\n\n乙\n").unwrap();
+        let office = cx.update(|cx| {
+            cx.new(|cx| Office {
+                tabs: vec![Pane::Doc(doc_to_make(Some(a.clone()), cx)), Pane::Doc(doc_to_make(Some(b.clone()), cx))],
+                at: 0,
+                move_focus: false,
+                subs: Vec::new(),
+            })
+        });
+        let send = |cx: &mut gpui::TestAppContext, line: String| office.update(cx, |this, cx| this.handle_it(&line, cx));
+        let esc = |p: &std::path::Path| ops::jesc(&p.to_string_lossy());
+        let adoc = |cx: &mut gpui::TestAppContext, p: &std::path::Path| send(cx, format!("{{\"cmd\":\"adoc\",\"doc\":\"{}\"}}", esc(p)));
+        let (before_a, before_b) = (adoc(cx, &a), adoc(cx, &b));
+        assert!(before_a.contains("甲") && !before_a.contains("乙"), "{before_a}");
+        assert!(before_b.contains("乙") && !before_b.contains("甲"), "{before_b}");
+
+        // The macro of tab 2 adds a paragraph while tab 1 is the one shown
+        let r = send(cx, format!("{{\"cmd\":\"insert_blocks\",\"at\":2,\"adoc\":\"丙\\n\",\"doc\":\"{}\"}}", esc(&b)));
+        assert!(r.contains("\"ok\":true"), "{r}");
+        assert!(adoc(cx, &b).contains("丙"), "tab 2 was not edited");
+        assert_eq!(adoc(cx, &a), before_a, "tab 1 was changed by a macro of tab 2");
+        office.read_with(cx, |o, _| assert_eq!(o.at, 0, "the shown tab moved"));
+        // A request with no `doc` goes to the shown tab (tab 1)
+        let r = send(cx, "{\"cmd\":\"insert_blocks\",\"at\":2,\"adoc\":\"丁\\n\"}".to_string());
+        assert!(r.contains("\"ok\":true"), "{r}");
+        assert!(adoc(cx, &a).contains("丁") && !adoc(cx, &b).contains("丁"), "a request with no doc did not go to the shown tab");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

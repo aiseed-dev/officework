@@ -38,3 +38,7 @@ gpui = { git = "https://github.com/zed-industries/zed", rev = "5e1fd392f67e27fa1
 # 書体を1つも見つけず、字を描きません(alpha.2 の .dmg は字が無い画面で
 # 立ち上がりました)。Linux は font-kit 無しでも動くので気づきませんでした
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "5e1fd392f67e27fa1da91bad43eef7db1a5dec23", features = ["wayland", "x11", "font-kit"] }
+
+[dev-dependencies]
+# The tests that make an `Office` in memory (GUI is not started); the same gpui as writer's tests
+gpui = { git = "https://github.com/zed-industries/zed", rev = "5e1fd392f67e27fa1da91bad43eef7db1a5dec23", features = ["test-support"] }
