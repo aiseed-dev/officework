@@ -1246,3 +1246,86 @@ adoc の表の見出し・式の中の名前・parquet の列の名前が、3つ
 adoc の表の読み書きは engine(`kumihan::adoc`)に1つあるので、*二重に書かない*。
 `sheet` に `kumihan` を足して `sheet/src/adoc.rs` に置く。
 輪にはならない(kumihan は sheet を知らない)。
+
+== GridCraft から関数を取り込む(2026-11-25)
+
+発注者の決め: 第一の価値は Python のマクロです。関数が増えれば、マクロが数式で計算できる範囲が広がります。
+そこで、GridCraft(MIT または Apache-2.0、`storytold/gridcraft`、コミット 11a5711、2026-11-20)が持っていて、
+officework に無かった関数を取り込みました。
+
+=== 取り込んだ関数(49 個)
+
+[cols="1,3"]
+|===
+|分類 |関数
+
+|回帰・予測 |LINEST、LOGEST、TREND、GROWTH、FREQUENCY、PROB
+|検定・統計 |T.TEST、TTEST、F.TEST、FTEST、CHISQ.TEST、CHITEST、Z.TEST、ZTEST、COVAR、EXPONDIST、LOGINV、LOGNORMDIST
+|行列 |MMULT、MINVERSE、MUNIT
+|債券・証券 |ACCRINT、ACCRINTM、AMORDEGRC、AMORLINC、COUPDAYBS、COUPDAYS、COUPDAYSNC、COUPNCD、COUPNUM、COUPPCD、DISC、DURATION、MDURATION、INTRATE、ODDFPRICE、ODDFYIELD、ODDLPRICE、ODDLYIELD、PRICE、PRICEDISC、PRICEMAT、RECEIVED、TBILLEQ、TBILLPRICE、TBILLYIELD、YIELD、YIELDDISC、YIELDMAT
+|===
+
+取り込む前に `funcs.rs` を検索して、どれも無いことを確かめました(MDETERM は元からあるので対象外です)。
+
+=== 置き場とアダプター
+
+* 置き場は `book/src/calc/gc/` です。GridCraft のファイルを、コンパイルできる最小の変更で写しました。
+  アルゴリズムは変えていません。
+** `core/`:GridCraft の `gridcraft_core` の値(`Value`・`CellError`・`Array`)、日付の通し番号(`DateSystem`)、数値文字列の読み取り。serde の指定だけ外しました。
+** `util.rs`・`special.rs`・`lift.rs`:引数の変換、特殊関数(ガンマ・ベータなど)、範囲を渡されたときに要素ごとに計算する仕組み。
+** `stat/`・`matrix.rs`・`financial/`:関数の本体。登録の表は、取り込む関数だけに減らしました。
+* GridCraft の Rust は 2024 版の `let` 連鎖を使っていますが、このリポジトリは 2021 版なので、6 か所を入れ子の `if let` に書き直しました。
+* アダプターは `gc/mod.rs` の `eval` です。officework の `Arg`(1 つの値、または列数つきの範囲)を GridCraft の引数に、
+  officework の `Value`(エラーは文字列)を GridCraft の値に直します。
+** 範囲と参照の和は「参照から来た配列」として渡します。
+** ブックの日付システム(1900 か 1904)は、`Ctx::date_system` で関数に渡します。
+** 答えが配列の関数(LINEST・LOGEST・TREND・GROWTH・FREQUENCY・MMULT・MINVERSE・MUNIT)は `run::ARRAY_FNS` に入れてあり、答えが隣のセルにあふれます。
+   1 つの値を求める場所に置いたときは、左上の値を使います。
+* `funcs.rs` の `call` と `array_call` は、名前が見つからなかったときに `gc::eval` を呼びます。
+  取り込んだ関数は元からある関数より後に引くので、元の関数の動きは変わりません。
+
+=== 免許の扱い
+
+* 取り込んだ全ファイルの先頭に、由来(リポジトリ、パス、コミット 11a5711)、著作権表示(Copyright (c) 2026 ArtCraft Team and the GridCraft contributors)、
+  「MIT OR Apache-2.0、officework 向けに変更」を書きました。
+* `NOTICE.md` の「取り込んでいるもの」の表に 1 行足し、MIT の全文を節として載せました。ArtCraft の名前とロゴは、著作権表示以外には使っていません。
+* 画面の説明文(関数の一覧)は Euro-Office の対訳から作る生成物なので、GridCraft の説明文は使っていません。
+
+=== 試験
+
+* GridCraft の試験のうち、取り込んだ関数に当たるものを `gc/stat/tests.rs`・`gc/financial/tests.rs`・`gc/matrix_tests.rs` に写しました。
+  取り込まなかった関数を呼ぶ文は削っています。核の部分の試験(`core/`)もそのまま動いています。
+* `gc/engine_tests.rs` は officework で書いた試験です。Microsoft の説明にある例、セル範囲の渡し方、配列のあふれ、1900 と 1904 のブック、エラーの種類を、数式を通して確かめます。
+* 関数の答えの表 `test/kansu_cases.tsv` に 355 件を足しました(通常、端、エラー、1900 年 2 月 28 日 前後の日付)。
+
+=== Excel との突き合わせ
+
+* **Excel の答えは、まだ取れていません。** Windows 11 の仮想マシンは動いていましたが、誰もサインインしておらず、
+  道具が待つ 15 分のうちにサインインがありませんでした。
+* そのため、`test/kansu_kotae.tsv` の追加分(「# --- 追加(LibreOffice」の行以降)は、LibreOffice の答えです。仮の答えです。
+  Excel の答えは、元からある行(Mac の Excel)だけです。
+* Excel の答えを取る道を足しました。`python3 test/kansu_oracle.py --winvm` は、`tools/winvm/kansu_excel.ps1` を仮想マシンで動かします。
+  Excel に式を打たせて(`Range.Formula`)、値を読み、追加分を Excel の答えで置き替えます。サインインのあとで、もう一度動かす必要があります。
+* LibreOffice との違いは 128 件でした(`cargo run -p sheet --example kansu_check`)。
+** 98 件は、エラーの種類だけの違いです。LibreOffice は `#VALUE!` を返し、こちらは `#NUM!`・`#N/A`・`#REF!` などを返します。
+   Microsoft の説明に書かれているのはこちらの種類です。
+** 30 件は、値の違いです。どれも、LibreOffice が別の計算をしているか、こちらが Microsoft の式や例の値に合っているものです。
+   DURATION と MDURATION は、Microsoft の例(5.993775、5.73567)にこちらが合っています。
+   ACCRINT の基準 1 は、Microsoft の式(経過日数 ÷ 利払い期間の日数)に合わせた値です。
+   PRICE・PRICEDISC・RECEIVED・INTRATE の基準 0 は、30/360 で数えた値で、LibreOffice は実際の日数で数えていました。
+   TBILLEQ と TBILLPRICE の 1 年近い満期、1900 年 2 月の日付(ACCRINT・COUPDAYBS・PRICE)、PROB の下限が上限より大きい場合、
+   T.TEST の分散が 0 の場合は、Excel で確かめるまで決められません。
+* GridCraft のコードは、Excel の答えが出るまで直していません。
+
+=== 取り込まなかったもの
+
+* FORECAST.ETS と、その仲間(CONFINT・SEASONALITY・STAT)は、後回しです。コードは取り込めますが、GridCraft の説明に「Excel は最適化の方法を
+  公開していないので、ノイズのあるデータでは Excel と答えが違うことがある」とあり、Excel で確かめた上で決めるのが先だからです。
+* LAMBDA・MAP など、動的配列の関数は、次の回です。
+
+=== 分かっている制限
+
+* 引数の省略(`ACCRINT(…,0.1,,2)` のような、カンマを続けて書く形)と、空の配列定数 `{}` は、式の読み取りの段階で `#ERROR!` になります。
+  取り込んだ関数に限らず、エンジン全体の制限です。
+* xlsx に書き出すとき、2010 年以降の関数(T.TEST・F.TEST・CHISQ.TEST・Z.TEST など)の頭に `_xlfn.` を付ける処理は、コードの中に見つかりませんでした。
+  元からある関数にも同じことが言えるので、別の件として扱います。
