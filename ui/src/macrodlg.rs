@@ -1059,6 +1059,25 @@ pub struct Look {
     pub dark: bool,
 }
 
+impl Look {
+    /// The look of Euro-Office's window: the toolbar colour for the body and the caption,
+    /// a divider line, the theme's text colours.
+    pub fn from_chrome(c: &crate::theme::Chrome) -> Look {
+        Look {
+            bg: c.toolbar,
+            head: c.toolbar,
+            border: c.divider,
+            fg: c.text,
+            dim: c.text2,
+            hover: c.hover,
+            sel: c.pressed,
+            accent: c.accent,
+            danger: gpui::rgb(0xC62828),
+            dark: c.dark,
+        }
+    }
+}
+
 /// The width of a caption at 11px (an estimate: the header collapses its captions by it)
 fn caption_w(s: &str) -> f32 {
     s.chars().map(|c| if c.is_ascii() { 5.8 } else { 11.0 }).sum::<f32>()
@@ -1815,7 +1834,7 @@ pub fn view<V: gpui::Render>(
         .bg(look.bg)
         .border_1()
         .border_color(look.border)
-        .rounded_md()
+        .rounded(px(8.0))
         .shadow_lg()
         .overflow_hidden()
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1892,7 +1911,7 @@ pub fn view<V: gpui::Render>(
                     .bg(look.bg)
                     .border_1()
                     .border_color(look.border)
-                    .rounded_md()
+                    .rounded(px(8.0))
                     .shadow_lg()
                     .child(
                         div()

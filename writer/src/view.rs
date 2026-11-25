@@ -2219,18 +2219,7 @@ impl Render for Writer {
             .children(export_panel)
             // The macros dialog goes over the whole window
             .children(self.macro_dlg.as_ref().map(|d| {
-                let look = ui::macrodlg::Look {
-                    bg: if dk { rgb(0x1E2226) } else { rgb(0xFFFFFF) },
-                    head: if dk { rgb(0x22262A) } else { rgb(0xEFF2F4) },
-                    border: if dk { rgb(0x3A4046) } else { rgb(0xCBCBCB) },
-                    fg: th_top_fg,
-                    dim: if dk { rgb(0x8A929A) } else { rgb(0x7A8086) },
-                    hover: th_btn_hover,
-                    sel: if dk { rgb(0x2C333A) } else { rgb(0xE0E0E0) },
-                    accent: th_btn,
-                    danger: rgb(0xC62828),
-                    dark: dk,
-                };
+                let look = ui::macrodlg::Look::from_chrome(&chrome);
                 ui::macrodlg::view(
                     d,
                     &look,
