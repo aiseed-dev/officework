@@ -312,7 +312,7 @@ impl Host for Calc {
                     || face::ribbon::base().iter()
                         .flat_map(|t| t.cmds.iter())
                         .any(|c| c.id == id && c.ready && c.apps.sheet);
-                if !aru && id != "escape" && !id.starts_with("md:") {
+                if !aru && id != "escape" && !id.starts_with("md:") && !id.starts_with("pick:") {
                     return Some(ops::err(&format!("no such ready button on the sheet: {id}")));
                 }
                 self.press = Some(id);

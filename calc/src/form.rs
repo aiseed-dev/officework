@@ -12,6 +12,8 @@ pub(crate) enum FormData {
     NumFmt(crate::numdlg::NumFmtDlg),
     Custom(crate::filt::CustomFilterDlg),
     Top10(crate::filt::Top10Dlg),
+    CfEdit(crate::cfdlg::CfEdit),
+    CfManager(crate::cfdlg::CfManager),
 }
 
 /// An open dialog.
@@ -32,6 +34,8 @@ impl Form {
             FormData::NumFmt(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::Custom(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::Top10(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
+            FormData::CfEdit(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
+            FormData::CfManager(_) => 0,
         }
     }
 
@@ -41,6 +45,8 @@ impl Form {
             FormData::NumFmt(d) => &mut d.menu,
             FormData::Custom(d) => &mut d.menu,
             FormData::Top10(d) => &mut d.menu,
+            FormData::CfEdit(d) => &mut d.menu,
+            FormData::CfManager(d) => &mut d.menu,
         }
     }
 }
@@ -81,7 +87,7 @@ impl Calc {
         match &mut f.data {
             FormData::NumFmt(d) => d.edited(&mut f.eds, i),
             FormData::Top10(d) => d.edited(&mut f.eds, i),
-            FormData::Custom(_) => {}
+            FormData::Custom(_) | FormData::CfEdit(_) | FormData::CfManager(_) => {}
         }
     }
 
@@ -106,7 +112,15 @@ impl Calc {
                 return;
             }
         }
-        self.form = None;
+        self.form_cancel();
+    }
+
+    /// Cancel: closes the dialog. A rule editor opened from the manager gives the manager back.
+    pub(crate) fn form_cancel(&mut self) {
+        match self.form.take() {
+            Some(Form { data: FormData::CfEdit(d), .. }) => self.cf_edit_cancel(d),
+            _ => {}
+        }
     }
 
     pub(crate) fn form_tab(&mut self, back: bool) {
@@ -124,6 +138,11 @@ impl Calc {
                 d.menu = 0;
                 f.focus = d.next_slot(f.focus, back);
             }
+            FormData::CfEdit(d) => {
+                d.menu = 0;
+                f.focus = d.next_slot(f.focus, back);
+            }
+            FormData::CfManager(_) => {}
         }
     }
 
@@ -134,6 +153,8 @@ impl Calc {
             FormData::NumFmt(d) => d.step(f.focus, down, &mut f.eds),
             FormData::Custom(d) => d.step(f.focus, down),
             FormData::Top10(d) => d.step(f.focus, down, &mut f.eds),
+            FormData::CfEdit(d) => d.step(f.focus, down),
+            FormData::CfManager(d) => d.step(down),
         }
     }
 
@@ -143,6 +164,8 @@ impl Calc {
             FormData::NumFmt(d) => self.numfmt_ok(d, f.eds, cx),
             FormData::Custom(d) => self.custom_filter_ok(d, f.eds),
             FormData::Top10(d) => self.top10_ok(d, f.eds),
+            FormData::CfEdit(d) => self.cf_edit_ok(d, f.eds),
+            FormData::CfManager(d) => self.cf_manager_ok(d),
         }
     }
 
@@ -152,6 +175,8 @@ impl Calc {
             FormData::NumFmt(d) => Some(self.numfmt_view(d, f, ch, us, cx)),
             FormData::Custom(d) => Some(self.custom_filter_view(d, f, ch, us, cx)),
             FormData::Top10(d) => Some(self.top10_view(d, f, ch, us, cx)),
+            FormData::CfEdit(d) => Some(self.cf_edit_view(d, f, ch, us, cx)),
+            FormData::CfManager(d) => Some(self.cf_manager_view(d, f, ch, us, cx)),
         }
     }
 }
@@ -228,7 +253,7 @@ pub(crate) fn dialog(
     let ch = *ch;
     let close_x = div().id("frm-x").on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
         cx.stop_propagation();
-        this.form = None;
+        this.form_cancel();
         cx.notify();
     }));
     let ok = crate::dlg::primary(&ch, us, "frm-ok", ui::t!("ok")).on_mouse_down(gpui::MouseButton::Left,
@@ -240,7 +265,7 @@ pub(crate) fn dialog(
     let cancel = crate::dlg::plain(&ch, us, "frm-cancel", ui::t!("cancel")).on_mouse_down(gpui::MouseButton::Left,
         cx.listener(|this, _, _, cx| {
             cx.stop_propagation();
-            this.form = None;
+            this.form_cancel();
             cx.notify();
         }));
     div().absolute().inset_0().flex().items_center().justify_center()

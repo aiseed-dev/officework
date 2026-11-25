@@ -1954,27 +1954,10 @@ impl Calc {
             // パネルの要らない規則はその場で掛ける
             // 第2版: バー/スケール/アイコン(範囲の最小〜最大が物差し)
             "cond-bar" | "cond-scale" | "cond-icons" => self.cond_visual(id),
-            "cond-manage" => {
+            "cond-manage" => self.open_cf_manager(),
+            "cond-new" => {
                 self.commit();
-                let rules = &self.book.sheets[self.active].cond;
-                if rules.is_empty() {
-                    self.status = ui::t!("sheet_no_conditional_formatting").into();
-                } else {
-                    let at = self.pop_anchor();
-                    // 番号・番地・規則の中身 — 帳票の側の値なので訳さない
-                    let items = plain(rules.iter().enumerate().map(|(i, r)| {
-                        format!(
-                            "{}) {}:{} — {}",
-                            i + 1,
-                            r.range.0.a1(),
-                            r.range.1.a1(),
-                            cond_kind_name(&r.kind)
-                        )
-                    }));
-                    self.pick_note = Some(ui::t!("manage_rules_click_rule").into());
-                    self.pick_kind = "cond-manage-pick";
-                    self.pick = Some((items, at));
-                }
+                self.open_cf_edit(None, None);
             }
             "cond-dup" | "cond-uniq" | "cond-avg-above" | "cond-avg-below" => {
                 self.commit();
@@ -2292,6 +2275,7 @@ impl Calc {
                 ("cond-bar", "データバー(青の棒)", true),
                 ("cond-scale", "カラースケール(赤→黄→緑)", true),
                 ("cond-icons", "アイコン(3つの矢印)", true),
+                ("cond-new", "新しいルール…", true),
                 ("cond-manage", "ルールの管理…", true),
                 ("cond-clear", "この範囲の条件を消す", true),
             ],

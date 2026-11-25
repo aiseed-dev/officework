@@ -60,6 +60,7 @@ mod filepage;
 mod view;
 mod rib;
 mod sortdlg;
+mod cfdlg;
 mod filt;
 mod form;
 mod numdlg;

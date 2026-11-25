@@ -9882,3 +9882,35 @@ mod filter_kind_tests {
         });
     }
 }
+
+mod cf_dialog_tests {
+    use crate::*;
+
+    #[gpui::test]
+    fn the_manager_changes_the_rules_of_the_sheet_on_ok(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            let rule = |n: f64| book::CondRule {
+                range: (Pos::new(0, 0), Pos::new(4, 0)),
+                kind: book::CondKind::Cmp(book::CondOp::Gt, n),
+                look: book::CondLook { fill: Some("FFC7CE".into()), ..Default::default() },
+            };
+            this.book.sheets[this.active].cond = vec![rule(1.0), rule(2.0), rule(3.0)];
+            this.open_cf_manager();
+            // Move the first rule down (it is selected still), delete it, then try to add one
+            this.cf_manager_act(4);
+            this.cf_manager_act(2);
+            this.cf_manager_act(0);
+            this.form_ok(cx); // the editor: an empty value does not do, so it stays open
+            assert!(matches!(this.form.as_ref().map(|f| &f.data), Some(crate::form::FormData::CfEdit(_))));
+            this.form_cancel(); // back to the manager
+            assert!(matches!(this.form.as_ref().map(|f| &f.data), Some(crate::form::FormData::CfManager(_))));
+            this.form_ok(cx);
+            let kinds: Vec<_> = this.book.sheets[this.active].cond.iter().map(|r| r.kind.clone()).collect();
+            assert_eq!(kinds, vec![
+                book::CondKind::Cmp(book::CondOp::Gt, 2.0),
+                book::CondKind::Cmp(book::CondOp::Gt, 3.0),
+            ]);
+        });
+    }
+}

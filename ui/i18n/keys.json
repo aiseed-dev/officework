@@ -10994,5 +10994,281 @@
   {
     "key": "af_filter_font_color",
     "kind": "msg"
+  },
+  {
+    "key": "cf_title",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_new",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_edit",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_delete",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_scope",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_selection",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_sheet",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_rules",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_apply",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_format",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_title_new",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_title_edit",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_rule",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_preview",
+    "kind": "msg"
+  },
+  {
+    "key": "cfc_value",
+    "kind": "msg"
+  },
+  {
+    "key": "cfc_topbottom",
+    "kind": "msg"
+  },
+  {
+    "key": "cfc_average",
+    "kind": "msg"
+  },
+  {
+    "key": "cfc_text",
+    "kind": "msg"
+  },
+  {
+    "key": "cfc_time",
+    "kind": "msg"
+  },
+  {
+    "key": "cfc_blanks",
+    "kind": "msg"
+  },
+  {
+    "key": "cfc_dup",
+    "kind": "msg"
+  },
+  {
+    "key": "cfc_scale2",
+    "kind": "msg"
+  },
+  {
+    "key": "cfc_scale3",
+    "kind": "msg"
+  },
+  {
+    "key": "cfc_bar",
+    "kind": "msg"
+  },
+  {
+    "key": "cfc_icons",
+    "kind": "msg"
+  },
+  {
+    "key": "cfc_formula",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_greater",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_greater_eq",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_less",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_less_eq",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_equal",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_not_equal",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_between",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_not_between",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_top",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_bottom",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_above",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_below",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_eq_above",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_eq_below",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_1above",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_1below",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_2above",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_2below",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_contains",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_not_contains",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_begins",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_ends",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_yesterday",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_today",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_tomorrow",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_last7",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_last_week",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_this_week",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_next_week",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_last_month",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_this_month",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_next_month",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_blanks",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_not_blanks",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_errors",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_not_errors",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_duplicate",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_unique",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_font_color",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_fill_color",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_need_value",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_rule_set",
+    "kind": "msg"
+  },
+  {
+    "key": "cf_rules_saved",
+    "kind": "msg"
   }
 ]

@@ -573,6 +573,18 @@ impl Calc {
             self.cancel_now(cx)
         } else if id.starts_with("md:") {
             self.macro_drive(id, cx)
+        } else if let Some(entry) = id.strip_prefix("pick:") {
+            // A few rows of menus that open a dialog, by their ids, so that the dialogs can be
+            // driven from the API
+            match entry {
+                "cond-new" => {
+                    self.commit();
+                    self.open_cf_edit(None, None);
+                }
+                "cond-manage" => self.open_cf_manager(),
+                "numfmt-more" => self.open_numfmt(),
+                _ => {}
+            }
         } else {
             self.run_cmd(id, cx)
         }
