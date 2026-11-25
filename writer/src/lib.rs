@@ -335,10 +335,9 @@ pub struct Writer {
     /// Counts the files put in place, so `open` can tell a file that could
     /// not be opened from one that was
     pub(crate) opened: u64,
-    /// A docx is shown only: its values come from the data (docs/sekkei/
-    /// sashikomi.ja.adoc, "画面"). It acts as read-only protection that is
-    /// not written into the file. `docx_edit = "1"` in settings.toml opens
-    /// a docx for editing again
+    /// A docx is shown only when `docx_view_only = "1"` is in settings.toml
+    /// (a docx opens for editing by default). It acts as read-only protection
+    /// that is not written into the file
     pub(crate) view_only: bool,
     /// Whether an .adoc opens as its text beside its pages. From
     /// settings.toml (`adoc_code`); the tests start with it off, as most of

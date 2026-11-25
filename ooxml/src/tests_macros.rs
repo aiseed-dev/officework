@@ -60,3 +60,57 @@ fn a_docm_is_noted_on_open_and_the_project_is_not_written() {
         assert!(!names.iter().any(|n| n.to_ascii_lowercase().contains("vbaproject")), "the project was carried over: {names:?}");
     }
 }
+
+fn project_of(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut f = z.by_name("word/vbaProject.bin").ok()?;
+    let mut v = Vec::new();
+    std::io::Read::read_to_end(&mut f, &mut v).unwrap();
+    Some(v)
+}
+
+fn save_as(doc: &kumihan::Document, original: Option<Vec<u8>>, path: &str) -> (Vec<u8>, crate::WriteReport) {
+    let mut out = Cursor::new(Vec::new());
+    let rep = book::macros::with_target(std::path::Path::new(path), || match original {
+        Some(b) => crate::write_with_report(doc, Some(Cursor::new(b)), None, &mut out),
+        None => crate::write_with_report(doc, None::<Cursor<Vec<u8>>>, None, &mut out),
+    })
+    .unwrap();
+    (out.into_inner(), rep)
+}
+
+#[test]
+fn a_docm_saved_as_docm_keeps_its_project_byte_for_byte_and_as_docx_drops_it() {
+    let bytes = package(true);
+    let (doc, _) = crate::read(Cursor::new(bytes.clone())).unwrap();
+
+    let (kept, rep) = save_as(&doc, Some(bytes.clone()), "/tmp/x/a.docm");
+    assert_eq!(project_of(&kept).as_deref(), Some(&[0xD0, 0xCF, 0x11, 0xE0][..]));
+    assert!(!rep.notes.iter().any(|n| n.contains("マクロ")), "{:?}", rep.notes);
+    let mut z = zip::ZipArchive::new(Cursor::new(&kept)).unwrap();
+    let (mut ct, mut rels) = (String::new(), String::new());
+    std::io::Read::read_to_string(&mut z.by_name("[Content_Types].xml").unwrap(), &mut ct).unwrap();
+    std::io::Read::read_to_string(&mut z.by_name("word/_rels/document.xml.rels").unwrap(), &mut rels).unwrap();
+    assert!(ct.contains("macroEnabled.main+xml") && ct.contains("vbaProject"), "{ct}");
+    assert!(rels.contains("vbaProject"), "{rels}");
+    // The saved file reads back with its macros noted
+    assert_eq!(crate::read(Cursor::new(kept)).unwrap().0.macro_parts, vec!["vba"]);
+
+    // The same document saved as a docx has no project and the ordinary type
+    let (plain, rep) = save_as(&doc, Some(bytes), "/tmp/x/a.docx");
+    assert!(project_of(&plain).is_none());
+    assert!(rep.notes.iter().any(|n| n.contains("マクロ")), "{:?}", rep.notes);
+    let mut ct = String::new();
+    std::io::Read::read_to_string(&mut zip::ZipArchive::new(Cursor::new(plain)).unwrap().by_name("[Content_Types].xml").unwrap(), &mut ct).unwrap();
+    assert!(!ct.contains("macroEnabled"), "{ct}");
+}
+
+#[test]
+fn a_docx_saved_as_docm_gets_the_macro_enabled_type_and_no_project() {
+    let (doc, _) = crate::read(Cursor::new(package(false))).unwrap();
+    let (out, _) = save_as(&doc, None, "b.docm");
+    assert!(project_of(&out).is_none());
+    let mut ct = String::new();
+    std::io::Read::read_to_string(&mut zip::ZipArchive::new(Cursor::new(out)).unwrap().by_name("[Content_Types].xml").unwrap(), &mut ct).unwrap();
+    assert!(ct.contains("document.macroEnabled.main+xml"), "{ct}");
+}

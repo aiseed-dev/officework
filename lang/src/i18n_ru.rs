@@ -2199,7 +2199,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("code_too_many_fonts", "Слишком много шрифтов для одного PDF ({})"),
     ("code_note", "{} (строка {})"),
     ("code_note_many", "{} × {} (строка {} и другие)"),
-    ("docx_view_only", "docx открывается только для просмотра. Чтобы редактировать docx, запишите docx_edit = \"1\" в settings.toml"),
+    ("docx_view_only", "Этот docx открыт только для просмотра, потому что в settings.toml указано docx_view_only = \"1\". Чтобы редактировать, удалите эту строку"),
     ("docx_opened_view_only", "{} — открыт только для просмотра"),
     ("xlsx_opened_view_only", "{} показан в виде печатных страниц только для просмотра. Чтобы редактировать xlsx, запишите xlsx_edit = \"1\" в settings.toml"),
     ("fill_missing_names", "Имена, которых нет в данных: {}"),

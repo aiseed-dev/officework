@@ -13,7 +13,11 @@ Taking just the data out for another tool, or changing just the look while the t
 A VBA macro runs the moment the file is opened, so opening an invoice .xlsm that arrived by mail and finding a virus running is an accident that still happens today.
 
 officework is an application that makes possible what Microsoft Office cannot do.
-The first thing it works on is showing Word and Excel documents exactly, on Linux.
+Its first value is Python macros: documents and spreadsheets can be read, written and automated from Python.
+Display and print are built to match Word and Excel, and odt and ods to match LibreOffice. The ODF formats come first; docx and xlsx come next.
+The look of the screens and the way editing works follow Euro-Office. Japanese is supported.
+It runs on Linux, Mac and Windows. On Windows, the document macros that run from inside the app do not run yet.
+The VBA of a macro-enabled file (.docm, .xlsm and so on) is never run. It is kept unchanged only when you save to the same kind of extension.
 All of its code is public (AGPL). People and AI alike can read it and change it freely.
 Data lives in AsciiDoc text files. They can be read without Microsoft Office, and diffs work.
 The look is separated into a template. It can be swapped without touching the text.

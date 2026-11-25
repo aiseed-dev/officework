@@ -1638,21 +1638,28 @@ impl Writer {
         self.view_only || self.part_ro() || self.review_locked() || self.doc.protection.is_some()
     }
 
-    /// Whether a docx opens to be shown only (the default), or for editing
-    /// (`docx_edit = "1"` in settings.toml). The tests edit docx files
+    /// Whether a docx opens to be shown only. A docx opens for editing by default (so that a
+    /// Python macro can edit it); `docx_view_only = "1"` in settings.toml opens it to be
+    /// shown only. The old key `docx_edit = "0"` still means the same. The tests edit docx files
     ///
     /// In a part (the Flet `Doc` control) only the control's `read_only`
     /// decides (2026-10-21): the part is never view-only here, and
     /// `part_ro` refuses typing when the control is read only.
     pub(crate) fn docx_view_only(&self) -> bool {
-        Self::docx_view_only_for(self.part.is_some(), !cfg!(test), ui::settings::get("docx_edit").as_deref())
+        Self::docx_view_only_for(
+            self.part.is_some(),
+            !cfg!(test),
+            ui::settings::get("docx_view_only").as_deref(),
+            ui::settings::get("docx_edit").as_deref(),
+        )
     }
 
     /// [`Writer::docx_view_only`] for the given state: `part` is whether the
     /// view is a part, `app` whether settings.toml applies (it does not in
-    /// the tests), `docx_edit` is the setting's value.
-    pub(crate) fn docx_view_only_for(part: bool, app: bool, docx_edit: Option<&str>) -> bool {
-        !part && app && docx_edit.is_none_or(|v| v.trim() != "1")
+    /// the tests), `view_only` and `docx_edit` are the settings' values.
+    pub(crate) fn docx_view_only_for(part: bool, app: bool, view_only: Option<&str>, docx_edit: Option<&str>) -> bool {
+        let on = |v: Option<&str>, want: &str| v.is_some_and(|v| v.trim() == want);
+        !part && app && (on(view_only, "1") || (view_only.is_none() && on(docx_edit, "0")))
     }
 
     /// Runs one macro of the binder. The macro attaches to the open document
@@ -4816,6 +4823,8 @@ impl Writer {
             self.keep_version(&p);
         }
         let mut report: Option<ooxml::WriteReport> = None;
+        // A macro-enabled target (.docm, .dotm) keeps the VBA project of the file it came from
+        let target = book::macros::TargetGuard::new(&p);
         let saved = if let Some(pw) = self.encrypt_pw.clone() {
             // The whole zip is the unit of the encryption: it is written into memory first
             let mut plain = Vec::new();
@@ -4838,6 +4847,7 @@ impl Writer {
                 Ok(())
             })
         };
+        drop(target);
         match saved {
             Ok(_) => {
                 // What the docx could not hold goes to the notes, and the status line says so

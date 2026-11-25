@@ -523,3 +523,38 @@ _ox.uninstall()
 check("openpyxl" not in sys.modules, "uninstall で外れない")
 
 print("OK")
+
+# VBA is kept when saving to .xlsm, byte for byte, and never run
+import zipfile
+with tempfile.TemporaryDirectory() as td:
+    b = office_sheet.Book()
+    b.active["A1"].value = "x"
+    base = os.path.join(td, "base.xlsx")
+    b.save(base)
+    blob = bytes(range(256)) * 3
+    xlsm = os.path.join(td, "a.xlsm")
+    with zipfile.ZipFile(base) as zi, zipfile.ZipFile(xlsm, "w", zipfile.ZIP_DEFLATED) as zo:
+        for n in zi.namelist():
+            data = zi.read(n)
+            if n == "[Content_Types].xml":
+                data = data.decode().replace(
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+                    "application/vnd.ms-excel.sheet.macroEnabled.main+xml").replace(
+                    "</Types>", '<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/></Types>').encode()
+            if n == "xl/_rels/workbook.xml.rels":
+                data = data.decode().replace(
+                    "</Relationships>",
+                    '<Relationship Id="rIdVba" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/></Relationships>').encode()
+            zo.writestr(n, data)
+        zo.writestr("xl/vbaProject.bin", blob)
+    b2 = office_sheet.Book.open(xlsm)
+    b2.active["A2"].value = "y"
+    b2.save(os.path.join(td, "b.xlsm"))
+    with zipfile.ZipFile(os.path.join(td, "b.xlsm")) as z:
+        check(z.read("xl/vbaProject.bin") == blob, "xlsm saved as xlsm lost or changed vbaProject.bin")
+        check("macroEnabled.main+xml" in z.read("[Content_Types].xml").decode(), "xlsm lost the macro-enabled type")
+    b2.save(os.path.join(td, "c.xlsx"))
+    with zipfile.ZipFile(os.path.join(td, "c.xlsx")) as z:
+        check("xl/vbaProject.bin" not in z.namelist(), "xlsm saved as xlsx carried the project")
+        check("macroEnabled" not in z.read("[Content_Types].xml").decode(), "xlsx got the macro-enabled type")
+print("vba kept for xlsm: ok")

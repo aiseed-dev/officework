@@ -3,6 +3,80 @@
 //! readers look for them with these functions and keep the result in the model
 //! (`Book::macro_parts`, `Document::macro_parts`), so that the open and the save can both
 //! say so.
+//!
+//! A save into a macro-enabled format (`.docm`, `.dotm`, `.xlsm`, `.xltm`) is the exception
+//! for VBA: the project parts are carried over byte for byte (never run). The writers learn
+//! the target from [`with_target`], which a caller wraps around the save.
+
+use std::cell::RefCell;
+use std::path::Path;
+
+thread_local! {
+    static TARGET_EXT: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` (a save) with the file being saved to `path`: the OOXML writers keep the VBA
+/// project when its extension is macro-enabled. Outside this call a writer drops the project.
+pub fn with_target<T>(path: &Path, f: impl FnOnce() -> T) -> T {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
+    let prev = TARGET_EXT.with(|c| c.replace(ext));
+    let r = f();
+    TARGET_EXT.with(|c| *c.borrow_mut() = prev);
+    r
+}
+
+/// The same as [`with_target`] for a caller that cannot wrap its save in a closure: the
+/// target is in force until the guard is dropped
+pub struct TargetGuard(Option<String>);
+
+impl TargetGuard {
+    pub fn new(path: &Path) -> Self {
+        let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
+        TargetGuard(TARGET_EXT.with(|c| c.replace(ext)))
+    }
+}
+
+impl Drop for TargetGuard {
+    fn drop(&mut self) {
+        let prev = self.0.take();
+        TARGET_EXT.with(|c| *c.borrow_mut() = prev);
+    }
+}
+
+/// True when the save in progress goes to a macro-enabled extension
+pub fn keep_vba() -> bool {
+    TARGET_EXT.with(|c| c.borrow().as_deref().is_some_and(|e| matches!(e, "docm" | "dotm" | "xlsm" | "xltm")))
+}
+
+const WORD_DOC: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+const WORD_DOC_M: &str = "application/vnd.ms-word.document.macroEnabled.main+xml";
+const WORD_TMPL: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml";
+const WORD_TMPL_M: &str = "application/vnd.ms-word.template.macroEnabledTemplate.main+xml";
+const XL_BOOK: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
+const XL_BOOK_M: &str = "application/vnd.ms-excel.sheet.macroEnabled.main+xml";
+const XL_TMPL: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml";
+const XL_TMPL_M: &str = "application/vnd.ms-excel.template.macroEnabled.main+xml";
+
+/// The main part's content type in `ct`, set for the target of the save in progress: the
+/// macro-enabled type for `.docm` `.dotm` `.xlsm` `.xltm` (Word and Excel refuse the plain
+/// type under these extensions), the plain type in every other case (a project is not written
+/// there).
+pub fn retarget_main_type(ct: &str) -> String {
+    let ext = TARGET_EXT.with(|c| c.borrow().clone()).unwrap_or_default();
+    let mut ct = ct.to_string();
+    let (pairs, to): (&[(&str, &str)], Option<&str>) = match ext.as_str() {
+        "docm" => (&[(WORD_DOC, WORD_DOC_M), (WORD_TMPL, WORD_DOC_M), (WORD_TMPL_M, WORD_DOC_M)], None),
+        "dotm" => (&[(WORD_TMPL, WORD_TMPL_M), (WORD_DOC, WORD_TMPL_M), (WORD_DOC_M, WORD_TMPL_M)], None),
+        "xlsm" => (&[(XL_BOOK, XL_BOOK_M), (XL_TMPL, XL_BOOK_M), (XL_TMPL_M, XL_BOOK_M)], None),
+        "xltm" => (&[(XL_TMPL, XL_TMPL_M), (XL_BOOK, XL_TMPL_M), (XL_BOOK_M, XL_TMPL_M)], None),
+        _ => (&[(WORD_DOC_M, WORD_DOC), (WORD_TMPL_M, WORD_TMPL), (XL_BOOK_M, XL_BOOK), (XL_TMPL_M, XL_TMPL)], None),
+    };
+    let _ = to;
+    for (from, to) in pairs {
+        ct = ct.replace(from, to);
+    }
+    ct
+}
 
 /// The macros of an OpenDocument package: `names` are the file names of the zip, `texts` the
 /// text of `META-INF/manifest.xml`, `content.xml` and `styles.xml` (any of them may be
@@ -81,6 +155,23 @@ mod tests {
         let c = "<office:event-listeners><script:event-listener xlink:href=\"vnd.sun.star.script:x\"/></office:event-listeners>";
         assert_eq!(odf(&[], &[c]), vec!["event-listener"]);
         assert_eq!(odf(&[], &["<manifest:file-entry manifest:full-path=\"Basic/\" />"]), vec!["basic"]);
+    }
+
+    #[test]
+    fn the_target_extension_decides_the_main_type_and_the_project() {
+        use std::path::Path;
+        let plain = format!("<Override ContentType=\"{WORD_DOC}\"/>");
+        assert!(!keep_vba());
+        assert_eq!(retarget_main_type(&plain), plain);
+        with_target(Path::new("a.DOCM"), || {
+            assert!(keep_vba());
+            assert!(retarget_main_type(&plain).contains(WORD_DOC_M));
+        });
+        with_target(Path::new("a.docx"), || {
+            assert!(!keep_vba());
+            assert!(retarget_main_type(&format!("\"{WORD_DOC_M}\"")).contains(WORD_DOC));
+        });
+        assert!(!keep_vba());
     }
 
     #[test]

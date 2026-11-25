@@ -3560,7 +3560,7 @@ fn is_vba_part(name: &str) -> bool {
 /// lists every field of the model against the writer is in `docs/sekkei/odf-bunseki.ja.adoc`
 fn unwritten_notes(doc: &Document) -> Vec<String> {
     let mut notes = Vec::new();
-    if !doc.macro_parts.is_empty() {
+    if !doc.macro_parts.is_empty() && !book::macros::keep_vba() {
         notes.push(format!("マクロ({}。実行せず、保存でも書かない。保存で失われる)", book::macros::describe(&doc.macro_parts)));
     }
     // A section of an odt that is not shown (`text:section` with `text:display="none"`): a docx
@@ -3808,7 +3808,7 @@ fn write_with_theme_inner<R: Read + Seek, W: Write + Seek>(
                 }
                 // A VBA project is not carried (it is never run, and the save says it does
                 // not write it); its relationship and the macro-enabled content type go below
-                if is_vba_part(&name) {
+                if is_vba_part(&name) && !book::macros::keep_vba() {
                     dropped_vba = true;
                     continue;
                 }
@@ -3920,12 +3920,6 @@ fn write_with_theme_inner<R: Read + Seek, W: Write + Seek>(
         if let Some(r) = orig_rels.as_mut() {
             *r = drop_relationships(r, &["/vbaProject\"", "/vbaData\""]);
         }
-        if let Some(ct) = orig_ct.as_mut() {
-            // The macro-enabled main part is an ordinary document without its project
-            *ct = ct
-                .replace("application/vnd.ms-word.document.macroEnabled.main+xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml")
-                .replace("application/vnd.ms-word.template.macroEnabledTemplate.main+xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml");
-        }
     }
 
     // The original's relationships to the styles and theme a template
@@ -3951,7 +3945,9 @@ fn write_with_theme_inner<R: Read + Seek, W: Write + Seek>(
 
     // [Content_Types]。挿した画像の拡張子とヘッダー・フッターの宣言が無ければ足す
     {
-        let mut ct = orig_ct.unwrap_or_else(|| CONTENT_TYPES.to_string());
+        // The main type follows the extension being saved to: macro-enabled for .docm and .dotm,
+        // an ordinary document otherwise (the project is not written there)
+        let mut ct = book::macros::retarget_main_type(&orig_ct.unwrap_or_else(|| CONTENT_TYPES.to_string()));
         let mut add = String::new();
         let hf_pics = hf_media.iter().map(|(_, m)| m).chain(new_hf.iter().map(|x| &x.media)).flatten();
         for m in new_media.iter().chain(hf_pics) {

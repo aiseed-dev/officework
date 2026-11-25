@@ -1584,6 +1584,8 @@ impl Calc {
         let mut ods_left_out: Vec<(String, usize)> = Vec::new();
         // What the xlsx writer left out (by the notes the readers give)
         let mut xlsx_left_out: Vec<String> = Vec::new();
+        // A macro-enabled target (.xlsm, .xltm) keeps the VBA project of the file it came from
+        let target = book::macros::TargetGuard::new(&p);
         let saved = if as_ods {
             let (bytes, rep) = sheet::ods::write(&self.book);
             ods_left_out = rep.left_out;
@@ -1642,6 +1644,7 @@ impl Calc {
                 Ok(())
             })
         };
+        drop(target);
         match saved {
             Ok(_) => {
                 // **書けたら旗を下ろします。** 新しいファイルは穴あきの

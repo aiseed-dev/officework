@@ -316,14 +316,16 @@ mod tests {
 
     /// In a part only the control's `read_only` decides whether a docx can be
     /// typed into and saved; in the application settings.toml decides
-    /// (`docx_edit`), and by default a docx is shown only (2026-10-21)
+    /// (`docx_view_only`), and by default a docx is edited
     #[gpui::test]
     fn a_docx_in_a_part_follows_read_only(cx: &mut gpui::TestAppContext) {
-        assert!(Writer::docx_view_only_for(false, true, None), "the app opens a docx view only by default");
-        assert!(Writer::docx_view_only_for(false, true, Some("0")));
-        assert!(!Writer::docx_view_only_for(false, true, Some("1")), "docx_edit = 1 edits in the app");
-        assert!(!Writer::docx_view_only_for(true, true, None), "a part follows read_only, not settings.toml");
-        assert!(!Writer::docx_view_only_for(false, false, None), "the tests edit docx files");
+        assert!(!Writer::docx_view_only_for(false, true, None, None), "the app opens a docx for editing by default");
+        assert!(Writer::docx_view_only_for(false, true, Some("1"), None), "docx_view_only = 1 shows only");
+        assert!(!Writer::docx_view_only_for(false, true, Some("0"), None));
+        assert!(Writer::docx_view_only_for(false, true, None, Some("0")), "the old key docx_edit = 0 still shows only");
+        assert!(!Writer::docx_view_only_for(false, true, None, Some("1")), "the old key docx_edit = 1 edits");
+        assert!(!Writer::docx_view_only_for(true, true, Some("1"), None), "a part follows read_only, not settings.toml");
+        assert!(!Writer::docx_view_only_for(false, false, Some("1"), None), "the tests edit docx files");
 
         let dir = std::env::temp_dir().join(format!("ow-part-docx-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

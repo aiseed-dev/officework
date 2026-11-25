@@ -2199,7 +2199,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("code_too_many_fonts", "Fontes demais para um PDF ({})"),
     ("code_note", "{} (linha {})"),
     ("code_note_many", "{} × {} (linha {} e outras)"),
-    ("docx_view_only", "Um docx é aberto só para leitura. Para editar docx, escreva docx_edit = \"1\" em settings.toml"),
+    ("docx_view_only", "Este docx é aberto só para leitura porque settings.toml tem docx_view_only = \"1\". Para editar, apague essa linha"),
     ("docx_opened_view_only", "{} — aberto só para leitura"),
     ("xlsx_opened_view_only", "{} é mostrado como as páginas que imprime, só para leitura. Para editar xlsx, escreva xlsx_edit = \"1\" em settings.toml"),
     ("fill_missing_names", "Nomes que faltam nos dados: {}"),

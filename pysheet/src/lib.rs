@@ -477,6 +477,8 @@ impl PyBook {
             return std::fs::write(path, bytes).map_err(|e| PyIOError::new_err(format!("{path}: 書けない: {e}")));
         }
         let mut buf = std::io::Cursor::new(Vec::new());
+        // .xlsm and .xltm keep the VBA project of the file that was opened (never run)
+        let _target = book::macros::TargetGuard::new(std::path::Path::new(path));
         let r = match &g.original {
             Some(bytes) => xlsx::write_with(&g.book, Some(std::io::Cursor::new(bytes)), &mut buf),
             None => xlsx::write(&g.book, &mut buf),

@@ -621,6 +621,8 @@ impl PyDoc {
             paper::doc_with_shapes(&g.doc)
         };
         let mut buf = std::io::Cursor::new(Vec::new());
+        // .docm and .dotm keep the VBA project of the file that was opened (never run)
+        let _target = book::macros::TargetGuard::new(std::path::Path::new(path));
         let rep = match &g.original {
             Some(bytes) => ooxml::write_with_report(&doc, Some(std::io::Cursor::new(bytes)), None, &mut buf),
             None => ooxml::write_with_report(&doc, None::<std::io::Cursor<Vec<u8>>>, None, &mut buf),

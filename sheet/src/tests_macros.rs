@@ -96,3 +96,47 @@ fn an_ods_with_macros_is_noted_on_open_and_not_written() {
         assert!(!names(&out).iter().any(|n| n.starts_with("Basic/") || n.starts_with("Scripts/")));
     }
 }
+
+#[test]
+fn an_xlsm_saved_as_xlsm_keeps_its_project_byte_for_byte_and_as_xlsx_drops_it() {
+    let mut plain = Cursor::new(Vec::new());
+    crate::xlsx::write(&book(), &mut plain).unwrap();
+    let xlsm = with_parts(&plain.into_inner(), &[("xl/vbaProject.bin", &[0xD0, 0xCF, 0x11, 0xE0, 7, 8])], &|n, t| {
+        if n == "[Content_Types].xml" {
+            t.replace("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml", "application/vnd.ms-excel.sheet.macroEnabled.main+xml")
+                .replace("</Types>", "<Default Extension=\"bin\" ContentType=\"application/vnd.ms-office.vbaProject\"/></Types>")
+        } else if n == "xl/_rels/workbook.xml.rels" {
+            t.replace("</Relationships>", "<Relationship Id=\"rIdVba\" Type=\"http://schemas.microsoft.com/office/2006/relationships/vbaProject\" Target=\"vbaProject.bin\"/></Relationships>")
+        } else {
+            t
+        }
+    });
+    let (b, _) = crate::xlsx::read(Cursor::new(&xlsm)).unwrap();
+    let save = |path: &str| {
+        let mut out = Cursor::new(Vec::new());
+        let w = book::macros::with_target(std::path::Path::new(path), || {
+            crate::xlsx::write_with_report(&b, Some(Cursor::new(xlsm.clone())), &mut out)
+        })
+        .unwrap();
+        (out.into_inner(), w)
+    };
+    let text = |bytes: &[u8], name: &str| {
+        let mut s = String::new();
+        zip::ZipArchive::new(Cursor::new(bytes)).unwrap().by_name(name).unwrap().read_to_string(&mut s).unwrap();
+        s
+    };
+    let (kept, w) = save("a.xlsm");
+    let mut v = Vec::new();
+    zip::ZipArchive::new(Cursor::new(&kept)).unwrap().by_name("xl/vbaProject.bin").unwrap().read_to_end(&mut v).unwrap();
+    assert_eq!(v, [0xD0, 0xCF, 0x11, 0xE0, 7, 8]);
+    assert!(!w.notes.iter().any(|n| n.contains("マクロ")), "{:?}", w.notes);
+    assert!(text(&kept, "[Content_Types].xml").contains("sheet.macroEnabled.main+xml"));
+    assert!(text(&kept, "xl/_rels/workbook.xml.rels").contains("vbaProject"));
+    assert_eq!(crate::xlsx::read(Cursor::new(&kept)).unwrap().0.macro_parts, vec!["vba"]);
+
+    let (dropped, w) = save("a.xlsx");
+    assert!(!names(&dropped).iter().any(|n| n.to_ascii_lowercase().contains("vbaproject")));
+    assert!(w.notes.iter().any(|n| n.contains("マクロ")));
+    assert!(!text(&dropped, "[Content_Types].xml").contains("macroEnabled"));
+    assert!(!text(&dropped, "xl/_rels/workbook.xml.rels").contains("vbaProject"));
+}

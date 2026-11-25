@@ -6244,7 +6244,7 @@ mod shape_pick_tests {
             std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sample/報告書.docx"), &src).unwrap();
             let before = std::fs::read(&src).unwrap();
             this.open(src.clone());
-            // The tests open docx files for editing; shown only is the app's default
+            // The tests open docx files for editing; shown only is the setting `docx_view_only = "1"`
             this.view_only = true;
             let text = this.doc.body_text();
             ui::handler::replace(this, None, "字");

@@ -702,3 +702,44 @@ with tempfile.TemporaryDirectory() as td:
         check(False, "an unknown look was accepted")
 
 print("accept/reject changes: ok")
+
+# VBA is kept when saving to a macro-enabled extension, byte for byte, and never run
+def _add_vba(src, dst, main_old, main_new, part, rels_part, rels_old):
+    blob = bytes(range(256)) * 3
+    with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zo:
+        for n in zi.namelist():
+            data = zi.read(n)
+            if n == "[Content_Types].xml":
+                data = data.decode().replace(main_old, main_new).replace(
+                    "</Types>", '<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/></Types>').encode()
+            if n == rels_part:
+                data = data.decode().replace(
+                    "</Relationships>",
+                    '<Relationship Id="rIdVba" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/></Relationships>').encode()
+            zo.writestr(n, data)
+        zo.writestr(part, blob)
+    return blob
+
+with tempfile.TemporaryDirectory() as td:
+    base = os.path.join(td, "base.docx")
+    nd = doc.Doc()
+    nd.insert_blocks(0, "本文\n")
+    nd.save(base)
+    docm = os.path.join(td, "a.docm")
+    blob = _add_vba(base, docm,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+        "application/vnd.ms-word.document.macroEnabled.main+xml",
+        "word/vbaProject.bin", "word/_rels/document.xml.rels", "")
+    d1 = doc.Doc.open(docm)
+    check(any("マクロ" in n for n, _ in d1.unsupported), f"docm macros not noted: {d1.unsupported}")
+    d1.insert_blocks(1, "追加\n")
+    d1.save(os.path.join(td, "b.docm"))
+    with zipfile.ZipFile(os.path.join(td, "b.docm")) as z:
+        check(z.read("word/vbaProject.bin") == blob, "docm saved as docm lost or changed vbaProject.bin")
+        check("macroEnabled.main+xml" in z.read("[Content_Types].xml").decode(), "docm lost the macro-enabled type")
+        check("vbaProject" in z.read("word/_rels/document.xml.rels").decode(), "docm lost the project relationship")
+    d1.save(os.path.join(td, "c.docx"))
+    with zipfile.ZipFile(os.path.join(td, "c.docx")) as z:
+        check("word/vbaProject.bin" not in z.namelist(), "docm saved as docx carried the project")
+        check("macroEnabled" not in z.read("[Content_Types].xml").decode(), "docx got the macro-enabled type")
+print("vba kept for docm: ok")

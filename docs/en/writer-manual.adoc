@@ -15,7 +15,7 @@ writer opens these files, each edited in its own way:
 |*.adoc* |*You edit the text.* The left side shows the characters of the file, the right side the pages they make. Press a place on a page and the caret goes to its text |The characters as you left them
 |*.odt* |*You edit it on the pages.* The pages are shown as they print; tracked changes work |The odt, written again from the document
 |*.md* |*You edit it on the pages.* Headings, lists, tables, code, quotes and rules are shown as what they are, not as marks |The Markdown, written again from the document
-|*.docx* |*You look at it.* The pages are shown as they print; you can find, copy and write the PDF |Nothing: the file is not changed
+|*.docx* |*You edit it on its pages.* The pages are shown as they print; tracked changes work |A docx (rewritten, with the parts of the original file kept)
 |*.xlsx* |*You look at it.* The pages it prints are shown |Nothing: the file is not changed
 |===
 
@@ -511,13 +511,14 @@ Save As offers `.md` for every document. A docx or an odt saved as `.md` becomes
 * The status bar says "(what Markdown could not hold is listed below)" after saving, and the list is in "Skipped by this version" of the right-click menu. Nothing is left out without being listed.
 * A picture that has no file of its own (one from a docx, or a drawn line) is written as a file next to the Markdown file, in `images/`.
 
-=== Word and Excel files are opened to be looked at
+=== How Word and Excel files open
 
-A `.docx` opens with its pages shown as they print, to be looked at: you can scroll, zoom, find, copy and write its PDF.
-Nothing changes the file — typing, the buttons that edit, and saving are refused, and no caret is shown.
-To edit docx files on their pages as before, write `docx_edit = "1"` in `~/.config/officework/settings.toml`.
+A `.docx` opens with its pages shown as they print, and you can edit it right away. A Python macro can edit a docx too.
+To open docx files to be looked at only, write `docx_view_only = "1"` in `~/.config/officework/settings.toml`. Then typing, the buttons that edit, and saving are refused, and no caret is shown; scrolling, zooming, finding, copying and the PDF still work.
 
-A `.xlsx` opens the same way, as the pages it prints, across the whole window. The PDF button writes the same pages.
+A `.docm` or `.dotm` opens the same way. The VBA project is never run. When you save, it is kept as it was only if the extension is `.docm`, `.dotm`, `.xlsm` or `.xltm`. A save as `.docx` or `.xlsx` does not write it, and the status line says so. Ctrl+S keeps the extension you opened, so the VBA stays. The Basic and Python of an odt or ods are still not written.
+
+A `.xlsx` opens to be looked at, as the pages it prints, across the whole window. The PDF button writes the same pages.
 To edit xlsx files on the spreadsheet screen as before, write `xlsx_edit = "1"` in `~/.config/officework/settings.toml`.
 
 The values of a Word or Excel file come from data: write the data in an `.adoc` that names the file as its template (above).
