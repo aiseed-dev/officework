@@ -258,6 +258,13 @@ pub struct Writer {
     zoom: f32,
     /// 縦のスクロール(紙の座標 mm)。0 が紙の頭
     scroll_mm: f32,
+    /// Horizontal scroll of the document area in px, used only while the
+    /// page is wider than the area (see `pagebox.rs`)
+    scroll_x_px: f32,
+    /// Which scroll bars the last frame drew (vertical, horizontal)
+    bars_on: std::cell::Cell<(bool, bool)>,
+    vbar_state: std::rc::Rc<ui::scrollbar::BarState>,
+    hbar_state: std::rc::Rc<ui::scrollbar::BarState>,
     /// **画面に出しているセクション**(用紙の変わり目で区切った束の番号)。
     /// Word の文書は節ごとに用紙を変えられます。Excel のシートと同じで、
     /// 画面はいつも 1 つのセクションだけを見せ、下のタブで選びます
@@ -1619,13 +1626,13 @@ impl Writer {
     /// The rectangle is one pixel wide, because X11 puts the window at its
     /// bottom right corner and macOS under it.
     pub(crate) fn ime_rect(&self, bounds: Bounds<gpui::Pixels>) -> Bounds<gpui::Pixels> {
-        let pxmm = PX_PER_MM * self.zoom;
         let (x, y, pt) = self.caret_xy();
         let sz = pt * 96.0 / 72.0 * self.zoom;
+        let pb = self.page_box();
         Bounds::new(
             gpui::point(
-                bounds.origin.x + px(28.0 + x * pxmm),
-                bounds.origin.y + px(14.0 + (y - self.scroll_mm) * pxmm - sz * view::CARET_TOP),
+                bounds.origin.x + px(pb.px_x(x)),
+                bounds.origin.y + px(pb.px_y(y) - sz * view::CARET_TOP),
             ),
             size(px(1.0), px(sz)),
         )
@@ -1633,6 +1640,7 @@ impl Writer {
 }
 
 mod cmds;
+mod pagebox;
 mod review;
 mod io;
 pub(crate) use io::*;

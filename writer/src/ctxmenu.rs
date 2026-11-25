@@ -65,7 +65,7 @@ impl Writer {
         if self.hf_edit.is_some() {
             return None;
         }
-        let y_mm = (rel_y - 14.0) / (PX_PER_MM * self.zoom) + self.scroll_mm;
+        let y_mm = self.page_box().mm_y(rel_y);
         let page = self.page_offsets.iter().rposition(|o| *o <= y_mm).unwrap_or(0);
         let top = self.page_offsets.get(page).copied().unwrap_or(0.0);
         let inside = y_mm - top;

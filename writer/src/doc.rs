@@ -152,6 +152,10 @@ impl Writer {
             tab: 1, // ファイルは全面ページなので、開きはホーム(calc と同じ)
             zoom: 1.0,
             scroll_mm: 0.0,
+            scroll_x_px: 0.0,
+            bars_on: Default::default(),
+            vbar_state: ui::scrollbar::BarState::new(),
+            hbar_state: ui::scrollbar::BarState::new(),
             sect_view: 0,
             caret_on: true,
             view_h_px: 800.0,

@@ -15,11 +15,11 @@ impl Writer {
         self.fl_focus = false;
         self.rp_commit();
         self.rp_combo = None;
-        let pxmm = PX_PER_MM * self.zoom;
         // 紙は編集領域の (28,14)px に置いてあり、スクロールで上へずれている
         // Each stacked page keeps its own left margin (`left_at`)
-        let y_mm = (rel_y - 14.0) / pxmm + self.scroll_mm;
-        let x_mm = (rel_x - 28.0) / pxmm - self.left_at(y_mm);
+        let pb = self.page_box();
+        let y_mm = pb.mm_y(rel_y);
+        let x_mm = pb.mm_x(rel_x) - self.left_at(y_mm);
 
         // **図形を先に見ます**(2026-08-30)。図形は本文の上に乗るので、
         // 本文の当たり判定より先に見ないと、図形を押しても本文が動きます。
@@ -167,7 +167,7 @@ impl Writer {
 
         if self.page.vertical {
             // 縦書き: 列(x)で行を選び、字は y で選ぶ
-            let vx = (rel_x - 28.0) / pxmm; // 紙の絶対 x(mm)
+            let vx = self.page_box().mm_x(rel_x); // 紙の絶対 x(mm)
             let mut best: Option<(f32, usize)> = None;
             for (i, line) in self.page.lines.iter().enumerate() {
                 if !line.from_body || line.cells.is_empty() {
@@ -713,12 +713,9 @@ impl Writer {
     }
     pub(crate) fn a_context_menu(&mut self, _: &ui::ContextMenu, _: &mut Window, cx: &mut Context<Self>) {
         // キーボードから: キャレットのそばに出す
-        let pxmm = PX_PER_MM * self.zoom;
         let (x, y, _) = self.caret_xy();
-        self.menu_at = Some((
-            28.0 + x * pxmm + 8.0,
-            14.0 + (y - self.scroll_mm) * pxmm + 8.0,
-        ));
+        let pb = self.page_box();
+        self.menu_at = Some((pb.px_x(x) + 8.0, pb.px_y(y) + 8.0));
         cx.notify();
     }
 
@@ -2317,9 +2314,9 @@ impl Writer {
         if self.page.vertical {
             return None;
         }
-        let pxmm = PX_PER_MM * self.zoom;
-        let y_mm = (rel_y - 14.0) / pxmm + self.scroll_mm;
-        let x_mm = (rel_x - 28.0) / pxmm - self.left_at(y_mm);
+        let pb = self.page_box();
+        let y_mm = pb.mm_y(rel_y);
+        let x_mm = pb.mm_x(rel_x) - self.left_at(y_mm);
         let hako = self
             .page
             .cell_boxes

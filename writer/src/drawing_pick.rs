@@ -353,13 +353,13 @@ impl Writer {
     /// pointer, or else the paragraph of the body at the top of the drawing (as Word anchors a
     /// drawing to the paragraph nearest its top). The byte only tells the paragraph of a cell
     fn drop_place(&self, d: &DrawDrag, rect: [f32; 4]) -> Option<(kumihan::InlineDest, usize)> {
-        let pxmm = PX_PER_MM * self.zoom;
+        let pb = self.page_box();
         let (x, y) = d.now;
         // Only a pointer inside the box of a cell is on the cell (a point beside a short line of
         // the body is nearer to the text of a cell than to the line)
         let in_cell = self.page.cell_boxes.iter().any(|b| x >= b.x_mm && x <= b.x_mm + b.w_mm && y >= b.top_mm && y <= b.top_mm + b.h_mm);
         if in_cell {
-            if let Some(t) = self.ten_at((x + self.left_at(y)) * pxmm + 28.0, (y - self.scroll_mm) * pxmm + 14.0) {
+            if let Some(t) = self.ten_at(pb.px_x(x + self.left_at(y)), pb.px_y(y)) {
                 if let Some((table, row, col)) = t.cell {
                     return Some((kumihan::InlineDest::Cell { table, row, col }, t.byte));
                 }
@@ -508,9 +508,9 @@ impl Writer {
             self.undo_stack.pop();
             return false;
         }
-        let pxmm = PX_PER_MM * self.zoom;
+        let pb = self.page_box();
         let (x, y) = d.now;
-        let at = self.ten_at((x + self.left_at(y)) * pxmm + 28.0, (y - self.scroll_mm) * pxmm + 14.0);
+        let at = self.ten_at(pb.px_x(x + self.left_at(y)), pb.px_y(y));
         let Some(t) = at else {
             self.status = ui::t!("shape_selected_drag_move").into();
             return false;
@@ -587,10 +587,10 @@ impl Writer {
     /// `from`, move to `to`, let go (positions in px of the edit area, as the mouse handlers get
     /// them)
     pub(crate) fn drag_for_check(&mut self, from: (f32, f32), to: (f32, f32)) {
-        let pxmm = PX_PER_MM * self.zoom;
         let at = |w: &Self, p: (f32, f32)| {
-            let y = (p.1 - 14.0) / pxmm + w.scroll_mm;
-            ((p.0 - 28.0) / pxmm - w.left_at(y), y)
+            let pb = w.page_box();
+            let y = pb.mm_y(p.1);
+            (pb.mm_x(p.0) - w.left_at(y), y)
         };
         self.click_at_ctrl(from.0, from.1, false, false);
         let (x, y) = at(self, to);

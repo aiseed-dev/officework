@@ -982,7 +982,7 @@ impl Render for Writer {
         // あとから足す字や画像はその上に載る。Web の形(区切り=なし)と
         // 縦書きと見開きは1枚の長い紙のまま
         let mut paper = div().absolute()
-            .left(px(28.0)).top(px(14.0 - self.scroll_mm * pxmm))
+            .left(px(self.page_box().left)).top(px(self.page_box().top))
             .w(px(self.paper_w_mm() * pxmm)).h(px(self.content_mm() * pxmm));
         // **画面はセクションを 1 つずつ見せます。** その範囲の外にある紙も
         // 字も描きません(Excel のシートと同じ見せ方)
@@ -1002,39 +1002,10 @@ impl Render for Writer {
 
         // **The page pictures** (docs/sekkei/hyouji-e.ja.adoc). A docx is shown
         // as the pages the PDF prints; what the page draws itself is skipped
-        // below, and the editing marks are drawn over the pictures. They go under the ruler
+        // below, and the editing marks are drawn over the pictures.
         let pics = self.pictures_ready();
         if pics {
             paper = self.put_page_pictures(paper, pxmm, window.scale_factor(), mi_ue, mi_sita);
-        }
-
-        // ルーラー(10mm ごとの目盛り。余白の位置が分かる)
-        if self.ruler {
-            let mut n = 0;
-            loop {
-                let mm = n as f32 * 10.0;
-                if mm > self.pg.w_mm {
-                    break;
-                }
-                let major = n % 5 == 0;
-                paper = paper.child(div().absolute()
-                    .left(px(mm * pxmm)).top(px(0.0))
-                    .w(px(1.0)).h(px(if major { 10.0 } else { 5.0 }))
-                    .bg(chrome.ruler_mark));
-                if major && n > 0 {
-                    paper = paper.child(div().absolute()
-                        .left(px(mm * pxmm + 2.0)).top(px(0.0))
-                        .text_size(px(8.5)).text_color(chrome.ruler_mark)
-                        .child(SharedString::from(format!("{}", mm as u32))));
-                }
-                n += 1;
-            }
-            // 余白の線(本文の左右端)
-            for x in [self.pg.left_mm, self.pg.w_mm - self.pg.right_mm] {
-                paper = paper.child(div().absolute()
-                    .left(px(x * pxmm)).top(px(0.0))
-                    .w(px(1.0)).h(px(14.0)).bg(chrome.accent));
-            }
         }
 
         // Shown as page pictures (src/pages.rs), the page's own content is in the picture
@@ -2036,16 +2007,13 @@ impl Render for Writer {
                 // 本文が隠れる — calc で 2026-08-15 に同じ物を直した。
                 // 紙の側に min_w(0) が要る(flex の既定 min-width:auto だと
                 // 紙が縮まず、右のパネルが枠の外へ押し出されて消える)
-                div().flex_1().overflow_hidden().flex().flex_row()
-                .children(nav_panel.filter(|_| !part))
-                .child(div().flex_1().min_w(px(us * 0.0)).relative().overflow_hidden()
+                // The pane the pages are drawn in; the rulers and the scroll bars stand
+                // around it (see `doc_area`)
+                let viewport = div().flex_1().min_w(px(us * 0.0)).min_h(px(0.0)).relative().overflow_hidden()
                     .on_scroll_wheel(cx.listener(|this, e: &gpui::ScrollWheelEvent, _, cx| {
-                        // 上に回すと delta は正 → 紙は頭の方へ戻る
-                        let dy = match e.delta {
-                            gpui::ScrollDelta::Pixels(p) => f32::from(p.y),
-                            gpui::ScrollDelta::Lines(l) => l.y * 40.0,
-                        };
-                        this.scroll_px(-dy);
+                        let (dx, dy) = ui::scrollbar::wheel(e, 40.0);
+                        this.scroll_px(dy);
+                        this.scroll_x(dx);
                         cx.notify();
                     }))
                     .child(paper)
@@ -2133,7 +2101,11 @@ impl Render for Writer {
                                             })))))
                     }))
                     .child(InputSink { view: me })
-                    .children(menu))
+                    .children(menu);
+                let area = self.doc_area(viewport, (cx_mm, cy_mm), &chrome, cx);
+                div().flex_1().overflow_hidden().flex().flex_row()
+                .children(nav_panel.filter(|_| !part))
+                .child(area)
                 .children(code_pane.filter(|_| !part))
                 .children(rp_panel.filter(|_| !part))
             })
@@ -2383,9 +2355,9 @@ impl gpui::Element for InputSink {
                 w.menu_at = None;
                 if w.tool.is_some() {
                     // 道具の間、マウスは筆になる(文字は選ばない)
-                    let pxmm = PX_PER_MM * w.zoom;
-                    let x = (f32::from(rel.x) - 28.0) / pxmm;
-                    let y = (f32::from(rel.y) - 14.0) / pxmm + w.scroll_mm;
+                    let pb = w.page_box();
+                    let x = pb.mm_x(f32::from(rel.x));
+                    let y = pb.mm_y(f32::from(rel.y));
                     w.ink_begin(x, y);
                     cx.notify();
                     return;
@@ -2431,9 +2403,9 @@ impl gpui::Element for InputSink {
             let rel = e.position - bounds.origin;
             view.update(cx, |w, cx| {
                 if w.tool.is_some() {
-                    let pxmm = PX_PER_MM * w.zoom;
-                    let x = (f32::from(rel.x) - 28.0) / pxmm;
-                    let y = (f32::from(rel.y) - 14.0) / pxmm + w.scroll_mm;
+                    let pb = w.page_box();
+                    let x = pb.mm_x(f32::from(rel.x));
+                    let y = pb.mm_y(f32::from(rel.y));
                     w.ink_move(x, y);
                     cx.notify();
                     return;
@@ -2441,18 +2413,18 @@ impl gpui::Element for InputSink {
                 // **図形をつまんでいる間は図形が動きます**(2026-08-30)。
                 // 本文の選択より先に見ないと、図形を掴んだまま字が選ばれます
                 if w.shape_drag.is_some() {
-                    let pxmm = PX_PER_MM * w.zoom;
-                    let y = (f32::from(rel.y) - 14.0) / pxmm + w.scroll_mm;
-                    let x = (f32::from(rel.x) - 28.0) / pxmm - w.left_at(y);
+                    let pb = w.page_box();
+                    let y = pb.mm_y(f32::from(rel.y));
+                    let x = pb.mm_x(f32::from(rel.x)) - w.left_at(y);
                     w.shape_move(x, y);
                     cx.notify();
                     return;
                 }
                 // A drawing that stands on a paragraph follows the pointer
                 if w.draw_drag.is_some() {
-                    let pxmm = PX_PER_MM * w.zoom;
-                    let y = (f32::from(rel.y) - 14.0) / pxmm + w.scroll_mm;
-                    let x = (f32::from(rel.x) - 28.0) / pxmm - w.left_at(y);
+                    let pb = w.page_box();
+                    let y = pb.mm_y(f32::from(rel.y));
+                    let x = pb.mm_x(f32::from(rel.x)) - w.left_at(y);
                     w.drawing_move(x, y);
                     cx.notify();
                     return;

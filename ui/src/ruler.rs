@@ -334,8 +334,12 @@ pub fn hruler(page: &Page, para: Option<&Paragraph>, o: &Options, c: &Chrome) ->
 /// numbers stand upright (Euro-Office turns them).
 pub fn vruler(page: &Page, o: &Options, c: &Chrome) -> Div {
     let (page, o, c) = (*page, *o, *c);
-    gpui::div().w(px(o.scale * STRIP)).h_full().flex_none().child(
-        canvas(|_, _, _| {}, move |b, _, window, cx| draw_strip(window, cx, b, false, &page, &o, &c)).size_full(),
+    // The canvas is absolute so that it takes the height the strip is stretched to; a
+    // percentage height of a stretched flex item is not resolved
+    gpui::div().w(px(o.scale * STRIP)).h_full().flex_none().relative().child(
+        canvas(|_, _, _| {}, move |b, _, window, cx| draw_strip(window, cx, b, false, &page, &o, &c))
+            .absolute()
+            .inset_0(),
     )
 }
 

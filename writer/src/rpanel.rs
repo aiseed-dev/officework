@@ -1253,7 +1253,7 @@ impl Writer {
 }
 
 /// The indent on the left of a paragraph in twips: the stated one, else the steps of the level
-fn left_tw(p: &kumihan::Paragraph) -> f32 {
+pub(crate) fn left_tw(p: &kumihan::Paragraph) -> f32 {
     if p.left_twips != 0 {
         p.left_twips as f32
     } else {
@@ -1263,7 +1263,7 @@ fn left_tw(p: &kumihan::Paragraph) -> f32 {
 
 /// The first line indent in twips (negative for a hanging indent); a count in characters is
 /// taken at the size of the paragraph's first run
-fn first_line_tw(p: &kumihan::Paragraph) -> f32 {
+pub(crate) fn first_line_tw(p: &kumihan::Paragraph) -> f32 {
     if let Some(ch) = p.first_line_chars {
         let pt = p.runs.first().and_then(|r| r.size_pt).unwrap_or(10.5);
         return ch / 100.0 * pt * 20.0;

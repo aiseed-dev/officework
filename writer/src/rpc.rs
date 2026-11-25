@@ -539,7 +539,6 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
             drawing_step(w, |w| w.doc.edit_drawing(index as usize, &e), index)
         }
         "drawing_boxes" => {
-            let pxmm = PX_PER_MM * w.zoom;
             let items: Vec<String> = w
                 .drawing_boxes
                 .iter()
@@ -554,8 +553,8 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
                         b.y_mm,
                         b.w_mm,
                         b.h_mm,
-                        (x + bw / 2.0) * pxmm + 28.0,
-                        (y + bh / 2.0 - w.scroll_mm) * pxmm + 14.0,
+                        w.page_box().px_x(x + bw / 2.0),
+                        w.page_box().px_y(y + bh / 2.0),
                         b.behind
                     )
                 })
