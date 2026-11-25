@@ -254,7 +254,7 @@ fn rows<V: 'static>(
         // A submenu opens beside its row, 1 px into it
         if has_sub && open_sub == Some(it.id.as_ref()) {
             let inner = rows(&SharedString::from(format!("{id}-{n}s")), &it.sub, None, &c, s, cx, on_pick.clone(), on_sub.clone());
-            row = row.child(div().absolute().left(px(w - 1.0)).top(px(-s * (size::PAD_Y + 1.0))).child(inner));
+            row = row.child(gpui::deferred(div().absolute().left(px(w - 1.0)).top(px(-s * (size::PAD_Y + 1.0))).child(inner)).with_priority(2));
         }
         col = col.child(row);
     }

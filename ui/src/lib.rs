@@ -37,6 +37,8 @@ pub mod menu;
 pub mod zoom;
 /// Fields, combo boxes and spinners of the dialogs
 pub mod controls;
+/// Ribbon widgets: large and small buttons, check box, styles gallery, collapsing card
+pub mod ribbonw;
 pub use lang::ai;
 pub use lang::i18n::{language, language_label, languages, tr, tr_dyn, trf};
 

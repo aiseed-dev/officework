@@ -316,7 +316,11 @@ pub fn sidebar<V: gpui::Render>(
             );
         }
         let d = if it.ready {
-            d.text_color(fg).cursor_pointer().hover(move |st| st.bg(hover))
+            // Hover and pressed are two shades (Euro-Office's `--highlight-button-*`); the
+            // pressed one comes from the theme the screens set with `theme::set_dark`, so
+            // `SideLook` keeps its fields and the callers stay as they are
+            let pressed = crate::theme::chrome(crate::theme::is_dark(), crate::theme::App::Doc).pressed;
+            d.text_color(fg).cursor_pointer().hover(move |st| st.bg(hover)).active(move |st| st.bg(pressed))
         } else {
             d.text_color(gray)
         }

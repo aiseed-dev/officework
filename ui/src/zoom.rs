@@ -166,7 +166,7 @@ pub fn control<V: 'static>(
                     })),
             );
         }
-        row = row.child(list);
+        row = row.child(gpui::deferred(list).with_priority(2));
     }
     row
 }
