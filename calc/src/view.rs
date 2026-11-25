@@ -2656,37 +2656,37 @@ impl Render for Calc {
                 });
             #[allow(clippy::type_complexity)]
             let shape_entries: Vec<(&'static str, &'static str, &'static str, bool, bool)> = vec![
+                // Euro-Office's menu of a shape or picture: Cut, Copy, Paste; Arrange, Align,
+                // Merge shapes, Rotate, Assign macro; Save as picture; Link; Edit points; the
+                // advanced settings. Delete is ours (Euro-Office has the Del key only).
                 ("sh-cut", ui::t!("cut"), "", true, false),
                 ("sh-copy", ui::t!("copy"), "", true, false),
                 ("sh-paste", ui::t!("paste"), "", self.shape_clip.is_some(), false),
                 ("", "", "", false, false),
-                ("sh-order", ui::t!("arrange"), "", true, true),
-                ("sh-align", ui::t!("align_shapes"), "", true, true),
-                ("sh-rotate", ui::t!("rotation_2"), "", !sh_poly, true),
-                ("sh-group", ui::t!("group_menu"), "", false, false),
-                // 足し引き。**2つ選んでいるときだけ**(1つでは相手がいない)
-                ("sh-bool", ui::t!("merge_shapes_menu"), "",
+                ("sh-order", ui::t!("ctx_arrange"), "", true, true),
+                ("sh-align", ui::t!("ctx_align"), "", true, true),
+                // Merging needs two shapes chosen
+                ("sh-bool", ui::t!("ctx_merge"), "",
                     self.shape_sel.is_some() && !self.shape_multi.is_empty(), true),
+                ("sh-rotate", ui::t!("ctx_rotate"), "", !sh_poly, true),
+                ("sh-macro", ui::t!("ctx_macro"), "", false, false),
                 ("", "", "", false, false),
-                ("sh-macro", ui::t!("assign_macro"), "", false, false),
-                ("sh-save", ui::t!("save_as_picture"), "", true, false),
-                // **点で形を作る図形でだけ押せる。** prstGeom の形は
-                // 頂点を持たないので、押しても掴む物がない
+                ("sh-save", ui::t!("ctx_save_picture"), "", true, false),
+                ("", "", "", false, false),
+                ("sh-link", ui::t!("ctx_link"), "", false, false),
+                // Only for shapes made of points (a preset shape has no points to grab)
                 ("sh-points",
-                    if self.point_edit.is_some() { ui::t!("stop_edit_points") } else { ui::t!("edit_points") },
+                    if self.point_edit.is_some() { ui::t!("stop_edit_points") } else { ui::t!("ctx_edit_points") },
                     "",
                     self.shape_sel.is_some_and(|i| {
                         self.sheet().shapes_new.get(i)
                             .is_some_and(|sp| sp.points.len() >= 2)
                     }),
                     false),
+                ("sh-settings", ui::t!("ctx_shape_adv"), "", true, false),
                 ("", "", "", false, false),
-                ("sh-settings", ui::t!("shape_settings"), "", true, false),
-                ("sh-link", ui::t!("link_menu"), "", false, false),
-                ("", "", "", false, false),
-                ("sh-del", ui::t!("delete"), "Del", true, false),
+                ("sh-del", ui::t!("delete"), "", true, false),
             ];
-            // (id, 名前, 付記, 押せるか, 子メニューか)
             // The cell menu follows Euro-Office's (DocumentHolderExt.js): Cut, Copy, Paste;
             // Insert, Delete, Clear; Sort, Filter, Reapply; Add comment; Format cells,
             // Number format, Conditional formatting, Select from drop-down list, Define
@@ -6476,9 +6476,9 @@ mod trace_tests {
 /// menus of the headings have icons on Cut, Copy, Paste and Clear only).
 fn menu_icon(id: &str, heading: bool) -> Option<&'static str> {
     Some(match id {
-        "cut" => "cut",
-        "copy" => "copy",
-        "paste" => "paste",
+        "cut" | "sh-cut" => "cut",
+        "copy" | "sh-copy" => "copy",
+        "paste" | "sh-paste" => "paste",
         "clr" => "eraser",
         "ins" if !heading => "cell-ins",
         "del" if !heading => "cell-del",

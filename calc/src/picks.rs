@@ -2171,34 +2171,40 @@ impl Calc {
             ],
             // 図形の配置(重なり順)と回転
             "sh-order" => vec![
-                ("sh-front", "最前面へ移動", true),
-                ("sh-forward", "前面へ移動", true),
-                ("sh-backward", "背面へ移動", true),
-                ("sh-back", "最背面へ移動", true),
+                ("sh-front", ui::t!("ctx_front"), true),
+                ("sh-forward", ui::t!("ctx_forward"), true),
+                ("sh-backward", ui::t!("ctx_backward"), true),
+                ("sh-back", ui::t!("ctx_back"), true),
+                // Euro-Office puts Group and Ungroup here; shapes cannot be grouped yet
+                ("sh-group", ui::t!("ctx_group"), false),
+                ("sh-ungroup", ui::t!("ctx_ungroup"), false),
             ],
             "sh-rotate" => vec![
-                ("sh-rot-r", "右へ90度回転", true),
-                ("sh-rot-l", "左へ90度回転", true),
-                ("sh-flip-h", "左右に反転", true),
-                ("sh-flip-v", "上下に反転", true),
+                ("sh-rot-r", ui::t!("ctx_rot_cw"), true),
+                ("sh-rot-l", ui::t!("ctx_rot_ccw"), true),
+                ("sh-flip-v", ui::t!("ctx_flip_v"), true),
+                ("sh-flip-h", ui::t!("ctx_flip_h"), true),
             ],
-            // 整列は2個から、分布は3個から(Ctrl+クリックで束ねる)
+            // Euro-Office's Merge shapes: union, combine, fragment, intersect, subtract
             "sh-bool" => vec![
-                ("sh-b-union", "union", true),
-                ("sh-b-inter", "intersect", true),
-                ("sh-b-sub", "減算(主から控えを引く)", true),
+                ("sh-b-union", ui::t!("ctx_union"), true),
+                ("sh-b-combine", ui::t!("ctx_combine"), false),
+                ("sh-b-fragment", ui::t!("ctx_fragment"), false),
+                ("sh-b-inter", ui::t!("ctx_intersect"), true),
+                ("sh-b-sub", ui::t!("ctx_subtract"), true),
             ],
+            // Left, centre, right, top, middle and bottom, then the two distributions
             "sh-align" => {
                 let n = self.shape_sel.is_some() as usize + self.shape_multi.len();
                 vec![
-                    ("sh-al-l", "align_left", n >= 2),
-                    ("sh-al-c", "左右中央揃え", n >= 2),
-                    ("sh-al-r", "align_right", n >= 2),
-                    ("sh-al-t", "上揃え", n >= 2),
-                    ("sh-al-m", "align_middle", n >= 2),
-                    ("sh-al-b", "下揃え", n >= 2),
-                    ("sh-dist-h", "横に分布", n >= 3),
-                    ("sh-dist-v", "縦に分布", n >= 3),
+                    ("sh-al-l", ui::t!("ctx_al_left"), n >= 2),
+                    ("sh-al-c", ui::t!("ctx_al_center"), n >= 2),
+                    ("sh-al-r", ui::t!("ctx_al_right"), n >= 2),
+                    ("sh-al-t", ui::t!("ctx_al_top"), n >= 2),
+                    ("sh-al-m", ui::t!("ctx_al_middle"), n >= 2),
+                    ("sh-al-b", ui::t!("ctx_al_bottom"), n >= 2),
+                    ("sh-dist-h", ui::t!("ctx_dist_h"), n >= 3),
+                    ("sh-dist-v", ui::t!("ctx_dist_v"), n >= 3),
                 ]
             }
             "clr" => vec![

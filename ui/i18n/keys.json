@@ -8732,35 +8732,7 @@
     "kind": "tmpl"
   },
   {
-    "key": "arrange",
-    "kind": "msg"
-  },
-  {
-    "key": "align_shapes",
-    "kind": "msg"
-  },
-  {
-    "key": "merge_shapes_menu",
-    "kind": "msg"
-  },
-  {
-    "key": "assign_macro",
-    "kind": "msg"
-  },
-  {
-    "key": "save_as_picture",
-    "kind": "msg"
-  },
-  {
-    "key": "edit_points",
-    "kind": "msg"
-  },
-  {
     "key": "stop_edit_points",
-    "kind": "msg"
-  },
-  {
-    "key": "link_menu",
     "kind": "msg"
   },
   {
@@ -8829,10 +8801,6 @@
   },
   {
     "key": "freeze_panes",
-    "kind": "msg"
-  },
-  {
-    "key": "group_menu",
     "kind": "msg"
   },
   {
@@ -9941,6 +9909,134 @@
   },
   {
     "key": "tabm_protect",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_arrange",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_align",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_merge",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_rotate",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_macro",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_save_picture",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_edit_points",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_shape_adv",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_link",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_front",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_forward",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_backward",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_back",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_al_left",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_al_center",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_al_right",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_al_top",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_al_middle",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_al_bottom",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_dist_h",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_dist_v",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_rot_cw",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_rot_ccw",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_flip_h",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_flip_v",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_group",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_ungroup",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_union",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_combine",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_fragment",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_intersect",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_subtract",
     "kind": "msg"
   }
 ]
