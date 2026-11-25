@@ -151,6 +151,10 @@ Arguments in `[ ]` can be omitted.
 |`FISHER(x)` |Returns the Fisher transformation.
 |`FISHERINV(y)` |Returns the inverse of the Fisher transformation: if y = FISHER(x), then FISHERINV(y) = x.
 |`FORECAST(x, known_y's, known_x's)` |Calculates, or predicts, a future value along a linear trend by using existing values.
+|`FORECAST.ETS(target_date, values, timeline, [seasonality], [data_completion], [aggregation])` |Returns the forecasted value for a specific future target date using exponential smoothing method.
+|`FORECAST.ETS.CONFINT(target_date, values, timeline, [confidence_level], [seasonality], [data_completion], [aggregation])` |Returns a confidence interval for the forecast value at the specified target date.
+|`FORECAST.ETS.SEASONALITY(values, timeline, [data_completion], [aggregation])` |Returns the length of the repetitive pattern an application detects for the specified time series.
+|`FORECAST.ETS.STAT(values, timeline, statistic_type, [seasonality], [data_completion], [aggregation])` |Returns the requested statistic for the forecast.
 |`FORECAST.LINEAR(x, known_y's, known_x's)` |Calculates, or predicts, a future value along a linear trend by using existing values.
 |`FREQUENCY(data_array, bins_array)` |Calculates how often values occur within a range of values and then returns a vertical array of numbers that have one more element than Bins_array.
 |`FTEST(array1, array2)` |Returns the result of an F-test, the two-tailed probability that the variances in Array1 and Array2 are not significantly different.

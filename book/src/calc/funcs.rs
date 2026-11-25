@@ -6,6 +6,8 @@ use std::collections::HashSet;
 
 use crate::{format_value, Pos, Value};
 
+mod ets;
+
 use super::parse::*;
 use super::run::*;
 
@@ -4756,6 +4758,9 @@ pub(super) fn call(name: &str, args: Vec<Arg>, date1904: bool) -> Result<Value, 
                 Some(r) => Value::Number(r),
                 None => Value::Error("#NUM!".into()),
             }
+        }
+        "FORECAST.ETS" | "FORECAST.ETS.CONFINT" | "FORECAST.ETS.SEASONALITY" | "FORECAST.ETS.STAT" => {
+            ets::eval(name, &args, date1904).unwrap_or_else(|| Value::Error("#NAME?".into()))
         }
         "PY" => Value::Error("#PY単独".into()), // =PY(…) はセル単独でだけ使える
         // Not a built-in function: a custom function written in Rust or

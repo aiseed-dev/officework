@@ -1432,3 +1432,23 @@ ECMA-376 Part 1 の 18.17.7 は、知らない名前を将来の関数として�
 
 * `xl/metadata.xml` の中身と `cm` の付け方は、MS-XLSX の説明と記憶から書きました。Excel が保存したファイルとの突き合わせは、Windows の仮想マシンにサインインした利用者がいなかったため、まだできていません。
 * 突き合わせは `sheet/examples/xlfn_probe.rs` の `dyn` で作ったファイルを `tools/winvm_xlfn.py` に通して行います。
+
+== FORECAST.ETS の 4 関数(2026-11-25)
+
+FORECAST.ETS、FORECAST.ETS.CONFINT、FORECAST.ETS.SEASONALITY、FORECAST.ETS.STAT を `book/src/calc/funcs/ets.rs` に書きました。
+GridCraft にこの 4 関数は無く、LibreOffice の実装は写していません。Microsoft の説明にある AAA 型の指数平滑法(誤差・トレンド・季節がすべて加法)を、Hyndman らの状態空間の式で書きました。
+
+=== 決めたこと
+
+* 平滑化の係数 alpha、beta、gamma は、1 期先の誤差の二乗和が最小になるように Nelder-Mead 法で求めます。初期値は最初の 3 季節まで(季節が無いときは最初の数点)から決めます。
+* 季節の長さは、直線の傾きを除いた系列の自己相関で、最も強い山の間隔にします。山が無ければ 1(季節なし)です。引数の季節性が 0 のときは季節なし、2 以上のときはその値を使います。
+* タイムラインは並べ替え、同じ値は集計(既定は平均)します。間隔は最小の差とし、差がその整数倍でなければ #NUM! です。日付が同じ日付どうしで月単位に並んでいれば、月を間隔にします。
+* 抜けている点は、データ補間が 1 なら直線で補い、0 なら 0 にします。
+* 信頼区間は、誤差の分散と、alpha、beta、gamma から求めた予測の分散を使い、正規分布の分位点を掛けます。
+* STAT の種類 1 から 8 は、alpha、beta、gamma、MASE、SMAPE、MAE、RMSE、間隔です。
+
+=== まだ確かめていないこと
+
+* Excel の最適化の方法は公開されていないため、係数と予測値が Excel とわずかに違うことがあります。
+* 季節の検出、エラーの種類、信頼区間の式、MASE と SMAPE の定義は、Microsoft の説明から推測した部分があります。Windows の仮想マシンにサインインした利用者がいなかったため、Excel とは突き合わせていません。
+* 突き合わせる式は `test/kansu_cases_pending.tsv` に 1900 年 1・2 月の日付の式と一緒に置きました。`kansu_cases.tsv` に足して `test/kansu_oracle.py --add` と `--winvm` を実行します。

@@ -444,6 +444,26 @@
       "a": "(matrice1; matrice2)",
       "d": "Restituisce il risultato di un test F, ovvero la probabilità a due code che le varianze di Matrice1 e Matrice2 non siano significativamente diverse.",
       "ad": "è il primo intervallo o matrice di dati; può contenere numeri, nomi, matrici o riferimenti a numeri (gli spazi vuoti vengono ignorati)!è il secondo intervallo o matrice di dati; può contenere numeri, nomi, matrici o riferimenti a numeri (gli spazi vuoti vengono ignorati)"
+    },
+    "FORECAST.ETS": {
+      "a": "(data_destinazione; valori; sequenza_temporale; [stagionalità]; [completamento_dati]; [aggregazione])",
+      "d": "Restituisce il valore previsto per una data di destinazione futura specifica usando il metodo di livellamento esponenziale.",
+      "ad": "è il punto dati per cui si vuole prevedere un valore e deve continuare lo schema dei valori della sequenza temporale!è la matrice o l'intervallo di dati numerici da prevedere!è la matrice o l'intervallo indipendente di dati numerici. Le date della sequenza temporale devono avere un intervallo costante diverso da zero!è un valore numerico facoltativo che indica la lunghezza dello schema stagionale. Il valore predefinito 1 indica che la stagionalità viene rilevata automaticamente!è un valore facoltativo per gestire i valori mancanti. Il valore predefinito 1 li sostituisce con l'interpolazione, 0 li sostituisce con zeri!è un numero facoltativo per aggregare più valori con lo stesso indicatore di data e ora. Se omesso, viene calcolata la media dei valori"
+    },
+    "FORECAST.ETS.CONFINT": {
+      "a": "(data_destinazione; valori; sequenza_temporale; [livello_confidenza]; [stagionalità]; [completamento_dati]; [aggregazione])",
+      "d": "Restituisce un intervallo di confidenza per il valore previsto alla data di destinazione specificata.",
+      "ad": "è il punto dati per cui si vuole prevedere un valore e deve continuare lo schema dei valori della sequenza temporale!è la matrice o l'intervallo di dati numerici da prevedere!è la matrice o l'intervallo indipendente di dati numerici. Le date della sequenza temporale devono avere un intervallo costante diverso da zero!è un numero compreso tra 0 e 1 che indica il livello di confidenza dell'intervallo calcolato. Il valore predefinito è 0,95!è un valore numerico facoltativo che indica la lunghezza dello schema stagionale. Il valore predefinito 1 indica che la stagionalità viene rilevata automaticamente!è un valore facoltativo per gestire i valori mancanti. Il valore predefinito 1 li sostituisce con l'interpolazione, 0 li sostituisce con zeri!è un numero facoltativo per aggregare più valori con lo stesso indicatore di data e ora. Se omesso, viene calcolata la media dei valori"
+    },
+    "FORECAST.ETS.SEASONALITY": {
+      "a": "(valori; sequenza_temporale; [completamento_dati]; [aggregazione])",
+      "d": "Restituisce la lunghezza dello schema ripetitivo rilevato per la serie temporale specificata.",
+      "ad": "è la matrice o l'intervallo di dati numerici da prevedere!è la matrice o l'intervallo indipendente di dati numerici. Le date della sequenza temporale devono avere un intervallo costante diverso da zero!è un valore facoltativo per gestire i valori mancanti. Il valore predefinito 1 li sostituisce con l'interpolazione, 0 li sostituisce con zeri!è un numero facoltativo per aggregare più valori con lo stesso indicatore di data e ora. Se omesso, viene calcolata la media dei valori"
+    },
+    "FORECAST.ETS.STAT": {
+      "a": "(valori; sequenza_temporale; tipo_statistica; [stagionalità]; [completamento_dati]; [aggregazione])",
+      "d": "Restituisce la statistica richiesta per la previsione.",
+      "ad": "è la matrice o l'intervallo di dati numerici da prevedere!è la matrice o l'intervallo indipendente di dati numerici. Le date della sequenza temporale devono avere un intervallo costante diverso da zero!è un numero compreso tra 1 e 8 che indica la statistica da restituire per la previsione calcolata!è un valore numerico facoltativo che indica la lunghezza dello schema stagionale. Il valore predefinito 1 indica che la stagionalità viene rilevata automaticamente!è un valore facoltativo per gestire i valori mancanti. Il valore predefinito 1 li sostituisce con l'interpolazione, 0 li sostituisce con zeri!è un numero facoltativo per aggregare più valori con lo stesso indicatore di data e ora. Se omesso, viene calcolata la media dei valori"
     }
   },
   "ko": {
