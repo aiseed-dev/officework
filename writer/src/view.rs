@@ -263,9 +263,10 @@ impl Render for Writer {
                 ("numbering", None), ("multilevels", None), ("decoffset", None),
                 ("incoffset", None), ("linespace", None), ("direction", None),
                 ("‖", None), ("parastyle", None),
+                ("‖", None), ("replace", None),
             ],
             &[
-                ("paste", None), ("selectall", None), ("‖", None), ("bold", None),
+                ("paste", None), ("copystyle", None), ("‖", None), ("bold", None),
                 ("italic", None), ("underline", None), ("strikeout", None),
                 ("superscript", None), ("subscript", None), ("highlight", None),
                 ("fontcolor", None), ("clearstyle", None), ("‖", None),
@@ -276,7 +277,7 @@ impl Render for Writer {
                     // 表の中で効くセルの操作(表の画面と同じボタン。外では灰色)
                     ("‖", None), ("top", None), ("middle", None), ("bottom", None),
                     ("fillparag", None),
-                    ("‖", None), ("replace", None),
+                    ("‖", None), ("‖", None), ("selectall", None),
             ],
         ];
         // The rows below follow Euro-Office's document editor tab by tab (its
