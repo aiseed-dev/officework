@@ -149,6 +149,10 @@ Excel の書き方と同じです。
 |Ctrl+End |末尾へ
 |Shift+↑ |選択を上へ伸ばす
 |Shift+↓ |選択を下へ伸ばす
+|Shift+Home |行の先頭まで選択を伸ばす(表では A 列まで)
+|Shift+End |行の末尾まで選択を伸ばす(表では使っている最後の列まで)
+|Shift+PageUp |1画面ぶん選択を上へ伸ばす
+|Shift+PageDown |1画面ぶん選択を下へ伸ばす
 |Ctrl+A |すべて選択
 |Home |行頭へ
 |End |行末へ
@@ -478,11 +482,11 @@ VS Code と Excel を合わせたものだとお考えください。
 * 人とやり取りするのは**データだけ**。受け取ったブックにコードは入っていない
 * 関数と手続き(マクロ)は、文書のフォルダーの `macros/*.py` に置き、`pyproject.toml` の `officework.funcs`・`officework.plugins` に書く。パッケージとして入れた物も使える
 * だから「開いただけで他人のコードが走る」が原理的に起こらない
-* コードが自分のものだけなので、サンドボックスは使わない(VS Code でスクリプトを走らせるのと同じ扱い)
+* 人が置いて押したマクロは、bubblewrap がある Linux ではサンドボックスの中で走り、macOS と Windows ではサンドボックス無しで走る(macro-manual.adoc の「サンドボックス」)
 
 === 準備
 
-* Python: `JO_PYTHON` → `.venv/bin/python` → `python3` の順で探す
+* Python: `JO_PYTHON`、設定の「Python の場所」、開いているフォルダーの `.venv`、リポジトリの `.venv`、`~/.config/officework/.venv`、`python3` の順で探す(python-manual.adoc の「別の Python を使いたいとき」)
 * `officework` パッケージを calc の実行ファイルの隣に置く。あるいは``pip install officework`` で入れます。calc は自分の居場所を `sys.path` に足して``from officework import sheet`` するので、要るのは **`officework/` のディレクトリ**であって裸の `.so` ではありません。この木から作るなら``maturin build -m pysheet/Cargo.toml --release`` の wheel を入れる
 * 置き場は文書のフォルダーです。文書を保存していないときは置き場がないので、先に文書を保存します。
 ** `officework.funcs` は、*セルの式から呼ぶ関数*(UDF)です

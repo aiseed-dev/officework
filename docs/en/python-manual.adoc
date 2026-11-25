@@ -13,7 +13,7 @@ Cell functions and procedures live in `.py` files in the document's folder (`off
 
 * You receive a sheet (data). *You do the processing with your own code*
 * So `xl/joPython.xml` (workbook-borne code) is *gone*. Code in an old workbook is shown but never run, and disappears on save (the open report says so; `@export name` extracts it to a .py)
-* Since the code is only ever your own, *no sandbox (bubblewrap) is applied*, and the `@name net` distinction is gone
+* Macros are the macros of the document's folder; how the sandbox treats them is in the "Sandbox" part of macro-manual.adoc. The `@name net` distinction is gone
 * Decorators (`@xw.func`, `@xw.ret`) are unnecessary too — *write a plain `def`*
 
 == Where Python runs, and what is bound
@@ -55,6 +55,7 @@ b.sheet_names                           # ['見積書', …]
 b.add_sheet("NewSheet")                 # error if the name exists
 b.recalc()                              # recalculate before reading values
 b.save("out.xlsx")                      # original parts preserved
+b = sheet.Book.open("form.ods")        # an ods opens and saves too (b.save("out.ods")). Macros (Basic, Python, VBA) are never run and never written; b.unsupported says so on open
 b.to_pdf("out.pdf")                     # to PDF; omit the name to reuse the file's own
 b.unsupported                           # list of parts we couldn't read (empty = everything read)
 ----
@@ -869,7 +870,7 @@ form["total"] = qty * 150
 
 == The execution environment
 
-* *No sandbox is applied.* Plugins are code you installed yourself, so files and the network work normally. The `@name net` distinction is gone (typing it says so)
+* On Linux with bubblewrap a macro runs in the sandbox (no network; it can write only to the macro's work folder and, when a macro is pressed, the document's folder). On macOS, on Windows and where bubblewrap cannot start it runs without a sandbox. The details are in the "Sandbox" part of macro-manual.adoc. The `@name net` distinction is gone (typing it says so)
 * Time-limited (procedures 60 s, cell functions 30 s); overruns are killed and reported
 * Libraries installed on the machine (polars, scipy, matplotlib, …) work
 * `print` output appears in the status bar (report progress and counts there)
@@ -921,9 +922,8 @@ They drive the running calc directly:
       s["A1"].value = [["received", "name"], ["2026-08-09", "Yamada"]]
 No decorators — a plain def. However many cells it writes, one Ctrl+Z undoes it.
 
-[execution] plain Python, no sandbox (plugins are code the user installed
-themselves). Files and the network work normally; polars, scipy, and
-matplotlib are available.
+[execution] Python in the sandbox where there is one (Linux with bubblewrap), plain
+Python elsewhere; polars, scipy, and matplotlib are available.
 
 [when writing cell functions] a plain def in a funcs .py is callable as
 `=name(A1:B9)` (names may be Japanese). Range arguments arrive as row ×
@@ -936,8 +936,7 @@ If the table's shape matters, paste `s.values()[0]` (the heading row) — it sho
 
 === Inspecting the code you receive
 
-*No sandbox is applied.* A .py you place in plugins is code you installed yourself, treated exactly like a script you'd run from VS Code.
-So *reading it before you install it* is the only gate:
+A .py you place in plugins is code you installed yourself. The sandbox limits what it can reach where there is one, but *reading it before you install it* is still the first check:
 
 . *Where does it write* (does it touch columns/rows you must not lose?)
 . *What does it delete* (None assignments, row removals?)

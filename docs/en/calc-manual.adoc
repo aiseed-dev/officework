@@ -99,6 +99,10 @@ You can rebind in settings.toml: `key.bold = "alt-b"` replaces the default keys 
 |Ctrl+End |To the end
 |Shift+↑ |Extend selection up
 |Shift+↓ |Extend selection down
+|Shift+Home |Extend selection to the start of the line (grid: to column A)
+|Shift+End |Extend selection to the end of the line (grid: to the last used column)
+|Shift+PageUp |Extend selection up by a page
+|Shift+PageDown |Extend selection down by a page
 |Ctrl+A |Select all
 |Home |To the start of the line/row
 |End |To the end of the line/row
@@ -404,11 +408,11 @@ Think of it as VS Code and Excel merged: the sheet is an .xlsx, the code is a .p
 * What people exchange is *data only*. A workbook you receive contains no code
 * Cell functions and procedures (macros) live in `macros/*.py` of the document's folder and are listed under `officework.funcs` and `officework.plugins` in its `pyproject.toml`. Macros of installed packages work too
 * So "opening a file runs someone else's code" cannot happen by construction
-* Because the code is only ever your own, *no sandbox is applied* — the same treatment as running a script from VS Code
+* A macro you placed and pressed runs in the sandbox on Linux with bubblewrap, and without one on macOS and Windows (the "Sandbox" part of macro-manual.adoc)
 
 === Setup
 
-* Python is found as `JO_PYTHON` → `.venv/bin/python` → `python3`
+* Python is found as `JO_PYTHON`, the "Python location" setting, the `.venv` of the open folder, the repository's `.venv`, `~/.config/officework/.venv`, then `python3` (see "Using another Python" in python-manual.adoc)
 * Put the `officework` package *next to the calc executable*, or install it with `pip install officework`. calc adds its own directory to `sys.path` and does `from officework import sheet`, so what has to be there is the `officework/` package directory — not a bare `.so`. To build it from this tree: `maturin build -m pysheet/Cargo.toml --release` and install the wheel
 * The place is the document's folder; an unsaved document has none, so save it first:
 ** `officework.funcs` — *functions called from cell formulas* (UDFs)

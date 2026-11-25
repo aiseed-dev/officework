@@ -27,7 +27,7 @@
 
 == プログラムから
 
-(まだありません)
+`ws.conditional_formatting_cellis(範囲, 演算子, 値)`・`ws.conditional_formatting_formula(範囲, 式)`・`ws.conditional_formatting_duplicates(範囲)` で付けます(`officework.sheet`)。
 
 他のライブラリでは、こう書きます。
 

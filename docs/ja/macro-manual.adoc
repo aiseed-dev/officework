@@ -176,9 +176,10 @@ def main():
 |`find_blocks(text)` |字を含むブロックを `[(番号, 前後の字), ...]` で返します
 |`replace_blocks(start, end, adoc, stamps=None)` |ブロックを AsciiDoc の断片で書き替えます。何ブロックでも書けます。入れた数を返します。前に読んだときの `stamps` を渡すと、その後に変わったブロックは断ります
 |`insert_blocks(at, adoc)` |ブロック `at` の前に差し込みます。`at` が `block_count` なら末尾です
+|`format_blocks(a, b, color=…, size=…, font=…, align=…, line_spacing=…, space_before=…, space_after=…, bold=…, italic=…, underline=…, strike=…, highlight=…)` |ブロック `a` から `b` に、ホームタブのボタンと同じ書式を付けます。`None` を渡すと、その指定を外します。マクロの記録は、文字の色・大きさ・書体・配置・行間のように AsciiDoc で書けない書式を、この形で書きます
 |`delete_blocks(start, end=None, stamps=None)` |ブロックを消します。消した数を返します
 |`adoc()`、`text()` |文書全体を AsciiDoc で、または本文を平文で返します
-|`fields()`、`extract(name)` |名前つき記入欄を `[(名前, 値), ...]` で返します。`extract` はその名前の最初の欄の値です(無ければ None)
+|`fields()`、`extract(name)` |odt では、入力フィールド(説明が名前)、ユーザーフィールドと変数(宣言が名前。1つ書くと、それを見せる所すべてが変わります)も同じ形で扱えます。名前つき記入欄を `[(名前, 値), ...]` で返します。`extract` はその名前の最初の欄の値です(無ければ None)
 |`fill(name, value)` |その名前の記入欄*すべて*に書きます(2枚目に同じ欄がある様式のため)。書いた数を返します。その名前の欄が無いときは `KeyError` で止まります
 |`merge_fields()`、`render(dict)` |本文の `{{差し込み口}}` のうち、まだ埋まっていない名前の一覧と、辞書で埋める操作です
 |`save()` |文書をいまの場所に保存します

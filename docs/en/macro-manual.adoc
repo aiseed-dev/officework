@@ -163,9 +163,10 @@ Block numbers count from 0 in reading order; a table is one block. AsciiDoc is t
 |`find_blocks(text)` |the blocks that contain the text: `[(number, the text around it), ...]`
 |`replace_blocks(start, end, adoc, stamps=None)` |replaces the blocks with a piece of AsciiDoc of any number of blocks. Returns how many were put in. With the `stamps` of an earlier read it is refused when a block has changed since
 |`insert_blocks(at, adoc)` |inserts before block `at` (at the end when `at` is `block_count`)
+|`format_blocks(a, b, color=…, size=…, font=…, align=…, line_spacing=…, space_before=…, space_after=…, bold=…, italic=…, underline=…, strike=…, highlight=…)` |gives blocks `a` to `b` the look the Home tab's buttons give. `None` takes a setting away. The macro recorder writes looks that AsciiDoc cannot say (colour, size, face, alignment, spacing) in this form
 |`delete_blocks(start, end=None, stamps=None)` |deletes the blocks. Returns how many
 |`adoc()`, `text()` |the whole document as AsciiDoc, or the body as plain text
-|`fields()`, `extract(name)` |the named fill-in fields as `[(name, value), ...]`, and the value of the first field of a name (None when there is none)
+|`fields()`, `extract(name)` |the named fill-in fields as `[(name, value), ...]`, and the value of the first field of a name (None when there is none). In an odt, input fields (named by their description), user fields and variables (named by their declaration; filling one changes every place that shows it) work the same way
 |`fill(name, value)` |writes into *every* field of that name (forms repeat fields on page 2). Returns how many; stops with `KeyError` when there is no such field
 |`merge_fields()`, `render(dict)` |the `{{placeholder}}` places of the body that are not filled, and filling them from a dict
 |`save()` |saves the document where it is

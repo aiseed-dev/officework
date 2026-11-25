@@ -155,6 +155,10 @@ IME の未確定は下線つきで本文に見え、確定した時点で undo �
 |Ctrl+End |末尾へ
 |Shift+↑ |選択を上へ伸ばす
 |Shift+↓ |選択を下へ伸ばす
+|Shift+Home |行の先頭まで選択を伸ばす(表では A 列まで)
+|Shift+End |行の末尾まで選択を伸ばす(表では使っている最後の列まで)
+|Shift+PageUp |1画面ぶん選択を上へ伸ばす
+|Shift+PageDown |1画面ぶん選択を下へ伸ばす
 |Ctrl+A |すべて選択
 |Home |行頭へ
 |End |行末へ
