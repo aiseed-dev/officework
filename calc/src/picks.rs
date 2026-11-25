@@ -3045,6 +3045,16 @@ impl Calc {
         self.pick = Some((items, at));
     }
 
+    /// Where a list opened from a control of the right panel goes: just under the
+    /// place that was clicked. Call before opening the list, then clear `pop_at`.
+    pub(crate) fn panel_anchor(&mut self, e: &gpui::ClickEvent) {
+        let (px, py, _, _) = self.pane_box.get();
+        let (x, y) = (f32::from(e.position().x), f32::from(e.position().y));
+        self.pop_btn_w.set(200.0);
+        self.pop_top.set(y - 11.0 - py);
+        self.pop_at = Some(((x - 24.0 - px).max(0.0), y + 11.0 - py));
+    }
+
     pub(crate) fn apply_borders(&mut self, which: &str) {
         let (a, b) = self.sel_rect();
         let e = book::Edge::line(self.pen_style, self.pen_color);
@@ -3085,6 +3095,13 @@ impl Calc {
                         if c < b.col { bd.right = e }
                     }
                     "inside_horizontal_border" => {
+                        if r > a.row { bd.top = e }
+                        if r < b.row { bd.bottom = e }
+                    }
+                    // both inner directions in one step (the right panel's "inner" button)
+                    "inside_borders" => {
+                        if c > a.col { bd.left = e }
+                        if c < b.col { bd.right = e }
                         if r > a.row { bd.top = e }
                         if r < b.row { bd.bottom = e }
                     }

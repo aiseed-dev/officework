@@ -6904,38 +6904,6 @@
     "kind": "msg"
   },
   {
-    "key": "number_format",
-    "kind": "msg"
-  },
-  {
-    "key": "thousands_separator",
-    "kind": "msg"
-  },
-  {
-    "key": "item_code_0000",
-    "kind": "msg"
-  },
-  {
-    "key": "border_pen",
-    "kind": "msg"
-  },
-  {
-    "key": "thin",
-    "kind": "msg"
-  },
-  {
-    "key": "thick",
-    "kind": "msg"
-  },
-  {
-    "key": "double",
-    "kind": "msg"
-  },
-  {
-    "key": "where_draw_press_repeatedly",
-    "kind": "msg"
-  },
-  {
     "key": "erase",
     "kind": "msg"
   },
@@ -6949,10 +6917,6 @@
   },
   {
     "key": "thinking",
-    "kind": "msg"
-  },
-  {
-    "key": "now",
     "kind": "msg"
   },
   {
@@ -6980,10 +6944,6 @@
     "kind": "msg"
   },
   {
-    "key": "indent_3",
-    "kind": "msg"
-  },
-  {
     "key": "indent_set",
     "kind": "msg"
   },
@@ -6996,31 +6956,11 @@
     "kind": "msg"
   },
   {
-    "key": "text_orientation",
-    "kind": "msg"
-  },
-  {
     "key": "text_orientation_set",
     "kind": "msg"
   },
   {
     "key": "conditional_formatting",
-    "kind": "msg"
-  },
-  {
-    "key": "negative_red",
-    "kind": "msg"
-  },
-  {
-    "key": "duplicates",
-    "kind": "msg"
-  },
-  {
-    "key": "unique",
-    "kind": "msg"
-  },
-  {
-    "key": "icons",
     "kind": "msg"
   },
   {

@@ -33,11 +33,13 @@ impl Calc {
     ) -> (Option<gpui::AnyElement>, Option<gpui::AnyElement>) {
         let dk = self.dark;
         let us = self.ui_scale;
-        let bg = if dk { rgb(0x1B1E21) } else { rgb(0xF1F3F5) };
-        let line = if dk { rgb(0x33383D) } else { rgb(0xE1E6EA) };
-        let fg = if dk { rgb(0xCFD6DC) } else { rgb(0x444B52) };
-        let faint = if dk { rgb(0x8A939B) } else { rgb(0x767E86) };
-        let accent = rgb(0x1B6E3C);
+        // Euro-Office's colours (ui::theme): the panel is the colour of the toolbar
+        let ch = ui::theme::chrome(dk, ui::theme::App::Sheet);
+        let bg = ch.toolbar;
+        let line = ch.border;
+        let fg = ch.text;
+        let faint = ch.text2;
+        let accent = ch.accent;
 
         // 小さな見出し
         let heading = move |t: String| {
@@ -91,7 +93,15 @@ impl Calc {
             // **外枠を回す**(発注者 2026-08-15)。内側の1辺だけだと窓の
             // 地とパネルが地続きに見え、どこまでがパネルか分からなかった。
             // 少し内側に置いて四方を囲む — 枠が窓の縁に潰されない
-            let face = self.right_face;
+            // Euro-Office's panel follows the selection: a shape or a picture shows its
+            // own settings, a cell shows the cell's. Only the folder stays chosen by hand.
+            let face = if self.right_face == 2 {
+                2
+            } else if self.shape_sel.is_some() || self.img_sel.is_some() {
+                1
+            } else {
+                0
+            };
             let mut d = div()
                 .id("right-panel")
                 .flex_1().min_w(px(0.0)).h_full().overflow_y_scroll()
@@ -302,179 +312,239 @@ impl Calc {
                             }))));
                 }
             } else {
-            d = d.child(div().text_size(px(us * 12.5)).font_weight(gpui::FontWeight::BOLD)
-                .text_color(fg).child(ui::t!("cell_settings").to_string()));
-            d = d.child(div().text_size(px(us * 10.5)).text_color(faint)
-                .child(ui::tf!("now", self.sel_label()).to_string()));
+            // ── Euro-Office's cell settings: Fill, Borders style, Indent, Text orientation,
+            // Text control, Conditional formatting ──
+            let hd = move |t: &str| {
+                div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)
+                    .text_color(ch.text).mb(px(us * 4.0)).child(t.to_string())
+            };
+            let sep = move || div().h(px(1.0)).my(px(us * 8.0)).bg(ch.divider);
+            // A field like Euro-Office's combo box: the text at the left, an arrow at the right
+            let field = move |id: &'static str| {
+                div().id(id).w_full().h(px(us * 22.0)).px(px(us * 6.0))
+                    .flex().flex_row().items_center().justify_between()
+                    .bg(ch.toolbar).border_1().border_color(ch.control_border).rounded(px(2.0))
+                    .text_size(px(us * 12.0)).text_color(ch.text)
+                    .cursor_pointer().hover(move |s| s.border_color(ch.pressed_hover))
+            };
+            let arrow = move || div().text_size(px(us * 10.0)).text_color(ch.icon).child("⌄");
+            // The spin box of Indent and Angle: the value, and a small button above and below
+            let spin = move |id: &'static str, text: String| {
+                div().id(id).w(px(us * 70.0)).h(px(us * 22.0)).pl(px(us * 6.0))
+                    .flex().flex_row().items_center().justify_between()
+                    .bg(ch.toolbar).border_1().border_color(ch.control_border).rounded(px(2.0))
+                    .text_size(px(us * 12.0)).text_color(ch.text)
+                    .child(text)
+            };
+            let spin_btn = move |id: &'static str, glyph: &'static str| {
+                div().id(id).w(px(us * 16.0)).h(px(us * 10.0)).flex().items_center().justify_center()
+                    .text_size(px(us * 8.0)).text_color(ch.icon)
+                    .cursor_pointer().hover(move |s| s.bg(ch.hover)).child(glyph)
+            };
+            let check = move |id: &'static str, on: bool, label: &str| {
+                div().id(id).flex().flex_row().items_center().gap(px(us * 6.0)).cursor_pointer()
+                    .child(div().w(px(us * 14.0)).h(px(us * 14.0)).rounded(px(2.0))
+                        .border_1().border_color(if on { ch.primary } else { ch.control_border })
+                        .bg(if on { ch.primary } else { ch.toolbar })
+                        .flex().items_center().justify_center()
+                        .text_size(px(us * 10.0)).text_color(gpui::white())
+                        .child(if on { "✓" } else { "" }))
+                    .child(div().text_size(px(us * 12.0)).text_color(ch.text).child(label.to_string()))
+            };
 
-            // 文字
-            d = d.child(heading(ui::t!("character").to_string()));
-            let mut r = row_box();
-            for (id, label_text, on) in [
-                ("rp-bold", ui::t!("bold"), f.bold),
-                ("rp-italic", ui::t!("italic"), f.italic),
-                ("rp-under", ui::t!("underline"), f.underline),
-            ] {
-                let cmd = match id {
-                    "rp-bold" => "bold",
-                    "rp-italic" => "italic",
-                    _ => "underline",
-                };
-                r = r.child(button(id, label_text.to_string(), on).on_click(
-                    cx.listener(move |this, _, _, cx| { this.run_cmd(cmd, cx); cx.notify() })));
+            // Fill. The field names the kind of fill; it opens the list of colours
+            let filled = f.fill.is_some() || f.fill_pattern.is_some() || f.fill_grad.is_some();
+            d = d.child(hd(ui::t!("cs_fill")));
+            d = d.child(field("cs-fill")
+                .child(if filled { ui::t!("cs_color_fill") } else { ui::t!("cs_no_fill") })
+                .child(arrow())
+                .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
+                    this.panel_anchor(e);
+                    this.run_cmd("fillparag", cx);
+                    this.pop_at = None;
+                    cx.notify()
+                })));
+            if let Some(hex) = f.fill.as_deref() {
+                let c = u32::from_str_radix(hex.get(hex.len().saturating_sub(6)..).unwrap_or("FFFFFF"), 16)
+                    .unwrap_or(0xFFFFFF);
+                d = d.child(div().mt(px(us * 6.0)).flex().flex_row().items_center().gap(px(us * 6.0))
+                    .child(div().id("cs-fill-swatch").w(px(us * 44.0)).h(px(us * 22.0))
+                        .flex().flex_row().items_center().justify_between().px(px(us * 4.0))
+                        .border_1().border_color(ch.control_border).rounded(px(2.0)).cursor_pointer()
+                        .child(div().w(px(us * 24.0)).h(px(us * 14.0)).bg(rgb(c)))
+                        .child(arrow())
+                        .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
+                            this.panel_anchor(e);
+                            this.run_cmd("fillparag", cx);
+                            this.pop_at = None;
+                            cx.notify()
+                        }))));
             }
-            d = d.child(r);
+            d = d.child(sep());
 
-            // 揃え
-            d = d.child(heading(ui::t!("alignment").to_string()));
-            let mut r = row_box();
-            for (id, label_text, cmd, on) in [
-                ("rp-al", ui::t!("left"), "align-left", f.align == book::HAlign::Left),
-                ("rp-ac", ui::t!("centre"), "align-center", f.align == book::HAlign::Center),
-                ("rp-ar", ui::t!("right"), "align-right", f.align == book::HAlign::Right),
-                ("rp-wrap", ui::t!("wrap"), "wrap", f.wrap),
-            ] {
-                r = r.child(button(id, label_text.to_string(), on).on_click(
-                    cx.listener(move |this, _, _, cx| { this.run_cmd(cmd, cx); cx.notify() })));
-            }
-            d = d.child(r);
-
-            // 表示形式(よく使う物だけ。全部は小窓に残す)
-            d = d.child(heading(ui::t!("number_format").to_string()));
-            let now = f.number_format.clone().unwrap_or_default();
-            let mut r = row_box();
-            for (id, label_text, code) in [
-                ("nf-std", ui::t!("normal"), ""),
-                ("nf-yen", ui::t!("currency"), "¥#,##0"),
-                ("nf-comma", ui::t!("thousands_separator"), "#,##0"),
-                ("nf-pct", ui::t!("percent"), "0.00%"),
-                ("nf-code", ui::t!("item_code_0000"), "0000"),
-                ("nf-date", ui::t!("date"), "yyyy/m/d"),
-            ] {
-                let on = now == code;
-                let c = code.to_string();
-                r = r.child(button(id, label_text.to_string(), on).on_click(
-                    cx.listener(move |this, _, _, cx| { this.set_number_format(&c); cx.notify() })));
-            }
-            d = d.child(r);
-
-            // 罫線 — **場所 × ペン**(うちの直交モデル。MS の型スタンプは持たない)
-            d = d.child(heading(ui::t!("border_pen").to_string()));
-            let cur_stroke = self.pen_style;
-            let mut r = row_box();
-            for (id, label_text, st) in [
-                ("pen-thin", ui::t!("thin"), book::BStyle::Thin),
-                ("pen-medium", ui::t!("middle"), book::BStyle::Medium),
-                ("pen-thick", ui::t!("thick"), book::BStyle::Thick),
-                ("pen-dashed", ui::t!("dashed"), book::BStyle::Dashed),
-                ("pen-double", ui::t!("double"), book::BStyle::Double),
-            ] {
-                r = r.child(button(id, label_text.to_string(), cur_stroke == st).on_click(
-                    cx.listener(move |this, _, _, cx| { this.pen_style = st; cx.notify() })));
-            }
-            d = d.child(r);
-            d = d.child(heading(ui::t!("where_draw_press_repeatedly").to_string()));
-            let mut r = row_box();
-            for (id, label_text, cmd) in [
-                ("bd-all", ui::t!("grid"), "border-all"),
-                ("bd-out", ui::t!("outline"), "border-outer"),
-                ("bd-top", ui::t!("top"), "border-top"),
-                ("bd-bottom", ui::t!("bottom"), "border-bottom"),
-                ("bd-left", ui::t!("left"), "border-left"),
-                ("bd-right", ui::t!("right"), "border-right"),
-                ("bd-none", ui::t!("erase"), "border-none"),
-            ] {
-                r = r.child(button(id, label_text.to_string(), false).on_click(
-                    cx.listener(move |this, _, _, cx| { this.run_cmd(cmd, cx); cx.notify() })));
-            }
-            d = d.child(r);
-
-            // 塗り — **色見本を直に並べる。** 開きっぱなしのパネルなので
-            // 「一覧を開いて選んで閉じる」の3手が1手になる
-            d = d.child(heading(ui::t!("fill_color").to_string()));
-            let cur_fill = f.fill.clone();
-            let mut r = row_box();
-            for (i, (_, label_text, hex)) in crate::util::fill_colors().into_iter().enumerate() {
-                let on = cur_fill.as_deref() == hex;
-                let h = hex.map(|s| s.to_string());
-                let l = label_text.to_string();
-                let sample = match hex {
-                    Some(x) => u32::from_str_radix(x, 16).unwrap_or(0xFFFFFF),
-                    None => 0xFFFFFF,
-                };
-                r = r.child(div()
-                    .id(SharedString::from(format!("fillsw{i}")))
-                    .w(px(us * 20.0)).h(px(us * 20.0)).rounded_sm().cursor_pointer()
-                    .bg(rgb(sample))
-                    // 色なしは斜めの線でなく「/」の字で示す(絵を増やさない)
-                    .border_1().border_color(if on { accent } else { line })
-                    .when(on, |s| s.border_2())
-                    .flex().items_center().justify_center()
-                    .text_size(px(us * 10.0)).text_color(faint)
-                    .child(if hex.is_none() { "/" } else { "" })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_fill(h.as_deref(), &l);
+            // Borders style: the line style and its colour, then the places
+            let pen = self.pen_style;
+            let (lw, dashed) = match pen {
+                book::BStyle::Medium => (2.0, false),
+                book::BStyle::Thick => (3.0, false),
+                book::BStyle::Dashed => (1.0, true),
+                book::BStyle::Double => (3.0, false),
+                _ => (1.0, false),
+            };
+            let pen_rgb = self.pen_color.unwrap_or(0x000000);
+            d = d.child(hd(ui::t!("cs_borders")));
+            d = d.child(div().flex().flex_row().items_center().justify_between().gap(px(us * 6.0))
+                .child(field("cs-pen-style").flex_1()
+                    .child(div().w(px(us * 60.0)).h(px(lw * us)).bg(ch.text)
+                        .when(dashed, |l| l.opacity(0.5)))
+                    .child(arrow())
+                    .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
+                        this.panel_anchor(e);
+                        this.open_border_style_pick();
+                        this.pop_at = None;
                         cx.notify()
-                    })));
+                    })))
+                .child(div().text_size(px(us * 12.0)).text_color(ch.text2)
+                    .child(ui::t!("cs_border_color")))
+                .child(div().id("cs-pen-color").w(px(us * 44.0)).h(px(us * 22.0))
+                    .flex().flex_row().items_center().justify_between().px(px(us * 4.0))
+                    .border_1().border_color(ch.control_border).rounded(px(2.0)).cursor_pointer()
+                    .child(div().w(px(us * 24.0)).h(px(us * 14.0)).bg(rgb(pen_rgb)))
+                    .child(arrow())
+                    .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
+                        this.panel_anchor(e);
+                        this.open_border_color_pick();
+                        this.pop_at = None;
+                        cx.notify()
+                    }))));
+            d = d.child(div().mt(px(us * 6.0)).text_size(px(us * 12.0)).text_color(ch.text2)
+                .child(ui::t!("cs_select_borders")));
+            // The twelve buttons, in Euro-Office's order. Diagonal borders are not in our
+            // model (a cell has four edges), so those two stay grey.
+            let glyph = move |kind: &'static str, ok: bool| {
+                let on = if ok { ch.text } else { ch.text3 };
+                let off = ch.divider;
+                let edge = |sel: bool| if sel { on } else { off };
+                let (l, r, t, b, iv, ih) = match kind {
+                    "all" => (true, true, true, true, true, true),
+                    "inner" => (false, false, false, false, true, true),
+                    "outer" => (true, true, true, true, false, false),
+                    "left" => (true, false, false, false, false, false),
+                    "right" => (false, true, false, false, false, false),
+                    "top" => (false, false, true, false, false, false),
+                    "bottom" => (false, false, false, true, false, false),
+                    "inner_v" => (false, false, false, false, true, false),
+                    "inner_h" => (false, false, false, false, false, true),
+                    _ => (false, false, false, false, false, false),
+                };
+                let g = us * 16.0;
+                let mut gl = div().relative().w(px(g)).h(px(g))
+                    .child(div().absolute().left(px(0.0)).top(px(0.0)).w(px(1.0)).h(px(g)).bg(edge(l)))
+                    .child(div().absolute().right(px(0.0)).top(px(0.0)).w(px(1.0)).h(px(g)).bg(edge(r)))
+                    .child(div().absolute().left(px(0.0)).top(px(0.0)).w(px(g)).h(px(1.0)).bg(edge(t)))
+                    .child(div().absolute().left(px(0.0)).bottom(px(0.0)).w(px(g)).h(px(1.0)).bg(edge(b)))
+                    .child(div().absolute().left(px(g / 2.0)).top(px(0.0)).w(px(1.0)).h(px(g)).bg(edge(iv)))
+                    .child(div().absolute().left(px(0.0)).top(px(g / 2.0)).w(px(g)).h(px(1.0)).bg(edge(ih)));
+                if kind == "diag_u" || kind == "diag_d" {
+                    gl = gl.child(div().absolute().left(px(0.0)).top(px(0.0)).size_full()
+                        .flex().items_center().justify_center().text_size(px(g))
+                        .text_color(on).child(if kind == "diag_u" { "/" } else { "\\" }));
+                }
+                gl
+            };
+            for (n, row) in [
+                [("all", "all_borders_grid", ui::t!("cs_tip_all"), true),
+                 ("none", "none", ui::t!("cs_tip_none"), true),
+                 ("inner", "inside_borders", ui::t!("cs_tip_inner"), true),
+                 ("outer", "outline", ui::t!("cs_tip_outer"), true),
+                 ("diag_u", "", ui::t!("cs_tip_diag_u"), false),
+                 ("diag_d", "", ui::t!("cs_tip_diag_d"), false)],
+                [("left", "left_border", ui::t!("cs_tip_left"), true),
+                 ("inner_v", "inside_vertical_border", ui::t!("cs_tip_inner_v"), true),
+                 ("right", "right_border", ui::t!("cs_tip_right"), true),
+                 ("top", "top_border", ui::t!("cs_tip_top"), true),
+                 ("inner_h", "inside_horizontal_border", ui::t!("cs_tip_inner_h"), true),
+                 ("bottom", "bottom_border", ui::t!("cs_tip_bottom"), true)],
+            ].into_iter().enumerate() {
+                let mut r = div().mt(px(us * 6.0)).flex().flex_row().gap(px(us * 4.0));
+                for (i, (kind, which, tip, ok)) in row.into_iter().enumerate() {
+                    r = r.child(div().id(SharedString::from(format!("cs-bd-{n}-{i}")))
+                        .w(px(us * 28.0)).h(px(us * 28.0)).flex().items_center().justify_center()
+                        .rounded(px(2.0))
+                        .when(ok, |d| d.cursor_pointer().hover(move |s| s.bg(ch.hover)))
+                        .tooltip(move |_, cx| cx.new(|_| crate::view::Tip(tip.into(), us)).into())
+                        .child(glyph(kind, ok))
+                        .when(ok, |d| d.on_click(cx.listener(move |this, _, _, cx| {
+                            // The panel stays open: draw, then another place, and so on
+                            this.apply_borders(which);
+                            cx.notify()
+                        }))));
+                }
+                d = d.child(r);
             }
-            d = d.child(r);
+            d = d.child(sep());
 
-            // 字下げ — **模型は前からあったのに、掛ける道が無かった。**
-            // ここで初めて人の手が届く(1段 = 全角約1字)
-            d = d.child(heading(ui::t!("indent_3").to_string()));
-            let mut r = row_box();
-            r = r.child(button("ind-dec", "−".to_string(), f.indent > 0).on_click(
-                cx.listener(|this, _, _, cx| { this.bump_indent(-1); cx.notify() })));
-            r = r.child(div().text_size(px(us * 11.5)).text_color(fg)
-                .child(format!("{}", f.indent)));
-            r = r.child(button("ind-inc", "+".to_string(), true).on_click(
-                cx.listener(|this, _, _, cx| { this.bump_indent(1); cx.notify() })));
-            d = d.child(r);
+            // Indent
+            d = d.child(hd(ui::t!("cs_indent")));
+            d = d.child(spin("cs-indent", f.indent.to_string())
+                .child(div().flex().flex_col()
+                    .child(spin_btn("ind-inc", "▲").on_click(cx.listener(|this, _, _, cx| {
+                        this.bump_indent(1);
+                        cx.notify()
+                    })))
+                    .child(spin_btn("ind-dec", "▼").on_click(cx.listener(|this, _, _, cx| {
+                        this.bump_indent(-1);
+                        cx.notify()
+                    })))));
+            d = d.child(sep());
 
-            // 文字の向き — 一覧と同じ6つ(鍵も同じ。xlsx の数え方で上向きが正)
-            d = d.child(heading(ui::t!("text_orientation").to_string()));
+            // Text orientation: the angle, upwards positive as Euro-Office counts it.
+            // The model counts as xlsx does (0 to 90 up, 91 to 180 down, 255 stacked).
             let cur_angle = f.rotation.unwrap_or(0);
-            let mut r = row_box();
-            for (id, label_text, deg) in [
-                ("rot-0", ui::t!("no_rotation"), 0),
-                ("rot-45", ui::t!("rotate_up_45"), 45),
-                ("rot-135", ui::t!("rotate_down_45"), 135),
-                ("rot-90", ui::t!("rotate_up_90"), 90),
-                ("rot-180", ui::t!("rotate_down_90"), 180),
-                ("rot-255", ui::t!("vertical_stack_one_character"), 255),
-            ] {
-                let l = label_text.to_string();
-                r = r.child(button(id, label_text.to_string(), cur_angle == deg).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.set_rotation(deg, &l);
-                        cx.notify()
-                    })));
-            }
-            d = d.child(r);
+            let shown = if cur_angle <= 90 { cur_angle } else if cur_angle <= 180 { 90 - cur_angle } else { 0 };
+            d = d.child(hd(ui::t!("cs_orientation")));
+            d = d.child(div().flex().flex_row().items_center().gap(px(us * 8.0))
+                .child(div().text_size(px(us * 12.0)).text_color(ch.text2).child(ui::t!("cs_angle")))
+                .child(spin("cs-angle", format!("{shown} °"))
+                    .child(div().flex().flex_col()
+                        .child(spin_btn("ang-up", "▲").on_click(cx.listener(move |this, _, _, cx| {
+                            let a = (shown + 15).min(90);
+                            this.set_rotation(if a >= 0 { a } else { 90 - a }, &format!("{a} °"));
+                            cx.notify()
+                        })))
+                        .child(spin_btn("ang-down", "▼").on_click(cx.listener(move |this, _, _, cx| {
+                            let a = (shown - 15).max(-90);
+                            this.set_rotation(if a >= 0 { a } else { 90 - a }, &format!("{a} °"));
+                            cx.notify()
+                        }))))));
+            d = d.child(sep());
 
-            // 条件付き書式 — **値を訊かないものだけ**をここに置く。
-            // 「値より大きいと…」のように打ち込みの要る規則は今までどおり
-            // リボンの一覧から(小窓が開くので、パネルの連打には向かない)
-            d = d.child(heading(ui::t!("conditional_formatting").to_string()));
-            let mut r = row_box();
-            for (id, label_text, act) in [
-                ("cf-neg", ui::t!("negative_red"), "cond-neg"),
-                ("cf-dup", ui::t!("duplicates"), "cond-dup"),
-                ("cf-uniq", ui::t!("unique"), "cond-uniq"),
-                ("cf-avg-a", ui::t!("above_average"), "cond-avg-above"),
-                ("cf-avg-b", ui::t!("below_average"), "cond-avg-below"),
-                ("cf-bar", ui::t!("data_bar"), "cond-bar"),
-                ("cf-scale", ui::t!("colour_scale"), "cond-scale"),
-                ("cf-icons", ui::t!("icons"), "cond-icons"),
-                ("cf-clear", ui::t!("erase"), "cond-clear"),
-            ] {
-                r = r.child(button(id, label_text.to_string(), false).on_click(
-                    cx.listener(move |this, _, window, cx| {
-                        this.menu_action(act, window, cx);
+            // Text control
+            d = d.child(hd(ui::t!("cs_control")));
+            d = d.child(div().flex().flex_col().gap(px(us * 6.0))
+                .child(check("cs-wrap", f.wrap, ui::t!("cs_wrap"))
+                    .on_click(cx.listener(|this, _, _, cx| { this.run_cmd("wrap", cx); cx.notify() })))
+                .child(check("cs-shrink", f.shrink, ui::t!("cs_shrink"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.fmt(|f| f.shrink = !f.shrink);
                         cx.notify()
-                    })));
-            }
-            d = d.child(r);
+                    }))));
+            d = d.child(sep());
+
+            // Conditional formatting: opens the list of rules
+            d = d.child(div().id("cs-cond").flex().flex_row().items_center().gap(px(us * 6.0))
+                .h(px(us * 24.0)).px(px(us * 4.0)).rounded(px(2.0)).cursor_pointer()
+                .hover(move |s| s.bg(ch.hover))
+                .child(gpui::svg().path("icons/condformat.svg").size(px(us * 18.0)).text_color(ch.icon))
+                .child(div().text_size(px(us * 12.0)).text_color(ch.text)
+                    .child(ui::t!("conditional_formatting")))
+                .child(arrow())
+                .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
+                    this.panel_anchor(e);
+                    this.run_cmd("condformat", cx);
+                    this.pop_at = None;
+                    cx.notify()
+                })));
             }
             // **外側の柱**(面を切り替えるアイコン)。パネルの外枠は
             // 柱ごと囲む — 柱もパネルの一部だから
