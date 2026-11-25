@@ -578,45 +578,6 @@ impl Writer {
         self.status = ui::t!("column_deleted_ctrl_z").into();
     }
 
-    /// いまの段落の画像を拡げる・縮める(縦横の比は保つ)。
-    ///
-    /// **数式も画像なので同じ道で効く** — 式の絵だけ大きくしたい、は
-    /// 普通の頼み。下限 5mm・上限 400mm(紙より大きくしない)
-    pub(crate) fn image_scale(&mut self, k: f32) {
-        let (pi, _) = self.cursor_para();
-        self.checkpoint(false);
-        self.flush_target();
-        let mut touched = 0usize;
-        // 段落は流れ(blocks)の中に表と混ざっている。段落だけを数えて引く
-        if let Some(p) = self
-            .doc
-            .blocks
-            .iter_mut()
-            .filter_map(|b| match b {
-                kumihan::Block::Para(p) => Some(p),
-                _ => None,
-            })
-            .nth(pi)
-        {
-            for im in p.images.iter_mut().chain(p.images_new.iter_mut()) {
-                im.w_mm = (im.w_mm * k).clamp(5.0, 400.0);
-                im.h_mm = (im.h_mm * k).clamp(5.0, 400.0);
-                touched += 1;
-            }
-        }
-        if touched == 0 {
-            self.status = ui::t!("there_no_picture_paragraph").into();
-            return;
-        }
-        self.dirty = true;
-        self.relayout_keep();
-        self.status = if k < 1.0 {
-            ui::t!("made_picture_smaller").into()
-        } else {
-            ui::t!("made_picture_bigger").into()
-        };
-    }
-
     /// **書き戻さずに**編集先を移す。消した行・列の後始末に使う。
     ///
     /// `switch_target` は移る前に今の文章を書き戻すが、**もう無い場所へ
