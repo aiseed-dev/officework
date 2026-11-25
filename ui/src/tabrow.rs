@@ -63,6 +63,27 @@ pub fn build<V: 'static>(
     on_pick: impl Fn(&mut V, usize, &mut Context<V>) + Copy + 'static,
     on_find: impl Fn(&mut V, &mut Context<V>) + Copy + 'static,
 ) -> Div {
+    build_with(cx, side, current, scale, disabled, look, boxes, hidden, ctx_tab, hint, on_pick, on_find, Vec::new())
+}
+
+/// [`build`] with `after`: elements placed right after the last tab, before the search button
+/// (Euro-Office puts a contextual tab there, such as the Header & Footer tab).
+#[allow(clippy::too_many_arguments)]
+pub fn build_with<V: 'static>(
+    cx: &mut Context<V>,
+    side: Side,
+    current: usize,
+    scale: f32,
+    disabled: bool,
+    look: Look,
+    boxes: Boxes,
+    hidden: impl Fn(usize) -> bool,
+    ctx_tab: impl Fn(usize) -> bool,
+    hint: impl Fn(usize) -> Option<String>,
+    on_pick: impl Fn(&mut V, usize, &mut Context<V>) + Copy + 'static,
+    on_find: impl Fn(&mut V, &mut Context<V>) + Copy + 'static,
+    after: Vec<gpui::AnyElement>,
+) -> Div {
     // **入りきらないときは折り返します**(2026-08-21)。
     //
     // 文章の画面は 100% で既に 1012 画素あり、120% にすると窓(1100)を
@@ -168,6 +189,9 @@ pub fn build<V: 'static>(
         );
     }
     let find_hover = look.hover_fg;
+    for el in after {
+        row = row.child(el);
+    }
     row.child(div().flex_1()).child(
         div()
             .id("tab-find")

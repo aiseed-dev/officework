@@ -154,10 +154,24 @@ impl Render for Writer {
             self.hf_ribbon = self.hf_seen;
         }
         // ---- リボンのタブの行(実装は ui::tabrow に1本。統合の段6の後半)----
-        let tabs = ui::tabrow::build(
+        // The contextual Header & Footer tab stands right after the last tab while a header or
+        // footer is edited (Euro-Office places its contextual tabs there)
+        let hf_chip = (self.hf_edit.is_some() && self.tab != 0).then(|| {
+            let on = self.hf_ribbon;
+            div().id("hf-tab").flex_none().h(px(us * ui::theme::size::RIBBON_TABS_H)).px(px(us * 12.0))
+                .flex().items_center().text_size(px(us * 12.0)).cursor_pointer()
+                .rounded_t(px(ui::theme::size::RADIUS_TAB))
+                .bg(if on { chrome.tab_on } else { th_tab_on_bg })
+                .text_color(if on { th_tab_on_fg } else { th_tab_idle })
+                .child(SharedString::from(Writer::hf_tab_name()))
+                .on_click(cx.listener(|this, _, _, cx| { this.hf_ribbon = true; cx.notify() }))
+                .into_any_element()
+        });
+        let tabs = ui::tabrow::build_with(
             cx,
             ui::tabrow::Side::Doc,
-            self.tab,
+            // No tab of the row is selected while the contextual tab is
+            if self.hf_ribbon { usize::MAX } else { self.tab },
             us,
             dlg_open,
             ui::tabrow::Look {
@@ -197,6 +211,7 @@ impl Render for Writer {
                 this.run_from_ribbon("replace", cx);
                 cx.notify()
             },
+            hf_chip.into_iter().collect(),
         );
 
         // The ribbon: groups in a card (src/rib.rs), laid out like Euro-Office's
@@ -214,22 +229,6 @@ impl Render for Writer {
             // The card's inner width: the window minus the ribbon's own padding
             let avail = (self.win_wh.get().0 - us * 24.0).max(300.0);
             self.ribbon_card(groups, user, avail, dlg_open, &chrome, cx)
-        };
-        // The contextual tab stands after the others while a header or footer is edited
-        let tabs = if self.hf_edit.is_some() && self.tab != 0 {
-            let on = self.hf_ribbon;
-            let chip = div().id("hf-tab").flex_none().h(px(us * ui::theme::size::RIBBON_TABS_H)).px(px(us * 12.0))
-                .flex().items_center().text_size(px(us * 12.0)).cursor_pointer()
-                .rounded_t(px(4.0))
-                .bg(if on { chrome.tab_on } else { th_tab_on_bg })
-                .text_color(if on { th_tab_on_fg } else { th_tab_idle })
-                .child(SharedString::from(Writer::hf_tab_name()))
-                .on_click(cx.listener(|this, _, _, cx| { this.hf_ribbon = true; cx.notify() }));
-            div().flex().flex_row().items_end().bg(th_tab_on_bg)
-                .child(div().flex_1().min_w(px(0.0)).child(tabs))
-                .child(chip)
-        } else {
-            tabs
         };
         let bar = if self.tab == 0 || !self.show_toolbar {
             // ファイルのページ(本家の File メニュー)と、畳んだツールバーは

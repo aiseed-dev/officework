@@ -601,6 +601,13 @@ impl Writer {
                     .child(div().w(px(us * 76.0)).child(spin));
                 (el.into_any_element(), w)
             }
+            "remove" => {
+                // Empties the header or footer being edited
+                let label = hf_word("削除", "Remove");
+                let w = rw::large_width(label, us);
+                let el = rw::large_button("rb-hf-remove", "clear", label, false, rw::State { on: false, disabled: dlg_open }, w, ch, us, cx, |v: &mut Writer, _cx| v.hf_remove());
+                (el.into_any_element(), w)
+            }
             _ => {
                 // Close
                 let label = hf_word("閉じる", "Close");
@@ -620,6 +627,7 @@ impl Writer {
             vec![Cell::Large("pagenum", "ページ番号"), Cell::Large("numpages", "ページ数"), Cell::Large("datetime", "日付＆時刻")],
             vec![Cell::Rows(vec![vec![Hf("top")], vec![Hf("bottom")]])],
             vec![Cell::Rows(vec![vec![Hf("first")], vec![Hf("oddeven")]])],
+            vec![Cell::Rows(vec![vec![Hf("remove")]])],
             vec![Cell::Rows(vec![vec![Hf("close")]])],
         ]
     }
@@ -650,6 +658,17 @@ impl Writer {
         self.refresh_hf_boxes();
     }
 
+    /// Empties the header or the footer being edited
+    fn hf_remove(&mut self) {
+        if self.hf_edit.is_none() {
+            return;
+        }
+        self.checkpoint(false);
+        self.hf_ed = Editor::new("");
+        self.on_edited();
+        self.status = hf_word("ヘッダー/フッターを空にしました", "The header or footer was emptied").into();
+    }
+
     /// Ends the editing of the header or the footer
     fn hf_close(&mut self) {
         self.hf_edit = None;
@@ -676,6 +695,9 @@ mod tests {
             this.hf_distance(true, 1.0);
             assert!((this.pg.header_mm - (top + 1.0)).abs() < 0.01, "{} -> {}", top, this.pg.header_mm);
             this.hf_edit = Some(false);
+            this.hf_ed = Editor::new("page");
+            this.hf_remove();
+            assert_eq!(this.hf_ed.text(), "");
             this.hf_close();
             assert!(this.hf_edit.is_none());
         });
