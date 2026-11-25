@@ -67,6 +67,7 @@ mod linkdlg;
 mod movedlg;
 mod namedlg;
 mod numdlg;
+mod printdlg;
 mod numfmt;
 mod input;
 mod objects;

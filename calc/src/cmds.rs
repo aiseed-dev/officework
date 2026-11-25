@@ -1433,22 +1433,7 @@ impl Calc {
                 let name = paper_mm(next).map(|(_, _, n)| n).unwrap_or("A4");
                 self.status = ui::tf!("paper_b_sizes_jis", name).into();
             }
-            "pagemargins" => {
-                self.commit();
-                self.checkpoint();
-                // 既定(20mm)→ 狭い(10mm)→ 広い(30mm)→ 既定
-                let sh = self.sheet_mut();
-                let (next, label) = match sh.margins_mm {
-                    None => (Some((10.0, 10.0, 10.0, 10.0)), "狭い(10mm)"),
-                    Some((l, _, _, _)) if l < 15.0 => {
-                        (Some((30.0, 30.0, 30.0, 30.0)), "広い(30mm)")
-                    }
-                    Some(_) => (None, "既定(20mm)"),
-                };
-                sh.margins_mm = next;
-                self.dirty = true;
-                self.status = ui::tf!("print_margins", label).into();
-            }
+            "pagemargins" => self.open_page_setup(),
             "printarea" => {
                 self.commit();
                 if self.anchor.is_some() {
@@ -2888,33 +2873,7 @@ impl Calc {
                 }
             }
             // 印刷のヘッダー/フッター(&P=頁 &N=総頁。紙と PDF に出る)
-            "edit-header" | "editheader" => {
-                self.commit();
-                let at = self.pop_anchor();
-                let (hl, hc, hr) =
-                    book::hf_split(self.sheet().header.as_deref().unwrap_or(""));
-                let (fl, fc, fr) =
-                    book::hf_split(self.sheet().footer.as_deref().unwrap_or(""));
-                // 鍵は欄の名前だけ(picks.rs は ':' の前で切って引き当てる)。
-                // 中身は**その人が打った字**なので、見出しの側にだけ添える
-                let show = |(k, l): (&'static str, &'static str), v: &str| {
-                    (k.to_string(), if v.is_empty() { l.to_string() } else { format!("{l}: {v}") })
-                };
-                let mut items: Vec<(String, String)> = vec![
-                    show(ui::item!("header_left"), &hl),
-                    show(ui::item!("header_centre"), &hc),
-                    show(ui::item!("header_right"), &hr),
-                    show(ui::item!("footer_left"), &fl),
-                    show(ui::item!("footer_centre"), &fc),
-                    show(ui::item!("footer_right"), &fr),
-                ];
-                items.extend(menu(&[ui::item!("clear_all")]));
-                self.pick_note = Some(
-                    ui::t!("header_footer_appears_print").into(),
-                );
-                self.pick_kind = "hf-pick";
-                self.pick = Some((items, at));
-            }
+            "edit-header" | "editheader" => self.open_header_footer(None),
             "pivot-select" => {
                 match self.pivot_at(self.cursor) {
                     Some(i) => {

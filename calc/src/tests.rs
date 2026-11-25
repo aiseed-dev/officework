@@ -2896,30 +2896,38 @@ mod recalc_tests {
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
         c.update(cx, |this, cx| {
             this.run_cmd("edit-header", cx);
-            assert_eq!(this.pick_kind, "hf-pick", "一覧が開かない");
-            this.apply_pick("header_centre", cx);
-            assert!(this.prompt.is_some(), "パネルが開かない");
-            this.prompt = Some(("hf-edit", Editor::new("月次売上")));
-            this.finish_prompt(cx);
+            {
+                let f = this.form.as_mut().expect("the header and footer window does not open");
+                f.eds[1] = Editor::new("月次売上");
+                f.eds[5] = Editor::new("&P / &N");
+            }
+            this.form_ok(cx);
             assert_eq!(this.sheet().header.as_deref(), Some("&C月次売上"));
-            // フッター右に頁(既存の値が一覧に見える)
+            assert_eq!(this.sheet().footer.as_deref(), Some("&R&P / &N"));
+            // The window shows what is there; emptied fields take the header away
             this.run_cmd("edit-header", cx);
             {
-                let (items, _) = this.pick.as_ref().unwrap();
-                // 鍵は欄の名前だけ。打った値は見出しにだけ付く
-                assert!(
-                    items.iter().any(|(k, l)| k == "header_centre" && l == "ヘッダー中: 月次売上"),
-                    "{items:?}"
-                );
+                let f = this.form.as_mut().unwrap();
+                assert_eq!(f.eds[1].text(), "月次売上");
+                for i in 0..6 {
+                    f.eds[i] = Editor::new("");
+                }
             }
-            this.apply_pick("footer_right", cx); // 鍵は欄の名前(値は見出しの側)
-            this.prompt = Some(("hf-edit", Editor::new("&P / &N")));
-            this.finish_prompt(cx);
-            assert_eq!(this.sheet().footer.as_deref(), Some("&R&P / &N"));
-            // 全部消す
-            this.run_cmd("edit-header", cx);
-            this.apply_pick("clear_all", cx);
+            this.form_ok(cx);
             assert!(this.sheet().header.is_none() && this.sheet().footer.is_none());
+            // The page setup keeps the margins in cm and the scaling
+            this.run_cmd("pagemargins", cx);
+            {
+                let f = this.form.as_mut().expect("the page setup does not open");
+                f.eds[1] = Editor::new("1.5");
+                let crate::form::FormData::PageSetup(d) = &mut f.data else { panic!() };
+                d.landscape = true;
+                d.scaling = 1;
+            }
+            this.form_ok(cx);
+            let sh = this.sheet();
+            assert_eq!((sh.landscape, sh.fit_to_w, sh.fit_to_h), (true, Some(1), Some(1)));
+            assert_eq!(sh.margins_mm.map(|m| m.2), Some(15.0));
         });
     }
 

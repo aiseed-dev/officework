@@ -11398,5 +11398,117 @@
   {
     "key": "quote",
     "kind": "msg"
+  },
+  {
+    "key": "ps_title",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_orientation",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_size",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_scaling",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_normal",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_fit_sheet",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_fit_cols",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_fit_rows",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_scale",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_margins_cm",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_top",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_left",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_bottom",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_right",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_gridlines",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_headings",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_header_footer",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_preview",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_saved",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_title",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_insert",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_page",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_pages",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_date",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_time",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_file",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_sheet",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_saved",
+    "kind": "msg"
   }
 ]

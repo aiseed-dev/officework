@@ -20,6 +20,8 @@ pub(crate) enum FormData {
     Link(crate::linkdlg::LinkDlg),
     Dedup(crate::linkdlg::DedupDlg),
     MoveCopy(crate::movedlg::MoveCopy),
+    PageSetup(crate::printdlg::PageSetup),
+    HeaderFooter(crate::printdlg::HeaderFooter),
 }
 
 /// An open dialog.
@@ -43,6 +45,8 @@ impl Form {
             FormData::CfEdit(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::NameEdit(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::Link(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
+            FormData::PageSetup(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
+            FormData::HeaderFooter(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::Dedup(_) | FormData::MoveCopy(_) | FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) => 0,
         }
     }
@@ -57,6 +61,8 @@ impl Form {
             FormData::CfManager(d) => Some(&mut d.menu),
             FormData::NameEdit(d) => Some(&mut d.menu),
             FormData::Link(d) => Some(&mut d.menu),
+            FormData::PageSetup(d) => Some(&mut d.menu),
+            FormData::HeaderFooter(_) => None,
             FormData::NameMgr(_) | FormData::NamePaste(_) | FormData::Dedup(_) | FormData::MoveCopy(_) => None,
         }
     }
@@ -129,6 +135,7 @@ impl Calc {
         match self.form.take() {
             Some(Form { data: FormData::CfEdit(d), .. }) => self.cf_edit_cancel(d),
             Some(Form { data: FormData::NameEdit(d), .. }) => self.name_edit_cancel(d),
+            Some(Form { data: FormData::HeaderFooter(d), .. }) => self.back_to_setup(d.parent),
             _ => {}
         }
     }
@@ -157,6 +164,11 @@ impl Calc {
                 d.menu = 0;
                 f.focus = d.next_slot(f.focus, back);
             }
+            FormData::PageSetup(d) => {
+                d.menu = 0;
+                f.focus = d.next_slot(f.focus, back);
+            }
+            FormData::HeaderFooter(d) => f.focus = d.next_slot(f.focus, back),
             FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) | FormData::Dedup(_) | FormData::MoveCopy(_) => {}
         }
     }
@@ -175,6 +187,8 @@ impl Calc {
             FormData::NamePaste(d) => d.step(down),
             FormData::Dedup(d) => d.step(down),
             FormData::MoveCopy(d) => d.step(down, sheets),
+            FormData::PageSetup(d) => d.step(f.focus, down),
+            FormData::HeaderFooter(_) => {}
             FormData::Link(d) => d.step(f.focus, down, sheets),
             FormData::NameEdit(d) => d.step(f.focus, down, sheets),
         }
@@ -194,6 +208,8 @@ impl Calc {
             FormData::Link(d) => self.link_ok(d, f.eds),
             FormData::Dedup(d) => self.dedup_ok(d, f.eds),
             FormData::MoveCopy(d) => self.move_copy_ok(d),
+            FormData::PageSetup(d) => self.page_setup_ok(d, f.eds),
+            FormData::HeaderFooter(d) => self.header_footer_ok(d, f.eds),
         }
     }
 
@@ -211,6 +227,8 @@ impl Calc {
             FormData::Link(d) => Some(self.link_view(d, f, ch, us, cx)),
             FormData::Dedup(d) => Some(self.dedup_view(d, ch, us, cx)),
             FormData::MoveCopy(d) => Some(self.move_copy_view(d, ch, us, cx)),
+            FormData::PageSetup(d) => Some(self.page_setup_view(d, f, ch, us, cx)),
+            FormData::HeaderFooter(_) => Some(self.header_footer_view(f, ch, us, cx)),
         }
     }
 }
