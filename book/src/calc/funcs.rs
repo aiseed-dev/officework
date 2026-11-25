@@ -4695,7 +4695,8 @@ pub(super) fn call(name: &str, args: Vec<Arg>, date1904: bool) -> Result<Value, 
             let (y, _, _) = civil_from_serial(serial, ep);
             let jan1 = date_serial_at(y, 1, 1, ep);
             let head = (weekday0(jan1, ep) - start).rem_euclid(7);
-            Value::Number(((serial - jan1 + head) / 7 + 1) as f64)
+            // Floor division: serial 0 (the fictitious 1900-01-00) is week 0, as in Excel
+            Value::Number(((serial - jan1 + head).div_euclid(7) + 1) as f64)
         }
         "ISOWEEKNUM" => {
             // ISO 8601: 木曜を含む週がその年の第1週

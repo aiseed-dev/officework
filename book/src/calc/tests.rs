@@ -441,6 +441,11 @@ mod fn_ext_tests {
         }
         assert_eq!(value_of(&mut s, "=WEEKDAY(1)"), Value::Number(1.0));
         assert_eq!(value_of(&mut s, "=WEEKDAY(61)"), Value::Number(5.0));
+        // Excel 16.0 build 20625 (2026-11-26): serial 0 is in week 0 of the year
+        assert_eq!(value_of(&mut s, "=WEEKNUM(0)"), Value::Number(0.0));
+        assert_eq!(value_of(&mut s, "=WEEKNUM(1)"), Value::Number(1.0));
+        assert_eq!(value_of(&mut s, "=WEEKNUM(8)"), Value::Number(2.0));
+        assert_eq!(value_of(&mut s, "=ISOWEEKNUM(0)"), Value::Number(52.0));
     }
 
     #[test]
