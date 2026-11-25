@@ -637,11 +637,11 @@ impl Calc {
         let lit = if text.is_empty() {
             "None".to_string()
         } else if text.starts_with('=') {
-            format!("{text:?}")
-        } else if text.parse::<f64>().is_ok() {
+            py_str(text)
+        } else if text.parse::<f64>().is_ok() && !text.contains(['_', 'n', 'N', 'i', 'I']) {
             text.to_string()
         } else {
-            format!("{text:?}")
+            py_str(text)
         };
         self.rec_line(format!("s{}[{:?}].value = {}", sheet_var(&sheet), p.a1(), lit));
     }
@@ -685,7 +685,7 @@ impl Calc {
         );
         // One variable per sheet, in the order the lines came
         for name in std::mem::take(&mut self.rec_sheets) {
-            out.push_str(&format!("    s{} = b.sheets[{:?}]\n", sheet_var(&name), name));
+            out.push_str(&format!("    s{} = b.sheets[{}]\n", sheet_var(&name), py_str(&name)));
         }
         if lines.is_empty() {
             out.push_str("    # 記録された操作はありません\n");
@@ -3541,6 +3541,25 @@ impl Calc {
             * PX_PER_PT
             * self.zoom
     }
+}
+
+/// A Python string literal for `text`. Rust's `{:?}` writes `\u{..}` for some
+/// characters, which Python reads differently, so the escapes are written here.
+pub(crate) fn py_str(text: &str) -> String {
+    let mut o = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '\\' => o.push_str("\\\\"),
+            '"' => o.push_str("\\\""),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => o.push_str(&format!("\\x{:02x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
 }
 
 /// シート名を変数の後ろに付ける形にする。**普通のシート名なら空**
