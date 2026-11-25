@@ -1451,7 +1451,7 @@ impl Render for Calc {
                     d = if let Some(cv) = &f.color {
                         d.text_color(hex(cv))
                     } else {
-                        d.text_color(rgb(0x1B1B1B))
+                        d.text_color(chrome.text)
                     };
                     if let Some(name) = &f.font {
                         if let Some(fam) = self.screen_family(name) {
@@ -1572,7 +1572,7 @@ impl Render for Calc {
                                 .flex().items_center().justify_center()
                                 .text_size(px(us * 9.0)).text_color(chrome.accent)
                                 .cursor_pointer()
-                                .hover(|s| s.bg(rgb(0xEAF5EE)))
+                                .hover(|s| s.bg(chrome.hover))
                                 .child(if hidden { "＋" } else { "−" })
                                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
                                     cx.stop_propagation()
@@ -1660,7 +1660,7 @@ impl Render for Calc {
                     .when(grid_r, |d| d.border_r_1())
                     .when(grid_b, |d| d.border_b_1())
                     .border_color(if self.gridlines { chrome.divider } else { rgb(0xFFFFFF) })
-                    .bg(rgb(0xFFFFFF))
+                    .bg(chrome.toolbar)
                     .flex().items_center()
                     .px_1p5()
                     .text_size(px(cell_font_px(cell.and_then(|x| x.fmt.size_c), self.zoom)))
@@ -1942,7 +1942,7 @@ impl Render for Calc {
                 } else if let Some(c) = cond_color {
                     d = d.text_color(c);
                 } else if f.color.is_none() {
-                    d = d.text_color(rgb(0x1B1B1B));
+                    d = d.text_color(chrome.text);
                 }
                 // コメントのあるセルは右上に赤い角印(表示を消していれば出さない)
                 if self.show_comments && self.sheet().comments.contains_key(&p) {
@@ -2433,7 +2433,7 @@ impl Render for Calc {
             let mut w = div().flex().flex_row().flex_wrap().gap_3()
                 .px_3().py_1().bg(chrome.toolbar)
                 .border_t_1().border_color(rgb(0xD5DBE0))
-                .text_size(px(us * 11.0)).text_color(rgb(0x1B1B1B));
+                .text_size(px(us * 11.0)).text_color(chrome.text);
             w = w.child(div().font_weight(gpui::FontWeight::BOLD)
                 .text_color(chrome.accent).child(ui::t!("watch")));
             for (i, (si, p)) in self.watch.iter().take(24).enumerate() {
@@ -4121,7 +4121,7 @@ impl Render for Calc {
             };
             let (focus, mode, nonneg, sel) = (sv.focus, sv.mode, sv.nonneg, sv.sel);
             let field = |id: &'static str, f: u8, text: String, cx: &mut Context<Self>| {
-                div().id(id).flex_1().px_2().py_1().bg(rgb(0xFFFFFF))
+                div().id(id).flex_1().px_2().py_1().bg(chrome.toolbar)
                     .border_1().rounded_sm()
                     .border_color(if focus == f { chrome.accent } else { chrome.control_border })
                     .text_size(px(us * 12.5)).font_family(self.font_name.clone())
@@ -4143,7 +4143,7 @@ impl Render for Calc {
                     .border_color(if on { chrome.control_border } else { rgb(0xEDEFF1) })
                     .text_size(px(us * 11.5))
                     .text_color(if on { rgb(0x1B1B1B) } else { rgb(0xB6BDC4) })
-                    .when(on, |d| d.cursor_pointer().hover(|s| s.bg(rgb(0xEAF5EE))))
+                    .when(on, |d| d.cursor_pointer().hover(|s| s.bg(chrome.hover)))
             };
             let radio = |id: &'static str, m: u8, t: &'static str, cx: &mut Context<Self>| {
                 div().id(id).flex().flex_row().items_center().gap_1()
@@ -4175,7 +4175,7 @@ impl Render for Calc {
                     list = list.child(div()
                         .id(SharedString::from(format!("con{i}")))
                         .px_2().py_0p5().rounded_sm().text_size(px(us * 12.0))
-                        .bg(if on { rgb(0xEAF5EE) } else { rgb(0xFAFBFC) })
+                        .bg(if on { chrome.hover } else { rgb(0xFAFBFC) })
                         .cursor_pointer()
                         .child(SharedString::from(format!("{l} {op} {r}")))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -4227,7 +4227,7 @@ impl Render for Calc {
                     .child(field("sv-conl", 3, show(&sv.con_l, focus == 3), cx))
                     .child(div().id("sv-op").relative().px_2().py_1().rounded_sm().border_1()
                         .border_color(chrome.control_border).text_size(px(us * 12.0))
-                        .cursor_pointer().hover(|s| s.bg(rgb(0xEAF5EE)))
+                        .cursor_pointer().hover(|s| s.bg(chrome.hover))
                         // **場所を控える**(2026-08-21)。リボンのボタンと同じ形です。
                         // 控えが無いと、点検の道具は座標を当てるしかありません —
                         // 実際に当て損ねて、押せているのかどうか分からなくなりました
@@ -4402,7 +4402,7 @@ impl Render for Calc {
                     .px_1p5().py_0p5().rounded_sm().cursor_pointer()
                     .text_size(px(us * 11.0))
                     .bg(if on { rgb(0xCFE6D8) } else { rgb(0xFFFFFF) })
-                    .hover(|s| s.bg(rgb(0xEAF5EE)))
+                    .hover(|s| s.bg(chrome.hover))
                     .child(SharedString::from(if on {
                         format!("{}{}", label, if desc { "↓" } else { "↑" })
                     } else {
@@ -4432,7 +4432,7 @@ impl Render for Calc {
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(head.child(div().id("cl-close")
                     .px_1p5().rounded_sm().cursor_pointer().text_size(px(us * 12.5))
-                    .hover(|s| s.bg(rgb(0xEAF5EE)))
+                    .hover(|s| s.bg(chrome.hover))
                     .child("✕")
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
@@ -4473,7 +4473,7 @@ impl Render for Calc {
                     .border_color(chrome.control_border)
                     .bg(if r.done { rgb(0xF2F5F3) } else { rgb(0xFFFFFF) })
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(0xEAF5EE)))
+                    .hover(|s| s.bg(chrome.hover))
                     .flex().flex_col()
                     .child(div().flex().flex_row().items_center().gap_1()
                         .child(div().text_size(px(us * 11.0)).text_color(chrome.accent)
@@ -4582,7 +4582,7 @@ impl Render for Calc {
                         .px_1p5().rounded_sm().cursor_pointer()
                         .text_size(px(us * 12.5))
                         .bg(if cur && self.slicer_cfg { rgb(0xCFE6D8) } else { rgb(0xFFFFFF) })
-                        .hover(|s| s.bg(rgb(0xEAF5EE)))
+                        .hover(|s| s.bg(chrome.hover))
                         .child("⚙")
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -4595,7 +4595,7 @@ impl Render for Calc {
                     .child(div().id(SharedString::from(format!("sl-sort{si}")))
                         .px_1p5().rounded_sm().cursor_pointer()
                         .text_size(px(us * 12.5))
-                        .hover(|s| s.bg(rgb(0xEAF5EE)))
+                        .hover(|s| s.bg(chrome.hover))
                         .child(if desc { "↓" } else { "↑" })
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -4616,7 +4616,7 @@ impl Render for Calc {
                         .px_1p5().rounded_sm().cursor_pointer()
                         .text_size(px(us * 12.5))
                         .bg(if hide_empty { rgb(0xCFE6D8) } else { rgb(0xFFFFFF) })
-                        .hover(|s| s.bg(rgb(0xEAF5EE)))
+                        .hover(|s| s.bg(chrome.hover))
                         .child("⊘")
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -4637,7 +4637,7 @@ impl Render for Calc {
                         .px_1p5().rounded_sm().cursor_pointer()
                         .text_size(px(us * 12.5))
                         .bg(if multi { rgb(0xCFE6D8) } else { rgb(0xFFFFFF) })
-                        .hover(|s| s.bg(rgb(0xEAF5EE)))
+                        .hover(|s| s.bg(chrome.hover))
                         .child("≡")
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -4657,7 +4657,7 @@ impl Render for Calc {
                     // 閉じるのは Esc かリボンの一覧の ☑
                     .child(div().id(SharedString::from(format!("sl-clear{si}")))
                         .px_1p5().rounded_sm().cursor_pointer()
-                        .text_size(px(us * 12.5)).hover(|s| s.bg(rgb(0xEAF5EE)))
+                        .text_size(px(us * 12.5)).hover(|s| s.bg(chrome.hover))
                         .child("✕")
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -4689,7 +4689,7 @@ impl Render for Calc {
                     .bg(if on { rgb(sel_bg) } else { rgb(0xFFFFFF) })
                     .text_size(px(us * 12.0)).cursor_pointer()
                     .whitespace_nowrap().overflow_hidden()
-                    .hover(|s| s.bg(rgb(0xEAF5EE)))
+                    .hover(|s| s.bg(chrome.hover))
                     .child(SharedString::from(v.clone()))
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
@@ -4746,8 +4746,8 @@ impl Render for Calc {
                 let bump = |id: String, t: &'static str| {
                     div().id(SharedString::from(id))
                         .px_2().py_0p5().rounded_sm().border_1().border_color(chrome.control_border)
-                        .bg(rgb(0xFFFFFF)).cursor_pointer().text_size(px(us * 12.0))
-                        .hover(|s| s.bg(rgb(0xEAF5EE)))
+                        .bg(chrome.toolbar).cursor_pointer().text_size(px(us * 12.0))
+                        .hover(|s| s.bg(chrome.hover))
                         .child(t)
                 };
                 let mut p = div().id("slicer-cfg").absolute()
@@ -4762,7 +4762,7 @@ impl Render for Calc {
                             .child(ui::t!("slicer_settings")))
                         .child(div().flex_1())
                         .child(div().id("sl-cfg-close").px_1p5().rounded_sm().cursor_pointer()
-                            .text_size(px(us * 12.5)).hover(|s| s.bg(rgb(0xEAF5EE)))
+                            .text_size(px(us * 12.5)).hover(|s| s.bg(chrome.hover))
                             .child("✕")
                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
@@ -4853,8 +4853,8 @@ impl Render for Calc {
                         }))));
                 p = p.child(div().id("sl-pos-auto")
                     .px_2().py_0p5().rounded_sm().border_1().border_color(chrome.control_border)
-                    .bg(rgb(0xFFFFFF)).cursor_pointer().text_size(px(us * 11.5))
-                    .hover(|s| s.bg(rgb(0xEAF5EE)))
+                    .bg(chrome.toolbar).cursor_pointer().text_size(px(us * 11.5))
+                    .hover(|s| s.bg(chrome.hover))
                     .child(ui::t!("back_automatic_position"))
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
@@ -4872,8 +4872,8 @@ impl Render for Calc {
                     .child(lab(ui::t!("date_unit").to_string()))
                     .child(div().id("sl-grain")
                         .px_2().py_0p5().rounded_sm().border_1().border_color(chrome.control_border)
-                        .bg(rgb(0xFFFFFF)).cursor_pointer().text_size(px(us * 12.0))
-                        .hover(|s| s.bg(rgb(0xEAF5EE)))
+                        .bg(chrome.toolbar).cursor_pointer().text_size(px(us * 12.0))
+                        .hover(|s| s.bg(chrome.hover))
                         .child(SharedString::from(grain_label))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -4889,8 +4889,8 @@ impl Render for Calc {
                         .child(ui::t!("report_connections")))
                     .child(div().id("sl-refs")
                         .px_2().py_0p5().rounded_sm().border_1().border_color(chrome.control_border)
-                        .bg(rgb(0xFFFFFF)).cursor_pointer().text_size(px(us * 12.0))
-                        .hover(|s| s.bg(rgb(0xEAF5EE)))
+                        .bg(chrome.toolbar).cursor_pointer().text_size(px(us * 12.0))
+                        .hover(|s| s.bg(chrome.hover))
                         .child(SharedString::from(if n_joins == 0 {
                             ui::t!("not_connected").to_string()
                         } else {
@@ -4933,8 +4933,8 @@ impl Render for Calc {
                     .px_1p5().py_0p5().rounded_sm().border_1()
                     .border_color(if on { chrome.accent } else { chrome.control_border })
                     .bg(if on { rgb(0xCFE6D8) } else { rgb(0xFFFFFF) })
-                    .text_size(px(us * 11.0)).text_color(rgb(0x1B1B1B))
-                    .cursor_pointer().hover(|s| s.bg(rgb(0xEAF5EE)))
+                    .text_size(px(us * 11.0)).text_color(chrome.text)
+                    .cursor_pointer().hover(|s| s.bg(chrome.hover))
                     .child(SharedString::from(t))
             };
             let swatch = |id: String, c: Option<gpui::Rgba>| {
@@ -4960,7 +4960,7 @@ impl Render for Calc {
                         .child(SharedString::from(ui::t!("shape_settings").to_string())))
                     .child(div().flex_1())
                     .child(div().id("shp-close").px_1p5().rounded_sm().cursor_pointer()
-                        .text_size(px(us * 12.0)).hover(|s| s.bg(rgb(0xEAF5EE)))
+                        .text_size(px(us * 12.0)).hover(|s| s.bg(chrome.hover))
                         .child("✕")
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
@@ -5257,8 +5257,8 @@ impl Render for Calc {
             let btn = |id: &'static str, label: &'static str| {
                 div().id(id).px_2().py_1().rounded_sm()
                     .border_1().border_color(chrome.control_border)
-                    .text_size(px(us * 11.5)).text_color(rgb(0x1B1B1B))
-                    .cursor_pointer().hover(|s| s.bg(rgb(0xEAF5EE)))
+                    .text_size(px(us * 11.5)).text_color(chrome.text)
+                    .cursor_pointer().hover(|s| s.bg(chrome.hover))
                     .child(label)
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(
                         move |this, _, _, cx| {
@@ -5452,7 +5452,7 @@ impl Render for Calc {
             pal = if b_up { pal.bottom(px(b_at)) } else { pal.top(px(b_at)) };
             let mut pal = pal
                 .w(px(us * 176.0))
-                .p_1().rounded_md().bg(rgb(0xFFFFFF))
+                .p_1().rounded_md().bg(chrome.toolbar)
                 .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(div().px_1().py_0p5().mb_0p5()
@@ -5469,7 +5469,7 @@ impl Render for Calc {
                     r = r.child(div()
                         .id(SharedString::from(format!("bp-{k}")))
                         .p_0p5().rounded_sm().cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xEAF5EE)))
+                        .hover(|s| s.bg(chrome.hover))
                         .tooltip({
                             // 出るのは**見出し**(訳される)
                             let l2 = l;
@@ -5491,8 +5491,8 @@ impl Render for Calc {
                 .child(div()
                     .id("bp-style")
                     .px_1().py_0p5().rounded_sm().cursor_pointer()
-                    .hover(|s| s.bg(rgb(0xEAF5EE)))
-                    .text_size(px(us * 11.5)).text_color(rgb(0x1B1B1B))
+                    .hover(|s| s.bg(chrome.hover))
+                    .text_size(px(us * 11.5)).text_color(chrome.text)
                     .whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(ui::tf!("line_style", style_name).to_string()))
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(
@@ -5505,9 +5505,9 @@ impl Render for Calc {
                 .child(div()
                     .id("bp-color")
                     .px_1().py_0p5().rounded_sm().cursor_pointer()
-                    .hover(|s| s.bg(rgb(0xEAF5EE)))
+                    .hover(|s| s.bg(chrome.hover))
                     .flex().flex_row().items_center().gap_1()
-                    .text_size(px(us * 11.5)).text_color(rgb(0x1B1B1B))
+                    .text_size(px(us * 11.5)).text_color(chrome.text)
                     .child(div().w(px(10.0)).h(px(10.0)).rounded_xs().bg(pen)
                         .border_1().border_color(chrome.control_border))
                     .child(SharedString::from(ui::tf!("line_colour", color_name).to_string()))
@@ -5734,7 +5734,7 @@ impl Render for Calc {
             v
         };
         let pane_base = div().flex_1().min_w(px(0.0)).overflow_hidden().relative().on_scroll_wheel(wheel);
-        div().size_full().flex().flex_col().bg(rgb(0xF3F5F7)).relative()
+        div().size_full().flex().flex_col().bg(chrome.toolbar).relative()
             .key_context("jo_sheet")
             .track_focus(&self.focus)
             // **Alt を単独で押して離したらキーヒント**(本家と同じ作法)。
@@ -5988,7 +5988,7 @@ impl Render for Calc {
                                    .overflow_hidden()
                                    .text_size(px(tf.size_pt.unwrap_or(11.0) * 96.0 / 72.0))
                                    .font_family(family)
-                                   .text_color(rgb(0x1B1B1B))
+                                   .text_color(chrome.text)
                                    .whitespace_normal()
                                    // 縦の揃えは flex の縦並びで取る
                                    .flex()
