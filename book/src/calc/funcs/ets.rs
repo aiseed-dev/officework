@@ -47,6 +47,9 @@ struct Fit {
     errors: Vec<f64>,
     /// One-step-ahead forecasts
     fitted: Vec<f64>,
+    /// Level plus seasonal state after the update of each point (what Excel returns for a target
+    /// that lies inside the history)
+    smoothed: Vec<f64>,
 }
 
 /// Runs the recursion. `s0[i]` is the seasonal state of the position `i` modulo `m`.
@@ -56,6 +59,7 @@ fn run(y: &[f64], m: usize, p: [f64; 3], l0: f64, b0: f64, s0: &[f64]) -> Fit {
     let mut s = s0.to_vec();
     let mut errors = Vec::with_capacity(y.len());
     let mut fitted = Vec::with_capacity(y.len());
+    let mut smoothed = Vec::with_capacity(y.len());
     for (t, &yt) in y.iter().enumerate() {
         let st = if m > 1 { s[t % m] } else { 0.0 };
         let f = l + b + st;
@@ -67,8 +71,9 @@ fn run(y: &[f64], m: usize, p: [f64; 3], l0: f64, b0: f64, s0: &[f64]) -> Fit {
         if m > 1 {
             s[t % m] = st + ga * e;
         }
+        smoothed.push(l + if m > 1 { s[t % m] } else { 0.0 });
     }
-    Fit { m, alpha: al, beta: be, gamma: ga, level: l, trend: b, seasonal: s, errors, fitted }
+    Fit { m, alpha: al, beta: be, gamma: ga, level: l, trend: b, seasonal: s, errors, fitted, smoothed }
 }
 
 /// Starting states from the first seasons: the trend from the change of the season means, the
@@ -106,15 +111,19 @@ fn sse(y: &[f64], m: usize, p: [f64; 3], init: &(f64, f64, Vec<f64>)) -> f64 {
     if s.is_finite() { s } else { f64::MAX }
 }
 
-/// Nelder-Mead on the unit cube (points are clamped into [0, 1]).
+/// Smallest and largest smoothing parameter (Excel reports 0.001 for a parameter at its lower bound).
+const P_MIN: f64 = 0.001;
+const P_MAX: f64 = 0.999;
+
+/// Nelder-Mead on the unit cube (points are clamped into [P_MIN, P_MAX]).
 fn nelder_mead(f: &dyn Fn(&[f64]) -> f64, start: &[f64]) -> (Vec<f64>, f64) {
     let n = start.len();
-    let clamp = |x: Vec<f64>| -> Vec<f64> { x.into_iter().map(|v| v.clamp(0.0, 1.0)).collect() };
+    let clamp = |x: Vec<f64>| -> Vec<f64> { x.into_iter().map(|v| v.clamp(P_MIN, P_MAX)).collect() };
     let mut pts: Vec<Vec<f64>> = vec![clamp(start.to_vec())];
     for i in 0..n {
         let mut x = start.to_vec();
         x[i] += 0.1;
-        if x[i] > 1.0 {
+        if x[i] > P_MAX {
             x[i] = start[i] - 0.1;
         }
         pts.push(clamp(x));
@@ -182,14 +191,15 @@ fn fit(y: &[f64], m: usize) -> Fit {
     run(y, m, [p[0], p[1], if np == 3 { p[2] } else { 0.0 }], init.0, init.1, &init.2)
 }
 
-/// Finds the length of the season: the lag of the strongest peak of the autocorrelation of the
-/// series without its linear trend. Returns 1 (no season) when no peak is clearly above noise.
+/// Finds the length of the season. The series without its linear trend is split into its
+/// Fourier components (periods `n / k`); the strongest one is the season when it carries at
+/// least 40% of the total power (checked against Excel 16.0 build 20625: seasons of 12, 6 and 3
+/// are found, noisy trends give none). Returns 1 (no season) otherwise.
 fn detect_seasonality(y: &[f64]) -> usize {
     let n = y.len();
     if n < 6 {
         return 1;
     }
-    // Remove the linear trend
     let nf = n as f64;
     let mt = (nf - 1.0) / 2.0;
     let my = y.iter().sum::<f64>() / nf;
@@ -197,29 +207,25 @@ fn detect_seasonality(y: &[f64]) -> usize {
     let sxx: f64 = (0..n).map(|i| (i as f64 - mt).powi(2)).sum();
     let slope = sxy / sxx;
     let r: Vec<f64> = y.iter().enumerate().map(|(i, v)| v - my - slope * (i as f64 - mt)).collect();
-    let var: f64 = r.iter().map(|v| v * v).sum();
-    if var <= 1e-12 * (1.0 + my * my) * nf {
+    if r.iter().map(|v| v * v).sum::<f64>() <= 1e-12 * (1.0 + my * my) * nf {
         return 1;
     }
-    let max_lag = n / 2;
-    let acf = |k: usize| -> f64 { (k..n).map(|i| r[i] * r[i - k]).sum::<f64>() / var };
-    let rs: Vec<f64> = (0..=max_lag + 1).map(|k| if k == 0 { 1.0 } else if k < n { acf(k) } else { 0.0 }).collect();
-    let threshold = 1.96 / nf.sqrt();
-    let mut best: Option<(usize, f64)> = None;
-    for k in 2..=max_lag {
-        if rs[k] > rs[k - 1] && rs[k] >= rs[k + 1] && rs[k] > threshold && best.is_none_or(|b| rs[k] > b.1 * 1.0000001) {
-            best = Some((k, rs[k]));
+    let mut total = 0.0;
+    let mut best = (0usize, 0.0f64);
+    for k in 1..=n / 2 {
+        let w = 2.0 * std::f64::consts::PI * k as f64 / nf;
+        let (c, s) = r.iter().enumerate().fold((0.0, 0.0), |(c, s), (i, v)| (c + v * (w * i as f64).cos(), s + v * (w * i as f64).sin()));
+        let power = c * c + s * s;
+        total += power;
+        if power > best.1 {
+            best = (k, power);
         }
     }
-    let Some((mut k, rk)) = best else { return 1 };
-    // Prefer the shortest period whose peak is nearly as strong (a multiple of it is not a new season)
-    for d in 2..k {
-        if k % d == 0 && rs[d] > threshold && rs[d] >= 0.85 * rk && rs[d] > rs[d - 1] && rs[d] >= rs[d + 1] {
-            k = d;
-            break;
-        }
+    if total <= 0.0 || best.1 < 0.4 * total {
+        return 1;
     }
-    k
+    let period = (nf / best.0 as f64).round() as usize;
+    if period >= 2 { period } else { 1 }
 }
 
 fn aggregate(vals: &mut Vec<f64>, how: i64, counted: usize) -> f64 {
@@ -371,10 +377,28 @@ impl Series {
     }
 }
 
-fn point_forecast(f: &Fit, n: usize, h: f64) -> f64 {
-    let hi = h.ceil().max(1.0) as usize;
-    let s = if f.m > 1 { f.seasonal[(n + hi - 1) % f.m] } else { 0.0 };
-    f.level + h * f.trend + s
+/// The model value `j` steps after the last point (`j >= 1`: forecast) or inside the history
+/// (`j <= 0`: the smoothed state of that point). `None` when the point is before the first one.
+fn value_at(f: &Fit, n: usize, j: i64) -> Option<f64> {
+    if j <= 0 {
+        let k = n as i64 + j;
+        return (k >= 1).then(|| f.smoothed[(k - 1) as usize]);
+    }
+    let h = j as usize;
+    let s = if f.m > 1 { f.seasonal[(n + h - 1) % f.m] } else { 0.0 };
+    Some(f.level + h as f64 * f.trend + s)
+}
+
+/// Excel gives the value of a whole step, and a fractional target is on the line between the two
+/// neighbouring steps (checked in Excel 16.0 build 20625).
+fn point_forecast(f: &Fit, n: usize, h: f64) -> Option<f64> {
+    let (lo, hi) = (h.floor(), h.ceil());
+    let a = value_at(f, n, lo as i64)?;
+    if lo == hi {
+        return Some(a);
+    }
+    let b = value_at(f, n, hi as i64)?;
+    Some(a + (b - a) * (h - lo))
 }
 
 fn num_arg(args: &[Arg], i: usize, default: f64) -> Option<f64> {
@@ -443,7 +467,8 @@ fn eval_inner(name: &str, args: &[Arg], date1904: bool) -> Result<Value, Value> 
     let series = prepare(args[vi].values(), args[vi + 1].values(), comp, agg, ep)?;
     let y = &series.y;
     if name == "FORECAST.ETS.SEASONALITY" {
-        return Ok(Value::Number(detect_seasonality(y) as f64));
+        let m = detect_seasonality(y);
+        return Ok(Value::Number(if m == 1 { 0.0 } else { m as f64 }));
     }
     let m = choose_season(seas, y)?;
     let f = fit(y, m);
@@ -456,6 +481,8 @@ fn eval_inner(name: &str, args: &[Arg], date1904: bool) -> Result<Value, Value> 
             Ok(Value::Number(match t as i64 {
                 1 => f.alpha,
                 2 => f.beta,
+                // Without a season Excel reports the machine epsilon
+                3 if m <= 1 => f64::EPSILON,
                 3 => f.gamma,
                 4 => {
                     let lag = m.max(1);
@@ -468,7 +495,8 @@ fn eval_inner(name: &str, args: &[Arg], date1904: bool) -> Result<Value, Value> 
                 7 => (f.errors.iter().map(|e| e * e).sum::<f64>() / kf).sqrt(),
                 8 => match series.step {
                     Step::Days(s) => s,
-                    Step::Months(s) => s as f64,
+                    // A step of one month is reported as 31 (Excel 16.0 build 20625)
+                    Step::Months(s) => 31.0 * s as f64,
                 },
                 _ => return Err(err("#NUM!")),
             }))
@@ -476,15 +504,18 @@ fn eval_inner(name: &str, args: &[Arg], date1904: bool) -> Result<Value, Value> 
         _ => {
             let target = num_arg(args, 0, 0.0).ok_or_else(|| err("#VALUE!"))?;
             let h = series.horizon(target, ep).ok_or_else(|| err("#NUM!"))?;
+            if name == "FORECAST.ETS" {
+                return point_forecast(&f, n, h).map(Value::Number).ok_or_else(|| err("#NUM!"));
+            }
             if h <= 0.0 {
                 return Err(err("#NUM!"));
             }
-            if name == "FORECAST.ETS" {
-                return Ok(Value::Number(point_forecast(&f, n, h)));
-            }
             let conf = num_arg(args, 3, 0.95).ok_or_else(|| err("#VALUE!"))?;
-            if !(conf > 0.0 && conf < 1.0) {
+            if !(0.0..1.0).contains(&conf) {
                 return Err(err("#NUM!"));
+            }
+            if conf == 0.0 {
+                return Ok(Value::Number(0.0));
             }
             let z = probit(1.0 - (1.0 - conf) / 2.0).ok_or_else(|| err("#NUM!"))?;
             let nparams = if m > 1 { 3.0 } else { 2.0 };
@@ -546,7 +577,7 @@ mod tests {
         let t: Vec<f64> = (1..=12).map(f64::from).collect();
         let args = [one(15.0), rect(&y), rect(&t), one(0.0)];
         assert!((num("FORECAST.ETS", &args) - 31.0).abs() < 1e-6);
-        assert_eq!(num("FORECAST.ETS.SEASONALITY", &[rect(&y), rect(&t)]), 1.0);
+        assert_eq!(num("FORECAST.ETS.SEASONALITY", &[rect(&y), rect(&t)]), 0.0);
         assert_eq!(num("FORECAST.ETS.STAT", &[rect(&y), rect(&t), one(8.0)]), 1.0);
         assert!(num("FORECAST.ETS.STAT", &[rect(&y), rect(&t), one(7.0)]) < 1e-6);
     }
@@ -593,5 +624,22 @@ mod tests {
         assert!(c(21.0, 0.95) > 0.0);
         assert!(c(26.0, 0.95) > c(21.0, 0.95));
         assert!(c(21.0, 0.99) > c(21.0, 0.8));
+    }
+
+    #[test]
+    fn excel_rules_for_targets_inside_the_history_fractions_and_confidence_levels() {
+        // Checked in Excel 16.0 build 20625 (2026-11-26) with other data; the rules are structural
+        let t: Vec<f64> = (1..=20).map(f64::from).collect();
+        let y: Vec<f64> = t.iter().map(|t| 50.0 + 0.8 * t + if (*t as i64) % 2 == 0 { 2.0 } else { -2.0 }).collect();
+        let f = |target: f64| num("FORECAST.ETS", &[one(target), rect(&y), rect(&t), one(0.0)]);
+        // Inside the history there is a value (no error), and a fraction is on the line between two steps
+        assert!(f(10.0).is_finite() && f(20.0).is_finite());
+        assert!((f(20.5) - (f(20.0) + f(21.0)) / 2.0).abs() < 1e-9);
+        assert_eq!(error("FORECAST.ETS", &[one(0.0), rect(&y), rect(&t), one(0.0)]), "#NUM!");
+        let c = |level: f64| [one(21.0), rect(&y), rect(&t), one(level), one(0.0)];
+        assert_eq!(num("FORECAST.ETS.CONFINT", &c(0.0)), 0.0);
+        assert_eq!(error("FORECAST.ETS.CONFINT", &c(1.0)), "#NUM!");
+        // Without a season gamma is reported as the machine epsilon
+        assert_eq!(num("FORECAST.ETS.STAT", &[rect(&y), rect(&t), one(3.0), one(0.0)]), f64::EPSILON);
     }
 }
