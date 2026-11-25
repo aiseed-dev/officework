@@ -640,7 +640,23 @@ pub fn excel_epoch(date1904: bool) -> i64 {
 
 /// 暦の日付 → 通し番号(起点つき)。1904 のブックの境目はこちらを通す
 pub fn date_serial_at(y: i64, m: i64, d: i64, ep: i64) -> i64 {
-    days_from_civil(y, m, d) + ep
+    let serial = days_from_civil(y, m, d) + ep;
+    // The 1900 system has the fictitious 1900-02-29 (serial 60): Excel's DATE(1900,2,28) is 59 and
+    // DATE(1900,2,29) is 60, while from 1900-03-01 on the serial is the plain day count (checked
+    // against Excel 16.0 build 20625 on 2026-11-25).
+    if ep == EXCEL_EPOCH_DAYS && serial <= 61 {
+        let fictitious = (y == 1900 && m == 2 && d == 29) || (y == 1900 && m == 3 && d == 0);
+        return if fictitious { 60 } else if serial <= 60 { serial - 1 } else { serial };
+    }
+    serial
+}
+
+/// Serial number → (year, month, day), the inverse of [`date_serial_at`], with the fictitious 1900-02-29.
+pub(crate) fn civil_from_serial(serial: i64, ep: i64) -> (i64, i64, i64) {
+    if ep == EXCEL_EPOCH_DAYS && (1..=60).contains(&serial) {
+        return if serial == 60 { (1900, 2, 29) } else { civil_from_days(serial + 1 - ep) };
+    }
+    civil_from_days(serial - ep)
 }
 
 /// 通し番号 → 曜日(0=日曜)。通し番号 1(1900-01-01)は月曜。
@@ -2423,7 +2439,7 @@ pub(super) fn call(name: &str, args: Vec<Arg>, date1904: bool) -> Result<Value, 
         }
         "YEAR" | "MONTH" | "DAY" => {
             let serial = a.first().map(|v| v.as_number()).unwrap_or(0.0) as i64;
-            let (y, m, d) = civil_from_days(serial - ep);
+            let (y, m, d) = civil_from_serial(serial, ep);
             Value::Number(match name {
                 "YEAR" => y,
                 "MONTH" => m,

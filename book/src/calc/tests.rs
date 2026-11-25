@@ -413,8 +413,15 @@ mod fn_ext_tests {
         assert_eq!(value_of(&mut s, &format!("=DAY({serial})")), Value::Number(4.0));
         // 2026-08-04 は火曜(Excel の既定: 日=1 → 火=3)
         assert_eq!(value_of(&mut s, &format!("=WEEKDAY({serial})")), Value::Number(3.0));
-        // 既知の値: 1900-01-01 = 2
-        assert_eq!(value_of(&mut s, "=DATE(1900,1,1)"), Value::Number(2.0));
+        // The 1900 system has the fictitious 1900-02-29: Excel's DATE(1900,1,1) is 1 and DATE(1900,2,28) is 59
+        // (checked in Excel 16.0 build 20625 on 2026-11-25), and it reads those serials back
+        assert_eq!(value_of(&mut s, "=DATE(1900,1,1)"), Value::Number(1.0));
+        assert_eq!(value_of(&mut s, "=DATE(1900,2,28)"), Value::Number(59.0));
+        assert_eq!(value_of(&mut s, "=DATE(1900,2,29)"), Value::Number(60.0));
+        assert_eq!(value_of(&mut s, "=DATE(1900,3,1)"), Value::Number(61.0));
+        assert_eq!(value_of(&mut s, "=MONTH(60)"), Value::Number(2.0));
+        assert_eq!(value_of(&mut s, "=DAY(60)"), Value::Number(29.0));
+        assert_eq!(value_of(&mut s, "=DAY(59)"), Value::Number(28.0));
     }
 
     #[test]

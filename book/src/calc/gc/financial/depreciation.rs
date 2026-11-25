@@ -144,9 +144,12 @@ pub(super) fn amordegrc(a: &[Arg], c: &mut dyn Ctx) -> R<Value> {
         return Err(CellError::Num);
     }
     let life = 1.0 / rate;
-    let coef = if life < 3.0 {
-        1.0
-    } else if life < 5.0 {
+    // Excel (checked 2026-11-25, 16.0 build 20625) returns #NUM! for a life of 2 years or less and
+    // uses the coefficient 1.5 from there up to 5 years (GridCraft used 1.0 below 3 years).
+    if life <= 2.0 {
+        return Err(CellError::Num);
+    }
+    let coef = if life < 5.0 {
         1.5
     } else if life <= 6.0 {
         2.0
@@ -154,24 +157,34 @@ pub(super) fn amordegrc(a: &[Arg], c: &mut dyn Ctx) -> R<Value> {
         2.5
     };
     let r = rate * coef;
-    let mut book = cost;
-    let mut dep = (year_frac(c.date_system(), purchased, first, basis)? * r * cost).round();
+    // Rounds like the worksheet function ROUND, with a little slack for results such as 751.4999999.
+    let round = |x: f64| (x + 0.5 + 1e-9).floor();
+    let dep0 = round(year_frac(c.date_system(), purchased, first, basis)? * r * cost);
     if period == 0.0 {
-        return num_val(dep);
+        return num_val(dep0);
     }
-    book -= dep;
-    let mut rest = book - salvage;
+    // Excel (checked 2026-11-25, 16.0 build 20625): after the first period the book value is
+    // carried on unrounded, only the amounts handed out are rounded. The degressive amount
+    // r * book holds until the last two periods of the life (period ceil(life) - 2 and the next
+    // one): the first of them takes half of the book value, the second what is left. Nothing is
+    // depreciated once the book value is below the salvage value.
+    let switch = (life - 1e-9).ceil() - 2.0;
+    let mut book = cost - dep0;
     let mut n = 1.0;
-    while n <= period {
-        dep = (r * book).round();
-        rest -= dep;
-        if rest < 0.0 {
-            // The two final periods split what remains; afterwards nothing is left.
-            let left = period - n;
-            return num_val(if left <= 1.0 { (book * 0.5).round() } else { 0.0 });
+    loop {
+        let dep = if book < salvage || book <= 0.0 || n > switch + 1.0 {
+            0.0
+        } else if n == switch {
+            book / 2.0
+        } else if n == switch + 1.0 {
+            book
+        } else {
+            r * book
+        };
+        if n >= period {
+            return num_val(round(dep));
         }
         book -= dep;
         n += 1.0;
     }
-    num_val(dep)
 }

@@ -166,3 +166,30 @@ fn errors_are_the_ones_of_excel() {
     assert_eq!(one("=LOGINV(1.5,0,1)"), Value::Error("#NUM!".into()));
     assert_eq!(one("=LINEST({1,2},{1,2,3})"), Value::Error("#REF!".into()));
 }
+
+#[test]
+fn answers_of_excel_where_it_differs_from_the_textbook() {
+    // Values of Excel 16.0 build 20625, taken on 2026-11-25 (test/kansu_kotae.tsv has many more).
+    // PRICE and DURATION take DSC = E - A, so a settlement on a coupon date counts a whole period for the bases 2 and 3.
+    near(one("=PRICE(DATE(2008,2,15),DATE(2017,11,15),0.0575,0.065,100,4,3)"), 94.61509395213766);
+    near(one("=PRICE(DATE(2008,2,15),DATE(2017,11,15),0.0575,0.065,100,2,2)"), 94.63656403002507);
+    // The odd-last-period functions measure a quasi-coupon period by its real length for the bases 1 to 3.
+    near(one("=ODDLPRICE(DATE(2008,2,7),DATE(2008,6,15),DATE(2007,10,15),0.0375,0.0405,100,4,3)"), 99.87856732991554);
+    near(one("=ODDLPRICE(DATE(2008,2,7),DATE(2008,6,15),DATE(2007,10,15),0.0375,0.0405,100,1,2)"), 99.87916768152911);
+    // The odd-first-period functions count a whole quasi period as 1 and use 365/f for the rest (basis 3).
+    near(one("=ODDFPRICE(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0785,0.0625,100,4,3)"), 113.6499583527928);
+    // PRICEMAT with basis 1 uses one year length (the one YEARFRAC finds for issue to settlement).
+    near(one("=PRICEMAT(DATE(2008,2,15),DATE(2008,4,13),DATE(2007,11,11),0.061,0.061,1)"), 99.98459776456947);
+    // Treasury bills: the limit is DATE(year + 1, month, day), which rolls 29 February over to 1 March.
+    near(one("=TBILLEQ(DATE(2008,1,31),DATE(2009,1,31),0.0914)"), 0.09994537588135577);
+    near(one("=TBILLPRICE(DATE(2008,2,29),DATE(2009,3,1),0.0914)"), 90.70766666666667);
+    assert_eq!(one("=TBILLPRICE(DATE(2008,3,31),DATE(2009,4,1),0.0914)"), Value::Error("#NUM!".into()));
+    // February 1900 has a 29th day in Excel (serial 60), so 28 February to 1 March are two days.
+    near(one("=ACCRINTM(DATE(1900,2,28),DATE(1900,3,1),0.1,1000,3)"), 0.547945205479452);
+    near(one("=DISC(DATE(1900,2,28),DATE(1900,3,1),99,100,1)"), 1.8250000000000015);
+    // AMORDEGRC: #NUM! up to a life of 2 years, then the half-and-rest step in the last two periods.
+    assert_eq!(one("=AMORDEGRC(2400,DATE(2008,8,19),DATE(2008,12,31),300,1,0.5,1)"), Value::Error("#NUM!".into()));
+    near(one("=AMORDEGRC(2400,DATE(2008,8,19),DATE(2008,12,31),300,1,0.4,1)"), 937.0);
+    near(one("=AMORDEGRC(2400,DATE(2008,8,19),DATE(2008,12,31),0,3,0.2,1)"), 369.0);
+    near(one("=AMORDEGRC(2400,DATE(2008,8,19),DATE(2008,12,31),0,2,0.3,1)"), 551.0);
+}

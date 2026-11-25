@@ -24,6 +24,7 @@ Excel で開いて保存し、--kotae にそのファイルを渡せば Excel �
 Excel が打った式は Excel 自身が正しい形で書くので、この問題が起きません。
 """
 
+import datetime
 import subprocess
 import sys
 import tempfile
@@ -376,7 +377,7 @@ def add_rows(cases, rows, who):
         f.write("\n".join(rows) + "\n")
 
 
-def winvm_rows(cases, timeout=900, sign_in_limit=900):
+def winvm_rows(cases, timeout=900, sign_in_limit=900, date1904=False):
     """Answers of Excel in the Windows 11 VM (Linux): (rows, Excel version text).
 
     Excel types the formulas itself (tools/winvm/kansu_excel.ps1 sets
@@ -416,7 +417,7 @@ def winvm_rows(cases, timeout=900, sign_in_limit=900):
         w.put(text.encode("utf-8"), f"{root}\\in\\cases.tsv")
         since = w.ps_ok("Get-Date -Format s").strip()
         task, task_close = "officework-kansu", "officework-kansu-close"
-        w.register(task, "kansu_excel.ps1", f"-Root {root}", user)
+        w.register(task, "kansu_excel.ps1", f"-Root {root}" + (" -Date1904" if date1904 else ""), user)
         w.register(task_close, "close.ps1", f"-Root {root} -Since {since}", user)
         try:
             w.ps_ok(f"Start-ScheduledTask -TaskName '{task}'")
@@ -430,7 +431,7 @@ def winvm_rows(cases, timeout=900, sign_in_limit=900):
             if not done:
                 print(f"Excel did not finish in {timeout}s; closing it", file=sys.stderr)
                 w.ps_ok(f"Start-ScheduledTask -TaskName '{task_close}'; Start-Sleep 15")
-            for _ in range(15):
+            for _ in range(45):
                 left = w.ps_ok("@(Get-Process EXCEL -ErrorAction SilentlyContinue | "
                                f"Where-Object {{ $_.StartTime -ge [datetime]::Parse('{since}') }} | "
                                "ForEach-Object { $_.ProcessName + ' ' + $_.Id }) -join ', '").strip()
@@ -495,7 +496,7 @@ def main():
         new = [c for c in cases if c not in have]
         rows, version = winvm_rows(new)
         KOTAE.write_text(
-            head + f"# --- 追加(Excel、Windows 11 の仮想マシン、{version}。続きの行だけ) ---\n" + "\n".join(rows) + "\n",
+            head + f"# --- 追加(Excel、Windows 11 の仮想マシン、{version}、{datetime.date.today()}。続きの行だけ) ---\n" + "\n".join(rows) + "\n",
             encoding="utf-8",
         )
         print(f"{len(rows)} rows written ({version})")

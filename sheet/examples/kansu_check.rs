@@ -5,7 +5,9 @@
 //! 差し替え)が実際に計算した値で、正しさはこの表が決める。
 //! 一致の基準: 数値は相対誤差 1e-10 以内、文字とエラーは字の一致。
 //!
-//!     cargo run -p sheet --example kansu_check -- test/kansu_kotae.tsv
+//!     cargo run -p sheet --example kansu_check -- test/kansu_kotae.tsv [1904]
+//!
+//! With the second argument `1904` the table is read as answers of a workbook that uses the 1904 date system.
 
 use book::{Cell, Pos, Value};
 
@@ -14,6 +16,15 @@ fn main() {
         .nth(1)
         .unwrap_or_else(|| "test/kansu_kotae.tsv".into());
     let src = std::fs::read_to_string(&path).expect("答えの表が読めない");
+    let date1904 = std::env::args().nth(2).as_deref() == Some("1904");
+    // Cases whose Excel answer is known not to be reproduced (test/kansu_chigai.tsv, next to the table).
+    let known: std::collections::HashSet<String> = std::fs::read_to_string(std::path::Path::new(&path).with_file_name("kansu_chigai.tsv"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split('\t').next().map(str::to_string))
+        .collect();
+    let mut known_hit = 0usize;
     let mut ok = 0usize;
     let mut chigau: Vec<String> = Vec::new();
     let mut mijisso: Vec<&str> = Vec::new();
@@ -33,8 +44,14 @@ fn main() {
         }
         let mut s = book::Sheet::new("検");
         s.set(Pos::new(0, 0), Cell::input(formula));
-        book::calc::recalc(&mut s);
-        let v = s.value(Pos::new(0, 0));
+        let v = if date1904 {
+            let mut b = book::Book { sheets: vec![s], date1904: true, ..Default::default() };
+            book::calc::recalc_book(&mut b, 0);
+            b.sheets[0].value(Pos::new(0, 0))
+        } else {
+            book::calc::recalc(&mut s);
+            s.value(Pos::new(0, 0))
+        };
         let got = match &v {
             Value::Error(e) => e.clone(),
             Value::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_string(),
@@ -52,13 +69,15 @@ fn main() {
         };
         if hit {
             ok += 1;
+        } else if known.contains(formula) {
+            known_hit += 1;
         } else {
             chigau.push(format!("  {name}: {formula} → 正 {kotae} / うち {got}"));
         }
     }
     mijisso.sort_unstable();
     mijisso.dedup();
-    println!("一致 {ok} / 答えが違う {} / 未実装の関数 {} / 欠測 {kesoku}", chigau.len(), mijisso.len());
+    println!("一致 {ok} / 答えが違う {} / 既知の違い {known_hit} / 未実装の関数 {} / 欠測 {kesoku}", chigau.len(), mijisso.len());
     if !chigau.is_empty() {
         println!("\n答えが違う:");
         for c in &chigau {

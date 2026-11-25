@@ -3,7 +3,7 @@
 // Licensed under MIT OR Apache-2.0; modified for officework.
 // (The licence text is in NOTICE.md at the repository root.)
 use super::day_count::{basis_arg, coup_daybs, coup_days, coup_daysnc, coupons, date, day_count, freq_arg, shift_months, year_basis, year_frac, ymd};
-use super::{Arg, CellError, Ctx, DateSystem, R, Value, days_in_month, has, num, num_val, opt_bool};
+use super::{Arg, CellError, Ctx, DateSystem, R, Value, days_in_month, has, num, num_val, opt_bool, serial_from_ymd};
 
 // ---------------------------------------------------------------------------------------------
 // Securities
@@ -129,9 +129,10 @@ fn tbill_args(a: &[Arg], sys: DateSystem) -> R<(f64, f64)> {
     if s >= m || x <= 0.0 {
         return Err(CellError::Num);
     }
-    // At most one year after settlement.
+    // At most one year after settlement. Excel (checked 2026-11-25, 16.0 build 20625) builds the
+    // limit as DATE(year + 1, month, day), so 29 February rolls over to 1 March of the next year.
     let (y, mo, d) = ymd(sys, s)?;
-    let limit = shift_months(sys, (y, mo, d), 12, false)?;
+    let limit = serial_from_ymd(sys, y as i64 + 1, mo as i64, d as i64).ok_or(CellError::Num)?;
     if m > limit {
         return Err(CellError::Num);
     }
@@ -161,7 +162,8 @@ pub(super) fn tbilleq(a: &[Arg], c: &mut dyn Ctx) -> R<Value> {
     if price <= 0.0 {
         return Err(CellError::Num);
     }
-    let t = dsm / 365.0;
+    // A maturity 366 days away (possible across 29 February) is counted over 366 days.
+    let t = dsm / if dsm > 365.0 { 366.0 } else { 365.0 };
     let disc = t * t - (2.0 * t - 1.0) * (1.0 - 100.0 / price);
     if disc < 0.0 {
         return Err(CellError::Num);
@@ -174,6 +176,12 @@ fn mat_terms(a: &[Arg], sys: DateSystem) -> R<(f64, f64, f64, f64, f64)> {
     let (s, m, issue, rate, x, b) = (date(a, 0)?, date(a, 1)?, date(a, 2)?, num(a, 3)?, num(a, 4)?, basis_arg(a, 5)?);
     if s >= m || issue >= s || rate < 0.0 || x < 0.0 {
         return Err(CellError::Num);
+    }
+    if b == 1 {
+        // For actual/actual Excel (checked 2026-11-25, 16.0 build 20625) takes one year length for all
+        // three spans: the one YEARFRAC finds for issue to settlement.
+        let year = (s - issue) / year_frac(sys, issue, s, 1)?;
+        return Ok(((m - issue) / year, (m - s) / year, (s - issue) / year, rate, x));
     }
     let dim = year_frac(sys, issue, m, b)?;
     let dsm = year_frac(sys, s, m, b)?;
@@ -207,7 +215,10 @@ fn bond(sys: DateSystem, settle: f64, mat: f64, freq: f64, basis: u32) -> R<Bond
     let c = coupons(sys, settle, mat, freq)?;
     let e = coup_days(&c, freq, basis);
     let a = coup_daybs(sys, &c, settle, basis)?;
-    let dsc = coup_daysnc(sys, &c, settle, freq, basis)?;
+    // Excel (checked 2026-11-25, 16.0 build 20625) takes DSC = E - A for every basis but
+    // actual/actual in the price, yield and duration formulas, although COUPDAYSNC itself
+    // returns the actual days for the bases 2 and 3.
+    let dsc = if basis == 1 { coup_daysnc(sys, &c, settle, freq, basis)? } else { e - a };
     if e <= 0.0 {
         return Err(CellError::Num);
     }
@@ -322,11 +333,16 @@ pub(super) fn mduration(a: &[Arg], c: &mut dyn Ctx) -> R<Value> {
 /// Most quasi-coupon periods an odd period may span (the date range allows ~32,400 quarters).
 const MAX_QUASI: i64 = 40_000;
 
-/// Normal length of the coupon period `[start, end]` under a basis (COUPDAYS semantics).
-fn normal_length(start: f64, end: f64, freq: f64, basis: u32) -> f64 {
+/// Normal length of the coupon period `[start, end]` under a basis.
+///
+/// Checked against Excel 16.0 build 20625 on 2026-11-25: for the bases 2 and 3 the odd-last-period
+/// functions use the actual length of the quasi-coupon period, as for basis 1, while the
+/// odd-first-period functions use the fixed 360/f and 365/f of COUPDAYS.
+fn normal_length(start: f64, end: f64, freq: f64, basis: u32, last: bool) -> f64 {
     match basis {
         1 => end - start,
-        3 => 365.0 / freq,
+        2 if last => end - start,
+        3 => if last { end - start } else { 365.0 / freq },
         _ => 360.0 / freq,
     }
 }
@@ -368,12 +384,14 @@ fn odd_first(sys: DateSystem, settle: f64, mat: f64, issue: f64, first: f64, fre
             return Err(CellError::Num);
         }
         let (end, start) = (quasi(k)?, quasi(k + 1)?);
-        let nl = normal_length(start, end, freq, basis);
+        let nl = normal_length(start, end, freq, basis, false);
         if nl <= 0.0 {
             return Err(CellError::Num);
         }
         let from = start.max(issue);
-        dc += span(sys, from, end, basis)? / nl;
+        // Excel counts a quasi-coupon period that lies wholly inside the odd period as exactly 1 for
+        // the bases 2 and 3 (the accrued part below still counts days over the fixed length).
+        dc += if matches!(basis, 2 | 3) && start >= issue { 1.0 } else { span(sys, from, end, basis)? / nl };
         acc += span(sys, from, settle.min(end), basis)? / nl;
         if start <= settle && settle < end {
             nq = Some(k as f64);
@@ -466,7 +484,7 @@ fn odd_last(sys: DateSystem, settle: f64, mat: f64, last: f64, freq: f64, basis:
             return Err(CellError::Num);
         }
         let end = shift_months(sys, anchor, k * step, eom)?;
-        let nl = normal_length(start, end, freq, basis);
+        let nl = normal_length(start, end, freq, basis, true);
         if nl <= 0.0 {
             return Err(CellError::Num);
         }

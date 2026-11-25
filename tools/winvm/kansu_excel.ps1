@@ -8,9 +8,9 @@
 #
 # cases.tsv is UTF-8, one case per line: name TAB formula (the formula starts
 # with =). kind is one of: number, text, bool, error, empty. An error is given
-# as Excel's text (#N/A ...). Numbers are written with 17 significant digits
+# as Excel's text (#N/A ...). With -Date1904 the workbook uses the 1904 date system. Numbers are written with 17 significant digits
 # ("R"), so nothing is lost on the way back.
-param([string]$Root = 'C:\owcmp')
+param([string]$Root = 'C:\owcmp', [switch]$Date1904)
 
 $in = Join-Path $Root 'in'
 $out = Join-Path $Root 'out'
@@ -35,19 +35,23 @@ try {
   Log ('Excel ' + $excel.Version + ' build ' + $excel.Build)
   Set-Content -Encoding UTF8 (Join-Path $out 'version.txt') ('Excel ' + $excel.Version + ' build ' + $excel.Build)
   $wb = $excel.Workbooks.Add()
+  if ($Date1904) { $wb.Date1904 = $true }
   $ws = $wb.Worksheets.Item(1)
   $result = New-Object System.Collections.Generic.List[string]
+  $refused = @{}
   for ($i = 0; $i -lt $lines.Count; $i++) {
     $f = ($lines[$i] -split "`t", 2)[1]
     $cell = $ws.Cells.Item($i + 1, 1)
     try {
       $cell.Formula = [string]$f
     } catch {
-      $result.Add(("{0}`terror`t#NAME?" -f $i)); Log ('formula refused ' + $i + ' ' + $f); continue
+      $refused[$i] = $true; Log ('formula refused ' + $i + ' ' + $f); continue
     }
   }
   $excel.CalculateFull()
   for ($i = 0; $i -lt $lines.Count; $i++) {
+    # Excel did not accept the formula text (for example too few arguments): no answer, as before
+    if ($refused[$i]) { $result.Add(("{0}`tempty`t" -f $i)); continue }
     $v = $ws.Cells.Item($i + 1, 1).Value2
     if ($v -is [double]) { $r = "{0}`tnumber`t{1}" -f $i, $v.ToString('R', $inv) }
     elseif ($v -is [bool]) { $r = "{0}`tbool`t{1}" -f $i, $(if ($v) { 'TRUE' } else { 'FALSE' }) }
