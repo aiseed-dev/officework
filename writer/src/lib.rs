@@ -483,6 +483,9 @@ pub struct Writer {
     rp_field: Option<&'static str>,
     rp_ed: Editor,
     rp_combo: Option<&'static str>,
+    /// The two options of the search panel: case sensitive, whole words only
+    find_case: bool,
+    find_whole: bool,
     /// The dialog that is open (advanced settings, hyperlink)
     dlg: Option<dialogs::Dlg>,
     /// 表示の入切(本家の表示タブ)。リボンのボタン・ステータスバー・右のパネル
@@ -1641,6 +1644,8 @@ mod view;
 mod panels;
 mod rpanel;
 mod dialogs;
+mod search;
+mod leftpanel;
 mod ctxmenu;
 pub(crate) use panels::Panels;
 mod doc;

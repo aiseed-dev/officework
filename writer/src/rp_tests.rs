@@ -255,3 +255,40 @@ fn the_context_menu_follows_what_is_under_the_pointer(cx: &mut gpui::TestAppCont
         assert_eq!(this.doc.tables().next().unwrap().rows[0].len(), 3);
     });
 }
+
+#[gpui::test]
+fn the_search_panel_options_and_buttons(cx: &mut gpui::TestAppContext) {
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    w.update(cx, |this, _cx| {
+        with_text(this, "Cat cat concat");
+        this.lp_select(2);
+        assert!(this.nav_open && this.find_open && this.nav_tab == 2);
+        this.find_ed = Editor::new("cat");
+        // Not case sensitive by default, as in Euro-Office: the first match is "Cat"
+        this.ed.move_to(0, false);
+        this.find_next();
+        assert_eq!(this.ed.selection(), 0..3);
+        this.find_next();
+        assert_eq!(this.ed.selection(), 4..7);
+        this.find_prev();
+        assert_eq!(this.ed.selection(), 0..3);
+        // Whole words only leaves "concat" out
+        this.find_whole = true;
+        this.ed.move_to(7, false);
+        this.find_next();
+        assert_eq!(this.ed.selection(), 0..3);
+        // Case sensitive: only "cat" and "concat" match the lower case
+        this.find_whole = false;
+        this.find_case = true;
+        this.ed.move_to(0, false);
+        this.find_next();
+        assert_eq!(this.ed.selection(), 4..7);
+        // Replace all keeps going after each replacement
+        this.find_case = false;
+        this.repl_ed = Editor::new("cat cat");
+        this.replace_all();
+        assert_eq!(this.ed.text(), "cat cat cat cat concat cat");
+        this.lp_select(0);
+        assert!(!this.find_open);
+    });
+}

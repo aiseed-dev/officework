@@ -864,10 +864,12 @@ impl Writer {
             }
             // 置換のパネル。開いている間、打鍵は検索欄に入る
             "replace" => {
-                self.find_open = !self.find_open;
-                self.find_field = 0;
-                if self.find_open {
-                    self.switch_target(Target::Body);
+                // Euro-Office opens the search panel at the left; the same key closes it
+                if self.find_open && self.nav_open && self.nav_tab == 2 {
+                    self.find_open = false;
+                    self.nav_open = false;
+                } else {
+                    self.lp_select(2);
                     self.status = ui::t!("type_search_term_enter").into();
                 }
             }

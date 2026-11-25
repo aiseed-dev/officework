@@ -261,9 +261,10 @@ impl Writer {
             self.status = ui::t!("search_term_empty").into();
             return;
         }
+        let (case, whole) = (self.find_case, self.find_whole);
         let text = self.ed.text().to_string();
         let from = self.ed.selection().end;
-        let hit = text[from..].find(&term).map(|i| from + i);
+        let hit = crate::search::find_from(&text, &term, from, case, whole);
         // いまの文書の続きに無い。**ファイル全体なら次の文書へ回る**
         if hit.is_none() && self.find_file && self.doc_count() > 1 {
             let n_sheets = self.doc_count();
@@ -274,25 +275,47 @@ impl Writer {
                 } else {
                     self.docs[i].body_text()
                 };
-                if let Some(at) = content.find(&term) {
+                if let Some((at, end)) = crate::search::find_from(&content, &term, 0, case, whole) {
                     self.show_doc(i);
                     self.ed.move_to(at, false);
-                    self.ed.move_to(at + term.len(), true);
+                    self.ed.move_to(end, true);
                     self.status =
                         ui::tf!("document_4", term, (i + 1).to_string()).into();
                     return;
                 }
             }
         }
-        let hit = hit.or_else(|| text.find(&term));
+        let hit = hit.or_else(|| crate::search::find_from(&text, &term, 0, case, whole));
         match hit {
-            Some(i) => {
+            Some((i, end)) => {
                 self.ed.move_to(i, false);
-                self.ed.move_to(i + term.len(), true);
+                self.ed.move_to(end, true);
                 self.status = "".into();
             }
             None if self.find_file => {
                 self.status = ui::tf!("not_file", term).into()
+            }
+            None => self.status = ui::tf!("not_document_choose_file", term).into(),
+        }
+    }
+
+    /// The match before the selection (from the end when there is none before it), as the
+    /// "previous result" button of Euro-Office's search panel does
+    pub(crate) fn find_prev(&mut self) {
+        let term = self.find_ed.text().to_string();
+        if term.is_empty() {
+            self.status = ui::t!("search_term_empty").into();
+            return;
+        }
+        let text = self.ed.text().to_string();
+        let all = crate::search::find_all(&text, &term, self.find_case, self.find_whole);
+        let before = self.ed.selection().start;
+        let hit = all.iter().rev().find(|(s, _)| *s < before).or_else(|| all.last()).copied();
+        match hit {
+            Some((i, end)) => {
+                self.ed.move_to(i, false);
+                self.ed.move_to(end, true);
+                self.status = "".into();
             }
             None => self.status = ui::tf!("not_document_choose_file", term).into(),
         }
@@ -311,8 +334,11 @@ impl Writer {
             return;
         }
         let sel = self.ed.selection();
+        // The selection is a match when searching the text of the selection finds it whole
         let selected: String = self.ed.text()[sel.clone()].to_string();
-        if selected == term {
+        let whole_match = crate::search::find_from(&selected, &term, 0, self.find_case, false)
+            .is_some_and(|(s, e)| s == 0 && e == selected.len());
+        if whole_match {
             self.ed.insert(&repl);
             self.dirty = true;
             self.relayout();
@@ -333,19 +359,23 @@ impl Writer {
             return;
         }
         let mut n = 0usize;
+        // The search goes on after each replacement, so a replacement that holds the term does
+        // not make it run for ever
+        let mut from = 0usize;
         loop {
             let text = self.ed.text().to_string();
-            let Some(i) = text.find(&term) else { break };
+            let Some((i, end)) = crate::search::find_from(&text, &term, from, self.find_case, self.find_whole) else { break };
             self.ed.move_to(i, false);
-            self.ed.move_to(i + term.len(), true);
+            self.ed.move_to(end, true);
             self.ed.insert(&repl);
+            from = i + repl.len();
             // **1置換ごとに本文へ写す。** まとめて写すと「1回の編集 = 1箇所」の
             // 前提から外れ、最初と最後の一致の間の書式が均されてしまう
             // (SEKKEI「writer の編集モデル」の注意をここで解いた)
             self.doc.set_body_text(self.ed.text());
             n += 1;
             if n > 100_000 {
-                break; // 置換後が検索語を含むと止まらなくなるのを防ぐ
+                break;
             }
         }
         if n > 0 {

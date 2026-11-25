@@ -105,7 +105,7 @@ impl Writer {
     ) -> Panels {
         let us = self.ui_scale;
         // 置換のパネル
-        let find_panel = if !self.find_open {
+        let find_panel = if !self.find_open || (self.nav_open && self.nav_tab == 2) {
             None
         } else {
             let field = |label: &str, ed: &Editor, active: bool| {
@@ -611,63 +611,13 @@ impl Writer {
             Some(d)
         };
 
-        // **外側の柱**(発注者 2026-08-15。calc と同じ作法)。
-        // 面を切り替えるアイコンを縦に並べる
-        let rail = || div().flex_none().w(px(RAIL)).h_full()
-            .flex().flex_col().items_center().gap_1().py_1();
-        // **柱の釦も場所を控える**(2026-08-16。点検の道具のため)。
-        // 鍵は `&'static str` が要るので、呼ぶ側が静的な名前も渡す
-        let boxes = self.btn_box.clone();
-        let rail_button = move |id: String, icon: &'static str, label_text: String, on: bool| {
-            let rec = boxes.clone();
-            let key: &'static str = match id.as_str() {
-                "rf-here" => "@rf-here",
-                "rf-page" => "@rf-page",
-                "rf-style" => "@rf-style",
-                "rf-files" => "@rf-files",
-                "nf-head" => "@nf-head",
-                "nf-cmt" => "@nf-cmt",
-                "nf-find" => "@nf-find",
-                "nf-ai" => "@nf-ai",
-                _ => "@rail",
-            };
-            div()
-                .id(SharedString::from(id))
-                .relative()
-                .child(gpui::canvas(
-                    move |b: gpui::Bounds<gpui::Pixels>, _, _| {
-                        rec.borrow_mut().insert(key, (
-                            f32::from(b.origin.x),
-                            f32::from(b.origin.y),
-                            f32::from(b.size.width),
-                            f32::from(b.size.height),
-                        ));
-                    },
-                    |_, _: (), _, _| {},
-                ).absolute().size_full())
-                .w(px(RAIL - 8.0)).h(px(RAIL - 8.0))
-                .rounded_sm().cursor_pointer()
-                .flex().items_center().justify_center()
-                .bg(if on { th_btn_hover } else { gpui::transparent_black().into() })
-                .border_1()
-                .border_color(if on { th_btn } else { gpui::transparent_black().into() })
-                .hover(move |s| s.bg(th_btn_hover))
-                .tooltip(move |_, cx| cx.new(|_| crate::view::Tip(label_text.clone().into(), us)).into())
-                .tooltip_show_delay(std::time::Duration::from_millis(150))
-                .child(gpui::svg()
-                    .path(SharedString::from(format!("icons/{icon}.svg")))
-                    .size(px(us * 18.0))
-                    .text_color(if on { th_btn } else { th_status }))
-        };
-
         // 左パネル(本家のナビゲーション)。見出し / コメント / 検索 / AI
         let nav_panel = if !self.nav_open {
             None
         } else {
-            let panel_bg = if dk { rgb(0x1B1E21) } else { rgb(0xF1F3F5) };
+            let look_lp = self.rp_look(dk);
             let mut d = div()
-                .flex_1().min_w(px(us * 0.0)).h_full().overflow_hidden()
-                .p_2()
+                .flex_1().min_w(px(us * 0.0)).overflow_hidden()
                 .flex().flex_col().gap_1();
             // **面の切り替えは外側の柱へ移した**(発注者 2026-08-15
             // 「左右のパネルの外側にアイコンをおいて操作を変更できるように」)。
@@ -678,22 +628,25 @@ impl Writer {
                 // 見出し(押すと飛ぶ)
                 0 => {
                     let heads = self.headings();
+                    let c = look_lp.c;
                     if heads.is_empty() {
-                        d = d.child(div().text_size(px(us * 11.0)).text_color(th_status)
-                            .child(ui::t!("no_headings_set_them")));
+                        d = d.child(div().text_size(px(us * 11.0)).text_color(c.text2)
+                            .child(ui::t!("lp_no_headings")));
                     }
-                    for (i, (lv, text, byte)) in heads.into_iter().take(40).enumerate() {
+                    // The heading the caret is under is the one drawn as pressed
+                    let caret = self.ed.cursor();
+                    let current = heads.iter().rposition(|(_, _, b)| *b <= caret);
+                    for (i, (lv, text, byte)) in heads.into_iter().take(80).enumerate() {
                         let b = byte;
                         d = d.child(div()
                             .id(SharedString::from(format!("nav-{i}")))
-                            .px_2().py_0p5().rounded_sm().cursor_pointer()
-                            .text_size(px(us * 12.0)).text_color(th_top_fg)
+                            .min_h(px(us * 26.0)).pl(px(us * (8.0 + 14.0 * (lv as f32 - 1.0).max(0.0)))).pr(px(us * 6.0))
+                            .flex().items_center().rounded(px(us * 3.0)).cursor_pointer()
+                            .text_size(px(us * 11.0)).text_color(c.text)
                             .whitespace_nowrap().overflow_hidden()
-                            .hover(|st| st.bg(th_btn_hover))
-                            .child(SharedString::from(format!(
-                                "{}{text}",
-                                "　".repeat((lv as usize).saturating_sub(1))
-                            )))
+                            .bg(if current == Some(i) { c.pressed } else { gpui::transparent_black().into() })
+                            .hover(move |st| st.bg(c.hover))
+                            .child(SharedString::from(text))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.switch_target(Target::Body);
                                 this.ed.move_to(b.min(this.ed.text().len()), false);
@@ -713,22 +666,31 @@ impl Writer {
                         }
                         at += len + 1;
                     }
+                    let c = look_lp.c;
+                    // Euro-Office's "Add comment to document" button heads the list
+                    d = d.child(div().id("lp-add-comment").h(px(us * 22.0)).px(px(us * 10.0)).flex().items_center().justify_center()
+                        .border_1().border_color(c.control_border).rounded(px(2.0)).text_size(px(us * 11.0)).text_color(c.text)
+                        .cursor_pointer().hover(move |s| s.bg(c.hover)).child(ui::t!("lp_add_comment_doc"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.run_cmd("comment", cx);
+                            cx.notify()
+                        })));
                     if items.is_empty() {
-                        d = d.child(div().text_size(px(us * 11.0)).text_color(th_status)
+                        d = d.child(div().mt(px(us * 6.0)).text_size(px(us * 11.0)).text_color(c.text2)
                             .child(ui::t!("no_comments")));
                     }
                     for (i, (_, who, text, byte)) in items.into_iter().take(30).enumerate() {
                         let b = byte;
+                        // A comment is a card: the author, then the text
                         d = d.child(div()
                             .id(SharedString::from(format!("navc-{i}")))
-                            .px_2().py_1().rounded_sm().cursor_pointer()
-                            .bg(if dk { rgb(0x22262A) } else { rgb(0xFFFFFF) })
-                            .hover(|st| st.bg(th_btn_hover))
-                            .flex().flex_col()
-                            .child(div().text_size(px(us * 10.5)).text_color(th_status)
+                            .mt(px(us * 6.0)).px(px(us * 8.0)).py(px(us * 6.0)).rounded(px(us * 4.0)).cursor_pointer()
+                            .border_1().border_color(c.control_border)
+                            .hover(move |st| st.bg(c.hover))
+                            .flex().flex_col().gap(px(us * 2.0))
+                            .child(div().text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text)
                                 .child(SharedString::from(who)))
-                            .child(div().text_size(px(us * 11.5)).text_color(th_top_fg)
-                                .whitespace_nowrap().overflow_hidden()
+                            .child(div().text_size(px(us * 11.0)).text_color(c.text)
                                 .child(SharedString::from(text)))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.switch_target(Target::Body);
@@ -738,54 +700,9 @@ impl Writer {
                             })));
                     }
                 }
-                // 検索(当たった場所を並べ、押すと飛ぶ)
+                // Find and replace, as Euro-Office's search panel (src/leftpanel.rs)
                 2 => {
-                    let term = self.find_ed.text().to_string();
-                    d = d.child(div()
-                        .id("nav-find")
-                        .px_2().py_1().rounded_sm().cursor_pointer()
-                        .border_1().border_color(rgb(0x1B6E3C))
-                        .bg(if dk { rgb(0x22262A) } else { rgb(0xFFFFFF) })
-                        .text_size(px(us * 12.0)).text_color(th_top_fg)
-                        .whitespace_nowrap().overflow_hidden()
-                        .child(SharedString::from(if term.is_empty() {
-                            ui::t!("type_term_search_dialog").to_string()
-                        } else {
-                            term.clone()
-                        }))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.run_cmd("replace", cx);
-                            cx.notify()
-                        })));
-                    if !term.is_empty() {
-                        let text = self.ed.text().to_string();
-                        let mut hits = 0usize;
-                        for (i, at) in text.match_indices(&term).take(30).enumerate() {
-                            hits += 1;
-                            let b = at.0;
-                            let s0 = text[..b].rfind('\n').map(|x| x + 1).unwrap_or(0);
-                            let e0 = text[b..].find('\n').map(|x| b + x).unwrap_or(text.len());
-                            let line: String =
-                                text[s0..e0].chars().take(40).collect();
-                            d = d.child(div()
-                                .id(SharedString::from(format!("navf-{i}")))
-                                .px_2().py_0p5().rounded_sm().cursor_pointer()
-                                .text_size(px(us * 11.5)).text_color(th_top_fg)
-                                .whitespace_nowrap().overflow_hidden()
-                                .hover(|st| st.bg(th_btn_hover))
-                                .child(SharedString::from(line))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.switch_target(Target::Body);
-                                    this.ed.move_to(b, false);
-                                    this.follow_caret();
-                                    cx.notify()
-                                })));
-                        }
-                        if hits == 0 {
-                            d = d.child(div().text_size(px(us * 11.0)).text_color(th_status)
-                                .child(ui::t!("not_found_2")));
-                        }
-                    }
+                    d = d.child(self.lp_find_body(cx, &look_lp));
                 }
                 // ── AI と相談する ─────────────────────────────────
                 //
@@ -827,23 +744,13 @@ impl Writer {
                     ));
                 }
             }
-            let rail_div = rail()
-                .child(rail_button("nf-head".into(), "contents", ui::t!("heading").to_string(), self.nav_tab == 0).on_click(
-                    cx.listener(|t, _, _, cx| { t.nav_tab = 0; cx.notify() })))
-                .child(rail_button("nf-cmt".into(), "co-showcomment", ui::t!("comment").to_string(), self.nav_tab == 1).on_click(
-                    cx.listener(|t, _, _, cx| { t.nav_tab = 1; cx.notify() })))
-                .child(rail_button("nf-find".into(), "replace", ui::t!("find").to_string(), self.nav_tab == 2).on_click(
-                    cx.listener(|t, _, _, cx| { t.nav_tab = 2; cx.notify() })))
-                .child(rail_button("nf-ai".into(), "ai-ask", ui::t!("ai").to_string(), self.nav_tab == 3).on_click(
-                    cx.listener(|t, _, _, cx| { t.nav_tab = 3; cx.notify() })));
-            Some(div()
-                .flex_none().w(px(250.0 + RAIL)).h_full()
-                .m_1().rounded_sm().bg(panel_bg)
-                .border_1().border_color(th_cmd_border)
-                .flex().flex_row()
-                .child(rail_div)
-                .child(div().flex_none().w(px(us * 1.0)).h_full().bg(th_cmd_border))
-                .child(d))
+            let title = match self.nav_tab {
+                0 => ui::t!("lp_headings"),
+                1 => ui::t!("lp_comments"),
+                2 => ui::t!("lp_find_replace"),
+                _ => ui::t!("ai"),
+            };
+            Some(self.lp_frame(cx, &look_lp, title, d.into_any_element()))
         };
 
         // 右パネル(本家の設定パネル)。**いる場所の設定を、その場で直す**

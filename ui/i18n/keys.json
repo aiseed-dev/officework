@@ -10646,5 +10646,77 @@
   {
     "key": "rp_image_settings_set",
     "kind": "msg"
+  },
+  {
+    "key": "lp_find_replace",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_find",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_replace_with",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_results",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_replace_one",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_replace_all",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_case",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_whole",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_next",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_prev",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_no_matches",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_comments",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_add_comment_doc",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_headings",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_no_headings",
+    "kind": "msg"
+  },
+  {
+    "key": "fd_search",
+    "kind": "msg"
+  },
+  {
+    "key": "fd_group",
+    "kind": "msg"
+  },
+  {
+    "key": "fd_list",
+    "kind": "msg"
   }
 ]

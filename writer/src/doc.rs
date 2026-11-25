@@ -255,6 +255,8 @@ impl Writer {
             rp_ed: Editor::new(""),
             rp_combo: None,
             dlg: None,
+            find_case: false,
+            find_whole: false,
             show_toolbar: true,
             show_statusbar: true,
             prev_tab: 1,
