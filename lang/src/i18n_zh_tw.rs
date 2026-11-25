@@ -2705,4 +2705,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sd_cell_color", "儲存格顏色"),
     ("sd_font_color", "字型顏色"),
     ("sd_on_top", "頂部"),
+    ("mc_to_end", "(移至最後)"),
+    ("mc_move_before", "在工作表前移動"),
+    ("mc_copy", "建立副本"),
 ];

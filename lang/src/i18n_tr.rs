@@ -2705,4 +2705,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sd_cell_color", "hücre rengi"),
     ("sd_font_color", "Yazı Tipi Rengi"),
     ("sd_on_top", "Üst"),
+    ("mc_to_end", "(Sona Taşı)"),
+    ("mc_move_before", "Tablo öncesine taşı"),
+    ("mc_copy", "Create a copy"),
 ];

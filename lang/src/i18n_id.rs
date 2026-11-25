@@ -2705,4 +2705,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sd_cell_color", "Warna sel"),
     ("sd_font_color", "Warna Huruf"),
     ("sd_on_top", "Atas"),
+    ("mc_to_end", "(Pindah ke akhir)"),
+    ("mc_move_before", "Pindahkan sebelum sheet"),
+    ("mc_copy", "Buat salinan"),
 ];

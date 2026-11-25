@@ -11410,5 +11410,17 @@
   {
     "key": "sd_on_top",
     "kind": "msg"
+  },
+  {
+    "key": "mc_to_end",
+    "kind": "msg"
+  },
+  {
+    "key": "mc_move_before",
+    "kind": "msg"
+  },
+  {
+    "key": "mc_copy",
+    "kind": "msg"
   }
 ]

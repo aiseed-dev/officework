@@ -5537,19 +5537,10 @@ impl Calc {
                 return; // sheet_menu_at はパネルの確定まで持ち越す
             }
             "move_copy" => {
-                // Euro-Office opens its Move or Copy dialog here; ours offers the three
-                // things that dialog does for a neighbour.
-                self.pick_kind = "sheet-move-copy";
-                let at = self.status_pop(HEAD_W + 24.0, 190.0);
-                self.pick = Some((
-                    menu(&[
-                        ui::item!("duplicate"),
-                        ui::item!("move_left"),
-                        ui::item!("move_right"),
-                    ]),
-                    at,
-                ));
-                return; // sheet_menu_at is kept for the second list
+                // Euro-Office's Move or Copy window
+                self.sheet_menu_at = None;
+                self.open_move_copy(t);
+                return;
             }
             "duplicate" => {
                 self.status = match self.copy_sheet_at(t, None) {

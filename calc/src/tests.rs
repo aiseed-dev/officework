@@ -10054,3 +10054,35 @@ mod sort_window_tests {
         });
     }
 }
+
+mod move_copy_tests {
+    use crate::*;
+
+    #[gpui::test]
+    fn the_move_or_copy_window_moves_before_a_sheet_or_to_the_end_and_can_copy(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, _cx| {
+            this.add_sheet();
+            this.add_sheet();
+            let names = |this: &Calc| this.book.sheets.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+            let first = names(this);
+            assert_eq!(first.len(), 3);
+            // Sheet 0 goes before sheet 2: the order is 1, 0, 2
+            this.open_move_copy(0);
+            let crate::form::FormData::MoveCopy(d) = &mut this.form.as_mut().unwrap().data else { panic!() };
+            d.to = 2;
+            this.form_ok(_cx);
+            assert_eq!(names(this), vec![first[1].clone(), first[0].clone(), first[2].clone()]);
+            // The first sheet to the end, as a copy: the book has four sheets and the copy is last
+            this.open_move_copy(0);
+            let crate::form::FormData::MoveCopy(d) = &mut this.form.as_mut().unwrap().data else { panic!() };
+            d.to = 3;
+            d.copy = true;
+            this.form_ok(_cx);
+            let now = names(this);
+            assert_eq!(now.len(), 4);
+            assert_eq!(&now[..3], &[first[1].clone(), first[0].clone(), first[2].clone()]);
+            assert!(now[3].starts_with(&first[1]));
+        });
+    }
+}

@@ -2705,4 +2705,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sd_cell_color", "セルの色"),
     ("sd_font_color", "フォントの色"),
     ("sd_on_top", "上"),
+    ("mc_to_end", "(末尾へ移動)"),
+    ("mc_move_before", "指定したシートの前へ移動"),
+    ("mc_copy", "コピーを作成する"),
 ];

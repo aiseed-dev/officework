@@ -2705,4 +2705,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sd_cell_color", "Cor da célula"),
     ("sd_font_color", "Cor do tipo de letra"),
     ("sd_on_top", "Parte superior"),
+    ("mc_to_end", "(Mover para o final)"),
+    ("mc_move_before", "Mover antes da folha"),
+    ("mc_copy", "Create a copy"),
 ];

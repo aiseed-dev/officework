@@ -64,6 +64,7 @@ mod cfdlg;
 mod filt;
 mod form;
 mod linkdlg;
+mod movedlg;
 mod namedlg;
 mod numdlg;
 mod numfmt;

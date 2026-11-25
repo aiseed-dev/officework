@@ -2705,4 +2705,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sd_cell_color", "셀 색상"),
     ("sd_font_color", "글꼴 색"),
     ("sd_on_top", "위"),
+    ("mc_to_end", "(끝으로 이동)"),
+    ("mc_move_before", "시트 이전으로 이동"),
+    ("mc_copy", "복사본 만들기"),
 ];
