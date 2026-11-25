@@ -302,6 +302,15 @@ impl PyBook {
         }
         let bytes = std::fs::read(path)
             .map_err(|e| PyIOError::new_err(format!("{path}: 読めない: {e}")))?;
+        // An .ods opens through the reader the app uses (sheet::ods)
+        if path.to_ascii_lowercase().ends_with(".ods") {
+            let (mut book, rep) = sheet::ods::read(std::io::Cursor::new(&bytes))
+                .map_err(|e| PyIOError::new_err(format!("{path}: ods として読めない: {e}")))?;
+            recalc_all(&mut book);
+            return Ok(PyBook {
+                inner: Arc::new(Mutex::new(Inner { book, original: None, unsupported: rep.unsupported, made_from: None })),
+            });
+        }
         let opts = xlsx::ReadOptions { platform, date1904: None, time_zone: time_zone.map(str::to_string) };
         let (mut book, rep) = xlsx::read_with(std::io::Cursor::new(&bytes), &opts)
             .map_err(|e| PyIOError::new_err(format!("{path}: xlsx として読めない: {e}")))?;
@@ -457,6 +466,15 @@ impl PyBook {
                 eprintln!("{path}: 紙に入らず切れた列が {cut} 桁あります");
             }
             return Ok(());
+        }
+        // `.ods` is written by the writer the app uses (sheet::ods); what it
+        // cannot write is named on stderr, never dropped in silence
+        if std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("ods")) {
+            let (bytes, rep) = sheet::ods::write(&g.book);
+            for (what, n) in &rep.left_out {
+                eprintln!("{path}: not written to ods: {what} x {n}");
+            }
+            return std::fs::write(path, bytes).map_err(|e| PyIOError::new_err(format!("{path}: 書けない: {e}")));
         }
         let mut buf = std::io::Cursor::new(Vec::new());
         let r = match &g.original {

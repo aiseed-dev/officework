@@ -444,6 +444,62 @@ check(office_sheet.unregister("倍") and not office_sheet.unregister("倍"), "un
 ub.recalc()
 check(us["B1"].value == "#NAME?", f"外した後も呼ばれる: {us['B1'].value}")
 
+# --- ods: 開く・直す・保存する(LibreOffice が作った物と、LibreOffice が読む物) --------
+import shutil
+import subprocess
+
+
+def lo_convert(src, fmt, outdir, work):
+    """LibreOffice で変換する(別の設定フォルダーを使う)。無ければ None"""
+    exe = shutil.which("soffice") or shutil.which("libreoffice")
+    if not exe:
+        return None
+    r = subprocess.run(
+        [exe, f"-env:UserInstallation=file://{work}/lo", "--headless", "--convert-to", fmt, "--outdir", outdir, src],
+        capture_output=True, timeout=180,
+    )
+    base = os.path.splitext(os.path.basename(src))[0]
+    out = os.path.join(outdir, base + "." + fmt.split(":")[0])
+    return out if os.path.exists(out) else None
+
+
+with tempfile.TemporaryDirectory() as d:
+    seed = office_sheet.Book()
+    ss = seed[0]
+    ss["A1"] = "品名"
+    ss["B1"] = 3
+    ss["C1"] = 250
+    ss["D1"] = "=B1*C1"
+    ss["A1"].font = office_sheet.Font(bold=True)
+    seed.save(os.path.join(d, "seed.xlsx"))
+    ods = lo_convert(os.path.join(d, "seed.xlsx"), "ods", d, d)
+    if ods is None:
+        print("NOTE: soffice が無いので、LibreOffice の ods を使う検査は飛ばしました", file=sys.stderr)
+    else:
+        ob = office_sheet.Book.open(ods)
+        os_ = ob[0]
+        check(os_["A1"].value == "品名" and os_["B1"].value == 3, f"ods の値: {os_['A1'].value} {os_['B1'].value}")
+        check(os_.formula("D1") == "=B1*C1" and os_["D1"].value == 750, f"ods の式: {os_.formula('D1')} {os_['D1'].value}")
+        check(os_["A1"].font.bold, "ods の太字が読めない")
+        os_["B1"] = 4
+        os_["E1"] = "追加"
+        back = os.path.join(d, "back.ods")
+        ob.save(back)
+        again = office_sheet.Book.open(back)
+        check(again[0]["D1"].value == 1000 and again[0]["E1"].value == "追加", "ods を保存して開き直した値")
+        check(again[0]["A1"].font.bold, "ods の太字が保存で消えた")
+        csv = lo_convert(back, "csv", d, d)
+        check(csv is not None and open(csv, encoding="utf-8").read().strip().split(",")[:4] == ["品名", "4", "250", "1000"],
+              "LibreOffice が保存した ods を読めない")
+        # ods -> xlsx and xlsx -> ods
+        ob.save(os.path.join(d, "conv.xlsx"))
+        x = office_sheet.Book.open(os.path.join(d, "conv.xlsx"))
+        check(x[0]["D1"].value == 1000 and x[0].formula("D1") == "=B1*C1" and x[0]["A1"].font.bold, "ods から xlsx")
+        x[0]["B1"] = 5
+        x.save(os.path.join(d, "conv2.ods"))
+        y = office_sheet.Book.open(os.path.join(d, "conv2.ods"))
+        check(y[0]["D1"].value == 1250 and y[0]["A1"].value == "品名", "xlsx から ods")
+
 # --- officework.openpyxl — openpyxl のプログラムをそのまま動かす ----------------
 import officework.openpyxl as _ox
 _ox.install()
