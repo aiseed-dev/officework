@@ -458,6 +458,54 @@ fn a_recording_replayed_on_a_copy_gives_the_same_document(cx: &mut gpui::TestApp
     let _ = std::fs::remove_dir_all(&b);
 }
 
+/// **Red and centred, recorded and replayed.** A paragraph is selected and made red (the Home
+/// tab's font colour) and centred; the recording has a `format_blocks` line, and the macro on a
+/// copy of the starting document gives the same look.
+#[gpui::test]
+fn a_look_that_asciidoc_cannot_say_is_recorded_and_replays(cx: &mut gpui::TestAppContext) {
+    let Some(_) = python("a_look_is_recorded_and_replays") else { return };
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let b = scratch("rec-look");
+    let start = b.join("開始.docx");
+    let copy = b.join("写し.docx");
+    write_file(&form(), &start);
+    std::fs::copy(&start, &copy).unwrap();
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    let w2 = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    let (script, want) = w.update(cx, |this, cx| {
+        this.open(start.clone());
+        this.rec_start();
+        // Select the whole second paragraph
+        let text = this.ed.text().to_string();
+        let first = text.lines().next().map_or(0, |l| l.len() + 1);
+        let second = text[first..].lines().next().map_or(0, |l| l.len());
+        this.ed.move_to(first, false);
+        this.ed.move_to(first + second, true);
+        this.run_cmd("fontcolor", cx);
+        this.run_cmd("align-center", cx);
+        let script = this.rec_stop().expect("it was recording");
+        let want: Vec<_> = (0..this.doc.blocks.len()).filter_map(|i| kumihan::blocks::look_of(&this.doc, i)).collect();
+        (script, want)
+    });
+    assert!(script.contains("d.format_blocks(") && script.contains("color=\"C00000\"") && script.contains("align=\"center\""), "{script}");
+    std::fs::create_dir_all(b.join("macros")).unwrap();
+    std::fs::write(b.join("macros/__init__.py"), "").unwrap();
+    std::fs::write(b.join("macros/記録.py"), &script).unwrap();
+    std::fs::write(
+        b.join("pyproject.toml"),
+        "[project]\nname = \"t\"\nversion = \"0.1.0\"\n\n[project.entry-points.\"officework.plugins\"]\n\"記録\" = \"macros.記録:main\"\n",
+    )
+    .unwrap();
+    w2.update(cx, |this, _| {
+        this.open(copy.clone());
+        let (ok, out, err) = run_entry(this, &b, "記録", 60);
+        assert!(ok, "the recording did not run:\n{script}\n{out}\n{err}");
+        let got: Vec<_> = (0..this.doc.blocks.len()).filter_map(|i| kumihan::blocks::look_of(&this.doc, i)).collect();
+        assert_eq!(got, want, "the copy does not have the same look\n{script}");
+    });
+    let _ = std::fs::remove_dir_all(&b);
+}
+
 /// What is done while paused is not recorded; what blocks cannot say becomes a
 /// comment line; a recording that saw nothing is a macro that does nothing
 #[gpui::test]

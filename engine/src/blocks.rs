@@ -279,3 +279,185 @@ mod tests {
         assert_eq!(find(&d, "件").len(), 2, "段落と表の両方に「件」がある");
     }
 }
+
+// ----------------------------------------------------------------------
+// The look of a block that AsciiDoc cannot say
+// ----------------------------------------------------------------------
+
+/// The names `format` takes. Bold, italic, underline, strike-through and highlight are
+/// in the AsciiDoc of a block already; they are here too so that one call can give a block
+/// its whole look, as the Home tab does.
+pub const FORMAT_KEYS: [&str; 12] = [
+    "bold", "italic", "underline", "strike", "highlight", "color", "font", "size", "align", "line_spacing", "space_before",
+    "space_after",
+];
+
+fn align_word(a: crate::Align) -> &'static str {
+    match a {
+        crate::Align::Left => "left",
+        crate::Align::Center => "center",
+        crate::Align::Right => "right",
+        crate::Align::Justify => "justify",
+        crate::Align::Distribute => "distribute",
+    }
+}
+
+/// Give the blocks `from..=to` a look: every run of every paragraph (the cells of a table
+/// too) and the paragraphs themselves. `props` are `(name, value)` of [`FORMAT_KEYS`]; an
+/// empty value takes the setting away (the look of the style or the document shows).
+/// Returns the number of blocks formatted. Nothing changes when a name or a value is refused.
+pub fn format(doc: &mut Document, from: usize, to: usize, props: &[(String, String)]) -> Result<usize, String> {
+    check_range(doc, from, to)?;
+    let num = |k: &str, v: &str, lo: f32, hi: f32| -> Result<f32, String> {
+        v.trim().parse::<f32>().ok().filter(|x| (lo..=hi).contains(x)).ok_or_else(|| format!("{k} は {lo}〜{hi}: {v:?}"))
+    };
+    let tri = |k: &str, v: &str| -> Result<Option<bool>, String> {
+        match v {
+            "" => Ok(None),
+            "true" | "True" | "1" => Ok(Some(true)),
+            "false" | "False" | "0" => Ok(Some(false)),
+            _ => Err(format!("{k} は True / False / None: {v:?}")),
+        }
+    };
+    // Check everything first, then write
+    enum Step {
+        Tri(&'static str, Option<bool>),
+        Highlight(Option<String>),
+        Color(Option<String>),
+        Font(Option<String>),
+        Size(Option<f32>),
+        Align(crate::Align),
+        Line(f32),
+        Before(f32),
+        After(f32),
+    }
+    let mut steps = Vec::new();
+    for (k, v) in props {
+        steps.push(match k.as_str() {
+            "bold" => Step::Tri("bold", tri(k, v)?),
+            "italic" => Step::Tri("italic", tri(k, v)?),
+            "underline" => Step::Tri("underline", tri(k, v)?),
+            "strike" => Step::Tri("strike", tri(k, v)?),
+            "highlight" => Step::Highlight((!v.is_empty()).then(|| v.clone())),
+            "color" => {
+                let c = v.trim_start_matches('#').to_ascii_uppercase();
+                if !c.is_empty() && !(c.len() == 6 && c.chars().all(|ch| ch.is_ascii_hexdigit())) {
+                    return Err(format!("color は RRGGBB(例 FF0000): {v:?}"));
+                }
+                Step::Color((!c.is_empty()).then_some(c))
+            }
+            "font" => Step::Font((!v.is_empty()).then(|| v.clone())),
+            "size" => Step::Size(if v.is_empty() { None } else { Some(num(k, v, 1.0, 400.0)?) }),
+            "align" => Step::Align(match v.as_str() {
+                "left" => crate::Align::Left,
+                "center" => crate::Align::Center,
+                "right" => crate::Align::Right,
+                "justify" => crate::Align::Justify,
+                "distribute" => crate::Align::Distribute,
+                _ => return Err(format!("align は left / center / right / justify / distribute: {v:?}")),
+            }),
+            "line_spacing" => Step::Line(num(k, v, 0.5, 5.0)?),
+            "space_before" => Step::Before(num(k, v, 0.0, 200.0)?),
+            "space_after" => Step::After(num(k, v, 0.0, 200.0)?),
+            _ => return Err(format!("{k:?} という書式はありません(使えるのは {})", FORMAT_KEYS.join(", "))),
+        });
+    }
+    let apply = |p: &mut crate::Paragraph| {
+        for s in &steps {
+            match s {
+                Step::Align(a) => {
+                    p.align = *a;
+                    p.align_itta = true;
+                }
+                Step::Line(x) => p.line_spacing = *x,
+                Step::Before(x) => p.space_before_pt = *x,
+                Step::After(x) => p.space_after_pt = *x,
+                _ => {
+                    for r in &mut p.runs {
+                        match s {
+                            Step::Tri("bold", v) => {
+                                r.fmt.bold = v.unwrap_or(false);
+                                r.fmt.itta.bold = v.is_some();
+                            }
+                            Step::Tri("italic", v) => {
+                                r.fmt.italic = v.unwrap_or(false);
+                                r.fmt.itta.italic = v.is_some();
+                            }
+                            Step::Tri("underline", v) => {
+                                r.fmt.underline = v.unwrap_or(false);
+                                r.fmt.itta.underline = v.is_some();
+                            }
+                            Step::Tri(_, v) => {
+                                r.fmt.strike = v.unwrap_or(false);
+                                r.fmt.itta.strike = v.is_some();
+                            }
+                            Step::Highlight(h) => r.fmt.highlight = h.clone(),
+                            Step::Color(c) => r.fmt.color = c.clone(),
+                            Step::Font(f) => r.font = f.clone(),
+                            Step::Size(z) => r.size_pt = *z,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+    };
+    for b in &mut doc.blocks[from..=to] {
+        match b {
+            Block::Para(p) => apply(p),
+            Block::Table(t) => t.for_each_paragraph_mut(&mut |p| apply(p)),
+        }
+    }
+    Ok(to - from + 1)
+}
+
+/// The look of a paragraph block that the AsciiDoc of the block does not say, as
+/// `(name, value)` of [`FORMAT_KEYS`]: the colour, the size and the face when every run
+/// has the same, the alignment and the spacing. `mixed` is the runs' looks as they follow
+/// one another when they are not all the same (a part of a paragraph in another colour):
+/// `format` cannot give that.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Look {
+    pub props: Vec<(&'static str, String)>,
+    pub mixed: Option<Vec<(Option<String>, Option<f32>, Option<String>)>>,
+}
+
+/// The [`Look`] of block `i`; `None` for a table
+pub fn look_of(doc: &Document, i: usize) -> Option<Look> {
+    let Some(Block::Para(p)) = doc.blocks.get(i) else { return None };
+    let mut look = Look::default();
+    let mut seq: Vec<(Option<String>, Option<f32>, Option<String>)> = Vec::new();
+    for r in p.runs.iter().filter(|r| !r.text.is_empty()) {
+        let one = (r.fmt.color.clone(), r.size_pt, r.font.clone());
+        if seq.last() != Some(&one) {
+            seq.push(one);
+        }
+    }
+    if seq.len() == 1 {
+        let (c, z, f) = &seq[0];
+        if let Some(c) = c {
+            look.props.push(("color", c.clone()));
+        }
+        if let Some(z) = z {
+            look.props.push(("size", format!("{z}")));
+        }
+        if let Some(f) = f {
+            look.props.push(("font", f.clone()));
+        }
+    } else if seq.len() > 1 {
+        look.mixed = Some(seq);
+    }
+    if p.align_itta || p.align != crate::Align::Left {
+        look.props.push(("align", align_word(p.align).to_string()));
+    }
+    if p.line_spacing > 0.0 && p.line_spacing != 1.0 {
+        look.props.push(("line_spacing", format!("{}", p.line_spacing)));
+    }
+    if p.space_before_pt != 0.0 {
+        look.props.push(("space_before", format!("{}", p.space_before_pt)));
+    }
+    if p.space_after_pt != 0.0 {
+        look.props.push(("space_after", format!("{}", p.space_after_pt)));
+    }
+    Some(look)
+}

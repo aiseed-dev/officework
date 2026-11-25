@@ -636,4 +636,69 @@ with tempfile.TemporaryDirectory() as t:
     d.save(out)
     x = xml_of(out)
     check("<w:ins " not in x and "<w:del " not in x and "old" in x, "拒否した後の保存")
+
+# --- odt: fill-in fields, macros noted, format_blocks ----------------------------
+import shutil
+import subprocess
+import tempfile
+import zipfile
+
+_BODY = ('<text:user-field-decls><text:user-field-decl office:value-type="string" office:string-value="旧社名" text:name="会社名"/></text:user-field-decls>'
+         '<text:p>宛先: <text:text-input text:description="氏名">山田</text:text-input> 様</text:p>'
+         '<text:p><text:user-field-get text:name="会社名">旧社名</text:user-field-get>と<text:user-field-get text:name="会社名">旧社名</text:user-field-get></text:p>')
+
+
+def _make_odt(path, extra=None):
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("mimetype", "application/vnd.oasis.opendocument.text")
+        z.writestr("content.xml", '<?xml version="1.0"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+                   'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text>' + _BODY + '</office:text></office:body></office:document-content>')
+        for n, t in (extra or {}).items():
+            z.writestr(n, t)
+
+
+with tempfile.TemporaryDirectory() as td:
+    src = os.path.join(td, "f.odt")
+    _make_odt(src)
+    od = doc.Doc.open(src)
+    check(od.fields() == [("氏名", "山田"), ("会社名", "旧社名")], f"odt fields: {od.fields()}")
+    check(od.fill("氏名", "田中") == 1 and od.fill("会社名", "新社名") == 1, "odt fill counts")
+    try:
+        od.fill("無い", "x")
+    except KeyError:
+        pass
+    else:
+        check(False, "odt fill of an unknown name did not raise KeyError")
+    out = os.path.join(td, "g.odt")
+    od.save(out)
+    exe = shutil.which("soffice")
+    if exe:
+        subprocess.run([exe, f"-env:UserInstallation=file://{td}/lo", "--headless", "--convert-to", "txt:Text", "--outdir", td, out], capture_output=True, timeout=180)
+        txt = open(os.path.join(td, "g.txt"), encoding="utf-8-sig").read()
+        check("田中" in txt and "新社名と新社名" in txt and "山田" not in txt, f"LibreOffice shows: {txt!r}")
+    else:
+        print("NOTE: soffice is missing: the LibreOffice check of odt fill was skipped", file=sys.stderr)
+    # macros are noted on open and on save
+    _make_odt(os.path.join(td, "m.odt"), {"Scripts/python/a.py": "def f(): pass"})
+    om = doc.Doc.open(os.path.join(td, "m.odt"))
+    check(any("マクロ" in n for n, _ in om.unsupported), f"odt macros not noted: {om.unsupported}")
+    om.save(os.path.join(td, "m2.odt"))
+    with zipfile.ZipFile(os.path.join(td, "m2.odt")) as z:
+        check(not any(n.startswith("Scripts/") for n in z.namelist()), "macros were carried over")
+    # format_blocks: look that AsciiDoc cannot say
+    nd = doc.Doc()
+    nd.insert_blocks(0, "一つ目\n\n二つ目\n")
+    check(nd.format_blocks(0, 0, color="FF0000", size=16, align="center", bold=True) == 1, "format_blocks count")
+    p0 = nd.paragraphs[0]
+    check(p0.align == "center" and p0.runs[0].color == "FF0000" and p0.runs[0].size_pt == 16 and p0.runs[0].bold, "format_blocks look")
+    check(nd.paragraphs[1].align is None and nd.paragraphs[1].runs[0].color is None, "format_blocks touched another block")
+    nd.format_blocks(0, color=None)
+    check(nd.paragraphs[0].runs[0].color is None, "None did not take the colour away")
+    try:
+        nd.format_blocks(0, 0, colour="x")
+    except TypeError:
+        pass
+    else:
+        check(False, "an unknown look was accepted")
+
 print("accept/reject changes: ok")

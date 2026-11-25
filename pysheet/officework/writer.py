@@ -145,6 +145,26 @@ class Doc:
             kw["stamps"] = ",".join(stamps)
         return int(_call("delete_blocks", **kw)["deleted"])
 
+    _FORMAT_KEYS = ("bold", "italic", "underline", "strike", "highlight", "color", "font", "size",
+                    "align", "line_spacing", "space_before", "space_after")
+
+    def format_blocks(self, start, end=None, **look):
+        """Give blocks ``start`` to ``end`` a look, as the Home tab does. Returns the
+        number of blocks formatted. The names are ``bold``, ``italic``, ``underline``,
+        ``strike``, ``highlight`` (a colour name), ``color`` (``"FF0000"``), ``font``,
+        ``size`` (pt), ``align`` (``left``, ``center``, ``right``, ``justify``,
+        ``distribute``), ``line_spacing`` (a multiple), ``space_before`` and
+        ``space_after`` (pt). ``None`` takes the setting away (the look of the style
+        shows again). Every run of a paragraph is given it, every cell of a table."""
+        if not look:
+            raise TypeError("give one look or more: " + ", ".join(self._FORMAT_KEYS))
+        kw = {"from": int(start), "to": int(start if end is None else end)}
+        for k, v in look.items():
+            if k not in self._FORMAT_KEYS:
+                raise TypeError("no look named {!r} (use {})".format(k, ", ".join(self._FORMAT_KEYS)))
+            kw[k] = "" if v is None else ("true" if v is True else "false" if v is False else str(v))
+        return int(_call("format_blocks", **kw)["formatted"])
+
     def find_blocks(self, text):
         """The blocks that contain ``text``: ``[(number, the text around it), ...]``."""
         return [(h["index"], h["around"]) for h in _call("find", text=text)["hits"]]

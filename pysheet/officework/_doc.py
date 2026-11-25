@@ -1946,6 +1946,29 @@ class Doc(NoStrayAttributes):
         """ブロック ``start``〜``end`` を消します。返りは消した数です。"""
         return self._d.delete_blocks(start, end, stamps)
 
+    _FORMAT_KEYS = ("bold", "italic", "underline", "strike", "highlight", "color", "font", "size",
+                    "align", "line_spacing", "space_before", "space_after")
+
+    def format_blocks(self, start, end=None, **look):
+        """ブロック ``start``〜``end`` に書式を付けます。返りは付けた数です。
+
+        ホームタブのボタンと同じことが、ブロックの番号でできます。名前は
+        ``bold``・``italic``・``underline``・``strike``・``highlight``(色の名前)・
+        ``color``(``"FF0000"``)・``font``・``size``(pt)・``align``
+        (``left``・``center``・``right``・``justify``・``distribute``)・
+        ``line_spacing``(倍率)・``space_before``・``space_after``(pt)です。
+        ``None`` を渡すと、その指定を外します(スタイルや文書の既定に戻ります)。
+        段落の中の字は全部、表のブロックなら全部のセルに付きます。
+        """
+        if not look:
+            raise TypeError("書式を1つ以上渡してください: " + ", ".join(self._FORMAT_KEYS))
+        props = []
+        for k, v in look.items():
+            if k not in self._FORMAT_KEYS:
+                raise TypeError("{!r} という書式はありません(使えるのは {})".format(k, ", ".join(self._FORMAT_KEYS)))
+            props.append((k, "" if v is None else ("true" if v is True else "false" if v is False else str(v))))
+        return self._d.format_blocks(start, start if end is None else end, props)
+
     def find_blocks(self, text):
         """字を含むブロックを ``[(番号, 前後の字), …]`` で返します。"""
         return self._d.find_blocks(text)

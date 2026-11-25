@@ -9,7 +9,8 @@
 //!
 //! What blocks cannot say is not written. A change of the page, a header, a footer,
 //! a shape, a note or a style becomes a comment line that says so. A change of the
-//! look of the characters that AsciiDoc cannot write is not seen at all.
+//! look of the characters that AsciiDoc cannot write (colour, size, face, alignment,
+//! spacing) is written as `format_blocks`, when it is the same through a whole block.
 
 use crate::*;
 use kumihan::{adoc, blocks, Document};
@@ -137,13 +138,104 @@ pub(crate) fn diff_lines(old: &Document, new: &Document) -> Vec<String> {
             }
         }
     }
-    for (o, n) in hunks(&stamps(&base), &stamps(new)) {
+    let (old_stamps, new_stamps) = (stamps(&base), stamps(new));
+    let hs = hunks(&old_stamps, &new_stamps);
+    // The look the blocks do not say (colour, size, face, alignment, spacing), for the final
+    // numbers of the blocks: written after the hunks, which give the blocks their numbers
+    let mut looks: Vec<(usize, Vec<(String, String)>)> = Vec::new();
+    let unsaid = std::cell::Cell::new(false);
+    {
+        let mut note = |i: usize, was: Option<blocks::Look>, now: Option<blocks::Look>| {
+            let (Some(now), was) = (now, was.unwrap_or_default()) else { return };
+            if now.mixed.is_some() && now.mixed != was.mixed {
+                unsaid.set(true);
+            }
+            let mut diff: Vec<(String, String)> = Vec::new();
+            for (k, v) in &now.props {
+                if was.props.iter().find(|(wk, _)| wk == k).map(|(_, wv)| wv) != Some(v) {
+                    diff.push((k.to_string(), v.clone()));
+                }
+            }
+            for (k, _) in &was.props {
+                if !now.props.iter().any(|(nk, _)| nk == k) {
+                    // The setting taken away: what the look is without it
+                    let none = match *k {
+                        "align" => "left",
+                        "line_spacing" => "1",
+                        "space_before" | "space_after" => "0",
+                        _ => "",
+                    };
+                    diff.push((k.to_string(), none.to_string()));
+                }
+            }
+            if !diff.is_empty() {
+                looks.push((i, diff));
+            }
+        };
+        // Blocks the hunks leave as they are
+        let (mut o, mut n) = (0, 0);
+        for (ho, hn) in hs.iter().chain(std::iter::once(&(old_stamps.len()..old_stamps.len(), new_stamps.len()..new_stamps.len()))) {
+            while o < ho.start && n < hn.start {
+                note(n, blocks::look_of(&base, o), blocks::look_of(new, n));
+                o += 1;
+                n += 1;
+            }
+            // The blocks a hunk puts in are made by the replay from AsciiDoc: they are the
+            // same as the new ones except for what the AsciiDoc does not say
+            if !hn.is_empty() {
+                let made = blocks::write_range(new, hn.start, hn.end - 1).ok().and_then(|a| blocks::parse_fragment(&a).ok());
+                if let Some(made) = made.filter(|m| m.len() == hn.len()) {
+                    let mut fresh = Document::default();
+                    fresh.blocks = made;
+                    for (k, i) in hn.clone().enumerate() {
+                        note(i, blocks::look_of(&fresh, k), blocks::look_of(new, i));
+                    }
+                } else {
+                    unsaid.set(true);
+                }
+            }
+            o = ho.end;
+            n = hn.end;
+        }
+    }
+    for (o, n) in hs {
         let adoc = |r: &std::ops::Range<usize>| blocks::write_range(new, r.start, r.end - 1).unwrap_or_default();
         lines.push(match (o.is_empty(), n.is_empty()) {
             (true, _) => format!("d.insert_blocks({}, {})", n.start, py_str(&adoc(&n))),
             (_, true) => format!("d.delete_blocks({}, {})", n.start, n.start + o.len() - 1),
             _ => format!("d.replace_blocks({}, {}, {})", n.start, n.start + o.len() - 1, py_str(&adoc(&n))),
         });
+    }
+    // Consecutive blocks with the same change of look are one line
+    let mut k = 0;
+    while k < looks.len() {
+        let mut e = k;
+        while e + 1 < looks.len() && looks[e + 1].0 == looks[e].0 + 1 && looks[e + 1].1 == looks[k].1 {
+            e += 1;
+        }
+        let args: Vec<String> = looks[k]
+            .1
+            .iter()
+            .map(|(name, v)| {
+                let lit = match (name.as_str(), v.as_str()) {
+                    ("color" | "size" | "font", "") => "None".to_string(),
+                    ("size" | "line_spacing" | "space_before" | "space_after", n) => n.to_string(),
+                    ("bold" | "italic" | "underline" | "strike", "true") => "True".to_string(),
+                    ("bold" | "italic" | "underline" | "strike", _) => "False".to_string(),
+                    (_, t) => py_str(t),
+                };
+                format!("{name}={lit}")
+            })
+            .collect();
+        lines.push(format!("d.format_blocks({}, {}, {})", looks[k].0, looks[e].0, args.join(", ")));
+        k = e + 1;
+    }
+    if unsaid.get() {
+        lines.push(
+            "# Not recorded: a look that is not the same through a whole block (a part of a paragraph in \
+             another colour, size or face) cannot be written as blocks"
+                .into(),
+        );
     }
     if outside_blocks(old) != outside_blocks(new) {
         lines.push(

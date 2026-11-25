@@ -692,6 +692,13 @@ impl PyDoc {
             .map_err(PyValueError::new_err)
     }
 
+    /// ブロック `start`〜`end` に書式を付ける。`props` は `[(名前, 字), …]`
+    /// (`kumihan::blocks::FORMAT_KEYS`。空の字は指定を外す)。返りは付けた数
+    fn format_blocks(&self, start: usize, end: usize, props: Vec<(String, String)>) -> PyResult<usize> {
+        let mut g = lock(&self.inner)?;
+        kumihan::blocks::format(&mut g.doc, start, end, &props).map_err(PyValueError::new_err)
+    }
+
     /// 字を含むブロック `[(番号, 前後の字), …]`
     fn find_blocks(&self, text: &str) -> PyResult<Vec<(usize, String)>> {
         let g = lock(&self.inner)?;
@@ -984,6 +991,8 @@ impl PyDoc {
                 out.push((tag, text));
             }
         }
+        // An odt has input fields, user fields and variables instead
+        out.extend(g.doc.odf_fields());
         Ok(out)
     }
 
@@ -1010,6 +1019,10 @@ impl PyDoc {
             }
             p.follow_text(snap);
         }
+        if n == 0 {
+            // An odt: the input fields named so, and the user field or variable of that name
+            n = g.doc.odf_fill(name, value);
+        }
         Ok(n)
     }
 
@@ -1023,6 +1036,9 @@ impl PyDoc {
                     return Ok(Some(p.runs[s..e].iter().map(|r| r.text.as_str()).collect()));
                 }
             }
+        }
+        if let Some((_, v)) = g.doc.odf_fields().into_iter().find(|(n, _)| n == name) {
+            return Ok(Some(v));
         }
         Ok(None)
     }

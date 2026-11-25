@@ -143,7 +143,7 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
     if w.view_only
         && matches!(
             cmd.as_str(),
-            "set_text" | "fill_field" | "fill_one" | "fill_fields" | "replace_blocks" | "insert_blocks"
+            "set_text" | "fill_field" | "fill_one" | "fill_fields" | "replace_blocks" | "insert_blocks" | "format_blocks"
                 | "delete_blocks" | "macro_start" | "save" | "edit_drawing" | "delete_drawing" | "drag"
                 | "delete_picked"
         )
@@ -154,7 +154,7 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
     if w.review_locked()
         && matches!(
             cmd.as_str(),
-            "set_text" | "fill_field" | "fill_one" | "fill_fields" | "replace_blocks" | "insert_blocks"
+            "set_text" | "fill_field" | "fill_one" | "fill_fields" | "replace_blocks" | "insert_blocks" | "format_blocks"
                 | "delete_blocks" | "macro_start" | "edit_drawing" | "delete_drawing" | "drag"
                 | "delete_picked"
         )
@@ -276,13 +276,21 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
         }
         // 記入欄(様式の穴)の名前
         "fields" => {
-            let name: Vec<String> = w.sdt_names().iter().map(|n| q(n)).collect();
+            let mut names = w.sdt_names();
+            let odf = w.doc.odf_fields();
+            for (n, _) in &odf {
+                if !names.contains(n) {
+                    names.push(n.clone());
+                }
+            }
+            let name: Vec<String> = names.iter().map(|n| q(n)).collect();
             // `values` is one {name, value} per field of the document, in reading
             // order (the same name twice when there are two fields)
             let values: Vec<String> = w
                 .doc
                 .sdt_values()
                 .iter()
+                .chain(odf.iter())
                 .map(|(n, v)| format!("{{\"name\":{},\"value\":{}}}", q(n), q(v)))
                 .collect();
             ok(&format!("\"fields\":[{}],\"values\":[{}]", name.join(","), values.join(",")))
@@ -472,6 +480,20 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
                 kumihan::blocks::replace(&mut w.doc, from, to, &src, stamps.as_deref()).map(|n| format!("\"replaced\":{n}"))
             })
         }
+        // The look of whole blocks: the names of `kumihan::blocks::FORMAT_KEYS`, each as text
+        // (an empty text takes the setting away)
+        "format_blocks" => {
+            let (from, to) = match range_of(&o, w.doc.blocks.len()) {
+                Ok(r) => r,
+                Err(e) => return ops::err(&e),
+            };
+            let props: Vec<(String, String)> =
+                kumihan::blocks::FORMAT_KEYS.iter().filter_map(|k| o.str(k).map(|v| (k.to_string(), v))).collect();
+            if props.is_empty() {
+                return ops::err(&format!("書式がありません({})", kumihan::blocks::FORMAT_KEYS.join(", ")));
+            }
+            one_step(w, |w| kumihan::blocks::format(&mut w.doc, from, to, &props).map(|n| format!("\"formatted\":{n}")))
+        }
         "insert_blocks" => {
             let Some(at) = o.num("at") else { return ops::err("at がありません") };
             let Some(src) = o.str("adoc") else { return ops::err("adoc がありません") };
@@ -586,7 +608,10 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
                 let mut filled = 0usize;
                 let mut missing: Vec<String> = Vec::new();
                 for (n, v) in &pairs {
-                    let k = w.doc.set_sdt_text(n, v);
+                    let mut k = w.doc.set_sdt_text(n, v);
+                    if k == 0 {
+                        k = w.doc.odf_fill(n, v);
+                    }
                     if k == 0 {
                         missing.push(q(n));
                     } else {

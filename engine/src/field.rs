@@ -692,3 +692,155 @@ impl Document {
         out
     }
 }
+
+// ----------------------------------------------------------------------
+// The fill-in fields of an ODF document
+// ----------------------------------------------------------------------
+
+/// What kind of fill-in field an instruction is, and its name. The name of an
+/// input field (`text:text-input`) is its description, as LibreOffice shows
+/// it; a user field (`text:user-field-get`) and a variable (`text:variable-set`)
+/// have the name the file gives them.
+fn odf_fill_name(instr: &str) -> Option<(String, FieldInstr)> {
+    let f = FieldInstr::parse(instr);
+    match f.name.as_str() {
+        "FILLIN" | "DOCPROPERTY" | "SET" => {
+            let n = f.args.first()?.clone();
+            if n.is_empty() {
+                None
+            } else {
+                Some((n, f))
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The instruction with the quoted argument number `k` (counted from 0, the
+/// command word excluded) replaced by `value`
+fn replace_quoted_arg(instr: &str, k: usize, value: &str) -> String {
+    let cs: Vec<char> = instr.chars().collect();
+    let (mut i, mut seen) = (0, 0);
+    let mut out = String::new();
+    while i < cs.len() {
+        if cs[i] == '"' {
+            let start = i;
+            i += 1;
+            while i < cs.len() && cs[i] != '"' {
+                if cs[i] == '\\' && i + 1 < cs.len() {
+                    i += 1;
+                }
+                i += 1;
+            }
+            i += 1;
+            if seen == k {
+                out.push('"');
+                out.push_str(&value.replace('\\', "\\\\").replace('"', "\\\""));
+                out.push('"');
+            } else {
+                out.extend(&cs[start..i.min(cs.len())]);
+            }
+            seen += 1;
+        } else {
+            out.push(cs[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+impl Document {
+    /// The fill-in fields of an ODF document as `(name, value now)`, in reading
+    /// order: an input field (`text:text-input`) for each place it stands, a
+    /// user field (`text:user-field-get`) and a variable (`text:variable-set`)
+    /// once for each name. A document that did not come from ODF has none (a
+    /// docx has its content controls, [`Document::sdt_values`])
+    pub fn odf_fields(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = Vec::new();
+        if !self.odf_source {
+            return out;
+        }
+        let mut seen: std::collections::HashSet<(String, String)> = Default::default();
+        for p in paragraphs_in_order(&self.blocks) {
+            for sp in p.field_spans() {
+                let Some((name, f)) = odf_fill_name(&sp.instr) else { continue };
+                let value = match f.name.as_str() {
+                    "FILLIN" => p.text_between(sp.from, sp.to),
+                    "DOCPROPERTY" => f.arg_of("v").map(str::to_string).unwrap_or_else(|| p.text_between(sp.from, sp.to)),
+                    _ => f.args.get(1).cloned().unwrap_or_default(),
+                };
+                if f.name != "FILLIN" && !seen.insert((f.name.clone(), name.clone())) {
+                    continue;
+                }
+                out.push((name, value));
+            }
+        }
+        out
+    }
+
+    /// Write `value` into the fill-in fields of an ODF document named `name`:
+    /// every input field of that description, and a user field or variable of
+    /// that name in its declaration, so that each place that shows it shows the
+    /// new value. Returns the number written (a user field counts once)
+    pub fn odf_fill(&mut self, name: &str, value: &str) -> usize {
+        if !self.odf_source {
+            return 0;
+        }
+        fn go(p: &mut Paragraph, name: &str, value: &str, users: &mut std::collections::HashSet<String>, set_exists: bool) -> usize {
+            let mut n = 0;
+            for sp in p.field_spans() {
+                let Some((fname, f)) = odf_fill_name(&sp.instr) else {
+                    // A shown variable follows the setting by its name
+                    if set_exists
+                        && FieldInstr::parse(&sp.instr).name == "DOCVARIABLE"
+                        && FieldInstr::parse(&sp.instr).args.first().map(String::as_str) == Some(name)
+                    {
+                        p.set_field_result(&sp.id, value);
+                    }
+                    continue;
+                };
+                if fname != name {
+                    continue;
+                }
+                match f.name.as_str() {
+                    "FILLIN" => {
+                        p.set_field_result(&sp.id, value);
+                        n += 1;
+                    }
+                    kind => {
+                        // The value is in the instruction (`\v` of a user field, the
+                        // second argument of a setting)
+                        for m in &mut p.fields {
+                            if m.id == sp.id && m.part == FieldPart::Begin {
+                                m.instr = replace_quoted_arg(&m.instr, 1, value);
+                            }
+                        }
+                        let shows = kind == "DOCPROPERTY" || f.arg_of("d").unwrap_or("value") == "value";
+                        if shows {
+                            p.set_field_result(&sp.id, value);
+                        }
+                        if users.insert(format!("{kind}:{fname}")) {
+                            n += 1;
+                        }
+                    }
+                }
+            }
+            n
+        }
+        let mut users = Default::default();
+        let mut n = 0;
+        // Shown variables follow only a variable that is set in the document
+        let set_exists = paragraphs_in_order(&self.blocks)
+            .iter()
+            .any(|p| p.field_spans().iter().any(|sp| matches!(odf_fill_name(&sp.instr), Some((x, f)) if f.name == "SET" && x == name)));
+        // A user field is found before the variables that show it (a get can come before the
+        // paragraph that declares it), so the pass runs over every paragraph once
+        for b in &mut self.blocks {
+            match b {
+                Block::Para(p) => n += go(p, name, value, &mut users, set_exists),
+                Block::Table(t) => t.for_each_paragraph_mut(&mut |p| n += go(p, name, value, &mut users, set_exists)),
+            }
+        }
+        n
+    }
+}
