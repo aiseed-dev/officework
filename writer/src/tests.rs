@@ -247,8 +247,8 @@ mod menu_run_tests {
             // もう一度押すと外れる
             this.run_cmd("underline", cx);
             assert!(this.doc.paragraphs().flat_map(|p| p.runs.iter()).all(|r| !r.fmt.underline), "下線が外れない");
-            // 文字色はスタイルの一覧へ
-            assert!(!this.rp_open);
+            // 文字色はスタイルの一覧へ (the right panel is open at the start now; close it first)
+            this.rp_open = false;
             this.run_cmd("fontcolor", cx);
             assert!(this.rp_open, "文字色はスタイルの一覧を開く");
         });
@@ -2799,6 +2799,7 @@ mod marker_tests {
         w.update(cx, |this, cx| {
             // 新規は adoc 形式なので、docx を開いた状態を作る
             this.native = false;
+            this.rp_open = false;
             this.run_cmd("incfont", cx);
             assert!(this.style_new.is_none(), "docx で誘導が出た");
             assert!(!this.rp_open, "docx でスタイルの面が開いた");

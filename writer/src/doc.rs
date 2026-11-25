@@ -257,7 +257,7 @@ impl Writer {
             nav_open: false,
             nav_tab: 0,
             rp_tab: 0,
-            rp_open: false,
+            rp_open: true,
             rp_user_kind: None,
             rp_auto_last: crate::rpanel::RpKind::Paragraph,
             rp_field: None,

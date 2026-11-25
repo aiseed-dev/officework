@@ -91,8 +91,19 @@ fn num(v: f32) -> String {
 }
 
 impl Look {
+    /// A section heading of the panel. The panel's own face has no bold for Chinese, Japanese
+    /// and Korean letters, so those languages name a CJK family that has one (Noto Sans CJK has
+    /// a Bold face for each); a family the machine lacks falls back to the default one.
     pub(crate) fn header(&self, t: &str) -> gpui::Div {
+        let family = match ui::settings::language() {
+            "ja" => Some("Noto Sans CJK JP"),
+            "ko" => Some("Noto Sans CJK KR"),
+            "zh" => Some("Noto Sans CJK SC"),
+            "zh-tw" | "zh_tw" => Some("Noto Sans CJK TC"),
+            _ => None,
+        };
         div().text_size(px(self.us * 11.0)).font_weight(gpui::FontWeight::BOLD).text_color(self.c.text)
+            .when_some(family, |d, f| d.font_family(f))
             .child(SharedString::from(t.to_string()))
     }
 
@@ -227,6 +238,21 @@ impl Writer {
     }
 
     /// The line spacing rule of the paragraph: 0 multiple, 1 at least, 2 exactly
+    /// **The line spacing that is in effect for the paragraph**: its own, else its style's
+    /// (with the styles it is based on), else the document's default. Returns the exact or
+    /// at-least height when there is one, and the multiple otherwise.
+    pub(crate) fn rp_line_eff(&self, p: &kumihan::Paragraph) -> (Option<(f32, bool)>, f32) {
+        if p.line_pt.is_some() || p.line_itta {
+            return (p.line_pt, p.spacing());
+        }
+        if let Some((_, pl)) = p.style_id.as_deref().and_then(|id| self.doc.style_chain(id)) {
+            if pl.line_pt.is_some() || pl.line_spacing.is_some() {
+                return (pl.line_pt, pl.line_spacing.unwrap_or(1.0));
+            }
+        }
+        (None, self.doc.line_spacing.unwrap_or_else(|| p.spacing()))
+    }
+
     pub(crate) fn rp_line_rule(p: &kumihan::Paragraph) -> u8 {
         match p.line_pt {
             Some((_, true)) => 2,
@@ -264,9 +290,9 @@ impl Writer {
         }
         let Some(p) = self.rp_para() else { return 0.0 };
         match id {
-            "p-ls" => match p.line_pt {
-                Some((pt, _)) => pt / CM_PT,
-                None => p.spacing(),
+            "p-ls" => match self.rp_line_eff(&p) {
+                (Some((pt, _)), _) => pt / CM_PT,
+                (None, mult) => mult,
             },
             "p-sb" => p.space_before_pt / CM_PT,
             "p-sa" => p.space_after_pt / CM_PT,
@@ -283,7 +309,7 @@ impl Writer {
             return self.dlg_text(id);
         }
         let v = self.rp_value_num(id);
-        let multiple = id == "p-ls" && self.rp_para().is_some_and(|p| Self::rp_line_rule(&p) == 0);
+        let multiple = id == "p-ls" && self.rp_para().is_some_and(|p| self.rp_line_eff(&p).0.is_none());
         if multiple {
             num(v)
         } else {
@@ -515,7 +541,11 @@ impl Writer {
         }
         let Some(p) = self.rp_para() else { return 0 };
         match id {
-            "p-lt" => Self::rp_line_rule(&p),
+            "p-lt" => match self.rp_line_eff(&p).0 {
+                Some((_, true)) => 2,
+                Some((_, false)) => 1,
+                None => 0,
+            },
             _ => Self::rp_special_rule(&p),
         }
     }
