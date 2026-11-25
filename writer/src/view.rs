@@ -907,22 +907,34 @@ impl Render for Writer {
                 this.run_cmd("spell", cx);
                 cx.notify()
             })))
-            .child(sb_btn("sb-zoom-out", "−").on_click(cx.listener(|this, _, _, cx| {
-                this.run_cmd("zoom-out", cx);
-                cx.notify()
-            })))
-            .child(div().id("sb-zoom").px_1().rounded_sm().cursor_pointer()
-                .text_size(px(us * 11.5)).text_color(th_top_fg)
-                .hover(move |s| s.bg(th_qa_hover))
-                .child(SharedString::from(ui::tf!("zoom", (self.zoom * 100.0).round() as i32)))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.zoom = 1.0;
+            .child(ui::zoom::control(
+                "sb-zoomc",
+                (self.zoom * 100.0).round() as u32,
+                self.zoom_menu_open,
+                true,
+                &chrome,
+                us,
+                cx,
+                |this: &mut Writer, a, cx| {
+                    match a {
+                        ui::zoom::ZoomAction::FitPage => this.fit_zoom(false),
+                        ui::zoom::ZoomAction::FitWidth => this.fit_zoom(true),
+                        other => {
+                            let now = (this.zoom * 100.0).round() as u32;
+                            if let Some(p) = other.apply(now) {
+                                this.zoom = (p as f32 / 100.0).clamp(0.25, 5.0);
+                                this.relayout_keep();
+                            }
+                        }
+                    }
+                    this.zoom_menu_open = false;
                     cx.notify()
-                })))
-            .child(sb_btn("sb-zoom-in", ui::t!("plus_char")).on_click(cx.listener(|this, _, _, cx| {
-                this.run_cmd("zoom-in", cx);
-                cx.notify()
-            })));
+                },
+                |this: &mut Writer, open, cx| {
+                    this.zoom_menu_open = open;
+                    cx.notify()
+                },
+            ));
 
         // ---- ファイルのページ(本家の File メニュー。タブ0で全面に出す) ----
         // **埋め込みのときは officework が描きます**(統合の段8。2026-09-04)。

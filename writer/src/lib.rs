@@ -483,6 +483,8 @@ pub struct Writer {
     rp_field: Option<&'static str>,
     rp_ed: Editor,
     rp_combo: Option<&'static str>,
+    /// The zoom list of the status bar is open
+    zoom_menu_open: bool,
     /// The page the print preview shows (0 based)
     print_page: usize,
     /// The two options of the search panel: case sensitive, whole words only

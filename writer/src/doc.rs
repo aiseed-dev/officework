@@ -257,6 +257,7 @@ impl Writer {
             dlg: None,
             find_case: false,
             print_page: 0,
+            zoom_menu_open: false,
             find_whole: false,
             show_toolbar: true,
             show_statusbar: true,
