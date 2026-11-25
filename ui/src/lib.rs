@@ -27,6 +27,8 @@ pub mod tabrow;
 pub mod theme;
 /// Scroll bars as Euro-Office draws them
 pub mod scrollbar;
+/// The rulers of the document editor
+pub mod ruler;
 pub use lang::ai;
 pub use lang::i18n::{language, language_label, languages, tr, tr_dyn, trf};
 
