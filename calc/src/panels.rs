@@ -95,10 +95,13 @@ impl Calc {
             // 少し内側に置いて四方を囲む — 枠が窓の縁に潰されない
             // Euro-Office's panel follows the selection: a shape or a picture shows its
             // own settings, a cell shows the cell's. Only the folder stays chosen by hand.
+            let in_table = self.sheet().tables.iter().any(|t| t.contains(self.cursor));
             let face = if self.right_face == 2 {
                 2
             } else if self.shape_sel.is_some() || self.img_sel.is_some() {
                 1
+            } else if self.right_face == 3 && in_table {
+                3
             } else {
                 0
             };
@@ -310,6 +313,72 @@ impl Calc {
                                 this.shape_menu_action("sh-del");
                                 cx.notify()
                             }))));
+                }
+            } else if face == 3 {
+                // ── Euro-Office's table settings (TableSettings.js): the name, the check
+                // boxes for the header and total rows, banded rows and columns, first and
+                // last column and the filter button, then Convert to range and Resize ──
+                let Some(t) = self.sheet().tables.iter().find(|t| t.contains(self.cursor)).cloned() else {
+                    return (None, None);
+                };
+                let lab = |id: &str| -> String {
+                    ui::ribbon::calc_tabs()
+                        .iter()
+                        .flat_map(|tb| tb.cmds.iter())
+                        .find(|c| c.id == id)
+                        .map(|c| c.label.to_string())
+                        .unwrap_or_else(|| id.to_string())
+                };
+                let hd = |t: String| {
+                    div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)
+                        .text_color(ch.text).mb(px(us * 4.0)).child(t)
+                };
+                d = d.child(hd(t.name.clone()));
+                d = d.child(div().text_size(px(us * 12.0)).text_color(ch.text2)
+                    .child(format!("{}:{}", t.a.a1(), t.b.a1())));
+                d = d.child(div().h(px(1.0)).my(px(us * 8.0)).bg(ch.divider));
+                let flags: [(&'static str, bool); 6] = [
+                    ("td-header", t.header),
+                    ("td-total", t.totals),
+                    ("td-band-row", t.banded_rows),
+                    ("td-first", t.first_col),
+                    ("td-last", t.last_col),
+                    ("td-band-col", t.banded_cols),
+                ];
+                let mut col = div().flex().flex_col().gap(px(us * 6.0));
+                for (id, on) in flags {
+                    col = col.child(
+                        div().id(SharedString::from(format!("ts-{id}")))
+                            .flex().flex_row().items_center().gap(px(us * 6.0)).cursor_pointer()
+                            .child(div().w(px(us * 14.0)).h(px(us * 14.0)).rounded(px(2.0))
+                                .border_1().border_color(if on { ch.primary } else { ch.control_border })
+                                .bg(if on { ch.primary } else { ch.toolbar })
+                                .flex().items_center().justify_center()
+                                .text_size(px(us * 10.0)).text_color(gpui::white())
+                                .child(if on { "✓" } else { "" }))
+                            .child(div().text_size(px(us * 12.0)).text_color(ch.text).child(lab(id)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.run_cmd(id, cx);
+                                cx.notify()
+                            })),
+                    );
+                }
+                d = d.child(col);
+                d = d.child(div().h(px(1.0)).my(px(us * 8.0)).bg(ch.divider));
+                for (id, text) in [("td-resize", lab("td-resize")), ("td-torange", lab("td-torange"))] {
+                    d = d.child(
+                        div().id(SharedString::from(format!("ts-{id}")))
+                            .h(px(us * 22.0)).px(px(us * 8.0)).mb(px(us * 6.0))
+                            .flex().items_center().justify_center().rounded(px(3.0))
+                            .bg(ch.toolbar).border_1().border_color(ch.control_border)
+                            .text_size(px(us * 12.0)).text_color(ch.text)
+                            .cursor_pointer().hover(move |s| s.bg(ch.hover))
+                            .child(text)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.run_cmd(id, cx);
+                                cx.notify()
+                            })),
+                    );
                 }
             } else {
             // ── Euro-Office's cell settings: Fill, Borders style, Indent, Text orientation,
@@ -549,6 +618,8 @@ impl Calc {
             // **外側の柱**(面を切り替えるアイコン)。パネルの外枠は
             // 柱ごと囲む — 柱もパネルの一部だから
             let rail_div = rail()
+                .children(in_table.then(|| rail_button("rf-table", "instable", ui::t!("table_settings").to_string(), face == 3)
+                    .on_click(cx.listener(|this, _, _, cx| { this.right_face = 3; cx.notify() }))))
                 .child(rail_button("rf-cell", "cell-format", ui::t!("cell_settings").to_string(), face == 0)
                     .on_click(cx.listener(|this, _, _, cx| { this.right_face = 0; cx.notify() })))
                 .child(rail_button("rf-shape", "insshape", ui::t!("shapes_images").to_string(), face == 1)
