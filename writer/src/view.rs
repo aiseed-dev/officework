@@ -1932,31 +1932,23 @@ impl Render for Writer {
                 ("cut", ui::t!("cut"), "Ctrl+X", has_sel),
                 ("copy", ui::t!("copy"), "Ctrl+C", has_sel),
                 ("paste", ui::t!("paste"), "Ctrl+V", true),
+                ("f-print", ui::t!("print"), "Ctrl+P", true),
                 ("", "", "", false),
-                ("selword", ui::t!("select_word"), "", true),
-                ("selline", ui::t!("select_line"), "", true),
-                ("selall", ui::t!("select_all_2"), "Ctrl+A", true),
-                ("", "", "", false),
-                ("bold", ui::t!("bold"), "", true),
-                ("italic", ui::t!("italic"), "", true),
-                ("underline", ui::t!("underline"), "", true),
-                ("", "", "", false),
-                ("align-left", ui::t!("align_left"), "", true),
-                ("align-center", ui::t!("centre"), "", true),
-                ("align-right", ui::t!("align_right"), "", true),
-                ("align-just", ui::t!("justify"), "", true),
-                ("", "", "", false),
-                ("replace", ui::t!("find_replace"), "Ctrl+F", true),
+                // Euro-Office's text menu: Cut, Copy, Paste, Print, then the field items,
+                // then Add comment (see DocumentHolderExt.js, textMenu). The other items
+                // this menu used to hold (select, bold, align, find, word count) are in
+                // the ribbon and have shortcuts
                 ("comment", ui::t!("comment"), "", true),
-                ("wordcount", ui::t!("word_count"), "", true),
-                // **読み飛ばした物を見直す口**(2026-08-26)。断りを閉じても
-                // ここから見られます。読めなかった物があるときだけ出します
-                ("show-notes", ui::t!("skipped_version"), "", !self.notes.is_empty()),
             ];
-            // Euro-Office shows "Update field" first among the items of the
-            // paragraph, and only when the caret is in a field
+            // Our own item (Euro-Office has no such function): the parts of the file that
+            // could not be read, only when there are some
+            if !self.notes.is_empty() {
+                entries.push(("", "", "", false));
+                entries.push(("show-notes", ui::t!("skipped_version"), "", true));
+            }
+            // Euro-Office shows the field items after Print, and only when the caret is in a field
             if self.updatable_field_here() {
-                entries.splice(4..4, [("update-field", ui::t!("update_field"), "F9", true), ("", "", "", false)]);
+                entries.splice(4..4, [("", "", "", false), ("update-field", ui::t!("update_field"), "F9", true)]);
             }
             let h_est = entries.len() as f32 * 25.0 + 10.0;
             let win_w = f32::from(window.viewport_size().width);
