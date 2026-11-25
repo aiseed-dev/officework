@@ -88,7 +88,6 @@ impl Render for Writer {
         // 空いている所だけを取っ手にすると、タブが多い窓では幅がゼロになり
         // 掴む場所が無くなる(踏んで直した)。ボタンの類いは stop_propagation で
         // 取っ手より先に効く
-        let (ready, all) = ribbon::progress_for(ribbon::App::Writer);
         // ダークモードは**紙以外**を暗くする — 紙は白いまま(印刷と同じ)。
         // 文書は何も変わらない(見え方だけ)
         let dk = self.dark;
@@ -108,76 +107,26 @@ impl Render for Writer {
         let th_top_bg = chrome.header_bg;
         let th_top_fg = chrome.header_fg;
         let th_qa_hover = chrome.header_hover;
-        let qa = |id: &'static str, icon: &'static str| {
-            // A quick button is a 24 px square with a 16 px icon (Euro-Office's header)
-            div().id(id).w(px(us * 24.0)).h(px(us * 24.0)).flex().items_center().justify_center()
-                .rounded_sm().cursor_pointer()
-                .hover(move |s| s.bg(th_qa_hover))
-                .child(gpui::svg()
-                    .path(SharedString::from(format!("icons/{icon}.svg")))
-                    .size(px(us * 16.0)).text_color(th_top_fg))
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        };
         let title = self
             .path
             .as_ref()
             .and_then(|q| q.file_name().map(|n| n.to_string_lossy().to_string()))
             .unwrap_or_else(|| ui::t!("untitled_document").into());
-        let winbtn = |id: &'static str, label: &'static str| {
-            div().id(id).px_2p5().h(px(us * 24.0)).flex().items_center().rounded_sm()
-                .text_size(px(us * 12.0)).text_color(th_top_fg)
-                .cursor_pointer()
-                .hover(move |s| if id == "close" { s.bg(rgb(0xC0392B)).text_color(rgb(0xFFFFFF)) }
-                                else { s.bg(th_qa_hover) })
-                .child(label)
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        };
-        let top = div().id("titlebar").flex().flex_row().items_center().gap_0p5()
-            .px_2().h(px(us * ui::theme::size::HEADER_H)).bg(th_top_bg)
-            .on_mouse_down(gpui::MouseButton::Left, cx.listener(
-                |_, e: &gpui::MouseDownEvent, window, _| {
-                    if e.click_count >= 2 {
-                        window.zoom_window();
-                    } else {
-                        window.start_window_move();
-                    }
-                }))
-            .child(qa("qa-save", "save").on_click(cx.listener(|this, _, _, cx| {
-                this.run_cmd("save", cx);
+        // The title row is the shared one (ui::winbar); the window buttons are the shell's
+        let top = ui::winbar::title_row(
+            &[("save", "save"), ("print", "print"), ("undo", "undo"), ("redo", "redo")],
+            &title,
+            self.dirty,
+            "",
+            &chrome,
+            us,
+            cx,
+            |v: &mut Writer, id, cx| {
+                v.run_cmd(if id == "print" { "pdf" } else { id }, cx);
                 cx.notify()
-            })))
-            .child(qa("qa-print", "print").on_click(cx.listener(|this, _, _, cx| {
-                this.run_cmd("pdf", cx);
-                cx.notify()
-            })))
-            .child(qa("qa-undo", "undo").on_click(cx.listener(|this, _, _, cx| {
-                this.run_cmd("undo", cx);
-                cx.notify()
-            })))
-            .child(qa("qa-redo", "redo").on_click(cx.listener(|this, _, _, cx| {
-                this.run_cmd("redo", cx);
-                cx.notify()
-            })))
-            .child(div().flex_1())
-            .child(div().text_size(px(us * 12.5)).text_color(th_top_fg)
-                .whitespace_nowrap().overflow_hidden()
-                .child(SharedString::from(format!(
-                    "{}{title}",
-                    if self.dirty { "*" } else { "" }
-                ))))
-            .child(div().flex_1())
-            .child(div().pr_2().text_size(px(us * 10.5))
-                .text_color(if dk { rgb(0x6E7982) } else { rgb(0x8A949D) })
-                .child(SharedString::from(ui::tf!("writer_implemented", ready, all))))
-            .child(winbtn("min", "─").on_click(cx.listener(|_, _, window, _| {
-                window.minimize_window();
-            })))
-            .child(winbtn("max", "▢").on_click(cx.listener(|_, _, window, _| {
-                window.zoom_window();
-            })))
-            .child(winbtn("close", "✕").on_click(cx.listener(|this, _, _, cx| {
-                this.request_quit(cx);
-            })));
+            },
+            (!ui::winbar::shell_has_controls()).then(|| Box::new(|v: &mut Writer, _w: &mut Window, cx: &mut Context<Writer>| v.request_quit(cx)) as _),
+        );
 
         let th_tab_idle = chrome.text;
         // 小窓(…)が開いている間はリボン全体 — タブの切替も — を無効にする。
