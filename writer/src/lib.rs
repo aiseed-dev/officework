@@ -1653,6 +1653,7 @@ impl Writer {
 }
 
 mod cmds;
+mod dk;
 mod pagebox;
 mod painter;
 mod rib;

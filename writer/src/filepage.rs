@@ -25,10 +25,10 @@ impl Writer {
         let dk = self.dark;
         let th_cmd_bg = if dk { rgb(0x22262A) } else { rgb(0xFFFFFF) };
         let th_cmd_border = if dk { rgb(0x33383D) } else { rgb(0xE1E6EA) };
-        let th_btn = if dk { rgb(0x7FB2D0) } else { rgb(0x165E83) };
-        let th_btn_hover = if dk { rgb(0x2C333A) } else { rgb(0xEAF2F7) };
+        let th_btn = if dk { rgb(0x7FB2D0) } else { crate::dk::lc(0x165E83) };
+        let th_btn_hover = if dk { rgb(0x2C333A) } else { crate::dk::lc(0xEAF2F7) };
         let th_gray_fg = if dk { rgb(0x565D64) } else { rgb(0xB6BDC4) };
-        let th_status = if dk { rgb(0x9AA5AE) } else { rgb(0x66707A) };
+        let th_status = if dk { rgb(0x9AA5AE) } else { crate::dk::lc(0x66707A) };
         let th_top_fg = if dk { rgb(0xCFD6DC) } else { rgb(0x444B52) };
         let item_bg = if dk { rgb(0x2C333A) } else { rgb(0xE2E6EA) };
         // 統計。**render から持ち込まずここで数えます** — 呼ぶ側が
@@ -54,7 +54,7 @@ impl Writer {
                     .w(px(w)).px_2().py_1().rounded_sm().cursor_text()
                     .border_1()
                     .border_color(if this.fd_field == i { th_btn } else { th_cmd_border })
-                    .bg(gpui::white())
+                    .bg(crate::dk::lc(0xFFFFFF))
                     .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(if s.is_empty() { ph.to_string() } else { s }))
                     .on_click(cx.listener(move |t, _, _, cx| { t.fd_field = i; cx.notify() }))
@@ -84,7 +84,7 @@ impl Writer {
             // 当たりの一覧(ファイルごとに見出し + 行番号つきの行)
             let mut list = div().id("fd-list")
                 .flex_none().h(px(us * 320.0)).overflow_y_scroll()
-                .p_2().rounded_sm().bg(gpui::white())
+                .p_2().rounded_sm().bg(crate::dk::lc(0xFFFFFF))
                 .border_1().border_color(th_cmd_border)
                 .flex().flex_col().gap_0p5().text_size(px(us * 12.0));
             if self.fd_hits.is_empty() {
@@ -143,7 +143,7 @@ impl Writer {
                     .child(ui::t!("opens_document_chosen_hit"))));
             pane = pane.child(div().id("fd-peek")
                 .flex_1().min_h(px(us * 120.0)).overflow_y_scroll()
-                .p_2().rounded_sm().bg(gpui::white())
+                .p_2().rounded_sm().bg(crate::dk::lc(0xFFFFFF))
                 .border_1().border_color(th_cmd_border)
                 .text_size(px(us * 12.0)).font_family(crate::doc::MONO)
                 .child(SharedString::from(if self.fd_peek.is_empty() {
@@ -386,7 +386,7 @@ impl Writer {
                         .w(px(us * 320.0)).px_2().py_1().rounded_sm()
                         .border_1()
                         .border_color(if editing {
-                            rgb(0x1B6E3C)
+                            crate::dk::lc(0x1B6E3C)
                         } else {
                             th_cmd_border
                         })

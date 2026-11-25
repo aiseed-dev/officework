@@ -943,7 +943,7 @@ impl Writer {
         let swatch = match now.as_deref().and_then(|h| u32::from_str_radix(h, 16).ok()) {
             Some(v) => div().w(px(us * 16.0)).h(px(us * 16.0)).bg(rgb(v)).border_1().border_color(c.control_border),
             // No fill: white with a red diagonal, as Euro-Office draws it
-            None => div().w(px(us * 16.0)).h(px(us * 16.0)).bg(gpui::white()).border_1().border_color(c.control_border)
+            None => div().w(px(us * 16.0)).h(px(us * 16.0)).bg(crate::dk::lc(0xFFFFFF)).border_1().border_color(c.control_border)
                 .flex().items_center().justify_center().text_size(px(us * 14.0)).text_color(rgb(0xFF0000)).child("\u{2571}"),
         };
         let mut col = div().flex().flex_col().gap(px(us * 4.0)).child(

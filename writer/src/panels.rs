@@ -117,11 +117,11 @@ impl Writer {
                 }
                 div().flex().flex_row().items_center().gap_2()
                     .child(div().w(px(us * 64.0)).text_size(px(us * 11.5))
-                        .text_color(rgb(0x66707A)).child(SharedString::from(label.to_string())))
+                        .text_color(crate::dk::lc(0x66707A)).child(SharedString::from(label.to_string())))
                     .child(div().flex_1().px_2().py_1().rounded_sm()
                         .border_1()
-                        .border_color(if active { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
-                        .bg(gpui::white())
+                        .border_color(if active { crate::dk::lc(0x1B6E3C) } else { crate::dk::lc(0xC6CDD3) })
+                        .bg(crate::dk::lc(0xFFFFFF))
                         .text_size(px(us * 12.5))
                         .whitespace_nowrap().overflow_hidden()
                         .child(SharedString::from(s)))
@@ -129,9 +129,9 @@ impl Writer {
             let btn = |id: &str, label: &str| {
                 div().id(SharedString::from(id.to_string()))
                     .px_2p5().py_1().rounded_sm()
-                    .border_1().border_color(rgb(0x1B6E3C)).text_color(rgb(0x1B6E3C))
+                    .border_1().border_color(crate::dk::lc(0x1B6E3C)).text_color(crate::dk::lc(0x1B6E3C))
                     .text_size(px(us * 11.5)).cursor_pointer()
-                    .hover(|s| s.bg(rgb(0xEAF5EE)))
+                    .hover(|s| s.bg(crate::dk::lc(0xEAF5EE)))
                     .child(SharedString::from(label.to_string()))
             };
             // 範囲の選び。**選んでいる物は塗る**(押せる物と見分けが付くように)
@@ -139,16 +139,16 @@ impl Writer {
                 div().id(id)
                     .px_2p5().py_0p5().rounded_sm()
                     .border_1()
-                    .border_color(if on { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
-                    .bg(if on { rgb(0xCFE6D8) } else { rgb(0xFFFFFF) })
-                    .text_color(if on { rgb(0x1B6E3C) } else { rgb(0x66707A) })
+                    .border_color(if on { crate::dk::lc(0x1B6E3C) } else { crate::dk::lc(0xC6CDD3) })
+                    .bg(if on { crate::dk::lc(0xCFE6D8) } else { crate::dk::lc(0xFFFFFF) })
+                    .text_color(if on { crate::dk::lc(0x1B6E3C) } else { crate::dk::lc(0x66707A) })
                     .text_size(px(us * 11.0)).cursor_pointer()
-                    .hover(|s| s.bg(rgb(0xEAF5EE)))
+                    .hover(|s| s.bg(crate::dk::lc(0xEAF5EE)))
                     .child(SharedString::from(label.to_string()))
             };
             Some(div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 430.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(field(ui::t!("find"), &self.find_ed, self.find_field == 0)
                     .id("find-f").cursor_pointer()
@@ -160,7 +160,7 @@ impl Writer {
                 // この文書 / このファイル / フォルダ。**「シート」とは呼ばない** —
                 // 文章の画面の言葉は「文書」です
                 .child(div().flex().flex_row().items_center().gap_2()
-                    .child(div().text_size(px(us * 11.0)).text_color(rgb(0x66707A))
+                    .child(div().text_size(px(us * 11.0)).text_color(crate::dk::lc(0x66707A))
                         .child(ui::t!("search")))
                     .child(range_button("sc-doc", ui::t!("document_5"), !self.find_file)
                         .on_click(cx.listener(|t, _, _, cx| { t.find_file = false; cx.notify() })))
@@ -224,7 +224,7 @@ impl Writer {
             let cur = self.cmt_ed.cursor().min(t.len());
             t.insert(cur, '|');
             let mut field = div().flex_1().px_2().py_1().rounded_sm()
-                .border_1().border_color(rgb(0xE08A00)).bg(gpui::white())
+                .border_1().border_color(rgb(0xE08A00)).bg(crate::dk::lc(0xFFFFFF))
                 .text_size(px(us * 12.5)).flex().flex_col();
             for ln in t.split('\n') {
                 field = field.child(div().whitespace_nowrap().overflow_hidden()
@@ -260,22 +260,22 @@ impl Writer {
             let cur = self.wm_ed.cursor().min(t.len());
             t.insert(cur, '|');
             Some(div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 360.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     .child(ui::t!("watermark_close_empty_remove")))
                 .child(div().px_2().py_1().rounded_sm()
-                    .border_1().border_color(rgb(0x165E83)).bg(gpui::white())
+                    .border_1().border_color(crate::dk::lc(0x165E83)).bg(crate::dk::lc(0xFFFFFF))
                     .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(t)))
                 .child(div().flex().flex_row()
                     .child(div().flex_1())
                     .child(div().id("wm-close").px_2p5().py_1().rounded_sm()
-                        .border_1().border_color(rgb(0x165E83)).text_color(rgb(0x165E83))
+                        .border_1().border_color(crate::dk::lc(0x165E83)).text_color(crate::dk::lc(0x165E83))
                         .text_size(px(us * 11.5)).cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xEAF2F7)))
+                        .hover(|s| s.bg(crate::dk::lc(0xEAF2F7)))
                         .child(ui::t!("close_esc"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.wm_edit = false;
@@ -317,18 +317,18 @@ impl Writer {
                 what.push(ui::tf!("shading_2", c.clone()).to_string());
             }
             div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 400.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     // 名前があれば「名前を変える」の途中。無ければ新設
                     .child(SharedString::from(if renaming {
                         ui::tf!("rename_style_give_new_name", d.name.clone()).to_string()
                     } else {
                         ui::t!("new_style_give_look").to_string()
                     })))
-                .child(div().text_size(px(us * 11.0)).text_color(rgb(0x66707A))
+                .child(div().text_size(px(us * 11.0)).text_color(crate::dk::lc(0x66707A))
                     .child(SharedString::from(if renaming {
                         String::new()
                     } else {
@@ -336,19 +336,19 @@ impl Writer {
                     })))
                 .child(div().flex().flex_row().gap_2().items_center()
                     .child(div().flex_1().px_2().py_1().rounded_sm()
-                        .border_1().border_color(rgb(0x1B6E3C)).bg(gpui::white())
+                        .border_1().border_color(crate::dk::lc(0x1B6E3C)).bg(crate::dk::lc(0xFFFFFF))
                         .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                         .child(SharedString::from(t)))
                     .child(div().id("style-ok").px_2p5().py_1().rounded_sm()
-                        .border_1().border_color(rgb(0x1B6E3C)).text_color(rgb(0x1B6E3C))
+                        .border_1().border_color(crate::dk::lc(0x1B6E3C)).text_color(crate::dk::lc(0x1B6E3C))
                         .text_size(px(us * 11.5)).cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xEAF5EE)))
+                        .hover(|s| s.bg(crate::dk::lc(0xEAF5EE)))
                         .child(ui::t!("confirm_enter"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.style_commit();
                             cx.notify()
                         }))))
-                .child(div().text_size(px(us * 11.0)).text_color(rgb(0x66707A))
+                .child(div().text_size(px(us * 11.0)).text_color(crate::dk::lc(0x66707A))
                     .child(if renaming { "" } else { ui::t!("existing_name_replaced_goes") }))
         });
 
@@ -370,28 +370,28 @@ impl Writer {
                 at += len + 1;
             }
             let mut d = div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 340.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     .child(ui::t!("bookmarks_type_name_add_click")))
                 .child(div().flex().flex_row().gap_2().items_center()
                     .child(div().flex_1().px_2().py_1().rounded_sm()
-                        .border_1().border_color(rgb(0x1B6E3C)).bg(gpui::white())
+                        .border_1().border_color(crate::dk::lc(0x1B6E3C)).bg(crate::dk::lc(0xFFFFFF))
                         .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                         .child(SharedString::from(t)))
                     .child(div().id("bm-add").px_2p5().py_1().rounded_sm()
-                        .border_1().border_color(rgb(0x1B6E3C)).text_color(rgb(0x1B6E3C))
+                        .border_1().border_color(crate::dk::lc(0x1B6E3C)).text_color(crate::dk::lc(0x1B6E3C))
                         .text_size(px(us * 11.5)).cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xEAF5EE)))
+                        .hover(|s| s.bg(crate::dk::lc(0xEAF5EE)))
                         .child(ui::t!("add_enter"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.bm_add();
                             cx.notify()
                         }))));
             if items.is_empty() {
-                d = d.child(div().text_size(px(us * 11.5)).text_color(rgb(0x66707A))
+                d = d.child(div().text_size(px(us * 11.5)).text_color(crate::dk::lc(0x66707A))
                     .child(ui::t!("no_bookmarks_yet")));
             }
             for (i, (name, b0)) in items.into_iter().enumerate() {
@@ -401,7 +401,7 @@ impl Writer {
                         .id(SharedString::from(format!("bm-{i}")))
                         .flex_1().px_2().py_0p5().rounded_sm()
                         .text_size(px(us * 12.5)).cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xEAF2F7)))
+                        .hover(|s| s.bg(crate::dk::lc(0xEAF2F7)))
                         .child(SharedString::from(name.clone()))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.switch_target(Target::Body);
@@ -432,14 +432,14 @@ impl Writer {
         } else {
             let items = self.versions();
             let mut d = div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 360.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     .child(ui::t!("version_history_copy_per")));
             if items.is_empty() {
-                d = d.child(div().text_size(px(us * 11.5)).text_color(rgb(0x66707A))
+                d = d.child(div().text_size(px(us * 11.5)).text_color(crate::dk::lc(0x66707A))
                     .child(ui::t!("no_copies_yet_overwrite")));
             }
             for (i, (disp, q)) in items.into_iter().enumerate() {
@@ -447,7 +447,7 @@ impl Writer {
                     .id(SharedString::from(format!("hist-{i}")))
                     .px_2().py_0p5().rounded_sm()
                     .text_size(px(us * 12.5)).cursor_pointer()
-                    .hover(|s| s.bg(rgb(0xEAF2F7)))
+                    .hover(|s| s.bg(crate::dk::lc(0xEAF2F7)))
                     .child(SharedString::from(disp))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_version(&q);
@@ -466,14 +466,14 @@ impl Writer {
             t.insert(cur, '|');
             let lines = self.chat_lines();
             let mut d = div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 420.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     .child(ui::t!("chat_message_file_next")));
             if lines.is_empty() {
-                d = d.child(div().text_size(px(us * 11.5)).text_color(rgb(0x66707A))
+                d = d.child(div().text_size(px(us * 11.5)).text_color(crate::dk::lc(0x66707A))
                     .child(ui::t!("no_messages_yet")));
             }
             for l in lines {
@@ -483,13 +483,13 @@ impl Writer {
             }
             d = d.child(div().flex().flex_row().gap_2().items_center()
                 .child(div().flex_1().px_2().py_1().rounded_sm()
-                    .border_1().border_color(rgb(0x1B6E3C)).bg(gpui::white())
+                    .border_1().border_color(crate::dk::lc(0x1B6E3C)).bg(crate::dk::lc(0xFFFFFF))
                     .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(t)))
                 .child(div().id("chat-send").px_2p5().py_1().rounded_sm()
-                    .border_1().border_color(rgb(0x1B6E3C)).text_color(rgb(0x1B6E3C))
+                    .border_1().border_color(crate::dk::lc(0x1B6E3C)).text_color(crate::dk::lc(0x1B6E3C))
                     .text_size(px(us * 11.5)).cursor_pointer()
-                    .hover(|s| s.bg(rgb(0xEAF5EE)))
+                    .hover(|s| s.bg(crate::dk::lc(0xEAF5EE)))
                     .child(ui::t!("send_enter"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.chat_send();
@@ -513,17 +513,17 @@ impl Writer {
             );
             let title = ui::t!("password_document_encrypted");
             Some(div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 380.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     .child(SharedString::from(title.to_string())))
                 .child(div().px_2().py_1().rounded_sm()
-                    .border_1().border_color(rgb(0x1B6E3C)).bg(gpui::white())
+                    .border_1().border_color(crate::dk::lc(0x1B6E3C)).bg(crate::dk::lc(0xFFFFFF))
                     .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(masked)))
-                .child(div().text_size(px(us * 10.5)).text_color(rgb(0x66707A))
+                .child(div().text_size(px(us * 10.5)).text_color(crate::dk::lc(0x66707A))
                     .child(ui::t!("scheme_ecma_376_agile"))))
         };
 
@@ -535,14 +535,14 @@ impl Writer {
             let cur = self.url_ed.cursor().min(t.len());
             t.insert(cur, '|');
             Some(div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 460.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     .child(ui::t!("open_url_enter_fetches")))
                 .child(div().px_2().py_1().rounded_sm()
-                    .border_1().border_color(rgb(0x1B6E3C)).bg(gpui::white())
+                    .border_1().border_color(crate::dk::lc(0x1B6E3C)).bg(crate::dk::lc(0xFFFFFF))
                     .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(t))))
         };
@@ -553,11 +553,11 @@ impl Writer {
         } else {
             let fm = self.html_forms[0].clone();
             let mut d = div().absolute().right(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 340.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     .child(ui::t!("fill_click_field_type")));
             for (i, f) in fm.fields.iter().enumerate() {
                 if f.hidden {
@@ -580,15 +580,15 @@ impl Writer {
                 let val = f.value.clone();
                 d = d.child(div().flex().flex_row().items_center().gap_2()
                     .child(div().w(px(us * 90.0)).text_size(px(us * 11.5))
-                        .text_color(rgb(0x66707A))
+                        .text_color(crate::dk::lc(0x66707A))
                         .whitespace_nowrap().overflow_hidden()
                         .child(SharedString::from(format!("{}{hint}", f.name))))
                     .child(div()
                         .id(SharedString::from(format!("fm-{i}")))
                         .flex_1().px_2().py_0p5().rounded_sm()
                         .border_1()
-                        .border_color(if editing { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
-                        .bg(gpui::white())
+                        .border_color(if editing { crate::dk::lc(0x1B6E3C) } else { crate::dk::lc(0xC6CDD3) })
+                        .bg(crate::dk::lc(0xFFFFFF))
                         .text_size(px(us * 12.5)).cursor_pointer()
                         .whitespace_nowrap().overflow_hidden()
                         .child(SharedString::from(shown))
@@ -600,9 +600,9 @@ impl Writer {
             }
             d = d.child(div().flex().flex_row().gap_2()
                 .child(div().id("fm-send").px_3().py_1().rounded_sm()
-                    .border_1().border_color(rgb(0x1B6E3C)).text_color(rgb(0x1B6E3C))
+                    .border_1().border_color(crate::dk::lc(0x1B6E3C)).text_color(crate::dk::lc(0x1B6E3C))
                     .text_size(px(us * 12.0)).cursor_pointer()
-                    .hover(|st| st.bg(rgb(0xEAF5EE)))
+                    .hover(|st| st.bg(crate::dk::lc(0xEAF5EE)))
                     .child(ui::tf!("submit", fm.method.to_uppercase(), fm.action))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.fm_submit(cx);
@@ -714,7 +714,7 @@ impl Writer {
                 // エージェントが道具で読み書きし、**書き替えは1手で入って
                 // Ctrl+Z で戻ります**
                 _ => {
-                    let accent = rgb(0x165E83);
+                    let accent = crate::dk::lc(0x165E83);
                     let hako = self.dest_rows();
                     let view = ui::agentpanel::View {
                         log: &self.ai_chat_log,
@@ -761,7 +761,7 @@ impl Writer {
             let para = self.doc.paragraphs().nth(pi).cloned();
             let head = |t: &'static str| {
                 div().text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83)).mt_1().child(t)
+                    .text_color(crate::dk::lc(0x165E83)).mt_1().child(t)
             };
             // 小さなボタン(押すと run_cmd。入っていれば色が付く)
             // 見出しは**訳したもの**を受ける。訳をこの中でやらないのは、鍵の走査が
@@ -792,7 +792,7 @@ impl Writer {
                 .p_2()
                 .flex().flex_col().gap_1()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     .child(match face {
                         2 => ui::t!("styles_edit_template"),
                         3 => ui::t!("files_what_folder"),
@@ -1135,20 +1135,20 @@ impl Writer {
         } else {
             let mut d = div().absolute().right(px(us * 16.0)).bottom(px(us * 8.0)).w(px(us * 340.0))
                 .max_h(px(us * 300.0)).overflow_hidden()
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_1()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     .child(SharedString::from(ui::tf!("links_click_follow_esc", self.html_links.len()))));
             for (i, (href, text)) in self.html_links.iter().take(16).enumerate() {
                 let href2 = href.clone();
                 d = d.child(div()
                     .id(SharedString::from(format!("lk-{i}")))
                     .px_2().py_0p5().rounded_sm().cursor_pointer()
-                    .text_size(px(us * 12.0)).text_color(rgb(0x165E83))
+                    .text_size(px(us * 12.0)).text_color(crate::dk::lc(0x165E83))
                     .whitespace_nowrap().overflow_hidden()
-                    .hover(|st| st.bg(rgb(0xEAF2F7)))
+                    .hover(|st| st.bg(crate::dk::lc(0xEAF2F7)))
                     .child(SharedString::from(text.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.follow_link(href2.clone(), cx);
@@ -1156,7 +1156,7 @@ impl Writer {
                     })));
             }
             if self.html_links.len() > 16 {
-                d = d.child(div().text_size(px(us * 10.5)).text_color(rgb(0x66707A))
+                d = d.child(div().text_size(px(us * 10.5)).text_color(crate::dk::lc(0x66707A))
                     .child(SharedString::from(ui::tf!("more_not_shown", self.html_links.len() - 16))));
             }
             Some(d)
@@ -1170,17 +1170,17 @@ impl Writer {
             let cur = self.ai_ed.cursor().min(t.len());
             t.insert(cur, '|');
             Some(div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 460.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     .child(SharedString::from(ui::tf!("destination_esc_cancels", ui::t!("ask_ai"), ui::ai::backend().label()))))
                 .child(div().px_2().py_1().rounded_sm()
-                    .border_1().border_color(rgb(0x1B6E3C)).bg(rgb(0xFFFFFF))
+                    .border_1().border_color(crate::dk::lc(0x1B6E3C)).bg(crate::dk::lc(0xFFFFFF))
                     .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(t)))
-                .child(div().text_size(px(us * 10.5)).text_color(rgb(0x66707A))
+                .child(div().text_size(px(us * 10.5)).text_color(crate::dk::lc(0x66707A))
                     .child(ui::t!("answer_goes_cursor_ctrl"))))
         };
 
@@ -1192,18 +1192,18 @@ impl Writer {
             let cur = self.sd_ed.cursor().min(t.len());
             t.insert(cur, '|');
             Some(div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 400.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     .child(SharedString::from(if self.sd_naming {
                         ui::t!("field_name_type_press").to_string()
                     } else {
                         ui::tf!("choices_comma_separated_enter", self.sd_kind.label())
                     })))
                 .child(div().px_2().py_1().rounded_sm()
-                    .border_1().border_color(rgb(0x1B6E3C)).bg(rgb(0xFFFFFF))
+                    .border_1().border_color(crate::dk::lc(0x1B6E3C)).bg(crate::dk::lc(0xFFFFFF))
                     .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(t))))
         };
@@ -1216,14 +1216,14 @@ impl Writer {
             let cur = self.rb_ed.cursor().min(t.len());
             t.insert(cur, '|');
             Some(div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 360.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     .child(ui::t!("ruby_type_reading_press_enter")))
                 .child(div().px_2().py_1().rounded_sm()
-                    .border_1().border_color(rgb(0x1B6E3C)).bg(gpui::white())
+                    .border_1().border_color(crate::dk::lc(0x1B6E3C)).bg(crate::dk::lc(0xFFFFFF))
                     .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(t))))
         };
@@ -1237,14 +1237,14 @@ impl Writer {
             let cur = self.eq_ed.cursor().min(t.len());
             t.insert(cur, '|');
             Some(div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 460.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     .child(ui::t!("equation_type_latex_press")))
                 .child(div().px_2().py_1().rounded_sm()
-                    .border_1().border_color(rgb(0x1B6E3C)).bg(gpui::white())
+                    .border_1().border_color(crate::dk::lc(0x1B6E3C)).bg(crate::dk::lc(0xFFFFFF))
                     .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(t)))
                 .child(div().text_size(px(us * 10.5)).text_color(rgb(0x60707C))
@@ -1257,25 +1257,25 @@ impl Writer {
         } else {
             let names: Vec<String> = self.doc.bookmark_names();
             let mut d = div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 360.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(div().flex().flex_row().items_center()
                     .child(div().flex_1().text_size(px(us * 11.5))
                         .font_weight(gpui::FontWeight::BOLD)
-                        .text_color(rgb(0x165E83))
+                        .text_color(crate::dk::lc(0x165E83))
                         .child(ui::t!("cross_reference_insert_bookmarks")))
                     .child(div().id("xr-refresh").px_2().py_0p5().rounded_sm()
-                        .border_1().border_color(rgb(0x1B6E3C)).text_color(rgb(0x1B6E3C))
+                        .border_1().border_color(crate::dk::lc(0x1B6E3C)).text_color(crate::dk::lc(0x1B6E3C))
                         .text_size(px(us * 11.0)).cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xEAF5EE)))
+                        .hover(|s| s.bg(crate::dk::lc(0xEAF5EE)))
                         .child(ui::t!("update_references"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.refresh_refs();
                             cx.notify()
                         }))));
             if names.is_empty() {
-                d = d.child(div().text_size(px(us * 11.5)).text_color(rgb(0x66707A))
+                d = d.child(div().text_size(px(us * 11.5)).text_color(crate::dk::lc(0x66707A))
                     .child(ui::t!("no_bookmarks_add_them")));
             }
             for (i, name) in names.into_iter().enumerate() {
@@ -1287,9 +1287,9 @@ impl Writer {
                         .child(SharedString::from(name)))
                     .child(div().id(SharedString::from(format!("xrt-{i}")))
                         .px_2().py_0p5().rounded_sm()
-                        .border_1().border_color(rgb(0x165E83)).text_color(rgb(0x165E83))
+                        .border_1().border_color(crate::dk::lc(0x165E83)).text_color(crate::dk::lc(0x165E83))
                         .text_size(px(us * 11.0)).cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xEAF2F7)))
+                        .hover(|s| s.bg(crate::dk::lc(0xEAF2F7)))
                         .child(ui::t!("character"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.insert_ref(&n1, false);
@@ -1297,9 +1297,9 @@ impl Writer {
                         })))
                     .child(div().id(SharedString::from(format!("xrp-{i}")))
                         .px_2().py_0p5().rounded_sm()
-                        .border_1().border_color(rgb(0x165E83)).text_color(rgb(0x165E83))
+                        .border_1().border_color(crate::dk::lc(0x165E83)).text_color(crate::dk::lc(0x165E83))
                         .text_size(px(us * 11.0)).cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xEAF2F7)))
+                        .hover(|s| s.bg(crate::dk::lc(0xEAF2F7)))
                         .child(ui::t!("page_2"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.insert_ref(&n2, true);
@@ -1351,18 +1351,18 @@ impl Writer {
                     J::TextArt => ui::t!("text_art_type_text_decorate").to_string(),
                 };
                 let mut d = div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 400.0))
-                    .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                    .border_1().border_color(rgb(0xC6CDD3))
+                    .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                    .border_1().border_color(crate::dk::lc(0xC6CDD3))
                     .flex().flex_col().gap_2()
                     .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                        .text_color(rgb(0x165E83))
+                        .text_color(crate::dk::lc(0x165E83))
                         .child(SharedString::from(heading)));
                 if !erase_at {
                     let mut t = self.fl_ed.text().to_string();
                     let cur = self.fl_ed.cursor().min(t.len());
                     t.insert(cur, '|');
                     d = d.child(div().px_2().py_1().rounded_sm()
-                        .border_1().border_color(rgb(0x1B6E3C)).bg(gpui::white())
+                        .border_1().border_color(crate::dk::lc(0x1B6E3C)).bg(crate::dk::lc(0xFFFFFF))
                         .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                         .child(SharedString::from(t)));
                 } else {
@@ -1382,14 +1382,14 @@ impl Writer {
             let cur = self.tbl_ed.cursor().min(t.len());
             t.insert(cur, '|');
             Some(div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 360.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .flex().flex_col().gap_2()
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x165E83))
+                    .text_color(crate::dk::lc(0x165E83))
                     .child(ui::t!("table_size_type_rows_columns")))
                 .child(div().px_2().py_1().rounded_sm()
-                    .border_1().border_color(rgb(0x1B6E3C)).bg(gpui::white())
+                    .border_1().border_color(crate::dk::lc(0x1B6E3C)).bg(crate::dk::lc(0xFFFFFF))
                     .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(t)))
                 .child(div().text_size(px(us * 10.5)).text_color(rgb(0x5A6672))
@@ -1418,10 +1418,10 @@ impl Writer {
             None
         } else {
             let mut d = div().absolute().right(px(us * 16.0)).bottom(px(us * 16.0)).w(px(us * 300.0))
-                .p_3().rounded_md().bg(gpui::white())
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_3().rounded_md().bg(crate::dk::lc(0xFFFFFF))
+                .border_1().border_color(crate::dk::lc(0xC6CDD3))
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                       .text_color(rgb(0x165E83))
+                       .text_color(crate::dk::lc(0x165E83))
                        .child(SharedString::from(ui::tf!("proofread", self.proof_msg))));
             for n in &self.proof {
                 // どちらの道具が出したかを隠さない。辞書の指摘は GPU 無しで再現できる
@@ -1568,13 +1568,13 @@ impl Writer {
         let draw_with_font = kind == "fontname";
         ui::picklist::panel(
             &ui::picklist::Look {
-                bg: gpui::rgb(0xFFFFFF),
-                border: gpui::rgb(0xC6CDD3),
-                fg: gpui::rgb(0x1B1B1B),
-                dim: gpui::rgb(0x66707A),
+                bg: crate::dk::lc(0xFFFFFF),
+                border: crate::dk::lc(0xC6CDD3),
+                fg: crate::dk::lc(0x1B1B1B),
+                dim: crate::dk::lc(0x66707A),
                 ghost: gpui::rgb(0x9AA3AB),
-                hover: gpui::rgb(0xEAF2F7),
-                accent: gpui::rgb(0x165E83),
+                hover: crate::dk::lc(0xEAF2F7),
+                accent: crate::dk::lc(0x165E83),
                 // **文章の画面は倍率を掛けません**(2026-08-20 発注者。
                 // 画面の文字の大きさは基本的に変えない決め)
                 scale: us,

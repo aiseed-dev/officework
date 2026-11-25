@@ -259,7 +259,7 @@ impl Render for Writer {
                 bar = bar.child(div()
                     .id(SharedString::from(format!("file{i}")))
                     .px_2p5().py_0p5().rounded_sm().cursor_pointer()
-                    .bg(if on { rgb(0xFFFFFF) } else { gpui::transparent_black().into() })
+                    .bg(if on { crate::dk::lc(0xFFFFFF) } else { gpui::transparent_black().into() })
                     .border_1().border_color(if on { th_cmd_border } else { gpui::transparent_black().into() })
                     .text_size(px(us * 11.5))
                     .text_color(if on { th_top_fg } else { th_status })
@@ -284,17 +284,17 @@ impl Render for Writer {
         // 1枚しか入っていないときは出しません — 何も選べないタブは邪魔です
         let docs_bar = (self.doc_count() > 1).then(|| {
             let mut bar = div().flex().flex_row().items_center().gap_1()
-                .px_3().py_1().bg(rgb(0xF1F3F5))
-                .border_t_1().border_color(rgb(0xD5DBE0));
+                .px_3().py_1().bg(crate::dk::lc(0xF1F3F5))
+                .border_t_1().border_color(crate::dk::lc(0xD5DBE0));
             for i in 0..self.doc_count() {
                 let on = i == self.doc_at;
                 bar = bar.child(div()
                     .id(SharedString::from(format!("doc{i}")))
                     .px_3().py_1().rounded_sm().cursor_pointer()
-                    .bg(if on { rgb(0xFFFFFF) } else { rgb(0xEFF2F4) })
-                    .border_1().border_color(if on { rgb(0x1B6E3C) } else { rgb(0xD5DBE0) })
+                    .bg(if on { crate::dk::lc(0xFFFFFF) } else { crate::dk::lc(0xEFF2F4) })
+                    .border_1().border_color(if on { crate::dk::lc(0x1B6E3C) } else { crate::dk::lc(0xD5DBE0) })
                     .text_size(px(us * 11.5))
-                    .text_color(if on { rgb(0x1B6E3C) } else { rgb(0x4A5560) })
+                    .text_color(if on { crate::dk::lc(0x1B6E3C) } else { crate::dk::lc(0x4A5560) })
                     .child(SharedString::from(self.doc_name(i)))
                     .on_click(cx.listener(move |t, _, _, cx| { t.show_doc(i); cx.notify() })));
             }
@@ -311,8 +311,8 @@ impl Render for Writer {
         let ima = self.sect_view.min(groups.len().saturating_sub(1));
         let papers_bar = (groups.len() > 1).then(|| {
             let mut bar = div().flex().flex_row().items_center().gap_1()
-                .px_3().py_1().bg(rgb(0xF1F3F5))
-                .border_t_1().border_color(rgb(0xD5DBE0));
+                .px_3().py_1().bg(crate::dk::lc(0xF1F3F5))
+                .border_t_1().border_color(crate::dk::lc(0xD5DBE0));
             for (gi, (first, _last)) in groups.iter().copied().enumerate() {
                 let on = gi == ima;
                 let yoko = self
@@ -327,10 +327,10 @@ impl Render for Writer {
                 bar = bar.child(div()
                     .id(SharedString::from(format!("paper{gi}")))
                     .px_3().py_1().rounded_sm().cursor_pointer()
-                    .bg(if on { rgb(0xFFFFFF) } else { rgb(0xEFF2F4) })
-                    .border_1().border_color(if on { rgb(0x1B6E3C) } else { rgb(0xD5DBE0) })
+                    .bg(if on { crate::dk::lc(0xFFFFFF) } else { crate::dk::lc(0xEFF2F4) })
+                    .border_1().border_color(if on { crate::dk::lc(0x1B6E3C) } else { crate::dk::lc(0xD5DBE0) })
                     .text_size(px(us * 11.5))
-                    .text_color(if on { rgb(0x1B6E3C) } else { rgb(0x4A5560) })
+                    .text_color(if on { crate::dk::lc(0x1B6E3C) } else { crate::dk::lc(0x4A5560) })
                     .child(SharedString::from(na))
                     .on_click(cx.listener(move |t, _, _, cx| { t.show_section(gi); cx.notify() })));
             }
@@ -373,7 +373,7 @@ impl Render for Writer {
                     .px_1p5()
                     .rounded_sm()
                     .bg(if self.native { rgb(0xE3F0F6) } else { th_cmd_bg })
-                    .text_color(if self.native { rgb(0x165E83) } else { th_status })
+                    .text_color(if self.native { crate::dk::lc(0x165E83) } else { th_status })
                     .child(if self.code.as_ref().is_some_and(|c| c.pages_only) {
                         "xlsx"
                     } else if self.path.as_ref().and_then(|q| q.extension()).is_some_and(|e| e.eq_ignore_ascii_case("md")) {
@@ -683,7 +683,7 @@ impl Render for Writer {
                 paper = paper.child(div().absolute()
                     .left(px(0.0)).top(px(y * pxmm))
                     .w(px(self.pg.w_mm * pxmm)).h(px(1.0))
-                    .bg(rgb(0xD5DBE0)));
+                    .bg(crate::dk::lc(0xD5DBE0)));
                 pno += 1;
             }
         }
@@ -830,7 +830,7 @@ impl Render for Writer {
                             .top(px((line.y_mm + yr(cur - ls)) * pxmm))
                             .w(px(LINE_MM * 0.9 * pxmm))
                             .h(px(1.5))
-                            .bg(rgb(0x165E83)));
+                            .bg(crate::dk::lc(0x165E83)));
                     }
                 }
                 for c in &line.cells {
@@ -848,7 +848,7 @@ impl Render for Writer {
                         Some(cl) => d.text_color(gpui::Rgba {
                             r: hex(cl, 0), g: hex(cl, 1), b: hex(cl, 2), a: 1.0,
                         }),
-                        None => d.text_color(rgb(0x1B1B1B)),
+                        None => d.text_color(crate::dk::lc(0x1B1B1B)),
                     };
                     paper = paper.child(d);
                 }
@@ -879,7 +879,7 @@ impl Render for Writer {
                         .left(px((x0 + xr(a)) * pxmm))
                         .top(px(top + sz * (1.05 + if pics { 0.0 } else { HALF_LEADING })))
                         .w(px((xr(b) - xr(a)).max(1.0) * pxmm))
-                        .h(px(2.0)).bg(rgb(0x165E83)));
+                        .h(px(2.0)).bg(crate::dk::lc(0x165E83)));
                 }
                 }
             }
@@ -981,7 +981,7 @@ impl Render for Writer {
                         Some(c) => d.text_color(gpui::Rgba {
                             r: hex(c, 0), g: hex(c, 1), b: hex(c, 2), a: 1.0,
                         }),
-                        None => d.text_color(rgb(0x1B1B1B)),
+                        None => d.text_color(crate::dk::lc(0x1B1B1B)),
                     };
                     paper = paper.child(d);
                     // 下線・取り消し線は連なりごとに引く(gpui の text に無い)
@@ -994,7 +994,7 @@ impl Render for Writer {
                             paper = paper.child(div().absolute()
                                 .left(px(sx * pxmm)).top(px(stop + dy))
                                 .w(px(w_mm * pxmm)).h(px(1.0))
-                                .bg(rgb(0x1B1B1B)));
+                                .bg(crate::dk::lc(0x1B1B1B)));
                         }
                     }
                     i = j;
@@ -1079,7 +1079,7 @@ impl Render for Writer {
                                 .font_family(kazoku)
                                 .font_weight(omosa)
                                 .whitespace_nowrap()
-                                .text_color(if active { rgb(0x165E83) } else { rgb(0x8899A6) })
+                                .text_color(if active { crate::dk::lc(0x165E83) } else { rgb(0x8899A6) })
                                 .child(SharedString::from(text)));
                             i = j;
                         }
@@ -1155,7 +1155,7 @@ impl Render for Writer {
                 .left(px(cx_mm * pxmm))
                 .top(px(cy_mm * pxmm - sz * if pics { CARET_TOP_PIC } else { CARET_TOP }))
                 .w(px(1.5)).h(px(sz * if pics { CARET_H_PIC } else { CARET_H }))
-                .bg(rgb(0x165E83)));
+                .bg(crate::dk::lc(0x165E83)));
         }
 
         // **ページに貼り付く図形**(2026-08-30)。calc と同じ SVG の道です —
@@ -1223,7 +1223,7 @@ impl Render for Writer {
                     .top(px(y - 2.0))
                     .w(px(w + 4.0))
                     .h(px(h + 4.0))
-                    .border_color(rgb(0x1B6E3C));
+                    .border_color(crate::dk::lc(0x1B6E3C));
                 paper = paper.child(if self.shape_sel == Some(i) {
                     frame.border_2()
                 } else {
@@ -1237,7 +1237,7 @@ impl Render for Writer {
         // page, a small label at its left end in the margin, and the caret in the text. The
         // body shows no caret then, because the typing goes to the header or the footer
         if let Some(footer) = self.hf_edit {
-            let blue = rgb(0x165E83);
+            let blue = crate::dk::lc(0x165E83);
             // (The spread is one long sheet, but its pages have corners of their own)
             let pages = if self.sheets() || !self.page_lefts.is_empty() { self.page_tops.len() } else { 1 };
             for k in 0..pages {
@@ -1302,7 +1302,7 @@ impl Render for Writer {
                     .top(px(r[1] * pxmm - 2.0))
                     .w(px(r[2] * pxmm + 4.0))
                     .h(px(r[3] * pxmm + 4.0))
-                    .border_color(rgb(0x1B6E3C));
+                    .border_color(crate::dk::lc(0x1B6E3C));
                 if wide { f.border_2() } else { f.border_1() }
             };
             if held.is_some() {
@@ -1318,9 +1318,9 @@ impl Render for Writer {
                         .top(px(hy * pxmm - half))
                         .w(px(half * 2.0))
                         .h(px(half * 2.0))
-                        .bg(rgb(0xFFFFFF))
+                        .bg(crate::dk::lc(0xFFFFFF))
                         .border_1()
-                        .border_color(rgb(0x1B6E3C)),
+                        .border_color(crate::dk::lc(0x1B6E3C)),
                 );
             }
         }
@@ -1532,7 +1532,7 @@ impl Render for Writer {
                         div().absolute().top(px(us * 8.0)).left(px(us * 8.0)).right(px(us * 8.0))
                             .p_2().rounded_md().bg(rgb(0xFFF4CE)).border_1()
                             .border_color(rgb(0xC9A227)).shadow_md()
-                            .text_size(px(us * 12.0)).text_color(rgb(0x1B1B1B))
+                            .text_size(px(us * 12.0)).text_color(crate::dk::lc(0x1B1B1B))
                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
                                 if let Some(p) = this.part.as_mut() {
@@ -1547,22 +1547,22 @@ impl Render for Writer {
                         let btn = |id: &'static str, label: String, primary: bool| {
                             div().id(id).px_3().py_1().rounded_sm().text_size(px(us * 12.5))
                                 .border_1()
-                                .border_color(if primary { rgb(0x165E83) } else { rgb(0xC6CDD3) })
-                                .bg(if primary { rgb(0x165E83) } else { rgb(0xFFFFFF) })
-                                .text_color(if primary { rgb(0xFFFFFF) } else { rgb(0x1B1B1B) })
+                                .border_color(if primary { crate::dk::lc(0x165E83) } else { crate::dk::lc(0xC6CDD3) })
+                                .bg(if primary { crate::dk::lc(0x165E83) } else { crate::dk::lc(0xFFFFFF) })
+                                .text_color(if primary { rgb(0xFFFFFF) } else { crate::dk::lc(0x1B1B1B) })
                                 .cursor_pointer()
                                 .child(SharedString::from(label))
                         };
                         div().absolute().inset_0().flex().items_center().justify_center()
-                            .child(div().w(px(us * 420.0)).p_3().rounded_md().bg(rgb(0xF7F9FA))
-                                .border_1().border_color(rgb(0x165E83)).shadow_lg()
+                            .child(div().w(px(us * 420.0)).p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
+                                .border_1().border_color(crate::dk::lc(0x165E83)).shadow_lg()
                                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
                                     cx.stop_propagation()
                                 })
                                 .flex().flex_col().gap_2()
                                 .child(div().text_size(px(us * 13.0))
                                     .font_weight(gpui::FontWeight::BOLD)
-                                    .text_color(rgb(0x165E83))
+                                    .text_color(crate::dk::lc(0x165E83))
                                     .child(ui::t!("there_unsaved_changes")))
                                 .child(div().text_size(px(us * 12.0))
                                     .child(ui::t!(
