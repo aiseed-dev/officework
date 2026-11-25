@@ -23,6 +23,8 @@ pub mod agentpanel;
 /// フォルダの中身の一覧(文章と表で1本)
 pub mod filelist;
 pub mod tabrow;
+/// Colours and sizes of the window chrome (Euro-Office's themes)
+pub mod theme;
 pub use lang::ai;
 pub use lang::i18n::{language, language_label, languages, tr, tr_dyn, trf};
 
