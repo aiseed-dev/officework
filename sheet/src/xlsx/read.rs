@@ -2156,6 +2156,19 @@ pub fn read_with<R: Read + Seek>(src: R, opts: &ReadOptions) -> Result<(Book, Re
 fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
     let mut zip = zip::ZipArchive::new(src).map_err(|e| format!("zipを開けません: {e}"))?;
     let mut rep = Report::default();
+    // A VBA project is never run and never written (an xlsm opens as its sheets)
+    let macro_parts = {
+        let mut ct = String::new();
+        if let Ok(mut f) = zip.by_name("[Content_Types].xml") {
+            let _ = f.read_to_string(&mut ct);
+        }
+        let names: Vec<String> = zip.file_names().map(str::to_string).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        book::macros::ooxml(&names, &ct)
+    };
+    if !macro_parts.is_empty() {
+        rep.unsupported.push(("macros".to_string(), macro_parts.len()));
+    }
 
     // The workbook's own parts, found through its relationships (ECMA-376
     // Part 2, 9.3: parts are reached by relationship, not by name). A
@@ -2359,6 +2372,7 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
 
     let mut book = Book {
         sheets: Vec::new(),
+        macro_parts,
         names_raw: defined_raw,
         theme: theme_colors.clone(),
         default_font,

@@ -2288,4 +2288,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_view_pause", "Kaydı duraklat"),
     ("macro_view_resume", "Kayda devam et"),
     ("macro_view_stop", "Kaydı durdur"),
+    ("macros_not_run", "Makrolar (Basic, Python veya VBA): çalıştırılmaz ve kaydederken yazılmaz"),
 ];

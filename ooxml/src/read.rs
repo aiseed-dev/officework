@@ -1033,6 +1033,19 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
             }
         }
     }
+    // A VBA project is never run, and a save does not write it
+    {
+        let mut ct = String::new();
+        if let Ok(mut f) = zip.by_name("[Content_Types].xml") {
+            let _ = f.read_to_string(&mut ct);
+        }
+        let names: Vec<String> = zip.file_names().map(str::to_string).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        doc.macro_parts = book::macros::ooxml(&names, &ct);
+        if !doc.macro_parts.is_empty() {
+            rep.note("マクロ(VBA。実行しない。保存でも書かない)");
+        }
+    }
     // **読みでは run を繋ぎません**(2026-09-01)。原文の分かれ目は
     // 原文の情報です。繋ぐのは編集の側([`kumihan::Document::heal_runs`])。
     Ok((doc, rep))

@@ -70,6 +70,7 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
         return Err("content.xml がありません(odt ではない可能性)".into());
     }
     let (styles, meta, settings) = (part("styles.xml"), part("meta.xml"), part("settings.xml"));
+    let manifest = part("META-INF/manifest.xml");
     // The pictures: `Pictures/…` and the replacement images of objects
     let mut media: BTreeMap<String, Arc<Vec<u8>>> = BTreeMap::new();
     let names: Vec<String> = zip.file_names().map(str::to_string).collect();
@@ -85,7 +86,19 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
             }
         }
     }
-    Ok(parse_with(&content, &styles, &meta, &settings, media))
+    // Basic and Python macros and the listeners that call them are never run, and a save
+    // does not write them: the open says so
+    let macro_parts = {
+        let names: Vec<String> = zip.file_names().map(str::to_string).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        book::macros::odf(&names, &[&manifest, &content, &styles])
+    };
+    let (mut doc, mut rep) = parse_with(&content, &styles, &meta, &settings, media);
+    if !macro_parts.is_empty() {
+        rep.note(&format!("マクロ({}。実行しない。保存でも書かない)", book::macros::describe(&macro_parts)));
+        doc.macro_parts = macro_parts;
+    }
+    Ok((doc, rep))
 }
 
 /// Read the parts of an odt (`content.xml`, `styles.xml`, `meta.xml`)
@@ -3035,3 +3048,7 @@ fn num_fmt(v: &str) -> ListNumFmt {
 mod tests;
 #[cfg(test)]
 mod tests_write;
+#[cfg(test)]
+mod tests_macros;
+#[cfg(test)]
+mod tests_fields;

@@ -2441,5 +2441,6 @@
  "macro_view_record": "Gravar macro",
  "macro_view_pause": "Pausar gravação",
  "macro_view_resume": "Retomar gravação",
- "macro_view_stop": "Parar gravação"
+ "macro_view_stop": "Parar gravação",
+ "macros_not_run": "Macros (Basic, Python ou VBA): não são executadas e não são escritas ao guardar"
 }

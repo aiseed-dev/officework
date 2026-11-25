@@ -44,6 +44,19 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
         let _ = f.read_to_string(&mut styles_xml);
     }
     let mut rep = Report::default();
+    // Macros are never run and never written: said when the file is opened
+    let macro_parts = {
+        let mut manifest = String::new();
+        if let Ok(mut f) = zip.by_name("META-INF/manifest.xml") {
+            let _ = f.read_to_string(&mut manifest);
+        }
+        let names: Vec<String> = zip.file_names().map(str::to_string).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        book::macros::odf(&names, &[&manifest, &content, &styles_xml])
+    };
+    if !macro_parts.is_empty() {
+        rep.unsupported.push(("macros".to_string(), macro_parts.len()));
+    }
     let styles = Styles::parse(&content);
     let cells = CellStyles::parse(&styles_xml, &content);
     let base = cells
@@ -83,6 +96,7 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
     let media = manifest_types(&manifest);
     let drawing = Drawing { pictures: &pictures, graphics: &graphics, objects: &objects, media: &media };
     let mut book = Book::new();
+    book.macro_parts = macro_parts;
     book.sheets.clear();
     book.default_font = cells.default_font();
     book.print_as_libreoffice = true;

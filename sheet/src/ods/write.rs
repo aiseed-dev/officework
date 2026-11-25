@@ -50,6 +50,8 @@ const MAX_ROWS: u32 = 1_048_576;
 pub fn write(book: &Book) -> (Vec<u8>, WriteReport) {
     let mut rep = WriteReport::default();
     let mut st = Styles::default();
+    // The macros of the file this book was read from are not written
+    rep.note("macros", book.macro_parts.len());
     let mut body = String::new();
     for sh in &book.sheets {
         sheet_body(sh, book, &mut st, &mut body, &mut rep);

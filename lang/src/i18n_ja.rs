@@ -2288,4 +2288,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_view_pause", "記録を一時停止する"),
     ("macro_view_resume", "記録を再開する"),
     ("macro_view_stop", "記録を停止する"),
+    ("macros_not_run", "マクロ(Basic・Python・VBA)は実行しません。保存しても書き込まれません"),
 ];

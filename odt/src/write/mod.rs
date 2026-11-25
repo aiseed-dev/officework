@@ -263,6 +263,9 @@ impl<'a> W<'a> {
         if !doc.shapes.is_empty() || !doc.ink.is_empty() {
             self.note("ページに貼り付く図形・手描きの線(odt に書けない。保存で失われる)");
         }
+        if !doc.macro_parts.is_empty() {
+            self.note(&format!("マクロ({}。実行せず、保存でも書かない。保存で失われる)", book::macros::describe(&doc.macro_parts)));
+        }
         if doc.watermark.is_some() {
             self.note("透かし(odt に書いていない。保存で失われる)");
         }

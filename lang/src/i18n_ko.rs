@@ -2288,4 +2288,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_view_pause", "녹음 일시 정지"),
     ("macro_view_resume", "녹음 재개"),
     ("macro_view_stop", "녹음 중지"),
+    ("macros_not_run", "매크로(Basic, Python, VBA): 실행하지 않으며 저장할 때 기록되지 않습니다"),
 ];

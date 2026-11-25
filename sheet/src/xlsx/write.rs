@@ -238,6 +238,8 @@ pub(super) fn patch_book_rels(rels: &str, rids: &[Option<String>], n_sheets: usi
             // `<sheet>` から指されていないシートの項は落とす。
             // 書き出す部品に無いものを残すと Excel が「修復」に入る
             None if ty.ends_with("/worksheet") || ty.ends_with("/chartsheet") => continue,
+            // A VBA project is not carried (see `is_vba_part`), so its relationship goes too
+            None if ty.ends_with("/vbaProject") || ty.ends_with("/vbaProjectSignature") => continue,
             // The theme is always written as `theme1.xml` (the original's
             // part, such as Excel's `theme11.xml`, is not carried)
             None if ty.ends_with("/theme") => (ty, "theme/theme1.xml".to_string()),
@@ -829,6 +831,12 @@ pub fn write<W: Write + Seek>(book: &Book, dst: W) -> Result<(), String> {
     write_with(book, None::<std::io::Cursor<Vec<u8>>>, dst)
 }
 
+/// A part of a VBA project (`xl/vbaProject.bin`, its signature, `xl/vbaData.xml`)
+fn is_vba_part(name: &str) -> bool {
+    let l = name.to_ascii_lowercase();
+    l.ends_with("vbaproject.bin") || l.ends_with("vbaprojectsignature.bin") || l.ends_with("vbadata.xml")
+}
+
 /// What was left out when an xlsx was written
 #[derive(Debug, Default, Clone)]
 pub struct WriteReport {
@@ -853,6 +861,9 @@ pub fn write_with_report<R: Read + Seek, W: Write + Seek>(
     let mut rep = WriteReport::default();
     if UNKNOWN_PICTURE.with(|c| c.replace(false)) {
         rep.notes.push("画像(形式が分からず、Excel で開けない。保存で失われる)".to_string());
+    }
+    if !book.macro_parts.is_empty() {
+        rep.notes.push(format!("マクロ({}。実行せず、保存でも書かない。保存で失われる)", book::macros::describe(&book.macro_parts)));
     }
     Ok(rep)
 }
@@ -1065,6 +1076,11 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                     let s = String::from_utf8_lossy(&buf).to_string();
                     let fixed = patch_book_rels(&s, &orig_rids, book.sheets.len(), has_persons(book));
                     carried.push((name, fixed.into_bytes()));
+                    continue;
+                }
+                // A VBA project is never run, and the save says it does not write it: it is
+                // not carried either (the macro-enabled content type goes below)
+                if is_vba_part(&name) {
                     continue;
                 }
                 if !regenerated {
@@ -1418,6 +1434,10 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
             Some(s) => s.clone(),
             None => CT.replace("__SHEETS__", &overrides),
         };
+        // The workbook is an ordinary .xlsx without its macro project
+        ct = ct
+            .replace("application/vnd.ms-excel.sheet.macroEnabled.main+xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml")
+            .replace("application/vnd.ms-excel.template.macroEnabled.main+xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml");
         // 表オブジェクトの宣言は作り直す(減ったときに空の宣言を残さない)
         while let Some(i) = ct.find(r#"<Override PartName="/xl/tables/"#) {
             if let Some(j) = ct[i..].find("/>") {

@@ -2288,4 +2288,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_view_pause", "暫停錄製"),
     ("macro_view_resume", "繼續錄製"),
     ("macro_view_stop", "停止錄製"),
+    ("macros_not_run", "巨集(Basic、Python 或 VBA):不會執行,儲存時也不會寫入"),
 ];

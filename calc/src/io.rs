@@ -314,11 +314,7 @@ impl Calc {
         match sheet::xlsx::read_with(std::io::Cursor::new(bytes), &xlsx_read_options()) {
             Ok((mut book, rep)) => {
                 book::calc::recalc_all(&mut book);
-                let notes = rep
-                    .unsupported
-                    .iter()
-                    .map(|(n, c)| SharedString::from(format!("{n} × {c}")))
-                    .collect();
+                let notes = rep.unsupported.iter().map(|(n, c)| open_note(n, *c)).collect();
                 let status = ui::tf!(
                     "sheets_cells",
                     rep.sheets,
@@ -432,11 +428,7 @@ impl Calc {
             Ok((mut book, rep)) => {
                 book::calc::recalc_all(&mut book);
                 let complete = rep.unsupported.is_empty();
-                let notes = rep
-                    .unsupported
-                    .iter()
-                    .map(|(n, c)| SharedString::from(format!("{n} × {c}")))
-                    .collect();
+                let notes = rep.unsupported.iter().map(|(n, c)| open_note(n, *c)).collect();
                 let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
                 let status = if complete {
                     ui::tf!("sheets_cells", rep.sheets, rep.cells, name)
@@ -1681,7 +1673,13 @@ impl Calc {
                 if as_ods {
                     self.notes = ods_left_out
                         .iter()
-                        .map(|(what, n)| SharedString::from(format!("{} × {n}", ods_part_name(what))))
+                        .map(|(what, n)| {
+                            if what == "macros" {
+                                SharedString::from(ods_part_name(what))
+                            } else {
+                                SharedString::from(format!("{} × {n}", ods_part_name(what)))
+                            }
+                        })
                         .collect();
                 }
                 // **載らなかった物を黙って落とさない。** 帳簿に出します
@@ -1729,6 +1727,15 @@ impl Calc {
     }
 }
 
+/// A line of the notes of an opened workbook: what the reader did not understand and how often.
+/// The macros of the file are said in a sentence (they are never run, and a save does not write them)
+fn open_note(name: &str, count: usize) -> SharedString {
+    if name == "macros" {
+        return SharedString::from(ui::t!("macros_not_run"));
+    }
+    SharedString::from(format!("{name} × {count}"))
+}
+
 /// The screen's name for a part the ods writer left out
 /// (`sheet::ods::WriteReport`)
 fn ods_part_name(what: &str) -> String {
@@ -1740,6 +1747,7 @@ fn ods_part_name(what: &str) -> String {
         "shape" => ui::t!("shapes_images"),
         "table" => ui::t!("excel_tables"),
         "scenario" => ui::t!("scenario_part"),
+        "macros" => ui::t!("macros_not_run"),
         "sheet_protection" => ui::t!("protect_sheet_2"),
         _ => return what.to_string(),
     }

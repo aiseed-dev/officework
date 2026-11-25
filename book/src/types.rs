@@ -3342,6 +3342,9 @@ impl TableDef {
 #[derive(Debug, Clone, Default)]
 pub struct Book {
     pub sheets: Vec<Sheet>,
+    /// The macros the file had (`crate::macros`): never run, and not written by a save.
+    /// Empty when the file had none
+    pub macro_parts: Vec<String>,
     /// ブックの情報(ファイルの全面ページで見せる)
     pub props: BookProps,
     /// テーマの色の組(12色)。空なら Office の既定

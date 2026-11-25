@@ -2288,4 +2288,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_view_pause", "Jeda perekaman"),
     ("macro_view_resume", "Lanjutkan perekaman"),
     ("macro_view_stop", "Hentikan perekaman"),
+    ("macros_not_run", "Makro (Basic, Python, atau VBA): tidak dijalankan dan tidak ditulis saat disimpan"),
 ];

@@ -3550,10 +3550,19 @@ pub fn write_with_report<R: Read + Seek, W: Write + Seek>(
     Ok(rep)
 }
 
+/// A part of a VBA project (`word/vbaProject.bin`, `word/vbaData.xml`)
+fn is_vba_part(name: &str) -> bool {
+    let l = name.to_ascii_lowercase();
+    l.ends_with("vbaproject.bin") || l.ends_with("vbadata.xml") || l.ends_with("vbaprojectsignature.bin")
+}
+
 /// The notes for what the model holds and the docx has no element for. The audit that
 /// lists every field of the model against the writer is in `docs/sekkei/odf-bunseki.ja.adoc`
 fn unwritten_notes(doc: &Document) -> Vec<String> {
     let mut notes = Vec::new();
+    if !doc.macro_parts.is_empty() {
+        notes.push(format!("マクロ({}。実行せず、保存でも書かない。保存で失われる)", book::macros::describe(&doc.macro_parts)));
+    }
     // A section of an odt that is not shown (`text:section` with `text:display="none"`): a docx
     // has no section that hides its text
     if !doc.hidden_sections.is_empty() {
@@ -3784,6 +3793,7 @@ fn write_with_theme_inner<R: Read + Seek, W: Write + Seek>(
     // Their relationships and content types go with them, below
     let mut replaced: Vec<String> = Vec::new();
     let has_props = doc.props != Default::default();
+    let mut dropped_vba = false;
     if let Some(src) = original {
         if let Ok(mut z) = zip::ZipArchive::new(src) {
             for i in 0..z.len() {
@@ -3794,6 +3804,12 @@ fn write_with_theme_inner<R: Read + Seek, W: Write + Seek>(
                 let name = f.name().to_string();
                 // 本文だけがこちらの管轄。他の部品は原本のまま
                 if name == "word/document.xml" {
+                    continue;
+                }
+                // A VBA project is not carried (it is never run, and the save says it does
+                // not write it); its relationship and the macro-enabled content type go below
+                if is_vba_part(&name) {
+                    dropped_vba = true;
                     continue;
                 }
                 // テンプレートを渡されたときは、原本のスタイル定義を
@@ -3897,6 +3913,18 @@ fn write_with_theme_inner<R: Read + Seek, W: Write + Seek>(
                 zip.start_file(name, opts).map_err(|e| e.to_string())?;
                 zip.write_all(&buf).map_err(|e| e.to_string())?;
             }
+        }
+    }
+
+    if dropped_vba {
+        if let Some(r) = orig_rels.as_mut() {
+            *r = drop_relationships(r, &["/vbaProject\"", "/vbaData\""]);
+        }
+        if let Some(ct) = orig_ct.as_mut() {
+            // The macro-enabled main part is an ordinary document without its project
+            *ct = ct
+                .replace("application/vnd.ms-word.document.macroEnabled.main+xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml")
+                .replace("application/vnd.ms-word.template.macroEnabledTemplate.main+xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml");
         }
     }
 

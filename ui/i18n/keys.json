@@ -9742,5 +9742,9 @@
   {
     "key": "macro_view_stop",
     "kind": "msg"
+  },
+  {
+    "key": "macros_not_run",
+    "kind": "msg"
   }
 ]

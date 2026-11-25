@@ -2288,4 +2288,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_view_pause", "Pausar gravação"),
     ("macro_view_resume", "Retomar a gravação"),
     ("macro_view_stop", "Interrompa a gravação"),
+    ("macros_not_run", "Macros (Basic, Python ou VBA): não são executadas e não são gravadas ao salvar"),
 ];

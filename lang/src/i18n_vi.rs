@@ -2288,4 +2288,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_view_pause", "Tạm dừng ghi"),
     ("macro_view_resume", "Tiếp tục ghi"),
     ("macro_view_stop", "Dừng ghi"),
+    ("macros_not_run", "Macro (Basic, Python hoặc VBA): không được chạy và không được ghi khi lưu"),
 ];

@@ -2288,4 +2288,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macro_view_pause", "Mettre en pause l'enregistrement"),
     ("macro_view_resume", "Reprendre l'enregistrement"),
     ("macro_view_stop", "Arrêter l'enregistrement"),
+    ("macros_not_run", "Macros (Basic, Python ou VBA) : elles ne sont pas exécutées et ne sont pas écrites à l'enregistrement"),
 ];

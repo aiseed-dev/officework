@@ -19,6 +19,8 @@
 //! **交換の形式は知りません。** xlsx の索引も adoc の綴りもここには
 //! 出てきません。それは各エンジンの持ち場です。
 
+/// Macros a file carries (never run, never written)
+pub mod macros;
 /// 式の計算。表に求める面は [`grid::Grid`] の5つだけ
 pub mod calc;
 /// 暦の名前(月・曜日)を言語ごとに引く

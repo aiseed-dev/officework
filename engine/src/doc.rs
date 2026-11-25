@@ -2630,6 +2630,9 @@ impl KinsokuRules {
 pub struct Document {
     /// 本文の流れ(段落と表が混ざる)
     pub blocks: Vec<Block>,
+    /// The macros the file had (`book::macros`): never run, and not written by a save.
+    /// Empty when the file had none
+    pub macro_parts: Vec<String>,
     /// 文書の既定の書体(docx の `w:docDefaults`)。
     /// 段落側が指定していなければこれを使う
     pub font: Option<String>,

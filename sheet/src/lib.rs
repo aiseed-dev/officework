@@ -15,3 +15,6 @@
 
 pub mod ods;
 pub mod xlsx;
+
+#[cfg(test)]
+mod tests_macros;
