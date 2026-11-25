@@ -673,8 +673,7 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
         // **足は字の大きさなり**(2026-09-09)。前は 2.4mm の決め打ちで、12pt の行
         // (足 3.4pt = 1.2mm)を Word より 1 行早く次の頁へ送っていた(裁判所の
         // 訴状)。字の無い行(表の空のセルなど)は今までどおり
-        let ji = line.cells.iter().map(|c| c.size_pt).fold(0.0f32, f32::max);
-        let asi = if ji > 0.0 { ji * 0.28 * 25.4 / 72.0 } else { empty_foot_mm(sheet.odf_source && line.cell.is_some()) };
+        let asi = foot_mm(sheet, line);
         // **下の余白は下の余白で見ます**(2026-08-30)。前は左の余白を
         // 上下にも使っていました
         let soko = cur.height_mm - cur.bottom_mm - reserve - hh - asi;
@@ -699,8 +698,14 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
                     (a, b)
                 }
             })
-            .or(gazou_hako)
-            .filter(|(a, b)| b - a < soko - cur.top_mm);
+            // (An ODF line in a table cell is judged by its own bottom, and a line of a picture
+            // by its y, which is the picture's bottom; the box of a picture in a neighbouring
+            // cell must not take a line of this cell with it)
+            .or(if sheet.odf_source && line.cell.is_some() { None } else { gazou_hako })
+            .filter(|(a, b)| b - a < soko - cur.top_mm)
+            // A page break that falls inside this row's box (the table starts a page of its own)
+            // is the next line's to take: the row is then judged on the page it will have
+            .filter(|(_, b)| !breaks.peek().is_some_and(|&bk| bk > line.y_mm && bk <= *b));
         // An ODF row that stays whole (`fo:keep-together` "always") and is taller than a page
         // starts a page of its own when the page already holds something, and is broken from
         // there (LibreOffice 25.2.3.2: the row begins at the top of the next page)
@@ -854,36 +859,35 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
                     if !placed.is_empty() && placed.len() < page_lines.len() {
                         let here: std::collections::BTreeSet<_> = placed.iter().map(|&j| col_of(j)).collect();
                         // Does the line stand below the page's foot, as `mite > soko` says
-                        // of the line being placed?
+                        // of the line being placed? (The y of a line of a picture alone is the
+                        // bottom of the picture, which stands on the baseline.)
                         let over = |j: usize| {
                             let l = &sheet.lines[j];
-                            let ji = l.cells.iter().map(|c| c.size_pt).fold(0.0f32, f32::max);
-                            let asi = if ji > 0.0 { ji * 0.28 * 25.4 / 72.0 } else { empty_foot_mm(sheet.odf_source && l.cell.is_some()) };
-                            l.y_mm - offsets.last().unwrap() > cur.height_mm - cur.bottom_mm - reserve - hh - asi
+                            l.y_mm + foot_mm(sheet, l) > cur.height_mm - cur.bottom_mm - reserve - hh + offsets.last().unwrap()
                         };
-                        // The first line (in the order of placing) of each cell that has none here
+                        // The first line of each cell that has none on this page: the one of its first
+                        // paragraph (a picture alone in its line is a line like the others, and it
+                        // stands lower than the text that follows it in `y`, so `order` is not the
+                        // order of the cell)
                         let mut firsts: Vec<(Option<usize>, usize)> = Vec::new();
                         let mut seen = std::collections::BTreeSet::new();
-                        for &j in order.iter().filter(|&&j| in_row(j)) {
-                            let c = col_of(j);
-                            if !here.contains(&c) && seen.insert(c) {
-                                // Only a first line that stands no lower than the bottom of the line
-                                // that overflows is looked at. A cell whose text starts further down
-                                // (after a picture, say) is not: where its first line stands in a row
-                                // that breaks is not known here
-                                let l = &sheet.lines[li];
-                                let ji = l.cells.iter().map(|x| x.size_pt).fold(0.0f32, f32::max);
-                                let asi = if ji > 0.0 { ji * 0.28 * 25.4 / 72.0 } else { empty_foot_mm(sheet.odf_source && l.cell.is_some()) };
-                                if sheet.lines[j].y_mm <= l.y_mm + asi {
-                                    firsts.push((c, j));
-                                }
+                        for c in order.iter().filter(|&&j| in_row(j)).map(|&j| col_of(j)) {
+                            if here.contains(&c) || !seen.insert(c) {
+                                continue;
+                            }
+                            let first = (0..sheet.lines.len())
+                                .filter(|&j| in_row(j) && col_of(j) == c)
+                                .min_by(|&x, &y| {
+                                    let (a, b) = (&sheet.lines[x], &sheet.lines[y]);
+                                    (a.para0, a.byte0).cmp(&(b.para0, b.byte0)).then(a.y_mm.total_cmp(&b.y_mm))
+                                });
+                            // A line with no text is known only when it is a picture on its
+                            // baseline; any other empty line says nothing about the cell
+                            if let Some(j) = first.filter(|&j| !sheet.lines[j].cells.is_empty() || picture_alone(sheet, &sheet.lines[j])) {
+                                firsts.push((c, j));
                             }
                         }
-                        // Lines of a picture alone do not count. With them counted, the pages of a
-                        // menu brochure (9fd05068) differed from LibreOffice's in 34 places, not
-                        // 11. Why LibreOffice breaks that row is not examined
-                        let has_text = placed.iter().any(|&j| !sheet.lines[j].cells.is_empty());
-                        if has_text && firsts.iter().any(|&(_, j)| over(j)) {
+                        if firsts.iter().any(|&(_, j)| over(j)) {
                             for j in placed {
                                 if !hiku.contains(&j) {
                                     hiku.push(j);
@@ -974,10 +978,63 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
     Pagination { pages, offsets, papers, starts, notes, header_h }
 }
 
-/// How far below its baseline a line with no glyph needs room on the page (mm). A docx keeps the
-/// size of a line box. An empty line of a table cell of an odt needs only what a 12pt line does
-/// below its baseline (LibreOffice 25.2 keeps a row on a page when its text fits, whatever
-/// the empty paragraphs of the other cells, whose baseline stands lower: `tdf103025`)
+/// An ODF line that holds a picture and no text, with the picture's bottom on the line's y (the
+/// picture stands on the baseline). Where a picture is placed another way (its top on the baseline,
+/// say) the layout does not give the line's bottom, and this is false
+fn picture_alone(sheet: &Sheet, line: &kumihan::Line) -> bool {
+    sheet.odf_source
+        && line.cells.is_empty()
+        && sheet
+            .images
+            .iter()
+            .map(|(_, r, _)| r[1] + r[3])
+            .chain(sheet.inline_shapes.iter().map(|(_, r)| r[1] + r[3]))
+            .any(|b| (b - line.y_mm).abs() < 0.05)
+}
+
+/// How far below `y_mm` a line needs room on the page (mm). A docx line keeps 0.28 em of its
+/// largest size, a line with no glyph the size of a line box. An odt line is measured by the
+/// face (see the body)
+fn foot_mm(sheet: &Sheet, line: &kumihan::Line) -> f32 {
+    let ji = line.cells.iter().map(|c| c.size_pt).fold(0.0f32, f32::max);
+    let pad_of = |line: &kumihan::Line| {
+        line.cell
+            .and_then(|(t, r, c)| sheet.cell_boxes.iter().find(|b| b.table == t && b.row == r && b.col == c))
+            .map_or(0.0, |b| b.pad_below_mm)
+    };
+    // A line of a picture alone ends at the picture's bottom, which stands on the baseline (its
+    // y): LibreOffice 25.2.3.2 gives such a line the height of the picture and no descent, so the
+    // picture fits where its bottom plus the cell's padding is inside the page
+    if picture_alone(sheet, line) {
+        return pad_of(line);
+    }
+    if !sheet.odf_source || ji <= 0.0 {
+        return if ji > 0.0 { ji * 0.28 * 25.4 / 72.0 } else { empty_foot_mm(sheet.odf_source && line.cell.is_some()) };
+    }
+    // An ODF line is judged by the bottom of its box, as LibreOffice does
+    // (sw/source/core/text/widorp.cxx, SwTextFrameBreak::IsInside: the line's top plus its
+    // height must lie inside the space left). The box ends the face's descent below the baseline
+    // (sw/source/core/text/itrform2.cxx: the line height is the largest ascent plus the largest
+    // descent of its portions), and a line in a table cell also leaves the cell's padding below
+    // free, because the print area of a cell excludes it (sw/source/core/layout/tabfrm.cxx,
+    // SwTabFrame::Split cuts the row at the deadline and the cells' lowers end above it)
+    let below = line
+        .cells
+        .iter()
+        .map(|c| {
+            let face = c.font.as_deref().or(sheet.base_font.as_deref());
+            let em = kumihan::font::ashi_em(face).unwrap_or(0.28);
+            em * c.size_pt * 25.4 / 72.0
+        })
+        .fold(0.0f32, f32::max);
+    let pad = pad_of(line);
+    line.dip_mm + below + pad
+}
+
+/// How far below its baseline an empty line of a table cell needs room. An empty line of a
+/// table cell of an odt needs only what a 12pt line does below its baseline (LibreOffice 25.2
+/// keeps a row on a page when its text fits, whatever the empty paragraphs of the other cells,
+/// whose baseline stands lower: `tdf103025`)
 fn empty_foot_mm(odf_cell: bool) -> f32 {
     if odf_cell {
         12.0 * 0.28 * 25.4 / 72.0
@@ -1082,6 +1139,7 @@ mod tests {
         };
         let mut d = kumihan::Document::default();
         d.odf_source = odf;
+        d.font = Some("Liberation Serif".into());
         for _ in 0..n_before {
             d.push_para(para("body", None));
         }
@@ -1118,6 +1176,7 @@ mod tests {
         assert_eq!(one[0].2, 1);
         // The page holds `per_page` plain lines (found by laying out, not assumed)
         let mut d = kumihan::Document::default();
+        d.font = Some("Liberation Serif".into());
         for _ in 0..200 {
             d.push_para(kumihan::Paragraph {
                 runs: vec![kumihan::Run { text: "body".into(), size_pt: None, font: None, fmt: Default::default() }],
@@ -1181,6 +1240,119 @@ mod tests {
         let n = lines_before(3);
         let rows = rows_on_pages(true, n, false, &[(6, None), (6, None)]);
         assert!(rows.iter().any(|(_, _, p)| *p == 1) && rows.iter().any(|(_, _, p)| *p == 2), "{rows:?}");
+    }
+
+    /// An ODF table of one row, laid out and paginated: the page of every line of text, as
+    /// (cell, text, page). `row` sets the row's `keep` and fixed height (mm, 0 for none)
+    fn odf_row_pages(n_before: usize, keep: bool, fixed_mm: f32, cells: Vec<kumihan::Cellbox>) -> Vec<(usize, String, usize)> {
+        let mut d = kumihan::Document::default();
+        d.odf_source = true;
+        // A named face: a line's box comes from the face's ascent and descent
+        d.font = Some("Liberation Serif".into());
+        for _ in 0..n_before {
+            d.push_para(kumihan::Paragraph {
+                runs: vec![kumihan::Run { text: "body".into(), size_pt: None, font: None, fmt: Default::default() }],
+                ..Default::default()
+            });
+        }
+        d.blocks.push(kumihan::Block::Table(kumihan::Table {
+            col_mm: vec![40.0; cells.len()],
+            rows: vec![cells],
+            row_mm: vec![fixed_mm],
+            row_exact: vec![fixed_mm > 0.0],
+            row_keep: vec![keep],
+            ..Default::default()
+        }));
+        let (sheet, page, _) = doc_to_sheet(&d, None).expect("not laid out");
+        let pg = paginate_full(&sheet, Paper::from_page(&page));
+        let mut out = Vec::new();
+        for (i, l) in sheet.lines.iter().enumerate() {
+            if let Some((_, _, c)) = l.cell {
+                let t: String = l.cells.iter().map(|x| x.ch).collect();
+                if !t.is_empty() {
+                    out.push((c, t, pg.pages[i]));
+                }
+            }
+        }
+        out
+    }
+
+    fn text_cell(c: usize, lines: usize, first_pt: Option<f32>) -> kumihan::Cellbox {
+        let para = |t: String, size: Option<f32>| kumihan::Paragraph {
+            runs: vec![kumihan::Run { text: t, size_pt: size, font: None, fmt: Default::default() }],
+            ..Default::default()
+        };
+        kumihan::Cellbox {
+            paragraphs: (0..lines).map(|i| para(format!("c{c}l{i}"), if i == 0 { first_pt } else { None })).collect(),
+            ..Default::default()
+        }
+    }
+
+    /// A cell that starts with a picture alone in its line (`mm` high), then `lines` lines of text
+    fn picture_cell(c: usize, mm: f32, lines: usize) -> kumihan::Cellbox {
+        let img = ::image::RgbImage::from_pixel(4, 4, ::image::Rgb([200, 30, 30]));
+        let mut buf = std::io::Cursor::new(Vec::new());
+        ::image::DynamicImage::ImageRgb8(img).write_to(&mut buf, ::image::ImageFormat::Png).unwrap();
+        let mut cell = text_cell(c, lines, None);
+        cell.paragraphs.insert(
+            0,
+            kumihan::Paragraph {
+                images: vec![kumihan::InlineImage {
+                    shape: None,
+                    bytes: std::sync::Arc::new(buf.into_inner()),
+                    w_mm: mm,
+                    h_mm: mm,
+                    tex: None,
+                    src: None,
+                    off: 0,
+                    fill: None,
+                    parts: Vec::new(),
+                    valign: Default::default(),
+                }],
+                ..Default::default()
+            },
+        );
+        cell
+    }
+
+    /// A line is judged by the bottom of its box, which is the face's ascent and descent below its
+    /// top: a first line of 40pt does not fit in the room that its baseline plus 0.28 em would
+    /// have fitted in, so the row goes to the next page with the other cell's lines
+    /// (LibreOffice 25.2.3.2, `a2_49`); with more room it stays and breaks between lines
+    #[test]
+    fn a_large_first_line_is_judged_by_its_whole_box() {
+        let n = lines_before(2);
+        let rows = odf_row_pages(n, false, 0.0, vec![text_cell(0, 3, None), text_cell(1, 2, Some(40.0))]);
+        assert!(rows.iter().all(|(_, _, p)| *p == 2), "{rows:?}");
+        let n = lines_before(8);
+        let rows = odf_row_pages(n, false, 0.0, vec![text_cell(0, 3, None), text_cell(1, 2, Some(40.0))]);
+        assert!(rows.iter().any(|(c, _, p)| *c == 1 && *p == 1), "{rows:?}");
+    }
+
+    /// A picture alone in the first line of a cell is a line like any other: when it does not fit,
+    /// the lines that the other cell put on the page go with it (LibreOffice 25.2.3.2, `p_47` and
+    /// `p_50`); when it fits, the row breaks after it (`p_46`)
+    #[test]
+    fn a_picture_alone_in_a_line_counts_as_the_first_line_of_its_cell() {
+        let n = lines_before(3);
+        let rows = odf_row_pages(n, false, 0.0, vec![text_cell(0, 3, None), picture_cell(1, 30.0, 2)]);
+        assert!(rows.iter().all(|(_, _, p)| *p == 2), "{rows:?}");
+        let n = lines_before(12);
+        let rows = odf_row_pages(n, false, 0.0, vec![text_cell(0, 3, None), picture_cell(1, 30.0, 2)]);
+        assert!(rows.iter().any(|(c, _, p)| *c == 0 && *p == 1), "{rows:?}");
+    }
+
+    /// A row with a fixed height is not split: it goes whole to the next page when it does not
+    /// fit (LibreOffice 25.2.3.2, SwRowFrame::IsRowSplitAllowed), and a row of the same cells
+    /// with a minimum height is split between lines
+    #[test]
+    fn a_row_of_a_fixed_height_goes_whole_to_the_next_page() {
+        let n = lines_before(4);
+        let cells = || vec![text_cell(0, 6, None), text_cell(1, 6, None)];
+        let fixed = odf_row_pages(n, false, 60.0, cells());
+        assert!(fixed.iter().all(|(_, _, p)| *p == 2), "{fixed:?}");
+        let loose = odf_row_pages(n, false, 0.0, cells());
+        assert!(loose.iter().any(|(_, _, p)| *p == 1) && loose.iter().any(|(_, _, p)| *p == 2), "{loose:?}");
     }
 
     /// The print works a `REF` out again and leaves the document information

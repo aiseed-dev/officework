@@ -4875,6 +4875,9 @@ pub struct Sheet {
     /// lines of its cells (and between the rows of a table inside it), as LibreOffice does,
     /// unless it is in `keep_rows`; a docx row that fits a page goes to the next one whole
     pub odf_source: bool,
+    /// The document's default font (the font of a character with none of its own), so that the
+    /// pagination can ask the face how far below its baseline a line's box reaches
+    pub base_font: Option<String>,
     /// 表のセルの当たり判定(クリックでセルを選ぶため)
     pub cell_boxes: Vec<CellBox>,
     /// 置いた画像(実体, [x, 上端y, 幅, 高さ] mm)。画面も紙もこれを見る。
@@ -4981,6 +4984,10 @@ pub struct CellBox {
     pub top_mm: f32,
     pub w_mm: f32,
     pub h_mm: f32,
+    /// The space between the bottom of the cell's text and the bottom of the cell: the cell's
+    /// padding below, which a line of the cell has to leave free at the foot of a page when the
+    /// row breaks there (LibreOffice: the print area of a cell excludes its padding)
+    pub pad_below_mm: f32,
 }
 
 /// 番号をカタカナにする(ア・イ・ウ…)。**事務の様式の3段目**です。

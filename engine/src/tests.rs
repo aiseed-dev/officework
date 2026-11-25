@@ -5446,7 +5446,7 @@ mod fold_fill_tests {
 
     fn sheet_with_a_shaded_cell(top: f32) -> Sheet {
         let mut s = Sheet::default();
-        s.cell_boxes.push(CellBox { table: 0, row: 0, col: 0, x_mm: 10.0, top_mm: top, w_mm: 50.0, h_mm: 8.0 });
+        s.cell_boxes.push(CellBox { table: 0, row: 0, col: 0, x_mm: 10.0, top_mm: top, w_mm: 50.0, h_mm: 8.0, pad_below_mm: 0.0 });
         s.fills.push(([10.0, top, 50.0, 8.0], "D1D1D1".into()));
         s
     }

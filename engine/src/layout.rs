@@ -1810,6 +1810,7 @@ pub fn section_geometry(doc: &Document) -> Vec<PageSetup> {
 pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
     let mut sheet = Sheet::default();
     sheet.odf_source = doc.odf_source;
+    sheet.base_font = doc.font.clone();
     sheet.page_start = doc.page_start;
     let mut y = frame.y0_mm;
     // 無指定の run をどの大きさで組むか。文書ごとに1回だけ解く
@@ -4388,6 +4389,13 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
         if !kotei && iu > 0.0 && naka_max <= iu {
             sheet.keep_rows.push((table_no, ri_now));
         }
+        // A row of an odt with a fixed height (`style:row-height`) is never split: LibreOffice
+        // (sw/source/core/layout/tabfrm.cxx, SwRowFrame::IsRowSplitAllowed: "Fixed size rows are
+        // never allowed to split") sends it whole to the next page, and splits it only when it
+        // is taller than the page's print area (SwTabFrame::Split, SetForceRowSplitAllowed)
+        if kotei && doc.odf_source {
+            sheet.keep_rows.push((table_no, ri_now));
+        }
     }
 
     // **縦に結合したセルの中身が、結合した行の合計より高ければ、最後の行を伸ばす**
@@ -4542,7 +4550,21 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
             if let Some(c) = l.shade.as_deref() {
                 sheet.fills.push(([l.x, row_top, l.w, h], c.to_string()));
             }
-            let mut yy = row_top + l.pad[0] + ue;
+            // An ODF cell (LibreOffice) holds its text below its top rule and its padding: the
+            // rule is part of the cell's print area margin (the 0.5pt rule of a table cell moves
+            // the text down by 0.5pt). A docx cell keeps its text at the row's top
+            let top_rule = if doc.odf_source {
+                let on = |c: &Cellbox, below: bool| {
+                    let (side, pt) = if below { (c.borders.bottom, c.borders.bottom_pt) } else { (c.borders.top, c.borders.top_pt) };
+                    if side == Some(true) { (if pt > 0.0 { pt } else { KEISEN_PT }) * PT_TO_MM } else { 0.0 }
+                };
+                let own = table.rows.get(ri).and_then(|r| r.get(l.ci)).map_or(0.0, |c| on(c, false));
+                let above = ri.checked_sub(1).and_then(|r| table.rows.get(r)).and_then(|r| r.get(l.ci)).map_or(0.0, |c| on(c, true));
+                own.max(above)
+            } else {
+                0.0
+            };
+            let mut yy = row_top + l.pad[0] + ue + top_rule;
             let id = Some((table_no, ri, l.ci));
             let uti = (l.w - l.pad[1] - l.pad[3]).max(0.0);
             let cell_migi = l.x + l.w;
@@ -4641,6 +4663,16 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                         _ => (plh - mae) * 0.8,
                     };
                     ue + sage + mae
+                };
+                // A line of a picture alone in an ODF cell: the picture stands on the baseline and
+                // the line has its height (see the first pass), so the baseline is the line's bottom
+                // (less the space after) and the picture's top is the line's top. Without this the
+                // baseline took the picture's height on top of the font's ascent, which put the
+                // picture 20mm below its line in a cell of 30mm of picture
+                let agari = if doc.odf_source && cells.is_empty() && gazou.iter().any(|g| g.0 == j && g.4) {
+                    plh - ato
+                } else {
+                    agari
                 };
                 let hako_ue = yy;
                 yy += agari;
@@ -4761,6 +4793,17 @@ pub(super) fn layout_table(table: &Table, m: &Metrics, frame: &Frame, y_in: f32,
                 top_mm: row_top,
                 w_mm: l.w,
                 h_mm: h,
+                // The padding below the text, and the rule at the cell's bottom edge, which
+                // takes room inside the cell as well (a cell of an odt is 1mm of padding and
+                // 0.5pt of rule below its last line)
+                pad_below_mm: l.pad[2]
+                    + table.rows.get(ri).and_then(|r| r.get(l.ci)).map_or(0.0, |c| {
+                        if c.borders.bottom == Some(true) {
+                            (if c.borders.bottom_pt > 0.0 { c.borders.bottom_pt } else { KEISEN_PT }) * PT_TO_MM
+                        } else {
+                            0.0
+                        }
+                    }),
             });
         }
     }
