@@ -345,12 +345,19 @@ impl Office {
     ///   編集の中身なので、層の線を越えないためです
     fn file_page(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let dk = self.showing().is_dark(cx);
+        let chrome = ui::theme::chrome(
+            dk,
+            match self.showing() {
+                Pane::Doc(_) => ui::theme::App::Doc,
+                Pane::Sheet(_) => ui::theme::App::Sheet,
+            },
+        );
         let look = ui::filemenu::SideLook {
-            bg: if dk { gpui::rgb(0x1B1E21) } else { gpui::rgb(0xF1F3F5) },
-            border: if dk { gpui::rgb(0x33383D) } else { gpui::rgb(0xE1E6EA) },
-            fg: if dk { gpui::rgb(0xCFD6DC) } else { gpui::rgb(0x444B52) },
-            gray: if dk { gpui::rgb(0x565D64) } else { gpui::rgb(0xB6BDC4) },
-            hover: if dk { gpui::rgb(0x2C333A) } else { gpui::rgb(0xE2E6EA) },
+            bg: chrome.pane,
+            border: chrome.border,
+            fg: chrome.text,
+            gray: chrome.text3,
+            hover: chrome.hover,
             scale: ui::ui_scale(),
         };
         let items = self.showing().file_items(cx);
@@ -753,26 +760,34 @@ impl Render for Office {
         // 1枚しか開いていないときは出しません — 何も選べない行は邪魔です
         // (writer が前からそうしている作法に揃えます)。
         let dk = self.showing().is_dark(cx);
-        let ground = if dk { gpui::rgb(0x1B1E21) } else { gpui::rgb(0xF1F3F5) };
-        let stroke = if dk { gpui::rgb(0x33383D) } else { gpui::rgb(0xE1E6EA) };
-        let text = if dk { gpui::rgb(0xCFD6DC) } else { gpui::rgb(0x444B52) };
-        let dim_text = if dk { gpui::rgb(0x9AA5AE) } else { gpui::rgb(0x66707A) };
-        let sel = if dk { gpui::rgb(0x22262A) } else { gpui::rgb(0xFFFFFF) };
+        // Euro-Office's tab bar of the desktop editors: a grey row, the selected tab in the
+        // header colour, and a line in the accent colour of the shown editor under the row
+        let chrome = ui::theme::chrome(
+            dk,
+            match self.showing() {
+                Pane::Doc(_) => ui::theme::App::Doc,
+                Pane::Sheet(_) => ui::theme::App::Sheet,
+            },
+        );
+        let ground = chrome.tab_bar;
+        let text = chrome.text;
+        let dim_text = chrome.text2;
+        let sel = chrome.header_bg;
         let tabs = (self.tabs.len() > 1).then(|| {
             let mut row = div()
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_1()
-                .px_2()
-                .py_0p5()
+                .h(px(ui::ui_scale() * ui::theme::size::TAB_BAR_H))
                 .bg(ground)
-                .border_b_1()
-                .border_color(stroke);
+                .border_b(px(4.0))
+                .border_color(chrome.accent);
             // **文字の大きさの設定を、ここでも読む**(2026-08-20 発注者)。
             // 表の画面だけ大きくなって、その上のタブの行が元のままだと
             // 揃いません
             let times = ui::ui_scale();
+            let at = self.at;
+            let self_on_i = move |i: usize| i == at;
             for i in 0..self.tabs.len() {
                 let on = i == self.at;
                 let mut label_text = self.tabs[i].name(cx);
@@ -783,14 +798,15 @@ impl Render for Office {
                 row = row.child(
                     div()
                         .id(gpui::SharedString::from(format!("tab{i}")))
-                        .px_2p5()
-                        .py_0p5()
-                        .rounded_sm()
+                        .pl(px(times * 12.0))
+                        .pr_0()
+                        .h_full()
+                        .flex()
+                        .items_center()
                         .cursor_pointer()
                         .bg(if on { sel } else { gpui::transparent_black().into() })
-                        .border_1()
-                        .border_color(if on { stroke } else { gpui::transparent_black().into() })
-                        .text_size(px(times * 11.5))
+                        .hover(move |s| if on { s } else { s.bg(chrome.hover) })
+                        .text_size(px(times * 12.0))
                         .text_color(if on { text } else { dim_text })
                         .child(gpui::SharedString::from(label_text))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -807,10 +823,14 @@ impl Render for Office {
                 row = row.child(
                     div()
                         .id(gpui::SharedString::from(format!("tabx{i}")))
-                        .px_1()
-                        .rounded_sm()
+                        .pl_1()
+                        .pr_2()
+                        .h_full()
+                        .flex()
+                        .items_center()
                         .cursor_pointer()
-                        .text_size(px(times * 11.0))
+                        .bg(if self_on_i(i) { sel } else { gpui::transparent_black().into() })
+                        .text_size(px(times * 12.0))
                         .text_color(dim_text)
                         .child("×")
                         .on_click(cx.listener(move |this, _, _, cx| {

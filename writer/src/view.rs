@@ -94,6 +94,7 @@ impl Render for Writer {
         let dk = self.dark;
         // The colours are Euro-Office's (ui::theme): theme-white, or theme-night in dark mode
         let chrome = ui::theme::chrome(dk, ui::theme::App::Doc);
+        ui::theme::set_dark(dk);
         let th_tab_on_bg = chrome.header_bg;
         let th_tab_on_fg = chrome.text;
         let th_cmd_bg = chrome.toolbar;
@@ -526,7 +527,7 @@ impl Render for Writer {
                         let mut b = div()
                             .id(SharedString::from(format!("h-{icon}")))
                             .px_2().h(px(us * 48.0)).rounded_sm()
-                            .when(on_of, |d| d.bg(th_btn_hover))
+                            .when(on_of, |d| d.bg(chrome.pressed))
                             .flex().flex_col().items_center().justify_center()
                             .gap_1()
                             .on_hover(hoverable)
@@ -539,7 +540,7 @@ impl Render for Writer {
                             .children(has_icon.then(|| {
                                 gpui::svg()
                                     .path(SharedString::from(format!("icons/{icon}.svg")))
-                                    .size(px(us * 20.0))
+                                    .size(px(us * 26.0))
                                     .text_color(fg)
                             }))
                             .child(div().flex().flex_row().items_center().gap_0p5()
@@ -570,7 +571,7 @@ impl Render for Writer {
                     let mut b = div()
                         .id(SharedString::from(format!("h-{icon}")))
                         .h(px(us * if cap { 22.0 } else { 26.0 })).rounded_sm()
-                        .when(on_of, |d| d.bg(th_btn_hover))
+                        .when(on_of, |d| d.bg(chrome.pressed))
                         .flex().items_center().justify_center()
                         .when(cap, |d| d.justify_start().gap_1().px_1p5())
                         .on_hover(hoverable)
@@ -599,7 +600,7 @@ impl Render for Writer {
                         .children(has_icon.then(|| {
                             gpui::svg()
                                 .path(SharedString::from(format!("icons/{icon}.svg")))
-                                .size(px(us * if cap { 16.0 } else { 18.0 }))
+                                .size(px(us * if cap { 16.0 } else { 22.0 }))
                                 .text_color(icon_fg)
                         }))
                         .children(cap.then(|| {
@@ -945,8 +946,8 @@ impl Render for Writer {
             // ように(2026-08-17。リボンのボタンと同じ形)
             let sb = ui::filemenu::sidebar(
                 &ui::filemenu::SideLook {
-                    bg: th_top_bg,
-                    border: th_cmd_border,
+                    bg: chrome.pane,
+                    border: chrome.border,
                     fg: th_top_fg,
                     gray: th_gray_fg,
                     hover: item_bg,
@@ -1015,11 +1016,11 @@ impl Render for Writer {
                 paper = paper.child(div().absolute()
                     .left(px(mm * pxmm)).top(px(0.0))
                     .w(px(1.0)).h(px(if major { 10.0 } else { 5.0 }))
-                    .bg(rgb(0xAABBC6)));
+                    .bg(chrome.ruler_mark));
                 if major && n > 0 {
                     paper = paper.child(div().absolute()
                         .left(px(mm * pxmm + 2.0)).top(px(0.0))
-                        .text_size(px(8.5)).text_color(rgb(0x8899A6))
+                        .text_size(px(8.5)).text_color(chrome.ruler_mark)
                         .child(SharedString::from(format!("{}", mm as u32))));
                 }
                 n += 1;
@@ -1028,7 +1029,7 @@ impl Render for Writer {
             for x in [self.pg.left_mm, self.pg.w_mm - self.pg.right_mm] {
                 paper = paper.child(div().absolute()
                     .left(px(x * pxmm)).top(px(0.0))
-                    .w(px(1.0)).h(px(14.0)).bg(rgb(0x1B6E3C)));
+                    .w(px(1.0)).h(px(14.0)).bg(chrome.accent));
             }
         }
 
@@ -2346,12 +2347,7 @@ impl gpui::Render for Tip {
     fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
         // 2つ目は画面の文字の大きさ(2026-08-21)。表の `Tip` と同じ形です
         let us = self.1;
-        div().px_2().py_1().rounded_md()
-            .bg(gpui::rgb(0x2B2F33)).text_color(gpui::rgb(0xF2F5F7))
-            .text_size(px(us * 11.0))
-            .border_1().border_color(gpui::rgb(0x14161A))
-            .shadow_md()
-            .child(self.0.clone())
+        ui::theme::tooltip(self.0.clone(), us)
     }
 }
 

@@ -270,23 +270,29 @@ pub fn sidebar<V: gpui::Render>(
     use gpui::{div, px, SharedString};
     let s = look.scale;
     let (fg, gray, hover) = (look.fg, look.gray, look.hover);
+    // Euro-Office's File menu: a 260 px column on the pane colour with a line at its right,
+    // 15 px above and 24 px below the items
     let mut sb = div()
-        .w(px(280.0))
+        .w(px(260.0))
         .bg(look.bg)
         .border_r_1()
         .border_color(look.border)
         .flex()
         .flex_col()
-        .py_2();
+        .pt(px(15.0))
+        .pb(px(24.0));
     let bottom_head = items.iter().position(|x| x.tail);
     for (k, it) in items.iter().enumerate() {
         if Some(k) == bottom_head {
             sb = sb.child(div().flex_1());
         } else if it.gap {
-            sb = sb.child(div().h(px(10.0)));
+            // A divider line with 10 px above and 14 px below (`li.devider`)
+            sb = sb.child(div().mt(px(10.0)).mb(px(10.0)).h(px(1.0)).bg(look.border));
         }
         let id = it.id;
-        let mut d = div().id(id).px_4().py_1p5().text_size(px(s * 13.0));
+        // An item is 28 px tall with 12 px at the left and 16 px at the right, 4 px apart
+        let mut d = div().id(id).h(px(s * 28.0)).pl(px(12.0)).pr(px(16.0)).mb(px(4.0))
+            .flex().items_center().text_size(px(s * 12.0));
         // **控えは最初の子に。** 最後に置くと流れの中で見出しの下に入り、
         // *1項目ぶん下の箱*を控えます(2026-08-17 に実際に踏んだ)
         if let Some(bx) = boxes.clone() {

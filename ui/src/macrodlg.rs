@@ -1473,8 +1473,11 @@ fn dlg_button<V: gpui::Render>(
     act: Act,
     send: impl Fn(&mut V, Act, &mut Context<V>) + Clone + 'static,
 ) -> AnyElement {
+    // Euro-Office's primary dialog button is blue whatever the editor (the accent colour is
+    // for the editor's own marks); the other buttons use the toolbar colours
+    let c = crate::theme::chrome(crate::theme::is_dark(), crate::theme::App::Doc);
     let (bg, fg, hover) = if primary {
-        (look.accent, rgb(0xFFFFFF), look.accent)
+        (c.primary, rgb(0xFFFFFF), c.primary_hover)
     } else {
         (look.bg, look.fg, look.hover)
     };
@@ -1488,7 +1491,7 @@ fn dlg_button<V: gpui::Render>(
         .justify_center()
         .rounded_sm()
         .border_1()
-        .border_color(if primary { look.accent } else { look.border })
+        .border_color(if primary { c.primary } else { look.border })
         .bg(bg)
         .text_color(fg)
         .text_size(px(us * 11.0))

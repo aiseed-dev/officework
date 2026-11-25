@@ -210,6 +210,36 @@ pub fn chrome(dark: bool, app: App) -> Chrome {
     }
 }
 
+static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tells the parts that have no view state of their own (tooltips) which theme is shown.
+/// The screens call this when they draw.
+pub fn set_dark(dark: bool) {
+    DARK.store(dark, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the dark theme is shown (see [`set_dark`]).
+pub fn is_dark() -> bool {
+    DARK.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A tooltip as Euro-Office draws it: the popover colour, a 1 px line, 5 px above and
+/// below and 12 px at the sides, the normal text size, at most 300 px wide, a soft shadow.
+pub fn tooltip(text: gpui::SharedString, scale: f32) -> Div {
+    let c = chrome(is_dark(), App::Doc);
+    div()
+        .px(px(12.0))
+        .py(px(5.0))
+        .max_w(px(300.0))
+        .bg(c.popover_bg)
+        .text_color(c.text)
+        .text_size(px(scale * 11.0))
+        .border_1()
+        .border_color(c.control_border)
+        .shadow_md()
+        .child(text)
+}
+
 /// The ribbon card: the ribbon's buttons on a white rounded card that stands on the pane,
 /// with 10 px at the sides and 4 px below, 84 px tall (Euro-Office's toolbar).
 pub fn ribbon_card(buttons: Div, c: &Chrome, scale: f32) -> Div {
