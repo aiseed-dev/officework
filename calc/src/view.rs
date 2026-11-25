@@ -689,6 +689,85 @@ impl Render for Calc {
             ("prot-encrypt", "暗号化"), ("prot-sign", "署名"), ("prot-doc", "保護"),
             ("freeze", "枠の固定"), ("pen", "ペン"), ("highlighter", "蛍光ペン"),
             ("eraser", "消しゴム"),
+            // The large buttons of Euro-Office's other tabs (2026-11-25)
+            ("add-pivot", "ピボット"), ("inscheckbox", "チェック"),
+            ("insrecommend", "おすすめ"), ("inssparkline", "スパーク"),
+            ("ins-comment", "コメント"), ("inshyperlink", "リンク"),
+            ("insslicer", "スライサー"), ("instext", "テキスト"),
+            ("instextart", "アート"), ("editheader", "ヘッダー"),
+            ("insequation", "方程式"), ("inssymbol", "記号"),
+            ("pagebreak", "区切り"), ("printtitles", "印刷タイトル"),
+            ("rtl-sheet", "右から左"), ("img-movefrwd", "前面へ移動"),
+            ("img-movebkwd", "背面へ移動"), ("img-align", "整列"),
+            ("img-group", "グループ"), ("shapes-merge", "図形を結合"),
+            ("colorschemas", "色"), ("additional-formula", "数式"),
+            ("recent", "最近"), ("financial", "財務"), ("logical", "論理"),
+            ("text", "文字列操作"), ("datetime", "日付/時刻"), ("lookup", "検索/行列"),
+            ("math", "数学/三角"), ("more", "その他の関数"),
+            ("named-range-huge", "名前管理"), ("watch-window", "ウォッチ"),
+            ("calculate", "計算"), ("data-external-links", "外部リンク"),
+            ("text-column", "区切り"), ("rem-duplicates", "重複削除"),
+            ("data-validation", "入力規則"), ("goal-seek", "ゴールシーク"),
+            ("ungroup", "グループ解除"), ("sheet-view", "シート ビュー"),
+            ("view-normal", "標準"), ("view-pagebreak", "改ページ"),
+            ("theme", "テーマ"), ("darkmode", "テーマ"), ("insertimage", "画像"), ("select-tool", "選択"),
+            ("protect-workbook", "ブックを保護"), ("protect-sheet", "シートを保護"),
+            ("protect-range", "範囲を保護"),
+        ];
+        // The tabs after Home, laid out as Euro-Office's spreadsheet editor lays them
+        // out (its Toolbar.template and tab views). "‖" is a separator, "[" and "]"
+        // hold the small buttons that stand over each other, "+id" is a small button
+        // with its caption, and any other id is a large button when it has a caption
+        // in BIG above. Buttons of the tab that the table does not name come last
+        const TAB_ROWS: &[(&str, &[&str])] = &[
+            ("Insert", &[
+                "pivot-insert", "instable", "‖", "insimage", "insshape", "inssmartart",
+                "inscheckbox", "‖", "insrecommend", "inschart", "inssparkline",
+                "‖", "co-addcomment", "inshyperlink", "‖", "insslicer",
+                "‖", "instext", "instextart", "edit-header", "‖", "insequation", "inssymbol",
+            ]),
+            ("Draw", &["draw-select", "‖", "pen", "highlighter", "eraser"]),
+            ("Layout", &[
+                "pagemargins", "pageorient", "pagesize", "printarea", "pagebreak",
+                "edit-header", "[", "+scale", "+fit-pages", "]", "printtitles",
+                "[", "+printarea-add", "+show-breaks", "]",
+                "‖", "rtl-sheet", "‖", "[", "+print-gridlines", "+print-headings", "]",
+                "‖", "img-movefrwd", "img-movebkwd", "img-align", "img-group",
+                "shapes-merge", "‖", "colorschemas",
+            ]),
+            ("Formula", &[
+                "insert-function", "‖", "sum", "fn-recent", "fn-financial", "fn-logical",
+                "fn-text", "fn-datetime", "fn-lookup", "fn-math", "fn-more",
+                "‖", "defname", "[", "+paste-name", "]",
+                "‖", "[", "+trace-prec", "+trace-dep", "]",
+                "[", "+remove-arrows", "+show-formulas", "]",
+                "‖", "watch", "‖", "calc-mode",
+            ]),
+            ("Data", &[
+                "data-from-text", "‖", "data-external-links", "‖",
+                "[", "setfilter", "sort-desc", "]", "[", "clear-filter", "sort-asc", "]",
+                "‖", "custom-sort", "‖", "text-column", "rem-duplicates", "data-validation",
+                "dv-mark", "‖", "goal-seek", "solver", "‖", "group", "ungroup",
+                "[", "+show-details", "+hide-details", "]", "subtotal",
+            ]),
+            ("Collaboration", &[
+                "coauth-mode", "‖", "co-addcomment", "[", "co-delcomment", "co-showcomment", "]",
+                "‖", "co-chat", "‖", "track-changes", "‖", "co-history",
+            ]),
+            ("Protection", &[
+                "prot-encrypt", "prot-sign", "‖", "prot-book", "prot-doc", "prot-range",
+            ]),
+            ("View", &[
+                "sheet-view", "‖", "view-normal", "view-pagebreak", "‖",
+                "[", "zoom-in", "zoom-out", "]", "[", "+zoom100", "]",
+                "‖", "darkmode", "‖", "freeze", "[", "+split", "]",
+                "‖", "[", "+formula-bar", "+show-headings", "]",
+                "[", "+show-gridlines", "+show-zeros", "]",
+                "‖", "[", "+show-left", "+show-right", "]",
+                // Buttons of this program that Euro-Office does not have
+                "‖", "[", "ui-bigger", "ui-smaller", "]", "terminal",
+                "‖", "macros", "[", "+macros-record", "+macros-pause", "]",
+            ]),
         ];
         let th_cmd_border = th_line;
         let th_btn_hover = th_hover;
@@ -770,7 +849,7 @@ impl Render for Calc {
         };
         let rec_on = self.rec.is_some();
         let rec_paused = self.rec_paused;
-        let mk_btn_cap = |cmd: &ribbon::Cmd, cap: bool, cx: &mut Context<Self>| -> gpui::AnyElement {
+        let mk_btn_ex = |cmd: &ribbon::Cmd, cap: bool, small: bool, cx: &mut Context<Self>| -> gpui::AnyElement {
             // The record button becomes Stop while recording, and the pause
             // button becomes Resume while paused (Euro-Office: updateMacroState)
             let (label, icon) = match cmd.id {
@@ -828,7 +907,7 @@ impl Render for Calc {
                 return b.into_any_element();
             }
             let has_icon = ui::icons::find(icon).is_some();
-            let big = BIG.iter().find(|(k, _)| *k == icon).map(|(_, s)| *s);
+            let big = BIG.iter().find(|(k, _)| *k == icon && !small && !cap).map(|(_, s)| *s);
             // 名札の短い形は ja 向け — 他の言語では表の語を使う
             let big = if ui::settings::language() == "ja" {
                 big
@@ -968,6 +1047,7 @@ impl Render for Calc {
             }
             b.into_any_element()
         };
+        let mk_btn_cap = |cmd: &ribbon::Cmd, cap: bool, cx: &mut Context<Self>| mk_btn_ex(cmd, cap, false, cx);
         let mk_btn = |cmd: &ribbon::Cmd, cx: &mut Context<Self>| mk_btn_cap(cmd, false, cx);
         if ribbon::skeleton()[self.tab].name == "Home" {
             // 本家のホームは**単純な2行割りではない**(発注者 2026-08-06
@@ -1037,6 +1117,56 @@ impl Render for Calc {
                 band = band.child(col);
             }
             cmds = cmds.child(band);
+        } else if let Some((_, toks)) =
+            TAB_ROWS.iter().find(|(n, _)| *n == ribbon::skeleton()[self.tab].name)
+        {
+            let mut row = div().flex().flex_row().items_center().gap_0p5();
+            let mut stack: Option<Vec<gpui::AnyElement>> = None;
+            let mut used: std::collections::HashSet<&str> = Default::default();
+            for &tok in *toks {
+                match tok {
+                    "‖" => {
+                        row = row.child(div().w(px(1.0)).h(px(us * 54.0))
+                            .bg(th_cmd_border).mx_1());
+                    }
+                    "[" => stack = Some(Vec::new()),
+                    "]" => {
+                        if let Some(v) = stack.take() {
+                            row = row.child(div().flex().flex_col().items_stretch()
+                                .gap_0p5().children(v));
+                        }
+                    }
+                    _ => {
+                        let (id, cap) = match tok.strip_prefix('+') {
+                            Some(r) => (r, true),
+                            None => (tok, false),
+                        };
+                        if let Some(cmd) = items.iter().find(|c| c.id == id) {
+                            used.insert(cmd.id);
+                            let in_stack = stack.is_some();
+                            let el = mk_btn_ex(cmd, cap, in_stack, cx);
+                            match stack.as_mut() {
+                                Some(v) => v.push(el),
+                                None => row = row.child(el),
+                            }
+                        }
+                    }
+                }
+            }
+            // Buttons the table does not name (the user's own buttons too) stand last
+            // (the buttons of the document screen that this screen does not handle are left out)
+            let rest: Vec<&&ribbon::Cmd> = items
+                .iter()
+                .filter(|c| !used.contains(c.id))
+                .filter(|c| c.id.starts_with(ribbon::USER_PREFIX) || Calc::HANDLED.contains(&c.id))
+                .collect();
+            if !rest.is_empty() {
+                row = row.child(div().w(px(1.0)).h(px(us * 54.0)).bg(th_cmd_border).mx_1());
+                for cmd in rest {
+                    row = row.child(mk_btn(cmd, cx));
+                }
+            }
+            cmds = cmds.child(row);
         } else {
             let mut row = div().flex().flex_row().items_center().gap_0p5();
             // The macro buttons stand last, whatever order the merged table has them in

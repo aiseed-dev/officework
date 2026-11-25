@@ -279,29 +279,57 @@ impl Render for Writer {
                     ("‖", None), ("replace", None),
             ],
         ];
-        // 挿入は一段(発注者の画像 2026-08-04)。主要なボタンは名札つきの大ボタン
-                // 残りのタブも一段(本家 Web 版の並びから起こした。2026-08-04 発注者)
+        // The rows below follow Euro-Office's document editor tab by tab (its
+        // Toolbar.template and the real program, 2026-11-25). A large button
+        // has a caption (the second item); "‖" is a separator; "[" and "]"
+        // hold the small buttons that stand over each other; "+id" is a small
+        // button with its caption.
+        const INSERT_ROWS: &[&[LItem]] = &[&[
+            ("blankpage", Some("空白ページ")), ("pagebreak", Some("区切り")),
+            ("‖", None), ("instable", Some("表")),
+            ("‖", None), ("insimage", Some("画像")), ("insshape", Some("図形")),
+            ("inssmartart", Some("SmartArt")), ("inschart", Some("グラフ")),
+            ("‖", None), ("co-addcomment", Some("コメント")),
+            ("inshyperlink", Some("リンク")),
+            // Euro-Office has one Header & Footer button with a menu; here the
+            // two commands are separate buttons that stand over each other
+            ("‖", None), ("[", None), ("+edit-header", None), ("+edit-footer", None),
+            ("]", None), ("[", None), ("+pagenum", None), ("+numpages", None), ("]", None),
+            ("‖", None), ("instext", Some("テキスト")),
+            ("instextart", Some("アート")), ("dropcap", Some("ドロップ")),
+            ("datetime", Some("日付＆時刻")),
+            ("text-from-file", Some("ファイルから")),
+            ("‖", None), ("insequation", Some("方程式")), ("inssymbol", Some("記号")),
+            ("‖", None), ("controls", Some("コントロール")),
+        ]];
         const DRAW_ROWS: &[&[LItem]] = &[&[
+            ("draw-select", Some("選択")), ("‖", None),
             ("pen", Some("ペン")), ("highlighter", Some("蛍光ペン")),
             ("eraser", Some("消しゴム")),
         ]];
         const LAYOUT_ROWS: &[&[LItem]] = &[&[
-            ("pagemargins", Some("margins")), ("pageorient", Some("orientation")),
-            ("pagesize", Some("サイズ")), ("columns", Some("columns")),
-            ("‖", None), ("line-numbers", None), ("hyphenation", None),
-            // 図形まわりの5つ。**まだ押せません**(図形そのものが入っていない)。
-            // 表の側と同じ扱いで、場所だけ取ります(2026-08-21 発注者
-            // 「calc と同じようにして」)。灰色は絵の名前で引きます
-            ("‖", None), ("img-movefrwd", None), ("img-movebkwd", None),
-            ("img-align", None), ("img-group", None), ("shapes-merge", None),
-            ("‖", None), ("watermark", None), ("pagecolor", None),
-            ("‖", None), ("colorschemas", None),
+            ("pagemargins", Some("余白")), ("pageorient", Some("印刷の向き")),
+            ("pagesize", Some("サイズ")), ("columns", Some("列")),
+            ("pagebreak", Some("区切り")), ("line-numbers", Some("行番号")),
+            ("hyphenation", Some("ハイフン")),
+            // The two pairs of indent and spacing boxes are not here yet. The
+            // wrapping button has no icon yet. The five buttons are grey until
+            // shapes can be edited
+            ("‖", None), ("img-movefrwd", Some("前面へ移動")),
+            ("img-movebkwd", Some("背面へ移動")), ("img-align", Some("整列")),
+            ("img-group", Some("グループ")), ("shapes-merge", Some("図形を結合")),
+            ("‖", None), ("watermark", Some("透かし")), ("pagecolor", Some("ページ色")),
+            ("‖", None), ("colorschemas", Some("色")),
         ]];
         const REF_ROWS: &[&[LItem]] = &[&[
-            ("toc", Some("目次")), ("toc-update", None), ("add-text", None),
-            ("‖", None), ("bookmarks", None), ("caption", None),
-            ("crossref", None), ("footnote", None),
-            ("‖", None), ("tof", None), ("tof-update", None),
+            ("toc", Some("目次")), ("[", None), ("+add-text", None),
+            ("+toc-update", None), ("]", None),
+            ("‖", None), ("footnote", Some("脚注")),
+            ("‖", None), ("inshyperlink", Some("リンク")),
+            ("bookmarks", Some("ブックマーク")),
+            ("‖", None), ("caption", Some("キャプション")),
+            ("crossref", Some("相互参照")),
+            ("‖", None), ("[", None), ("+tof", None), ("+tof-update", None), ("]", None),
         ]];
         const FORM_ROWS: &[&[LItem]] = &[&[
             ("form-text", None), ("form-combo", None), ("form-dropdown", None),
@@ -311,44 +339,38 @@ impl Render for Writer {
         ]];
         const COLLAB_ROWS: &[&[LItem]] = &[&[
             ("coauth-mode", Some("co_editing_mode")), ("‖", None),
-            ("co-addcomment", Some("comment")), ("co-delcomment", None),
-            ("co-showcomment", None), ("‖", None), ("co-chat", Some("chat")),
-            ("‖", None), ("track-changes", Some("変更履歴")), ("‖", None),
-            ("co-history", Some("version_history")),
+            ("co-addcomment", Some("コメントを追加")), ("co-delcomment", Some("削除")),
+            ("co-showcomment", Some("コメントを表示")),
+            ("‖", None), ("co-chat", Some("chat")),
+            ("‖", None), ("track-changes", Some("変更履歴")),
+            ("review-view", Some("表示モード")), ("review-prev", Some("前回の")),
+            ("review-next", Some("次へ")), ("review-accept", Some("承認")),
+            ("review-reject", Some("拒否する")),
+            ("‖", None), ("co-history", Some("version_history")),
         ]];
-        // **暗号化を掛けるボタンは置きません**(2026-08-18 発注者「暗号化は、
-        // 開くだけ残す」)。writer が保存するのは adoc で、zip ではないので
-        // 包めません。パスワード付きの docx を開く道は残っています
+        // The button that encrypts is not here (the writer saves adoc, not a zip)
         const PROT_ROWS: &[&[LItem]] = &[&[
-            ("prot-sign", Some("署名")), ("prot-doc", Some("保護")),
+            ("prot-sign", Some("署名")), ("‖", None), ("prot-doc", Some("文書を保護する")),
         ]];
-        // 表示は本家どおり2段(発注者の画像 2026-08-04)
-        const VIEW_ROWS: &[&[LItem]] = &[
-            &[
-                ("nav", Some("ナビゲーション")), ("‖", None),
-                ("fit-page", Some("ページに合わせる")),
-                ("zoom100", Some("100%")), ("zoom-in", None),
-                ("‖", None), ("darkmode", None),
-                // **表にしかありませんでした**(2026-08-21 発注者)
-                ("ui-bigger", None), ("ui-smaller", None),
-                ("ruler", None),
-                ("‖", None), ("show-toolbar", None), ("show-left", None),
-                // Euro-Office's macro group: a separator, Macros (large) and Record
-                // macro over Pause recording (small, with captions)
-                ("‖", None), ("macros", Some("マクロ")),
-                ("macros-record", None), ("macros-pause", None),
-            ],
-            &[
-                ("‖", None),
-                ("fit-width", Some("幅に合わせる")),
-                ("multipage", Some("複数ページ")),
-                ("zoom-out", None),
-                ("‖", None), ("‖", None),
-                ("‖", None), ("show-statusbar", None), ("show-right", None),
-                // 端末のパネル(2026-09-08)
-                ("terminal", Some("ターミナル")),
-            ],
-        ];
+        // The View tab: Navigation, the zoom buttons, the theme, the four
+        // check boxes, and the macro group (Euro-Office's ViewTab.js)
+        const VIEW_ROWS: &[&[LItem]] = &[&[
+            ("nav", Some("見出し")), ("‖", None),
+            ("[", None), ("+fit-page", None), ("+fit-width", None), ("]", None),
+            ("[", None), ("+zoom100", None), ("+multipage", None), ("]", None),
+            ("[", None), ("zoom-in", None), ("zoom-out", None), ("]", None),
+            ("‖", None), ("darkmode", Some("インターフェイスのテーマ")),
+            ("‖", None), ("[", None), ("+show-toolbar", None), ("+show-statusbar", None), ("]", None),
+            ("[", None), ("+show-left", None), ("+show-right", None), ("]", None),
+            ("[", None), ("+ruler", None), ("]", None),
+            // Buttons of this program that Euro-Office does not have
+            ("‖", None), ("[", None), ("ui-bigger", None), ("ui-smaller", None), ("]", None),
+            ("terminal", Some("ターミナル")),
+            // Euro-Office's macro group: a separator, Macros (large) and Record
+            // macro over Pause recording (small, with captions)
+            ("‖", None), ("macros", Some("マクロ")),
+            ("macros-record", None), ("macros-pause", None),
+        ]];
         // **マクロの段**(2026-08-16 に「プラグイン」から改名)。
         // 「一覧」は置き場の .py、「ファイルから」は置き場の外の .py。
         // **マクロを書く**(AI)もここ — 置き場に .py を置く仕事で、
@@ -358,6 +380,7 @@ impl Render for Writer {
         // 鍵が生のまま出る古い物だったので、表を消した(2026-09-02)
         let rows: Option<&[&[LItem]]> = match ribbon::skeleton()[self.tab].name {
             "Home" => Some(HOME_ROWS),
+            "Insert" => Some(INSERT_ROWS),
             "Draw" => Some(DRAW_ROWS),
             "Layout" => Some(LAYOUT_ROWS),
             "References" => Some(REF_ROWS),
@@ -375,12 +398,31 @@ impl Render for Writer {
                 format!("{size_now}")
             };
             for ids in rows {
-                let tall = ids.iter().any(|(_, b)| b.is_some());
+                let tall = ids.iter().any(|(id, b)| b.is_some() || *id == "[");
                 let mut row = div().flex().flex_row().items_center().gap_0p5();
-                // The two small buttons that stand over each other
+                // The small buttons that stand over each other
                 let mut pair: Vec<gpui::AnyElement> = Vec::new();
+                let mut in_stack = false;
                 for &(id, big) in *ids {
-                    let cap = id == "macros-record" || id == "macros-pause";
+                    // "[" and "]" open and close a stack of small buttons;
+                    // "+id" is a small button that shows its caption
+                    if id == "[" {
+                        in_stack = true;
+                        continue;
+                    }
+                    if id == "]" {
+                        in_stack = false;
+                        if !pair.is_empty() {
+                            row = row.child(div().flex().flex_col().items_stretch()
+                                .gap_0p5().children(std::mem::take(&mut pair)));
+                        }
+                        continue;
+                    }
+                    let (id, plus) = match id.strip_prefix('+') {
+                        Some(r) => (r, true),
+                        None => (id, false),
+                    };
+                    let cap = plus || id == "macros-record" || id == "macros-pause";
                     if id == "‖" {
                         row = row.child(div().w(px(us * 1.0))
                             .h(px(if tall { 40.0 } else { 22.0 }))
