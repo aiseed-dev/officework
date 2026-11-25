@@ -1415,14 +1415,9 @@ impl Calc {
                     return;
                 }
                 if v.starts_with("other") {
-                    // 書式コードの直打ち(カスタム書式)。今のコードを下敷きに
-                    let cur = self
-                        .sheet()
-                        .get(self.cursor)
-                        .and_then(|c| c.fmt.number_format.clone())
-                        .unwrap_or_default();
-                    self.prompt = Some(("numfmt-custom", Editor::new(&cur)));
-                    return; // pick_kind を戻さない(パネルの確定まで)
+                    // More formats: the Number Format dialog
+                    self.open_numfmt();
+                    return;
                 }
                 if let Some((_, label, code)) = numfmts().iter().find(|(k, _, _)| *k == v) {
                     let c = code.map(|s| s.to_string());
@@ -1904,7 +1899,7 @@ impl Calc {
                 self.status = ui::tf!("showing_only_change_header", label).into();
             }
             "filter-clear" => self.run_cmd("clear-filter", cx),
-            "numfmt-more" => self.run_cmd("format", cx),
+            "numfmt-more" => self.open_numfmt(),
             "reapply" => {
                 // 値は動的に見ているので掛け直しは常に済んでいる — 数を言い直す
                 if let Some((total, shown)) = self.filter_counts() {
@@ -3467,6 +3462,11 @@ impl Calc {
     }
 
     pub(crate) fn a_cancel(&mut self, _: &ui::Cancel, _: &mut Window, cx: &mut Context<Self>) {
+        if self.form.is_some() {
+            self.form_esc();
+            cx.notify();
+            return;
+        }
         self.cancel_now(cx);
     }
 

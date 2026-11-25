@@ -10706,5 +10706,117 @@
   {
     "key": "table_settings",
     "kind": "msg"
+  },
+  {
+    "key": "nf_title",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_category",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_sample",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_decimal",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_separator",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_symbols",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_format",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_general",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_number",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_scientific",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_accounting",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_currency",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_date",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_time",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_percentage",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_fraction",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_text",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_custom",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_upto1",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_upto2",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_upto3",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_as2",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_as4",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_as8",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_as16",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_as10",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_as100",
+    "kind": "msg"
+  },
+  {
+    "key": "nf_custom_warning",
+    "kind": "msg"
   }
 ]

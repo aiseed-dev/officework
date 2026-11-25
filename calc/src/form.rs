@@ -1,0 +1,188 @@
+//! The one place the dialogs of Euro-Office's kind hang on: a dialog is a [`Form`] with the
+//! text fields it owns, the field that has the keys, and its own state in [`FormData`]. The
+//! keys (typing, Backspace, Delete, the arrows, Tab, Enter, Esc) are routed here once, so a new
+//! dialog only draws itself and says what OK does.
+
+use crate::*;
+use gpui::{div, prelude::*, px, AnyElement, Context, SharedString};
+use ui::theme::Chrome;
+
+/// What kind of dialog is open and its state.
+pub(crate) enum FormData {
+    NumFmt(crate::numdlg::NumFmtDlg),
+}
+
+/// An open dialog.
+pub(crate) struct Form {
+    /// The text fields of the dialog. The last one takes the keys when the focus is on
+    /// something that is not a text field, so that typing there does nothing.
+    pub(crate) eds: Vec<Editor>,
+    /// The element with the keys; the dialog says which text field it is (see
+    /// [`Form::focused_ed`])
+    pub(crate) focus: usize,
+    pub(crate) data: FormData,
+}
+
+impl Form {
+    /// Index in `eds` of the text field the focus is on.
+    pub(crate) fn focused_ed(&self) -> usize {
+        match &self.data {
+            FormData::NumFmt(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
+        }
+    }
+}
+
+/// A label above a control (Euro-Office's `label.header`: bold).
+pub(crate) fn header(ch: &Chrome, us: f32, text: impl Into<SharedString>) -> gpui::Div {
+    div().h(px(us * 16.0)).flex().items_center().text_size(px(us * 11.0))
+        .font_weight(gpui::FontWeight::BOLD).text_color(ch.text).child(text.into())
+}
+
+/// The text of a field, with the caret drawn as a bar when the field has the keys.
+pub(crate) fn with_caret(ed: &Editor, on: bool) -> String {
+    let mut t = ed.text().to_string();
+    if on {
+        let at = ed.cursor().min(t.len());
+        t.insert(at, '|');
+    }
+    t
+}
+
+impl Calc {
+    pub(crate) fn form_editor(&mut self) -> Option<&mut Editor> {
+        let f = self.form.as_mut()?;
+        let i = f.focused_ed();
+        f.eds.get_mut(i)
+    }
+
+    /// The editor behind the keys while a form is open.
+    pub(crate) fn form_editor_ref(&self) -> Option<&Editor> {
+        let f = self.form.as_ref()?;
+        f.eds.get(f.focused_ed())
+    }
+
+    /// The text of a field changed.
+    pub(crate) fn form_edited(&mut self) {
+        let Some(f) = self.form.as_mut() else { return };
+        let i = f.focused_ed();
+        match &mut f.data {
+            FormData::NumFmt(d) => d.edited(&mut f.eds, i),
+        }
+    }
+
+    /// Enter: OK.
+    pub(crate) fn form_enter(&mut self, cx: &mut Context<Self>) {
+        // An open list takes the Enter: it picks what is highlighted and closes
+        if let Some(Form { data: FormData::NumFmt(d), .. }) = self.form.as_mut() {
+            if d.menu != 0 {
+                d.menu = 0;
+                return;
+            }
+        }
+        self.form_ok(cx);
+    }
+
+    /// Esc: closes the list that is open, else the dialog.
+    pub(crate) fn form_esc(&mut self) {
+        let Some(f) = self.form.as_mut() else { return };
+        match &mut f.data {
+            FormData::NumFmt(d) => {
+                if d.menu != 0 {
+                    d.menu = 0;
+                    return;
+                }
+            }
+        }
+        self.form = None;
+    }
+
+    pub(crate) fn form_tab(&mut self, back: bool) {
+        let Some(f) = self.form.as_mut() else { return };
+        match &mut f.data {
+            FormData::NumFmt(d) => {
+                d.menu = 0;
+                f.focus = d.next_slot(f.focus, back);
+            }
+        }
+    }
+
+    /// Up and Down.
+    pub(crate) fn form_updown(&mut self, down: bool) {
+        let Some(f) = self.form.as_mut() else { return };
+        match &mut f.data {
+            FormData::NumFmt(d) => d.step(f.focus, down, &mut f.eds),
+        }
+    }
+
+    pub(crate) fn form_ok(&mut self, cx: &mut Context<Self>) {
+        let Some(f) = self.form.take() else { return };
+        match f.data {
+            FormData::NumFmt(d) => self.numfmt_ok(d, f.eds, cx),
+        }
+    }
+
+    pub(crate) fn form_view(&self, ch: &Chrome, us: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let f = self.form.as_ref()?;
+        match &f.data {
+            FormData::NumFmt(d) => Some(self.numfmt_view(d, f, ch, us, cx)),
+        }
+    }
+}
+
+/// A list with a border and rows that can be picked, as Euro-Office's list views are. Only
+/// the `rows` rows from `top` are drawn; the wheel moves `top`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn list_box(
+    ch: &Chrome,
+    us: f32,
+    id: &'static str,
+    items: &[String],
+    sel: Option<usize>,
+    top: usize,
+    rows: usize,
+    row_h: f32,
+    focused: bool,
+    cx: &mut Context<Calc>,
+    on_pick: impl Fn(&mut Calc, usize) + Clone + 'static,
+    on_wheel: impl Fn(&mut Calc, bool) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    let ch = *ch;
+    let mut b = div().id(id).w_full().h(px(us * (row_h * rows as f32 + 2.0)))
+        .flex().flex_col().overflow_hidden()
+        .bg(ch.toolbar).border_1()
+        .border_color(if focused { ch.input_focus } else { ch.control_border })
+        .rounded(px(4.0)).text_size(px(us * 11.0)).text_color(ch.text);
+    for (i, t) in items.iter().enumerate().skip(top).take(rows) {
+        let on = sel == Some(i);
+        let pick = on_pick.clone();
+        let hover = ch.hover;
+        b = b.child(
+            div().id(SharedString::from(format!("{id}-{i}"))).h(px(us * row_h)).px(px(us * 6.0))
+                .flex().items_center().flex_none().whitespace_nowrap().overflow_hidden().cursor_pointer()
+                .when(on, |d| d.bg(ch.primary).text_color(gpui::white()))
+                .when(!on, |d| d.hover(move |s| s.bg(hover)))
+                .child(SharedString::from(t.clone()))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    pick(this, i);
+                    cx.notify();
+                })),
+        );
+    }
+    b.on_scroll_wheel(cx.listener(move |this, ev: &gpui::ScrollWheelEvent, _, cx| {
+        let (_, dy) = ui::scrollbar::wheel(ev, 1.0);
+        if dy != 0.0 {
+            on_wheel(this, dy > 0.0);
+            cx.notify();
+        }
+    }))
+}
+
+/// Keeps the selected row inside the rows that show.
+pub(crate) fn keep_in_view(top: &mut usize, sel: usize, rows: usize) {
+    if sel < *top {
+        *top = sel;
+    } else if sel >= *top + rows {
+        *top = sel + 1 - rows;
+    }
+}

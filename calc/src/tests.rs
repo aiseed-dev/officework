@@ -409,17 +409,42 @@ mod numfmt_tests {
                 this.sheet().get(a1).unwrap().fmt.number_format.as_deref(),
                 Some("0.00%")
             );
-            // その他 → コード直打ち(今のコードが下敷きに入る)
+            // More formats opens the Number Format dialog on the code of the cell
             this.run_cmd("format", cx);
             this.apply_pick("other_type_format_code", cx);
-            let (kind, ed) = this.prompt.as_ref().expect("コードのパネルが開かない");
-            assert_eq!(*kind, "numfmt-custom");
-            assert_eq!(ed.text(), "0.00%", "今のコードが下敷きにならない");
-            this.prompt = Some(("numfmt-custom", Editor::new("#,##0.0")));
-            this.finish_prompt(cx);
+            {
+                let f = this.form.as_mut().expect("the Number Format dialog does not open");
+                let crate::form::FormData::NumFmt(d) = &mut f.data;
+                assert_eq!(crate::numfmt::CATS[d.cat], crate::numfmt::Cat::Percent);
+                assert_eq!(d.opts.decimals, 2);
+                // Custom keeps the code; typing a code takes it
+                d.set_cat(crate::numfmt::CATS.len() - 1, &mut f.eds);
+                assert_eq!(f.eds[1].text(), "0.00%");
+                f.eds[1] = Editor::new("#,##0.0");
+                d.edited(&mut f.eds, 1);
+            }
+            this.form_ok(cx);
+            assert!(this.form.is_none());
             assert_eq!(
                 this.sheet().get(a1).unwrap().fmt.number_format.as_deref(),
                 Some("#,##0.0")
+            );
+            // Number with one decimal more, a 1000 separator and the parenthesis form for negatives
+            this.open_numfmt();
+            {
+                let f = this.form.as_mut().unwrap();
+                let crate::form::FormData::NumFmt(d) = &mut f.data;
+                assert_eq!(crate::numfmt::CATS[d.cat], crate::numfmt::Cat::Number);
+                d.set_cat(1, &mut f.eds);
+                d.opts.separator = true;
+                d.step(4, true, &mut f.eds);
+                d.step(4, true, &mut f.eds);
+                d.step(1, false, &mut f.eds);
+            }
+            this.form_ok(cx);
+            assert_eq!(
+                this.sheet().get(a1).unwrap().fmt.number_format.as_deref(),
+                Some("#,##0.00_);\\(#,##0.00\\)")
             );
             // 一般に戻す
             this.run_cmd("format", cx);

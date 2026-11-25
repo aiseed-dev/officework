@@ -60,6 +60,9 @@ mod filepage;
 mod view;
 mod rib;
 mod sortdlg;
+mod form;
+mod numdlg;
+mod numfmt;
 mod input;
 mod objects;
 mod state;
@@ -215,6 +218,8 @@ pub struct Calc {
     pub(crate) gallery_open: bool,
     /// The Sort window (levels), when open.
     pub(crate) sort_dlg: Option<sortdlg::SortDlg>,
+    /// The open dialog of the Euro-Office kind (see form.rs), when one is open.
+    pub(crate) form: Option<form::Form>,
     /// State of the grid's scroll bars (ui::scrollbar).
     pub(crate) vbar: Rc<ui::scrollbar::BarState>,
     pub(crate) hbar: Rc<ui::scrollbar::BarState>,
@@ -669,6 +674,10 @@ impl HasEditor for Calc {
         if let Some(d) = &mut self.dv_dlg {
             return d.focused();
         }
+        if let Some(f) = &mut self.form {
+            let i = f.focused_ed();
+            return &mut f.eds[i];
+        }
         // 会話の欄に焦点があるとき(欄を押した後)は打鍵をそこへ。
         // **旗が立っている間だけ** — 開いているだけでは表の打鍵を奪わない
         if self.chat_focus {
@@ -707,6 +716,9 @@ impl HasEditor for Calc {
         if let Some(d) = &self.dv_dlg {
             return d.focused_ref();
         }
+        if let Some(e) = self.form_editor_ref() {
+            return e;
+        }
         if self.chat_focus {
             return &self.chat_in;
         }
@@ -731,6 +743,10 @@ impl HasEditor for Calc {
             ui::tf!("turned_into_symbol_backspace", was).into();
     }
     fn on_edited(&mut self) {
+        if self.form.is_some() {
+            self.form_edited();
+            return;
+        }
         // 検索を打ち替えたら一覧の選択は先頭に戻す
         if let Some(d) = &mut self.fn_dlg {
             d.sel = 0;
@@ -746,7 +762,7 @@ impl HasEditor for Calc {
         // パネル・小窓・名前ボックス・コンボの検索欄への打鍵は文書を変えない
         if self.prompt.is_none() && self.name_edit.is_none()
             && self.fn_dlg.is_none() && self.fn_args.is_none()
-            && self.filter_panel.is_none() && self.dv_dlg.is_none()
+            && self.filter_panel.is_none() && self.dv_dlg.is_none() && self.form.is_none()
             && self.pick_filter.is_none()
         {
             self.dirty = true;

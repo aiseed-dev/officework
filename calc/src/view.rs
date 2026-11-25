@@ -90,6 +90,7 @@ impl EntityInputHandler for Calc {
         if self.prompt.is_none() && self.solver.is_none()
             && self.name_edit.is_none() && self.fn_dlg.is_none()
             && self.fn_args.is_none() && self.pick_filter.is_none()
+            && self.form.is_none() && self.dv_dlg.is_none()
             && !self.chat_focus
             && self.macro_dlg.is_none()
             && !self.edit_armed && !self.editing()
@@ -120,6 +121,7 @@ impl EntityInputHandler for Calc {
         if self.prompt.is_none() && self.solver.is_none()
             && self.name_edit.is_none() && self.fn_dlg.is_none()
             && self.fn_args.is_none() && self.pick_filter.is_none()
+            && self.form.is_none() && self.dv_dlg.is_none()
             && !self.chat_focus
             && self.macro_dlg.is_none()
             && !self.edit_armed && !self.editing()
@@ -4109,6 +4111,7 @@ impl Render for Calc {
         // ---- ソルバーの小窓(ONLYOFFICE の「ソルバーのパラメータ」の形) ----
         // モーダルにしないパネルたちと同じ作法。打鍵は focus の欄へ(HasEditor)
         let sort_panel = self.sort_dlg_view(&chrome, us, cx);
+        let form_panel = self.form_view(&chrome, us, cx);
         let solver_panel = self.solver.as_ref().map(|sv| {
             let show = |ed: &Editor, on: bool| -> String {
                 let mut t = ed.text().to_string();
@@ -6066,6 +6069,7 @@ impl Render for Calc {
                    .children(dv_panel)
                    .children(solver_panel)
                    .children(sort_panel)
+                   .children(form_panel)
                    .children(fn_panel)
                    .children(fn_args_panel)
                    .children(quit_panel)

@@ -352,6 +352,7 @@ impl Calc {
             more_open: false,
             gallery_open: false,
             sort_dlg: None,
+            form: None,
             vbar: ui::scrollbar::BarState::new(),
             hbar: ui::scrollbar::BarState::new(),
             zoom_open: false,
@@ -2310,6 +2311,7 @@ impl Calc {
             || self.dv_dlg.is_some()
             || self.solver.is_some()
             || self.sort_dlg.is_some()
+            || self.form.is_some()
     }
 
     /// 開いている一覧(▾ の側)を畳む。**他のボタンやタブを押したら閉じ、

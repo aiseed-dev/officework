@@ -151,6 +151,12 @@ impl Calc {
 
     // ---- 割り当てられた操作 ----
     pub(crate) fn a_backspace(&mut self, _: &ui::Backspace, _: &mut Window, cx: &mut Context<Self>) {
+        if self.form.is_some() {
+            if let Some(e) = self.form_editor() { e.backspace(); }
+            self.form_edited();
+            cx.notify();
+            return;
+        }
         if self.fn_args.is_some() {
             self.editor().backspace();
             self.fn_args_recalc();
@@ -221,6 +227,12 @@ impl Calc {
     }
 
     pub(crate) fn a_delete(&mut self, _: &ui::Delete, _: &mut Window, cx: &mut Context<Self>) {
+        if self.form.is_some() {
+            if let Some(e) = self.form_editor() { e.delete(); }
+            self.form_edited();
+            cx.notify();
+            return;
+        }
         // パネル・小窓の欄が開いていれば、その欄の1文字削除(セルに流さない)
         if self.chat_focus
             || self.macro_dlg.is_some()
@@ -533,6 +545,11 @@ impl Calc {
     }
 
     pub(crate) fn a_left(&mut self, _: &ui::Left, _: &mut Window, cx: &mut Context<Self>) {
+        if self.form.is_some() {
+            if let Some(e) = self.form_editor() { e.move_char(false, false); }
+            cx.notify();
+            return;
+        }
         if self.macro_dlg.is_some() {
             self.editor().move_char(false, false);
             cx.notify();
@@ -555,6 +572,11 @@ impl Calc {
         cx.notify();
     }
     pub(crate) fn a_right(&mut self, _: &ui::Right, _: &mut Window, cx: &mut Context<Self>) {
+        if self.form.is_some() {
+            if let Some(e) = self.form_editor() { e.move_char(true, false); }
+            cx.notify();
+            return;
+        }
         if self.macro_dlg.is_some() {
             self.editor().move_char(true, false);
             cx.notify();
@@ -791,6 +813,11 @@ impl Calc {
         cx.notify();
     }
     pub(crate) fn a_up(&mut self, _: &ui::Up, _: &mut Window, cx: &mut Context<Self>) {
+        if self.form.is_some() {
+            self.form_updown(false);
+            cx.notify();
+            return;
+        }
         if self.fl_takes_keys() {
             self.fl_tree.select_step(false);
             cx.notify();
@@ -814,6 +841,11 @@ impl Calc {
         cx.notify();
     }
     pub(crate) fn a_down(&mut self, _: &ui::Down, _: &mut Window, cx: &mut Context<Self>) {
+        if self.form.is_some() {
+            self.form_updown(true);
+            cx.notify();
+            return;
+        }
         if self.fl_takes_keys() {
             self.fl_tree.select_step(true);
             cx.notify();
@@ -980,6 +1012,11 @@ impl Calc {
         self.sync_input();
     }
     pub(crate) fn a_tab(&mut self, _: &ui::Tab, _: &mut Window, cx: &mut Context<Self>) {
+        if self.form.is_some() {
+            self.form_tab(false);
+            cx.notify();
+            return;
+        }
         // .py では字下げ(空白4つ)。Python は字下げが構文なので、
         // タブ文字ではなく空白で入れる
         if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
@@ -1001,6 +1038,11 @@ impl Calc {
     }
     /// Shift+Tab = 左へ(Tab の逆)。関数の引数の小窓では前の欄へ戻ります。
     pub(crate) fn a_shift_tab(&mut self, _: &ui::ShiftTab, _: &mut Window, cx: &mut Context<Self>) {
+        if self.form.is_some() {
+            self.form_tab(true);
+            cx.notify();
+            return;
+        }
         if self.macro_dlg.is_some() {
             if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
                 p.indent(true);
@@ -1239,6 +1281,11 @@ impl Calc {
     }
 
     pub(crate) fn a_enter(&mut self, _: &ui::Enter, _: &mut Window, cx: &mut Context<Self>) {
+        if self.form.is_some() {
+            self.form_enter(cx);
+            cx.notify();
+            return;
+        }
         // パネルに焦点があれば、選んでいる物を開く
         if self.fl_takes_keys() {
             self.fl_open_selected();
