@@ -1337,6 +1337,12 @@ impl Calc {
             cx.notify();
             return;
         }
+        // The cell format panel applies its changes at once: Enter closes it, as OK does
+        if self.fmt_panel.is_some() {
+            self.fmt_panel = None;
+            cx.notify();
+            return;
+        }
         // 絞り込みつきの一覧: Enter で選択中の項(合致が無ければ打った字)を確定
         if self.pick_filtering() {
             self.pick_confirm(cx);

@@ -359,6 +359,8 @@ impl Host for Calc {
                     ("border_pal", self.border_pal.is_some()),
                     ("prompt", self.prompt.is_some()),
                     ("dv_dlg", self.dv_dlg.is_some()),
+                    ("form", self.form.is_some()),
+                    ("sort_dlg", self.sort_dlg.is_some()),
                     ("fn_dlg", self.fn_dlg.is_some()),
                     ("filter_panel", self.filter_panel.is_some()),
                     ("solver", self.solver.is_some()),
