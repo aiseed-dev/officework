@@ -1603,6 +1603,10 @@ impl Writer {
     /// メニューの項目を実行する。
     pub(crate) fn menu_action(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.menu_at = None;
+        self.menu_sub = None;
+        if self.ctx_action(id, window, cx) {
+            return;
+        }
         match id {
             "cut" => self.cut(&ui::Cut, window, cx),
             "copy" => self.copy(&ui::Copy, window, cx),

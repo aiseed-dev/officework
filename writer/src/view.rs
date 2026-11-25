@@ -671,7 +671,7 @@ impl Render for Writer {
                                 cx.notify()
                             }));
                     }
-                    if cap {
+                    if cap || in_stack {
                         pair.push(b.into_any_element());
                     } else {
                         row = row.child(b);
@@ -1966,72 +1966,13 @@ impl Render for Writer {
             font_panel, size_panel, style_panel, symbol_panel, proof_panel,
             tbl_panel, date_panel, export_panel, fl_panel, user_font_panel,
         } = self.panels(dk, th_btn, th_btn_hover, th_cmd_border, th_status, th_top_fg, cx);
+        let dlg_panel = self.dlg_overlay(dk, cx);
 
         // ---- 右クリックのメニュー ----
         // InputSink より後に描く(bubble は後に登録した方が先に走るので、
         // 項目の stop_propagation がクリック処理より先に効く — calc と同じ)
-        let menu = self.menu_at.map(|(mx, my)| {
-            let has_sel = self.ed.has_selection();
-            // (id, 名前, 付記, 押せるか)。"" は仕切り。
-            // 照合は id — 名前は見せる字だけなので訳してよい
-            let mut entries: Vec<(&'static str, &'static str, &'static str, bool)> = vec![
-                ("cut", ui::t!("cut"), "Ctrl+X", has_sel),
-                ("copy", ui::t!("copy"), "Ctrl+C", has_sel),
-                ("paste", ui::t!("paste"), "Ctrl+V", true),
-                ("f-print", ui::t!("print"), "Ctrl+P", true),
-                ("", "", "", false),
-                // Euro-Office's text menu: Cut, Copy, Paste, Print, then the field items,
-                // then Add comment (see DocumentHolderExt.js, textMenu). The other items
-                // this menu used to hold (select, bold, align, find, word count) are in
-                // the ribbon and have shortcuts
-                ("comment", ui::t!("comment"), "", true),
-            ];
-            // Our own item (Euro-Office has no such function): the parts of the file that
-            // could not be read, only when there are some
-            if !self.notes.is_empty() {
-                entries.push(("", "", "", false));
-                entries.push(("show-notes", ui::t!("skipped_version"), "", true));
-            }
-            // Euro-Office shows the field items after Print, and only when the caret is in a field
-            if self.updatable_field_here() {
-                entries.splice(4..4, [("", "", "", false), ("update-field", ui::t!("update_field"), "F9", true)]);
-            }
-            let h_est = entries.len() as f32 * 25.0 + 10.0;
-            let win_w = f32::from(window.viewport_size().width);
-            let mx = mx.min((win_w - 28.0 - 230.0).max(0.0));
-            let my = my.min((self.view_h_px - h_est).max(0.0));
-            let mut m = div().absolute().left(px(mx)).top(px(my)).w(px(us * 220.0))
-                .p_1().rounded_md().bg(rgb(0xFFFFFF))
-                .border_1().border_color(rgb(0xC6CDD3)).shadow_lg()
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
-            for (i, (id, label, hint, ready)) in entries.into_iter().enumerate() {
-                if id.is_empty() && label.is_empty() {
-                    m = m.child(div().h(px(us * 1.0)).my_1().bg(rgb(0xE1E6EA)));
-                    continue;
-                }
-                if !ready {
-                    m = m.child(div()
-                        .flex().flex_row().items_center().justify_between().gap_4()
-                        .px_3().py_1()
-                        .child(div().text_size(px(us * 12.5)).text_color(rgb(0xB6BDC4)).child(label))
-                        .child(div().text_size(px(us * 10.5)).text_color(rgb(0xD5DBE0)).child(hint)));
-                    continue;
-                }
-                m = m.child(div()
-                    .id(SharedString::from(format!("wm{i}")))
-                    .flex().flex_row().items_center().justify_between().gap_4()
-                    .px_3().py_1().rounded_sm().cursor_pointer()
-                    .hover(|s| s.bg(rgb(0xEAF2F7)))
-                    .child(div().text_size(px(us * 12.5)).text_color(rgb(0x1B1B1B)).child(label))
-                    .child(div().text_size(px(us * 10.5)).text_color(rgb(0x9AA5AE)).child(hint))
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(
-                        move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.menu_action(id, window, cx);
-                        })));
-            }
-            m
-        });
+        // The items, the order and the look follow Euro-Office's menus (src/ctxmenu.rs)
+        let menu = self.ctx_menu(dk, f32::from(window.viewport_size().width), cx);
 
         div().size_full().flex().flex_col().bg(th_desk)
             // **一覧は窓の根に置きます**(2026-08-20。手順2)。編集の面の
@@ -2256,6 +2197,7 @@ impl Render for Writer {
             .children(style_panel)
             .children(symbol_panel)
             .children(tbl_panel)
+            .children(dlg_panel)
             .children(fl_panel)
             .children(user_font_panel)
             .children(date_panel)
@@ -2610,6 +2552,7 @@ impl gpui::Element for InputSink {
                 if !w.ed.has_selection() {
                     w.click_at(f32::from(rel.x), f32::from(rel.y), false);
                 }
+                w.menu_sub = None;
                 w.menu_at = Some((f32::from(rel.x), f32::from(rel.y)));
                 cx.notify();
             });

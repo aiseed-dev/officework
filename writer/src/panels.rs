@@ -850,11 +850,8 @@ impl Writer {
         let rp_panel = if !self.rp_open {
             None
         } else {
-            let panel_bg = if dk { rgb(0x1B1E21) } else { rgb(0xF1F3F5) };
             let (pi, _) = self.cursor_para();
             let para = self.doc.paragraphs().nth(pi).cloned();
-            let f = self.doc.char_format_at(self.ed.selection());
-            let size_now = self.size_now();
             let head = |t: &'static str| {
                 div().text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD)
                     .text_color(rgb(0x165E83)).mt_1().child(t)
@@ -890,63 +887,11 @@ impl Writer {
                 .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
                     .text_color(rgb(0x165E83))
                     .child(match face {
-                        1 => ui::t!("page_settings_whole_document"),
                         2 => ui::t!("styles_edit_template"),
                         3 => ui::t!("files_what_folder"),
                         _ => ui::t!("settings_adjust_where_cursor"),
                     }));
-            // **ページは「いる場所」ではない。** 文書ぜんぶに掛かる決めなので、
-            // 柱で別の面に分けた(発注者 2026-08-15「外側にアイコンをおいて
-            // 操作を変更できるように」)
-            if face == 1 {
-                self.rp_drawn.set(1);
-                d = d.child(div().text_size(px(us * 11.0)).text_color(th_status)
-                    .child(SharedString::from(ui::tf!("mm_margins_mm_columns", self.pg.w_mm, self.pg.h_mm, self.pg.left_mm, self.pg.cols(), if self.doc.vertical { ui::t!("vertical") } else { "" }))));
-                d = d.child(row()
-                    .child(btn(self, "pageorient", ui::t!("orientation").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("pageorient", cx); cx.notify() })))
-                    .child(btn(self, "pagesize", ui::t!("paper").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("pagesize", cx); cx.notify() })))
-                    .child(btn(self, "pagemargins", ui::t!("margins").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("pagemargins", cx); cx.notify() })))
-                    .child(btn(self, "columns", ui::t!("columns").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("columns", cx); cx.notify() })))
-                    .child(btn(self, "direction", ui::t!("vertical_2").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("direction", cx); cx.notify() }))));
-                d = d.child(head(ui::t!("header_footer")));
-                d = d.child(row()
-                    .child(btn(self, "edit-header", ui::t!("header").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("edit-header", cx); cx.notify() })))
-                    .child(btn(self, "edit-footer", ui::t!("footer").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("edit-footer", cx); cx.notify() })))
-                    .child(btn(self, "pagenum", ui::t!("page_number").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("pagenum", cx); cx.notify() })))
-                    .child(btn(self, "watermark", ui::t!("watermark").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("watermark", cx); cx.notify() })))
-                    .child(btn(self, "pagecolor", ui::t!("page_colour_2").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("pagecolor", cx); cx.notify() }))));
-                let rail_div = rail()
-                    .child(rail_button("rf-here".into(), "format", ui::t!("settings_adjust_where_cursor").to_string(), false).on_click(
-                        cx.listener(|t, _, _, cx| { t.rp_tab = 0; cx.notify() })))
-                    .child(rail_button("rf-page".into(), "pagesize", ui::t!("page_settings_whole_document").to_string(), true).on_click(
-                        cx.listener(|t, _, _, cx| { t.rp_tab = 1; cx.notify() })))
-                    // **スタイルの柱はどの面でも出す**(2026-08-31 Opus の
-                    // 指摘 — この枝だけ欠けていて、ページ設定の面で消えていた)
-                    .child(rail_button("rf-style".into(), "styles", ui::t!("styles_edit_template").to_string(), false).on_click(
-                        cx.listener(|t, _, _, cx| { t.rp_tab = 2; cx.notify() })))
-                    // **フォルダのファイル一覧**(2026-08-19 発注者
-                    // 「フォルダー内のファイル一覧を右パネルに表示」)
-                    .child(rail_button("rf-files".into(), "py-folder", ui::t!("files_what_folder").to_string(), false).on_click(
-                        cx.listener(|t, _, _, cx| { t.rp_tab = 3; cx.notify() })));
-                return_rp = Some(div()
-                    .flex_none().w(px(230.0 + RAIL)).h_full()
-                    .m_1().rounded_sm().bg(panel_bg)
-                    .border_1().border_color(th_cmd_border)
-                    .flex().flex_row()
-                    .child(d)
-                    .child(div().flex_none().w(px(us * 1.0)).h_full().bg(th_cmd_border))
-                    .child(rail_div));
-            } else if face == 2 {
+            if face == 2 {
                 self.rp_drawn.set(2);
             // **スタイルの面**(2026-08-16。ネイティブ文書だけ)。
             // いまの段落が着ているスタイルと、テンプレートの一覧を出す。
@@ -1115,25 +1060,9 @@ impl Writer {
                         cx.listener(|t, _, _, cx| { t.tweak_style_space_after(-1); cx.notify() }))));
                 d = d.child(div().text_size(px(us * 11.0)).text_color(th_status)
                     .child(ui::t!("editing_changes_template_every")));
-                let rail_div = rail()
-                    .child(rail_button("rf-here".into(), "format", ui::t!("settings_adjust_where_cursor").to_string(), false).on_click(
-                        cx.listener(|t, _, _, cx| { t.rp_tab = 0; cx.notify() })))
-                    .child(rail_button("rf-page".into(), "pagesize", ui::t!("page_settings_whole_document").to_string(), false).on_click(
-                        cx.listener(|t, _, _, cx| { t.rp_tab = 1; cx.notify() })))
-                    .child(rail_button("rf-style".into(), "styles", ui::t!("styles_edit_template").to_string(), true).on_click(
-                        cx.listener(|t, _, _, cx| { t.rp_tab = 2; cx.notify() })))
-                    // **フォルダのファイル一覧**(2026-08-19 発注者
-                    // 「フォルダー内のファイル一覧を右パネルに表示」)
-                    .child(rail_button("rf-files".into(), "py-folder", ui::t!("files_what_folder").to_string(), false).on_click(
-                        cx.listener(|t, _, _, cx| { t.rp_tab = 3; cx.notify() })));
-                return_rp = Some(div()
-                    .flex_none().w(px(230.0 + RAIL)).h_full()
-                    .m_1().rounded_sm().bg(panel_bg)
-                    .border_1().border_color(th_cmd_border)
-                    .flex().flex_row()
-                    .child(d)
-                    .child(div().flex_none().w(px(us * 1.0)).h_full().bg(th_cmd_border))
-                    .child(rail_div));
+                let look_rp = self.rp_look(dk);
+                let rail_div = self.rp_rail(cx, &look_rp, None);
+                return_rp = Some(self.rp_frame(&look_rp, d.into_any_element(), rail_div, false));
             } else if face == 3 {
                 // **フォルダの中身**(2026-08-19 発注者)。選ぶと開きます。
                 // 種類はファイルの名前で決まります(二重の拡張子)
@@ -1284,202 +1213,11 @@ impl Writer {
                         d = d.child(note_div);
                     }
                 }
-                let rail_div = rail()
-                    .child(rail_button("rf-here".into(), "format", ui::t!("settings_adjust_where_cursor").to_string(), false).on_click(
-                        cx.listener(|t, _, _, cx| { t.rp_tab = 0; cx.notify() })))
-                    .child(rail_button("rf-page".into(), "pagesize", ui::t!("page_settings_whole_document").to_string(), false).on_click(
-                        cx.listener(|t, _, _, cx| { t.rp_tab = 1; cx.notify() })))
-                    // **スタイルの柱はどの面でも出す**(2026-08-31 — この枝も欠けていた)
-                    .child(rail_button("rf-style".into(), "styles", ui::t!("styles_edit_template").to_string(), false).on_click(
-                        cx.listener(|t, _, _, cx| { t.rp_tab = 2; cx.notify() })))
-                    .child(rail_button("rf-files".into(), "py-folder", ui::t!("files_what_folder").to_string(), true).on_click(
-                        cx.listener(|t, _, _, cx| { t.rp_tab = 3; cx.notify() })));
-                // **焦点がパネルにある間は枠の色で見せる**(2026-08-31 発注者
-                // 「枠の色は任せる」)。押した行から矢印で動かせる印
-                return_rp = Some(div()
-                    .flex_none().w(px(230.0 + RAIL)).h_full()
-                    .m_1().rounded_sm().bg(panel_bg)
-                    .border_1().border_color(if self.fl_focus { th_btn } else { th_cmd_border })
-                    .flex().flex_row()
-                    .child(d.overflow_y_scroll())
-                    .child(div().flex_none().w(px(us * 1.0)).h_full().bg(th_cmd_border))
-                    .child(rail_div));
+                let look_rp = self.rp_look(dk);
+                let rail_div = self.rp_rail(cx, &look_rp, None);
+                return_rp = Some(self.rp_frame(&look_rp, d.into_any_element(), rail_div, self.fl_focus));
             } else {
-
-            // **いる場所に追従する。** 表の中なら表の面、段落に数式や画像が
-            // あればその面を、文字・段落・ページの前に出す
-            // (発注者 2026-08-14「選んでいる物の設定に切り替わるように」)。
-            // 出すだけで下の面も残す — 表の中でも字は太字にしたい
-            if let Some((_, line, row_box, n_rows, n_cols)) = self.cursor_table() {
-                d = d.child(head(ui::t!("table_2")));
-                d = d.child(div().text_size(px(us * 11.0)).text_color(th_status)
-                    .child(SharedString::from(ui::tf!(
-                        "rows_columns_now_row", n_rows, n_cols, line + 1, row_box + 1))));
-                d = d.child(row()
-                    .child(btn(self, "tb-row-up", ui::t!("row_above").into()).on_click(
-                        cx.listener(|t, _, _, cx| { t.table_add_row(false); cx.notify() })))
-                    .child(btn(self, "tb-row-dn", ui::t!("row_below").into()).on_click(
-                        cx.listener(|t, _, _, cx| { t.table_add_row(true); cx.notify() })))
-                    .child(btn(self, "tb-row-del", ui::t!("delete_row").into()).on_click(
-                        cx.listener(|t, _, _, cx| { t.table_del_row(); cx.notify() }))));
-                d = d.child(row()
-                    .child(btn(self, "tb-col-l", ui::t!("column_left").into()).on_click(
-                        cx.listener(|t, _, _, cx| { t.table_add_col(false); cx.notify() })))
-                    .child(btn(self, "tb-col-r", ui::t!("column_right").into()).on_click(
-                        cx.listener(|t, _, _, cx| { t.table_add_col(true); cx.notify() })))
-                    .child(btn(self, "tb-col-del", ui::t!("delete_column").into()).on_click(
-                        cx.listener(|t, _, _, cx| { t.table_del_col(); cx.notify() }))));
-            }
-            // 数式と画像は**段落が持つ**(writer に図形の選択という状態は無い)。
-            // 数式は絵だが `tex` に原文を積んであるので、直せる
-            if let Some(p0) = &para {
-                let icon: Vec<&kumihan::InlineImage> =
-                    p0.images.iter().chain(p0.images_new.iter()).collect();
-                let formula_of: Vec<&&kumihan::InlineImage> =
-                    icon.iter().filter(|im| im.tex.is_some()).collect();
-                if let Some(im) = formula_of.first() {
-                    let tex = im.tex.clone().unwrap_or_default();
-                    d = d.child(head(ui::t!("formula_2")));
-                    d = d.child(div().text_size(px(us * 10.5)).text_color(th_status)
-                        .child(SharedString::from(tex.clone())));
-                    d = d.child(row().child(
-                        btn(self, "eq-edit", ui::t!("edit_equation").into()).on_click(
-                            cx.listener(move |t, _, _, cx| {
-                                // 原文を欄に載せて開く。**打ち直しにしない**
-                                t.eq_ed = Editor::new(&tex);
-                                t.eq_open = true;
-                                t.status = ui::t!("editing_equation_enter_re").into();
-                                cx.notify()
-                            }))));
-                } else if let Some(im) = icon.first() {
-                    d = d.child(head(ui::t!("images")));
-                    d = d.child(div().text_size(px(us * 11.0)).text_color(th_status)
-                        .child(SharedString::from(
-                            ui::tf!("mm", im.w_mm, im.h_mm))));
-                    d = d.child(row()
-                        .child(btn(self, "img-small", ui::t!("smaller").into()).on_click(
-                            cx.listener(|t, _, _, cx| { t.image_scale(0.9); cx.notify() })))
-                        .child(btn(self, "img-big", ui::t!("bigger").into()).on_click(
-                            cx.listener(|t, _, _, cx| { t.image_scale(1.1); cx.notify() }))));
-                }
-            }
-
-            // 文字
-            d = d.child(head(ui::t!("character")))
-                .child(row()
-                    .child(btn(self, "bold", ui::t!("bold").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("bold", cx); cx.notify() })))
-                    .child(btn(self, "italic", ui::t!("italic").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("italic", cx); cx.notify() })))
-                    .child(btn(self, "underline", ui::t!("underline").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("underline", cx); cx.notify() })))
-                    .child(btn(self, "strikeout", ui::t!("strikethrough").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("strikeout", cx); cx.notify() }))))
-                .child(row()
-                    .child(div().text_size(px(us * 11.0)).text_color(th_status)
-                        .child(SharedString::from(ui::tf!("size_pt_font", if size_now.fract() == 0.0 {
-                                format!("{}", size_now as i32)
-                            } else {
-                                format!("{size_now}")
-                            }, self.font_name)))))
-                .child(row()
-                    .child(btn(self, "decfont", ui::t!("smaller").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("decfont", cx); cx.notify() })))
-                    .child(btn(self, "incfont", ui::t!("bigger").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("incfont", cx); cx.notify() })))
-                    .child(btn(self, "fontcolor", ui::t!("colour_3").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("fontcolor", cx); cx.notify() })))
-                    .child(btn(self, "clearstyle", ui::t!("clear_formatting").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("clearstyle", cx); cx.notify() }))));
-            if f.field.is_some() {
-                d = d.child(div().text_size(px(us * 10.5)).text_color(th_status)
-                    .child(ui::t!("cross_reference_update_via")));
-            }
-            if let Some(rt) = &f.ruby {
-                d = d.child(div().text_size(px(us * 10.5)).text_color(th_status)
-                    .child(SharedString::from(ui::tf!("ruby", rt))));
-            }
-
-            // 段落
-            let (al, ls, ind, lst) = match &para {
-                Some(p) => (p.align, p.spacing(), p.indent, p.list),
-                None => (Align::Left, 1.0, 0, ListKind::None),
-            };
-            d = d.child(head(ui::t!("paragraphs")))
-                .child(row()
-                    .children([
-                        ("align-left", ui::t!("left"), Align::Left),
-                        ("align-center", ui::t!("centre"), Align::Center),
-                        ("align-right", ui::t!("right"), Align::Right),
-                        ("align-just", ui::t!("justify"), Align::Justify),
-                        ("align-dist", ui::t!("distribute"), Align::Distribute),
-                    ].map(|(id, label, a)| {
-                        let on = al == a;
-                        div().id(SharedString::from(format!("rp-{id}")))
-                            .px_2().py_0p5().rounded_sm().cursor_pointer()
-                            .border_1()
-                            .border_color(if on { th_btn } else { th_cmd_border })
-                            .bg(if on { th_btn_hover } else { gpui::transparent_black().into() })
-                            .text_size(px(us * 11.5))
-                            .text_color(if on { th_btn } else { th_top_fg })
-                            .hover(move |st| st.bg(th_btn_hover))
-                            .child(label)
-                            .on_click(cx.listener(move |t, _, _, cx| {
-                                t.run_cmd(id, cx);
-                                cx.notify()
-                            }))
-                    })))
-                .child(row()
-                    .child(div().text_size(px(us * 11.0)).text_color(th_status)
-                        .child(SharedString::from(ui::tf!("line_spacing_indent", ls, ind)))))
-                .child(row()
-                    .child(btn(self, "linespace", ui::t!("line_spacing").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("linespace", cx); cx.notify() })))
-                    .child(btn(self, "decoffset", ui::t!("indent").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("decoffset", cx); cx.notify() })))
-                    .child(btn(self, "incoffset", ui::t!("indent_2").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("incoffset", cx); cx.notify() }))))
-                .child(row()
-                    // **✓ は見出しだけ** — 鍵は素のまま(calc の freeze と同じ作法)
-                    .child(btn(self, "markers", {
-                        let l = ui::t!("bullets");
-                        if lst == ListKind::Bullet { format!("{l} ✓").into() } else { l.into() }
-                    }).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("markers", cx); cx.notify() })))
-                    .child(btn(self, "numbering", {
-                        let l = ui::t!("numbering");
-                        if lst == ListKind::Number { format!("{l} ✓").into() } else { l.into() }
-                    }).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("numbering", cx); cx.notify() })))
-                    .child(btn(self, "paracolor", ui::t!("shading").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("paracolor", cx); cx.notify() })))
-                    .child(btn(self, "borders", ui::t!("borders").into()).on_click(cx.listener(
-                        |t, _, _, cx| { t.run_cmd("borders", cx); cx.notify() }))));
-
-            // ページ
-            let rail_div = rail()
-                .child(rail_button("rf-here".into(), "format", ui::t!("settings_adjust_where_cursor").to_string(), face == 0).on_click(
-                    cx.listener(|t, _, _, cx| { t.rp_tab = 0; cx.notify() })))
-                .child(rail_button("rf-page".into(), "pagesize", ui::t!("page_settings_whole_document").to_string(), face == 1).on_click(
-                    cx.listener(|t, _, _, cx| { t.rp_tab = 1; cx.notify() })))
-                // **スタイルの面はネイティブ文書だけ**(2026-08-16)。互換の
-                // 文書にはテンプレートが無く、押しても見せる物が無い —
-                // できないことを、できるように見せない
-                .children(self.native.then(|| {
-                    rail_button("rf-style".into(), "styles", ui::t!("styles_edit_template").to_string(), face == 2)
-                        .on_click(cx.listener(|t, _, _, cx| { t.rp_tab = 2; cx.notify() }))
-                }))
-                // **フォルダのファイル一覧**(2026-08-19)
-                .child(rail_button("rf-files".into(), "py-folder", ui::t!("files_what_folder").to_string(), false).on_click(
-                    cx.listener(|t, _, _, cx| { t.rp_tab = 3; cx.notify() })));
-            return_rp = Some(div()
-                .flex_none().w(px(230.0 + RAIL)).h_full()
-                .m_1().rounded_sm().bg(panel_bg)
-                .border_1().border_color(th_cmd_border)
-                .flex().flex_row()
-                .child(d)
-                .child(div().flex_none().w(px(us * 1.0)).h_full().bg(th_cmd_border))
-                .child(rail_div));
+                return_rp = Some(self.rp_selection_panel(dk, cx));
             }
             return_rp
         };

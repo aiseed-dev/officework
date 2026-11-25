@@ -10038,5 +10038,117 @@
   {
     "key": "ctx_subtract",
     "kind": "msg"
+  },
+  {
+    "key": "cs_fill",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_borders",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_border_color",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_select_borders",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_indent",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_orientation",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_angle",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_control",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_wrap",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_shrink",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_no_fill",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_color_fill",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_tip_all",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_tip_none",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_tip_inner",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_tip_outer",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_tip_diag_u",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_tip_diag_d",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_tip_left",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_tip_inner_v",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_tip_right",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_tip_top",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_tip_inner_h",
+    "kind": "msg"
+  },
+  {
+    "key": "cs_tip_bottom",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_para_dialog_title",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_table_dialog_title",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_image_dialog_title",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_add_comment",
+    "kind": "msg"
   }
 ]

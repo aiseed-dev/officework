@@ -248,6 +248,8 @@ pub struct Writer {
     hirosa: Option<(Ten, Ten)>,
     /// 右クリックのメニュー(出ている場所。編集領域の px)
     menu_at: Option<(f32, f32)>,
+    /// The item of the context menu whose submenu is open
+    menu_sub: Option<&'static str>,
     /// 選んでいるリボンのタブ
     tab: usize,
     /// 画面に使う書体名(文書の指定に従う)
@@ -473,6 +475,16 @@ pub struct Writer {
     rp_tab: u8,
     /// 右パネル(いる場所の設定を直す盤)
     rp_open: bool,
+    /// The panel kind the person chose with the strip of icons (it holds while it applies), the
+    /// kind the selection asked for the last time it was drawn, the number field open for typing,
+    /// its text, and the drop-down or palette that is open
+    rp_user_kind: Option<rpanel::RpKind>,
+    rp_auto_last: rpanel::RpKind,
+    rp_field: Option<&'static str>,
+    rp_ed: Editor,
+    rp_combo: Option<&'static str>,
+    /// The dialog that is open (advanced settings, hyperlink)
+    dlg: Option<dialogs::Dlg>,
     /// 表示の入切(本家の表示タブ)。リボンのボタン・ステータスバー・右のパネル
     show_toolbar: bool,
     show_statusbar: bool,
@@ -1083,6 +1095,8 @@ impl HasEditor for Writer {
             d.editor_mut()
         } else if let Some(f) = self.font_filter.as_mut() {
             f
+        } else if self.rp_field.is_some() || self.dlg.is_some() {
+            &mut self.rp_ed
         } else if self.pw_open {
             &mut self.pw_ed
         } else if self.file_field.is_some() {
@@ -1164,6 +1178,8 @@ impl HasEditor for Writer {
             d.editor_ref()
         } else if let Some(f) = self.font_filter.as_ref() {
             f
+        } else if self.rp_field.is_some() || self.dlg.is_some() {
+            &self.rp_ed
         } else if self.pw_open {
             &self.pw_ed
         } else if self.file_field.is_some() {
@@ -1213,8 +1229,8 @@ impl HasEditor for Writer {
             return; // keys in the macros dialog never change the document
         }
         self.hirosa = None;
-        if self.pw_open || self.find_open {
-            // パスワード・検索欄への打鍵は文書を変えない
+        if self.pw_open || self.find_open || self.rp_field.is_some() || self.dlg.is_some() {
+            // パスワード・検索欄・右パネルの数の欄への打鍵は文書を変えない
             return;
         }
         if self.chat_open || self.file_field.is_some() || self.fl_job.is_some()
@@ -1424,7 +1440,9 @@ impl Writer {
     /// **パネルの打鍵は文書を変えない**ので、そちらは今までどおり
     /// `Editor` 自身の取り消しに任せる
     pub(crate) fn in_panel(&self) -> bool {
-        self.pw_open
+        self.rp_field.is_some()
+            || self.dlg.is_some()
+            || self.pw_open
             || self.file_field.is_some()
             || self.find_open
             || self.hf_edit.is_some()
@@ -1621,6 +1639,9 @@ mod filepage;
 mod agentloop;
 mod view;
 mod panels;
+mod rpanel;
+mod dialogs;
+mod ctxmenu;
 pub(crate) use panels::Panels;
 mod doc;
 mod keys;
@@ -1643,6 +1664,8 @@ pub use part::PartOptions;
 mod tests;
 #[cfg(test)]
 mod macro_tests;
+#[cfg(test)]
+mod rp_tests;
 
 /// **アプリを起動する。** `main.rs` はこれを呼ぶだけです
 /// (2026-08-19 に切り出しました。1つのウィンドウに表と文章の両方を

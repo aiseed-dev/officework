@@ -310,7 +310,7 @@ impl Writer {
     }
 
     /// 選んでいる段落の性質を変える。
-    pub(crate) fn para(&mut self, f: impl Fn(&mut kumihan::Paragraph) + Copy) {
+    pub(crate) fn para(&mut self, f: impl Fn(&mut kumihan::Paragraph)) {
         self.checkpoint(false); // 段落の性質(揃え・箇条書き・字下げ・行間)
         if self.protected() {
             self.status =

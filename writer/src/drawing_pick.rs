@@ -47,7 +47,7 @@ impl Writer {
     /// One step of undo before a change of a drawing. The panel of a header or footer takes the
     /// steps of its own text (`checkpoint` does nothing while it is open), but a drawing of the
     /// header is picked with it open, so the step is always taken here
-    fn drawing_checkpoint(&mut self) {
+    pub(crate) fn drawing_checkpoint(&mut self) {
         let now = Snapshot { doc: self.doc.clone(), text: self.ed.text().to_string(), cursor: self.ed.cursor(), target: self.target };
         self.push_checkpoint(now, false);
         self.acted = false;
@@ -115,7 +115,7 @@ impl Writer {
         }
     }
 
-    fn drawing_is_picture(&self, kind: paper::BoxKind, index: usize) -> bool {
+    pub(crate) fn drawing_is_picture(&self, kind: paper::BoxKind, index: usize) -> bool {
         match kind {
             paper::BoxKind::Child(_) => false,
             paper::BoxKind::HeadFoot(footer, _) => self.doc.hf_drawings(footer).iter().any(|(i, d)| *i == index && d.kind == "picture"),

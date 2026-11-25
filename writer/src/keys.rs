@@ -13,6 +13,8 @@ impl Writer {
         // 本文を押したら会話の欄とパネルから焦点が離れる(打鍵は本文へ戻る)
         self.ai_chat_focus = false;
         self.fl_focus = false;
+        self.rp_commit();
+        self.rp_combo = None;
         let pxmm = PX_PER_MM * self.zoom;
         // 紙は編集領域の (28,14)px に置いてあり、スクロールで上へずれている
         // Each stacked page keeps its own left margin (`left_at`)
@@ -744,6 +746,15 @@ impl Writer {
             cx.notify();
             return;
         }
+        if self.rp_field.take().is_some() || self.rp_combo.take().is_some() {
+            cx.notify();
+            return;
+        }
+        if self.dlg.is_some() {
+            self.dlg_close();
+            cx.notify();
+            return;
+        }
         if self.find_open {
             self.find_open = false;
             cx.notify();
@@ -1286,7 +1297,11 @@ impl Writer {
             cx.notify();
             return;
         }
-        if self.find_open {
+        if self.rp_field.is_some() {
+            self.rp_commit();
+        } else if self.dlg.is_some() {
+            self.dlg_ok();
+        } else if self.find_open {
             self.find_next();
         } else if self.style_new.is_some() {
             self.style_commit();

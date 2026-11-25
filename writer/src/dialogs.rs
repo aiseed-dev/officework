@@ -1,0 +1,846 @@
+//! The dialogs that Euro-Office opens from "Show advanced settings" and from its context menus:
+//! the paragraph's advanced settings (ParagraphSettingsAdvanced.js), the hyperlink dialog
+//! (HyperlinkSettingsDialog.js), the table's and the image's advanced settings. One frame holds
+//! them: a title, the list of tabs at the left, the body, and OK / Cancel at the foot, as the
+//! window of Euro-Office is drawn.
+//!
+//! The values a dialog edits live in [`Dlg`] under ids that start with `d-` (numbers, check
+//! boxes and the index of a drop-down) and `s-` (texts). The controls are the ones of the right
+//! panel (`rpanel.rs`), which dispatch these ids to the functions here. OK writes the values to
+//! the document in one step of undo; Cancel drops them.
+
+use crate::rpanel::Look;
+use crate::*;
+use std::collections::HashMap;
+
+const CM_PT: f32 = 72.0 / 2.54;
+const CM_TW: f32 = 1440.0 / 2.54;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum DlgKind {
+    ParaAdv,
+    Hyperlink,
+    TableAdv,
+    ImageAdv,
+}
+
+/// A dialog that is open and the values it holds
+#[derive(Clone, Debug)]
+pub(crate) struct Dlg {
+    pub kind: DlgKind,
+    pub tab: usize,
+    pub n: HashMap<&'static str, f32>,
+    pub s: HashMap<&'static str, String>,
+    pub col: HashMap<&'static str, Option<u32>>,
+    /// The tab stops of the paragraph: position (cm), alignment (0 left, 1 centre, 2 right,
+    /// 3 decimal) and leader (0 none, 1 dots, 2 dashes, 3 underscore)
+    pub tabs: Vec<(f32, u8, u8)>,
+    pub tab_sel: Option<usize>,
+}
+
+impl Dlg {
+    fn new(kind: DlgKind) -> Self {
+        Dlg { kind, tab: 0, n: HashMap::new(), s: HashMap::new(), col: HashMap::new(), tabs: Vec::new(), tab_sel: None }
+    }
+}
+
+/// The border widths of the drop-down (pt)
+const BORDER_W: [f32; 8] = [0.0, 0.5, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0];
+const LEADERS: [Option<char>; 4] = [None, Some('.'), Some('-'), Some('_')];
+
+impl Writer {
+    // ---- values --------------------------------------------------------------------------
+
+    pub(crate) fn dn(&self, id: &str) -> f32 {
+        self.dlg.as_ref().and_then(|d| d.n.get(id).copied()).unwrap_or(0.0)
+    }
+
+    fn dset(&mut self, id: &'static str, v: f32) {
+        if let Some(d) = self.dlg.as_mut() {
+            d.n.insert(id, v);
+        }
+    }
+
+    /// The range (step, least, greatest) of a number of the dialogs, in the unit shown
+    pub(crate) fn dlg_range(id: &str) -> (f32, f32, f32) {
+        match id {
+            "d-ls" => (0.01, 0.0, 9.0),
+            "d-il" | "d-ir" => (0.1, -55.87, 55.87),
+            "d-cs" => (0.1, -5.0, 5.0),
+            "d-tabpos" | "d-tabdef" => (0.1, 0.0, 55.87),
+            "d-w" | "d-h" => (0.1, 0.1, 55.87),
+            "d-pct" => (1.0, 0.0, 100.0),
+            "d-mt" | "d-mb" | "d-ml" | "d-mr" => (0.01, 0.0, 5.0),
+            _ => (0.1, 0.0, 55.87),
+        }
+    }
+
+    pub(crate) fn dlg_num(&self, id: &str) -> f32 {
+        self.dn(id)
+    }
+
+    /// The text a number field of a dialog shows
+    pub(crate) fn dlg_text(&self, id: &str) -> String {
+        let v = self.dn(id);
+        let plain = id == "d-pct" || (id == "d-ls" && self.dn("d-lt") < 0.5);
+        let unit = match id {
+            "d-cs" => ui::t!("rp_pt"),
+            "d-pct" => "%",
+            _ => ui::t!("rp_cm"),
+        };
+        if id == "d-ls" && plain {
+            return crate::rpanel::num_text(v);
+        }
+        format!("{} {}", crate::rpanel::num_text(v), unit)
+    }
+
+    pub(crate) fn dlg_set(&mut self, id: &'static str, v: f32) {
+        let (_, lo, hi) = Self::dlg_range(id);
+        self.dset(id, v.clamp(lo, hi));
+    }
+
+    pub(crate) fn dlg_checked(&self, id: &str) -> bool {
+        if let Some(k) = id.strip_prefix("d-dir-") {
+            return self.dn("d-dir") as u8 == k.parse::<u8>().unwrap_or(0);
+        }
+        if let Some(k) = id.strip_prefix("d-hlk-") {
+            return self.dn("d-hlk") as u8 == k.parse::<u8>().unwrap_or(0);
+        }
+        self.dn(id) > 0.5
+    }
+
+    pub(crate) fn dlg_toggle(&mut self, id: &'static str) {
+        if let Some(k) = id.strip_prefix("d-dir-") {
+            self.dset("d-dir", k.parse::<u8>().unwrap_or(0) as f32);
+        } else if let Some(k) = id.strip_prefix("d-hlk-") {
+            self.dset("d-hlk", k.parse::<u8>().unwrap_or(0) as f32);
+        } else {
+            let on = self.dn(id) > 0.5;
+            self.dset(id, if on { 0.0 } else { 1.0 });
+        }
+    }
+
+    pub(crate) fn dlg_items(id: &str) -> Vec<(u8, &'static str)> {
+        match id {
+            "d-align" => vec![(0, ui::t!("left")), (1, ui::t!("centre")), (2, ui::t!("right")), (3, ui::t!("justify"))],
+            "d-lt" => vec![(0, ui::t!("rp_multiple")), (1, ui::t!("rp_at_least")), (2, ui::t!("rp_exactly"))],
+            "d-sp" => vec![(0, ui::t!("rp_none_paren")), (1, ui::t!("rp_first_line")), (2, ui::t!("rp_hanging"))],
+            "d-bw" => vec![(0, ui::t!("rp_no_border")), (1, "0.5 pt"), (2, "1 pt"), (3, "1.5 pt"), (4, "2.25 pt"), (5, "3 pt"), (6, "4.5 pt"), (7, "6 pt")],
+            "d-tabal" => vec![(0, ui::t!("left")), (1, ui::t!("centre")), (2, ui::t!("right")), (3, ui::t!("rp_decimal"))],
+            "d-tablead" => vec![(0, ui::t!("rp_none")), (1, "....."), (2, "-----"), (3, "_____")],
+            "d-tbalign" => vec![(0, ui::t!("left")), (1, ui::t!("centre")), (2, ui::t!("right"))],
+            _ => Vec::new(),
+        }
+    }
+
+    pub(crate) fn dlg_item(&self, id: &str) -> u8 {
+        let key: &str = match id {
+            "d-bw" => "d-bw",
+            other => other,
+        };
+        self.dn(key) as u8
+    }
+
+    pub(crate) fn dlg_pick(&mut self, id: &'static str, item: u8) {
+        self.dset(id, item as f32);
+        // Euro-Office starts the other line rules and a first line indent from a usual value
+        if id == "d-lt" && item > 0 && self.dn("d-ls") < 0.5 {
+            self.dset("d-ls", 0.5);
+        }
+        if id == "d-lt" && item == 0 && self.dn("d-ls") < 0.1 {
+            self.dset("d-ls", 1.0);
+        }
+        if id == "d-sp" && item > 0 && self.dn("d-isp") < 0.01 {
+            self.dset("d-isp", 1.25);
+        }
+    }
+
+    pub(crate) fn dlg_colour(&self, id: &str) -> Option<u32> {
+        self.dlg.as_ref().and_then(|d| d.col.get(id).copied().flatten())
+    }
+
+    pub(crate) fn dlg_set_colour(&mut self, id: &'static str, c: Option<u32>) {
+        if let Some(d) = self.dlg.as_mut() {
+            d.col.insert(id, c);
+        }
+    }
+
+    pub(crate) fn dlg_text_value(&self, id: &str) -> String {
+        self.dlg.as_ref().and_then(|d| d.s.get(id).cloned()).unwrap_or_default()
+    }
+
+    pub(crate) fn dlg_set_text(&mut self, id: &'static str, t: String) {
+        if let Some(d) = self.dlg.as_mut() {
+            d.s.insert(id, t);
+        }
+    }
+
+    // ---- opening -------------------------------------------------------------------------
+
+    pub(crate) fn dlg_close(&mut self) {
+        self.rp_field = None;
+        self.rp_combo = None;
+        self.dlg = None;
+    }
+
+    /// The paragraph's advanced settings: the values of the paragraph at the cursor
+    pub(crate) fn dlg_open_para(&mut self) {
+        let Some(p) = self.rp_para() else { return };
+        let mut d = Dlg::new(DlgKind::ParaAdv);
+        let cm = |tw: f32| tw / CM_TW;
+        d.n.insert("d-align", match p.align {
+            Align::Center => 1.0,
+            Align::Right => 2.0,
+            Align::Justify | Align::Distribute => 3.0,
+            _ => 0.0,
+        });
+        let left = if p.left_twips != 0 { p.left_twips as f32 } else { p.indent as f32 * 420.0 };
+        d.n.insert("d-il", cm(left));
+        d.n.insert("d-ir", cm(p.right_twips as f32));
+        let fl = if let Some(ch) = p.first_line_chars {
+            ch / 100.0 * p.runs.first().and_then(|r| r.size_pt).unwrap_or(10.5) * 20.0
+        } else {
+            p.first_line_twips as f32
+        };
+        d.n.insert("d-sp", if fl > 0.5 { 1.0 } else if fl < -0.5 { 2.0 } else { 0.0 });
+        d.n.insert("d-isp", cm(fl.abs()));
+        d.n.insert("d-sb", p.space_before_pt / CM_PT);
+        d.n.insert("d-sa", p.space_after_pt / CM_PT);
+        match p.line_pt {
+            Some((pt, exact)) => {
+                d.n.insert("d-lt", if exact { 2.0 } else { 1.0 });
+                d.n.insert("d-ls", pt / CM_PT);
+            }
+            None => {
+                d.n.insert("d-lt", 0.0);
+                d.n.insert("d-ls", p.spacing());
+            }
+        }
+        d.n.insert("d-same", (p.contextual_spacing == Some(true)) as u8 as f32);
+        d.n.insert("d-dir", (p.flags.bidi == Some(true)) as u8 as f32);
+        d.n.insert("d-pbb", p.page_break_before as u8 as f32);
+        d.n.insert("d-widow", (p.widow_control != Some(false)) as u8 as f32);
+        d.n.insert("d-keepnext", (p.keep_next == Some(true)) as u8 as f32);
+        d.n.insert("d-keeplines", (p.keep_lines == Some(true)) as u8 as f32);
+        let b = p.border;
+        d.n.insert("d-bt", b.top as u8 as f32);
+        d.n.insert("d-bb", b.bottom as u8 as f32);
+        d.n.insert("d-bl", b.left as u8 as f32);
+        d.n.insert("d-br", b.right as u8 as f32);
+        let w = if b.top || b.bottom || b.left || b.right { if b.w_pt > 0.0 { b.w_pt } else { 0.5 } } else { 1.0 };
+        let wi = BORDER_W.iter().position(|v| (*v - w).abs() < 0.01).unwrap_or(1);
+        d.n.insert("d-bw", wi as f32);
+        d.col.insert("d-fill", p.shade.as_deref().and_then(|h| u32::from_str_radix(h, 16).ok()));
+        let f = p.runs.first().map(|r| r.fmt.clone()).unwrap_or_default();
+        d.n.insert("d-strike", f.strike as u8 as f32);
+        d.n.insert("d-sup", f.superscript as u8 as f32);
+        d.n.insert("d-sub", f.subscript as u8 as f32);
+        d.n.insert("d-caps", f.caps as u8 as f32);
+        d.n.insert("d-cs", f.spacing_pt);
+        d.n.insert("d-tabdef", kumihan::TAB_TWIPS as f32 / CM_TW);
+        d.n.insert("d-tabpos", 1.25);
+        d.tabs = p
+            .tab_stops
+            .iter()
+            .map(|t| {
+                (
+                    t.twips as f32 / CM_TW,
+                    match t.kind {
+                        kumihan::TabKind::Left => 0,
+                        kumihan::TabKind::Center => 1,
+                        kumihan::TabKind::Right => 2,
+                        kumihan::TabKind::Decimal => 3,
+                    },
+                    LEADERS.iter().position(|l| *l == t.leader).unwrap_or(0) as u8,
+                )
+            })
+            .collect();
+        self.rp_field = None;
+        self.rp_combo = None;
+        self.menu_at = None;
+        self.dlg = Some(d);
+    }
+
+    /// The hyperlink dialog: the link of the selection, or a new one
+    pub(crate) fn dlg_open_link(&mut self) {
+        let mut d = Dlg::new(DlgKind::Hyperlink);
+        let f = self.doc.char_format_at(self.ed.selection());
+        let sel = self.ed.selection();
+        let shown = if sel.start < sel.end { self.ed.text()[sel.clone()].to_string() } else { String::new() };
+        d.s.insert("s-url", f.link.clone().unwrap_or_default());
+        d.s.insert("s-disp", shown);
+        d.s.insert("s-tip", f.link_attrs.as_ref().and_then(|a| a.tooltip.clone()).unwrap_or_default());
+        d.s.insert("s-anchor", f.link_attrs.as_ref().and_then(|a| a.anchor.clone()).unwrap_or_default());
+        d.n.insert("d-hlk", (f.link.is_none() && f.link_attrs.as_ref().is_some_and(|a| a.anchor.is_some())) as u8 as f32);
+        self.rp_field = None;
+        self.rp_combo = None;
+        self.menu_at = None;
+        self.dlg = Some(d);
+    }
+
+    /// The table's advanced settings
+    pub(crate) fn dlg_open_table(&mut self) {
+        let Some((t, _, _)) = self.rp_table_pub() else { return };
+        let mut d = Dlg::new(DlgKind::TableAdv);
+        let total: f32 = t.col_mm.iter().sum();
+        d.n.insert("d-w", (t.width_mm.unwrap_or(total)) / 10.0);
+        d.n.insert("d-pct", t.width_pct.unwrap_or(0.0));
+        d.n.insert("d-usepct", t.width_pct.is_some() as u8 as f32);
+        d.n.insert("d-tbalign", match t.align {
+            Some(Align::Center) => 1.0,
+            Some(Align::Right) => 2.0,
+            _ => 0.0,
+        });
+        d.n.insert("d-tbind", t.indent_mm / 10.0);
+        let m = t.cell_mar_mm.unwrap_or([0.0, 1.9, 0.0, 1.9]);
+        d.n.insert("d-mt", m[0] / 10.0);
+        d.n.insert("d-mr", m[1] / 10.0);
+        d.n.insert("d-mb", m[2] / 10.0);
+        d.n.insert("d-ml", m[3] / 10.0);
+        d.n.insert("d-autofit", (!t.fixed_layout) as u8 as f32);
+        d.s.insert("s-alttitle", t.alt_title.clone().unwrap_or_default());
+        d.s.insert("s-altdesc", t.alt_descr.clone().unwrap_or_default());
+        self.rp_field = None;
+        self.rp_combo = None;
+        self.menu_at = None;
+        self.dlg = Some(d);
+    }
+
+    /// The advanced settings of the picked picture or shape: its size
+    pub(crate) fn dlg_open_image(&mut self) {
+        let Some(b) = self.selection_box() else { return };
+        let mut d = Dlg::new(DlgKind::ImageAdv);
+        d.n.insert("d-w", b.w_mm / 10.0);
+        d.n.insert("d-h", b.h_mm / 10.0);
+        d.n.insert("d-keep", 1.0);
+        d.n.insert("d-ratio", if b.h_mm > 0.0 { b.w_mm / b.h_mm } else { 1.0 });
+        self.rp_field = None;
+        self.rp_combo = None;
+        self.menu_at = None;
+        self.dlg = Some(d);
+    }
+
+    // ---- OK ------------------------------------------------------------------------------
+
+    pub(crate) fn dlg_ok(&mut self) {
+        self.rp_commit();
+        let Some(d) = self.dlg.take() else { return };
+        self.rp_combo = None;
+        match d.kind {
+            DlgKind::ParaAdv => self.dlg_apply_para(&d),
+            DlgKind::Hyperlink => self.dlg_apply_link(&d),
+            DlgKind::TableAdv => self.dlg_apply_table(&d),
+            DlgKind::ImageAdv => self.dlg_apply_image(&d),
+        }
+    }
+
+    fn dlg_apply_para(&mut self, d: &Dlg) {
+        let n = |k: &str| d.n.get(k).copied().unwrap_or(0.0);
+        let align = match n("d-align") as u8 {
+            1 => Align::Center,
+            2 => Align::Right,
+            3 => Align::Justify,
+            _ => Align::Left,
+        };
+        let (il, ir) = ((n("d-il") * CM_TW).round() as i32, (n("d-ir") * CM_TW).round() as i32);
+        let sp = n("d-sp") as u8;
+        let isp = (n("d-isp") * CM_TW).round() as i32;
+        let (sb, sa) = (n("d-sb") * CM_PT, n("d-sa") * CM_PT);
+        let lt = n("d-lt") as u8;
+        let ls = n("d-ls");
+        let same = n("d-same") > 0.5;
+        let rtl = n("d-dir") > 0.5;
+        let (pbb, widow, keepnext, keeplines) = (n("d-pbb") > 0.5, n("d-widow") > 0.5, n("d-keepnext") > 0.5, n("d-keeplines") > 0.5);
+        let sides = (n("d-bt") > 0.5, n("d-bb") > 0.5, n("d-bl") > 0.5, n("d-br") > 0.5);
+        let bw = BORDER_W.get(n("d-bw") as usize).copied().unwrap_or(0.5);
+        let fill = d.col.get("d-fill").copied().flatten();
+        let (strike, sup, sub, caps, cs) = (n("d-strike") > 0.5, n("d-sup") > 0.5, n("d-sub") > 0.5, n("d-caps") > 0.5, n("d-cs"));
+        let tabs: Vec<kumihan::TabStop> = d
+            .tabs
+            .iter()
+            .map(|(pos, al, lead)| kumihan::TabStop {
+                twips: (pos * CM_TW).round() as i32,
+                kind: match al {
+                    1 => kumihan::TabKind::Center,
+                    2 => kumihan::TabKind::Right,
+                    3 => kumihan::TabKind::Decimal,
+                    _ => kumihan::TabKind::Left,
+                },
+                leader: LEADERS.get(*lead as usize).copied().flatten(),
+            })
+            .collect();
+        self.para(move |p| {
+            p.align = align;
+            p.align_itta = true;
+            p.left_twips = il;
+            p.right_twips = ir;
+            p.ind_itta = true;
+            if p.list == ListKind::None {
+                p.indent = 0;
+            }
+            p.first_line_chars = None;
+            p.first_line_twips = match sp {
+                1 => isp,
+                2 => -isp,
+                _ => 0,
+            };
+            p.space_before_pt = sb;
+            p.space_after_pt = sa;
+            p.before_itta = true;
+            p.after_itta = true;
+            p.auto_before = Some(false);
+            p.auto_after = Some(false);
+            if lt == 0 {
+                p.line_pt = None;
+                p.line_spacing = ls.max(0.1);
+                p.line_itta = true;
+            } else {
+                p.line_pt = Some(((ls * CM_PT).max(1.0), lt == 2));
+            }
+            p.contextual_spacing = Some(same);
+            p.flags.bidi = Some(rtl);
+            p.page_break_before = pbb;
+            p.widow_control = Some(widow);
+            p.keep_next = Some(keepnext);
+            p.keep_lines = Some(keeplines);
+            let any = sides.0 || sides.1 || sides.2 || sides.3;
+            p.border = kumihan::ParaBorder {
+                top: sides.0,
+                bottom: sides.1,
+                left: sides.2,
+                right: sides.3,
+                w_pt: if bw > 0.0 { bw } else { 0.5 },
+                pens: Default::default(),
+                ..if any { p.border } else { Default::default() }
+            };
+            p.boxed = sides.0 && sides.1 && sides.2 && sides.3;
+            p.border_itta = true;
+            p.shade = fill.map(|v| format!("{v:06X}"));
+            p.tab_stops = tabs.clone();
+            p.tabs_itta = true;
+            for r in &mut p.runs {
+                r.fmt.strike = strike;
+                r.fmt.superscript = sup;
+                r.fmt.subscript = sub && !sup;
+                r.fmt.caps = caps;
+                r.fmt.spacing_pt = cs;
+            }
+        });
+        self.status = ui::t!("rp_para_settings_set").into();
+    }
+
+    fn dlg_apply_link(&mut self, d: &Dlg) {
+        let s = |k: &str| d.s.get(k).cloned().unwrap_or_default();
+        let internal = d.n.get("d-hlk").copied().unwrap_or(0.0) > 0.5;
+        let (url, anchor, tip, disp) = (s("s-url").trim().to_string(), s("s-anchor"), s("s-tip"), s("s-disp"));
+        if (!internal && url.is_empty()) || (internal && anchor.is_empty()) {
+            return;
+        }
+        self.checkpoint(false);
+        if self.protected() {
+            return;
+        }
+        self.switch_target(Target::Body);
+        let sel = self.ed.selection();
+        // A new text (or the text of the link as it is shown now) takes the place of the selection
+        let range = if sel.start < sel.end {
+            if !disp.is_empty() && self.ed.text()[sel.clone()] != disp {
+                self.ed.insert(&disp);
+                let end = self.ed.cursor();
+                end.saturating_sub(disp.len())..end
+            } else {
+                sel
+            }
+        } else {
+            let text = if disp.is_empty() { if internal { anchor.clone() } else { url.clone() } } else { disp.clone() };
+            self.ed.insert(&text);
+            let end = self.ed.cursor();
+            end.saturating_sub(text.len())..end
+        };
+        self.doc.set_body_text(self.ed.text());
+        let link = (!internal).then_some(url);
+        let attrs = {
+            let a = kumihan::LinkAttrs {
+                anchor: internal.then_some(anchor),
+                tooltip: (!tip.is_empty()).then_some(tip),
+                ..Default::default()
+            };
+            (!a.is_empty()).then(|| Box::new(a))
+        };
+        self.doc.apply_char_format(range, move |f| {
+            f.link = link.clone();
+            f.link_attrs = attrs.clone();
+            // The look Euro-Office gives a link: blue and underlined
+            f.underline = true;
+            f.color = Some("0563C1".into());
+        });
+        self.dirty = true;
+        self.relayout_keep();
+        self.status = ui::t!("rp_link_set").into();
+    }
+
+    fn dlg_apply_table(&mut self, d: &Dlg) {
+        let n = |k: &str| d.n.get(k).copied().unwrap_or(0.0);
+        let s = |k: &str| d.s.get(k).cloned().unwrap_or_default();
+        let (usepct, pct, w) = (n("d-usepct") > 0.5, n("d-pct"), n("d-w") * 10.0);
+        let align = match n("d-tbalign") as u8 {
+            1 => Some(Align::Center),
+            2 => Some(Align::Right),
+            _ => None,
+        };
+        let ind = n("d-tbind") * 10.0;
+        let mar = [n("d-mt") * 10.0, n("d-mr") * 10.0, n("d-mb") * 10.0, n("d-ml") * 10.0];
+        let autofit = n("d-autofit") > 0.5;
+        let (title, descr) = (s("s-alttitle"), s("s-altdesc"));
+        self.table_edit_pub(move |t| {
+            t.width_pct = usepct.then_some(pct);
+            if !usepct && w > 0.0 {
+                let total: f32 = t.col_mm.iter().sum();
+                if total > 0.0 && (total - w).abs() > 0.05 {
+                    let k = w / total;
+                    for c in &mut t.col_mm {
+                        *c *= k;
+                    }
+                }
+                t.width_mm = Some(w);
+            }
+            t.align = align;
+            t.indent_mm = ind;
+            t.cell_mar_mm = Some(mar);
+            t.fixed_layout = !autofit;
+            t.alt_title = (!title.is_empty()).then(|| title.clone());
+            t.alt_descr = (!descr.is_empty()).then(|| descr.clone());
+        });
+        self.status = ui::t!("rp_table_settings_set").into();
+    }
+
+    fn dlg_apply_image(&mut self, d: &Dlg) {
+        let (w, h) = (d.n.get("d-w").copied().unwrap_or(0.0) * 10.0, d.n.get("d-h").copied().unwrap_or(0.0) * 10.0);
+        self.drawing_checkpoint();
+        self.rp_resize(Some(w), Some(h));
+        self.status = ui::t!("rp_image_settings_set").into();
+    }
+
+    // ---- drawing -------------------------------------------------------------------------
+
+    /// The window of a dialog: title, tabs at the left, body, OK and Cancel
+    fn dlg_window(&self, cx: &mut Context<Self>, look: &Look, title: &str, w: f32, h: f32, tabs: &[&str], tab: usize, body: gpui::Div) -> gpui::Div {
+        let c = look.c;
+        let us = look.us;
+        let mut tab_list = div().flex_none().w(px(us * 150.0)).h_full().flex().flex_col().gap(px(us * 2.0)).p(px(us * 6.0))
+            .border_r_1().border_color(c.divider);
+        for (i, t) in tabs.iter().enumerate() {
+            let on = i == tab;
+            tab_list = tab_list.child(div().id(SharedString::from(format!("dlg-tab-{i}"))).min_h(px(us * 34.0)).px(px(us * 10.0)).flex().items_center()
+                .rounded(px(us * 4.0)).text_size(px(us * 11.0)).text_color(c.text).font_weight(if on { gpui::FontWeight::BOLD } else { gpui::FontWeight::NORMAL })
+                .bg(if on { c.pressed } else { gpui::transparent_black().into() }).cursor_pointer().hover(move |s| s.bg(if on { c.pressed } else { c.hover }))
+                .child(SharedString::from(t.to_string()))
+                .on_click(cx.listener(move |t, _, _, cx| {
+                    t.rp_commit();
+                    t.rp_combo = None;
+                    if let Some(d) = t.dlg.as_mut() {
+                        d.tab = i;
+                    }
+                    cx.notify()
+                })));
+        }
+        let main = div().flex().flex_row().flex_1().min_h(px(0.0)).child(if tabs.len() > 1 { tab_list } else { div() })
+            .child(div().id("dlg-body").flex_1().min_w(px(0.0)).h_full().overflow_y_scroll().p(px(us * 12.0)).child(body));
+        let footer = div().flex_none().h(px(us * 54.0)).flex().flex_row().items_center().justify_center().gap(px(us * 8.0))
+            .border_t_1().border_color(c.divider)
+            .child(div().id("dlg-ok").w(px(us * 86.0)).h(px(us * 24.0)).flex().items_center().justify_center().rounded(px(us * 3.0))
+                .bg(c.primary).text_color(gpui::white()).text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD).cursor_pointer()
+                .hover(move |s| s.bg(c.primary_hover))
+                .child(ui::t!("ok"))
+                .on_click(cx.listener(|t, _, _, cx| {
+                    t.dlg_ok();
+                    cx.notify()
+                })))
+            .child(div().id("dlg-cancel").w(px(us * 86.0)).h(px(us * 24.0)).flex().items_center().justify_center().rounded(px(us * 3.0))
+                .border_1().border_color(c.control_border).text_color(c.text).text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD).cursor_pointer()
+                .hover(move |s| s.bg(c.hover))
+                .child(ui::t!("cancel"))
+                .on_click(cx.listener(|t, _, _, cx| {
+                    t.dlg_close();
+                    cx.notify()
+                })));
+        let titlebar = div().flex_none().h(px(us * 34.0)).flex().flex_row().items_center().justify_center().relative()
+            .child(div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text).child(SharedString::from(title.to_string())))
+            .child(div().id("dlg-x").absolute().right(px(us * 8.0)).top(px(us * 6.0)).w(px(us * 22.0)).h(px(us * 22.0)).flex().items_center().justify_center()
+                .rounded(px(us * 3.0)).text_size(px(us * 13.0)).text_color(c.text2).cursor_pointer().hover(move |s| s.bg(c.hover))
+                .child("\u{2715}")
+                .on_click(cx.listener(|t, _, _, cx| {
+                    t.dlg_close();
+                    cx.notify()
+                })));
+        div().w(px(us * w)).h(px(us * h)).flex().flex_col().rounded(px(us * 8.0)).bg(c.toolbar).border_1().border_color(c.border).shadow_lg()
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(titlebar)
+            .child(div().w_full().h(px(1.0)).bg(c.divider))
+            .child(main)
+            .child(footer)
+    }
+
+    fn dlg_two(&self, look: &Look, a: gpui::Div, b: gpui::Div) -> gpui::Div {
+        let _ = look;
+        div().flex().flex_row().gap(px(look.us * 8.0)).child(div().flex_1().min_w(px(0.0)).child(a)).child(div().flex_1().min_w(px(0.0)).child(b))
+    }
+
+    fn dlg_labeled(&self, look: &Look, label: &str, w: gpui::Div) -> gpui::Div {
+        div().flex().flex_col().gap(px(look.us * 4.0)).child(look.label(label)).child(w)
+    }
+
+    /// The overlay with the dialog that is open
+    pub(crate) fn dlg_overlay(&self, dk: bool, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let dlg = self.dlg.as_ref()?;
+        let look = self.rp_look(dk);
+        let us = look.us;
+        let win = match dlg.kind {
+            DlgKind::ParaAdv => self.dlg_para_window(cx, &look, dlg),
+            DlgKind::Hyperlink => self.dlg_link_window(cx, &look, dlg),
+            DlgKind::TableAdv => self.dlg_table_window(cx, &look, dlg),
+            DlgKind::ImageAdv => self.dlg_image_window(cx, &look, dlg),
+        };
+        let _ = us;
+        Some(div().absolute().inset_0().flex().items_center().justify_center()
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(win))
+    }
+
+    fn dlg_para_window(&self, cx: &mut Context<Self>, look: &Look, dlg: &Dlg) -> gpui::Div {
+        let us = look.us;
+        let g = px(us * 8.0);
+        let body = match dlg.tab {
+            0 => {
+                let mut b = div().flex().flex_col().gap(g);
+                b = b.child(self.dlg_two(look,
+                    self.dlg_labeled(look, ui::t!("rp_alignment"), self.rp_combo_box(cx, look, "d-align", None)),
+                    div()));
+                b = b.child(look.header(ui::t!("rp_indents")));
+                b = b.child(div().flex().flex_row().gap(g)
+                    .child(self.dlg_labeled(look, ui::t!("rp_left"), self.rp_spin(cx, look, "d-il", None)).flex_1().min_w(px(0.0)))
+                    .child(self.dlg_labeled(look, ui::t!("rp_right"), self.rp_spin(cx, look, "d-ir", None)).flex_1().min_w(px(0.0)))
+                    .child(self.dlg_labeled(look, ui::t!("rp_special"), self.rp_combo_box(cx, look, "d-sp", None)).flex_1().min_w(px(0.0)))
+                    .child(self.dlg_labeled(look, "\u{00A0}", self.rp_spin(cx, look, "d-isp", None)).flex_1().min_w(px(0.0))));
+                b = b.child(look.header(ui::t!("rp_spacing")));
+                b = b.child(div().flex().flex_row().gap(g)
+                    .child(self.dlg_labeled(look, ui::t!("rp_before"), self.rp_spin(cx, look, "d-sb", None)).flex_1().min_w(px(0.0)))
+                    .child(self.dlg_labeled(look, ui::t!("rp_after"), self.rp_spin(cx, look, "d-sa", None)).flex_1().min_w(px(0.0)))
+                    .child(self.dlg_labeled(look, ui::t!("rp_line_spacing"), self.rp_combo_box(cx, look, "d-lt", None)).flex_1().min_w(px(0.0)))
+                    .child(self.dlg_labeled(look, "\u{00A0}", self.rp_spin(cx, look, "d-ls", None)).flex_1().min_w(px(0.0))));
+                b = b.child(self.rp_check(cx, look, "d-same", ui::t!("rp_same_style")));
+                b = b.child(look.header(ui::t!("rp_direction")));
+                b = b.child(div().flex().flex_row().gap(px(us * 24.0))
+                    .child(self.rp_radio(cx, look, "d-dir-0", ui::t!("rp_ltr")))
+                    .child(self.rp_radio(cx, look, "d-dir-1", ui::t!("rp_rtl"))));
+                b
+            }
+            1 => {
+                let mut b = div().flex().flex_col().gap(g);
+                b = b.child(div().flex().flex_row().gap(g)
+                    .child(div().flex().flex_col().flex_1().min_w(px(0.0)).gap(g)
+                        .child(self.rp_check(cx, look, "d-pbb", ui::t!("rp_break_before")))
+                        .child(self.rp_check(cx, look, "d-widow", ui::t!("rp_widow"))))
+                    .child(div().flex().flex_col().flex_1().min_w(px(0.0)).gap(g)
+                        .child(self.rp_check(cx, look, "d-keeplines", ui::t!("rp_keep_lines")))
+                        .child(self.rp_check(cx, look, "d-keepnext", ui::t!("rp_keep_next")))));
+                b
+            }
+            2 => {
+                let mut b = div().flex().flex_col().gap(g);
+                b = b.child(div().flex().flex_row().items_center().gap(g)
+                    .child(look.label(ui::t!("rp_border_size")))
+                    .child(self.rp_combo_box(cx, look, "d-bw", Some(110.0))));
+                b = b.child(look.label(ui::t!("rp_border_hint")));
+                let on = |k: &str| self.dn(k) > 0.5;
+                b = b.child(div().flex().flex_row().gap(px(us * 6.0))
+                    .child(self.rp_tool(cx, look, "d-bt", crate::rpanel::border_glyph_pub(look, [true, false, false, false, false, false]), on("d-bt"), ui::t!("rp_tip_top")))
+                    .child(self.rp_tool(cx, look, "d-bb", crate::rpanel::border_glyph_pub(look, [false, false, true, false, false, false]), on("d-bb"), ui::t!("rp_tip_bottom")))
+                    .child(self.rp_tool(cx, look, "d-bl", crate::rpanel::border_glyph_pub(look, [false, true, false, false, false, false]), on("d-bl"), ui::t!("rp_tip_left")))
+                    .child(self.rp_tool(cx, look, "d-br", crate::rpanel::border_glyph_pub(look, [false, false, false, true, false, false]), on("d-br"), ui::t!("rp_tip_right"))));
+                b = b.child(self.rp_colour_button(cx, look, "d-fill", ui::t!("rp_back_colour")));
+                b
+            }
+            3 => {
+                let mut b = div().flex().flex_col().gap(g);
+                b = b.child(look.header(ui::t!("rp_effects")));
+                b = b.child(div().flex().flex_row().gap(g)
+                    .child(div().flex().flex_col().flex_1().min_w(px(0.0)).gap(g)
+                        .child(self.rp_check(cx, look, "d-strike", ui::t!("rp_strikethrough")))
+                        .child(self.rp_check(cx, look, "d-sup", ui::t!("rp_superscript")))
+                        .child(self.rp_check(cx, look, "d-sub", ui::t!("rp_subscript"))))
+                    .child(div().flex().flex_col().flex_1().min_w(px(0.0)).gap(g)
+                        .child(self.rp_check(cx, look, "d-caps", ui::t!("rp_all_caps")))));
+                b = b.child(self.dlg_labeled(look, ui::t!("rp_char_spacing"), self.rp_spin(cx, look, "d-cs", Some(110.0))));
+                b
+            }
+            _ => {
+                let mut b = div().flex().flex_col().gap(g);
+                b = b.child(div().flex().flex_row().gap(g).items_end()
+                    .child(self.dlg_labeled(look, ui::t!("rp_tab_position"), self.rp_spin(cx, look, "d-tabpos", Some(110.0))))
+                    .child(self.dlg_labeled(look, ui::t!("rp_alignment"), self.rp_combo_box(cx, look, "d-tabal", Some(100.0))))
+                    .child(self.dlg_labeled(look, ui::t!("rp_leader"), self.rp_combo_box(cx, look, "d-tablead", Some(100.0)))));
+                // The list of the stops
+                let c = look.c;
+                let mut list = div().h(px(us * 110.0)).w_full().border_1().border_color(c.control_border).rounded(px(2.0)).flex().flex_col().overflow_hidden();
+                if dlg.tabs.is_empty() {
+                    list = list.child(div().p(px(us * 8.0)).text_size(px(us * 11.0)).text_color(c.text3).child(ui::t!("rp_no_tabs")));
+                }
+                for (i, (pos, al, lead)) in dlg.tabs.iter().enumerate() {
+                    let on = dlg.tab_sel == Some(i);
+                    let al_t = Self::dlg_items("d-tabal").into_iter().find(|(k, _)| k == al).map(|(_, l)| l).unwrap_or("");
+                    let ld_t = Self::dlg_items("d-tablead").into_iter().find(|(k, _)| k == lead).map(|(_, l)| l).unwrap_or("");
+                    list = list.child(div().id(SharedString::from(format!("dlg-tabrow-{i}"))).h(px(us * 22.0)).px(px(us * 8.0)).flex().flex_row().items_center().gap(px(us * 16.0))
+                        .text_size(px(us * 11.0)).text_color(c.text).cursor_pointer().bg(if on { c.pressed } else { gpui::transparent_black().into() })
+                        .hover(move |s| s.bg(c.hover))
+                        .child(SharedString::from(format!("{} {}", crate::rpanel::num_text(*pos), ui::t!("rp_cm"))))
+                        .child(SharedString::from(al_t.to_string()))
+                        .child(SharedString::from(ld_t.to_string()))
+                        .on_click(cx.listener(move |t, _, _, cx| {
+                            if let Some(d) = t.dlg.as_mut() {
+                                d.tab_sel = Some(i);
+                            }
+                            cx.notify()
+                        })));
+                }
+                b = b.child(list);
+                let btn = |id: &'static str, label: &str, cx: &mut Context<Self>| {
+                    div().id(SharedString::from(format!("dlg-{id}"))).flex_1().h(px(us * 22.0)).flex().items_center().justify_center()
+                        .border_1().border_color(c.control_border).rounded(px(2.0)).text_size(px(us * 11.0)).text_color(c.text).cursor_pointer()
+                        .hover(move |s| s.bg(c.hover)).child(SharedString::from(label.to_string()))
+                        .on_click(cx.listener(move |t, _, _, cx| {
+                            t.dlg_tab_action(id);
+                            cx.notify()
+                        }))
+                };
+                b = b.child(div().flex().flex_row().gap(g)
+                    .child(btn("tab-add", ui::t!("rp_specify"), cx))
+                    .child(btn("tab-del", ui::t!("rp_remove"), cx))
+                    .child(btn("tab-clear", ui::t!("rp_remove_all"), cx)));
+                b
+            }
+        };
+        let tabs = [ui::t!("rp_tab_indents"), ui::t!("rp_tab_breaks"), ui::t!("rp_tab_borders"), ui::t!("rp_tab_font"), ui::t!("rp_tab_tabs")];
+        self.dlg_window(cx, look, ui::t!("rp_para_dialog_title"), 560.0, 420.0, &tabs, dlg.tab, body)
+    }
+
+    /// Specify / Remove / Remove all on the tab stops of the paragraph dialog
+    pub(crate) fn dlg_tab_action(&mut self, id: &str) {
+        self.rp_commit();
+        let pos = self.dn("d-tabpos");
+        let al = self.dn("d-tabal") as u8;
+        let lead = self.dn("d-tablead") as u8;
+        let Some(d) = self.dlg.as_mut() else { return };
+        match id {
+            "tab-add" => {
+                // A stop at the same place is replaced
+                d.tabs.retain(|(p, _, _)| (p - pos).abs() > 0.005);
+                d.tabs.push((pos, al, lead));
+                d.tabs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            }
+            "tab-del" => {
+                if let Some(i) = d.tab_sel.take() {
+                    if i < d.tabs.len() {
+                        d.tabs.remove(i);
+                    }
+                }
+            }
+            _ => {
+                d.tabs.clear();
+                d.tab_sel = None;
+            }
+        }
+    }
+
+    fn dlg_link_window(&self, cx: &mut Context<Self>, look: &Look, dlg: &Dlg) -> gpui::Div {
+        let us = look.us;
+        let c = look.c;
+        let g = px(us * 8.0);
+        let internal = self.dn("d-hlk") > 0.5;
+        let mut b = div().flex().flex_col().gap(g);
+        b = b.child(look.header(ui::t!("rp_link_to")));
+        b = b.child(div().flex().flex_row().gap(px(us * 24.0))
+            .child(self.rp_radio(cx, look, "d-hlk-0", ui::t!("rp_link_web")))
+            .child(self.rp_radio(cx, look, "d-hlk-1", ui::t!("rp_link_place"))));
+        if internal {
+            // The bookmarks of the document
+            let mut list = div().h(px(us * 110.0)).w_full().border_1().border_color(c.control_border).rounded(px(2.0)).flex().flex_col().overflow_hidden();
+            let names = self.doc.bookmark_names();
+            if names.is_empty() {
+                list = list.child(div().p(px(us * 8.0)).text_size(px(us * 11.0)).text_color(c.text3).child(ui::t!("no_bookmarks_yet")));
+            }
+            let now = dlg.s.get("s-anchor").cloned().unwrap_or_default();
+            for (i, name) in names.into_iter().enumerate() {
+                let on = name == now;
+                let n2 = name.clone();
+                list = list.child(div().id(SharedString::from(format!("dlg-bm-{i}"))).h(px(us * 22.0)).px(px(us * 8.0)).flex().items_center()
+                    .text_size(px(us * 11.0)).text_color(c.text).cursor_pointer().bg(if on { c.pressed } else { gpui::transparent_black().into() })
+                    .hover(move |s| s.bg(c.hover)).child(SharedString::from(name))
+                    .on_click(cx.listener(move |t, _, _, cx| {
+                        t.dlg_set_text("s-anchor", n2.clone());
+                        cx.notify()
+                    })));
+            }
+            b = b.child(self.dlg_labeled(look, ui::t!("bookmarks"), list));
+        } else {
+            b = b.child(self.dlg_labeled(look, ui::t!("rp_link_to_url"), self.rp_text_field(cx, look, "s-url")));
+        }
+        b = b.child(self.dlg_labeled(look, ui::t!("rp_display"), self.rp_text_field(cx, look, "s-disp")));
+        b = b.child(self.dlg_labeled(look, ui::t!("rp_screen_tip"), self.rp_text_field(cx, look, "s-tip")));
+        self.dlg_window(cx, look, ui::t!("rp_link_settings"), 360.0, if internal { 420.0 } else { 330.0 }, &[""], 0, b)
+    }
+
+    fn dlg_table_window(&self, cx: &mut Context<Self>, look: &Look, dlg: &Dlg) -> gpui::Div {
+        let us = look.us;
+        let g = px(us * 8.0);
+        let body = match dlg.tab {
+            0 => {
+                let usepct = self.dn("d-usepct") > 0.5;
+                let mut b = div().flex().flex_col().gap(g);
+                b = b.child(look.header(ui::t!("rp_table_size")));
+                b = b.child(div().flex().flex_row().gap(g).items_center()
+                    .child(self.rp_check(cx, look, "d-usepct", ui::t!("rp_pref_width_pct")))
+                    .child(if usepct { self.rp_spin(cx, look, "d-pct", Some(90.0)) } else { self.rp_spin(cx, look, "d-w", Some(90.0)) }));
+                b = b.child(self.rp_check(cx, look, "d-autofit", ui::t!("rp_autofit")));
+                b = b.child(look.header(ui::t!("rp_default_margins")));
+                b = b.child(div().flex().flex_row().gap(g)
+                    .child(self.dlg_labeled(look, ui::t!("rp_top"), self.rp_spin(cx, look, "d-mt", None)).flex_1().min_w(px(0.0)))
+                    .child(self.dlg_labeled(look, ui::t!("rp_left"), self.rp_spin(cx, look, "d-ml", None)).flex_1().min_w(px(0.0))));
+                b = b.child(div().flex().flex_row().gap(g)
+                    .child(self.dlg_labeled(look, ui::t!("rp_bottom"), self.rp_spin(cx, look, "d-mb", None)).flex_1().min_w(px(0.0)))
+                    .child(self.dlg_labeled(look, ui::t!("rp_right"), self.rp_spin(cx, look, "d-mr", None)).flex_1().min_w(px(0.0))));
+                b
+            }
+            1 => {
+                let mut b = div().flex().flex_col().gap(g);
+                b = b.child(look.header(ui::t!("rp_alignment")));
+                b = b.child(div().flex().flex_row().gap(g)
+                    .child(self.dlg_labeled(look, ui::t!("rp_alignment"), self.rp_combo_box(cx, look, "d-tbalign", Some(110.0))))
+                    .child(self.dlg_labeled(look, ui::t!("rp_indent_left"), self.rp_spin(cx, look, "d-tbind", Some(110.0)))));
+                b
+            }
+            _ => {
+                let mut b = div().flex().flex_col().gap(g);
+                b = b.child(self.dlg_labeled(look, ui::t!("rp_alt_title"), self.rp_text_field(cx, look, "s-alttitle")));
+                b = b.child(self.dlg_labeled(look, ui::t!("rp_alt_desc"), self.rp_text_field(cx, look, "s-altdesc")));
+                b
+            }
+        };
+        let tabs = [ui::t!("rp_tab_table"), ui::t!("rp_tab_tbl_position"), ui::t!("rp_tab_alt")];
+        self.dlg_window(cx, look, ui::t!("rp_table_dialog_title"), 520.0, 360.0, &tabs, dlg.tab, body)
+    }
+
+    fn dlg_image_window(&self, cx: &mut Context<Self>, look: &Look, dlg: &Dlg) -> gpui::Div {
+        let _ = dlg;
+        let us = look.us;
+        let g = px(us * 8.0);
+        let mut b = div().flex().flex_col().gap(g);
+        b = b.child(look.header(ui::t!("rp_size")));
+        b = b.child(div().flex().flex_row().gap(g)
+            .child(self.dlg_labeled(look, ui::t!("rp_width"), self.rp_spin(cx, look, "d-w", Some(110.0))))
+            .child(self.dlg_labeled(look, ui::t!("rp_height"), self.rp_spin(cx, look, "d-h", Some(110.0)))));
+        b = b.child(self.rp_check(cx, look, "d-keep", ui::t!("rp_keep_ratio")));
+        let tabs = [ui::t!("rp_tab_size")];
+        self.dlg_window(cx, look, ui::t!("rp_image_dialog_title"), 380.0, 260.0, &tabs, 0, b)
+    }
+}
