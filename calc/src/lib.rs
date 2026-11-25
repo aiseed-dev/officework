@@ -58,6 +58,7 @@ mod dlg;
 mod panels;
 mod filepage;
 mod view;
+mod rib;
 mod input;
 mod objects;
 mod state;
@@ -209,6 +210,8 @@ pub struct Calc {
     pub(crate) tab_first: usize,
     /// The ribbon's "more" panel is open.
     pub(crate) more_open: bool,
+    /// The cell styles gallery's drop panel is open.
+    pub(crate) gallery_open: bool,
     /// State of the grid's scroll bars (ui::scrollbar).
     pub(crate) vbar: Rc<ui::scrollbar::BarState>,
     pub(crate) hbar: Rc<ui::scrollbar::BarState>,
@@ -255,6 +258,14 @@ pub struct Calc {
     brush: Option<CellFormat>,
     /// 右クリックメニューの出どころ(Some(true)=列見出し / Some(false)=行見出し)
     menu_head: Option<bool>,
+    /// The menu at `menu_at` is the one a ribbon button opens (the Format button), not the
+    /// cell's context menu. Holds the button's id.
+    pub(crate) menu_rib: Option<&'static str>,
+    /// Where that menu opens, in the window's coordinates.
+    pub(crate) menu_rib_at: (f32, f32),
+    /// Where the view's own top-left corner is in the window (the shell draws its tab bar
+    /// above); set while drawing.
+    pub(crate) root_origin: std::rc::Rc<std::cell::Cell<(f32, f32)>>,
     /// ソルバーの小窓(開いている間、打鍵は選んだ欄へ)
     solver: Option<Solver>,
     /// SmartArt の選択中の分類(2段の pick の1段目の答え)

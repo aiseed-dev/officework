@@ -55,6 +55,23 @@ pub fn large_width(label: &str, scale: f32) -> f32 {
     scale * w.clamp(44.0, 84.0)
 }
 
+/// The width of a small button as [`small_button`] lays it out: a 24 px square for an icon
+/// alone, 4 px padding around icon and arrow when it only has a drop-down arrow, and 6 px
+/// padding around icon, caption and arrow (4 px apart) when it has a caption. The caption's
+/// width is [`text_width`]'s estimate; everything else is exact.
+pub fn small_width(icon: bool, label: Option<&str>, menu: bool, scale: f32) -> f32 {
+    let arrow = if menu { 8.0 } else { 0.0 };
+    let w = match label {
+        Some(l) => {
+            let parts = 1 + icon as u32 + menu as u32;
+            12.0 + if icon { 16.0 } else { 0.0 } + text_width(l, TEXT) + arrow + 4.0 * (parts - 1) as f32
+        }
+        None if menu => 8.0 + if icon { 16.0 + 4.0 } else { 0.0 } + arrow,
+        None => SMALL_H,
+    };
+    scale * w
+}
+
 /// How a button looks: pressed while the thing is on, dimmed when it cannot be used.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct State {
@@ -175,6 +192,56 @@ pub fn small_button<V: 'static>(
             cx.notify();
         }))
     }
+}
+
+/// A split button, 24 px high: the icon (24 px wide) does the main action, the arrow (12 px
+/// wide) opens the drop-down. Each part is shaded on its own.
+#[allow(clippy::too_many_arguments)]
+pub fn split_button<V: 'static>(
+    id: impl Into<SharedString>,
+    icon: &str,
+    st: State,
+    c: &Chrome,
+    scale: f32,
+    cx: &mut Context<V>,
+    on_main: impl Fn(&mut V, &mut Context<V>) + 'static,
+    on_arrow: impl Fn(&mut V, &mut Context<V>) + 'static,
+) -> Stateful<Div> {
+    let (c, s) = (*c, scale);
+    let id: SharedString = id.into();
+    let (main, arrow): (OnPress<V>, OnPress<V>) = (Rc::new(on_main), Rc::new(on_arrow));
+    let part = |suffix: &str, w: f32| {
+        div()
+            .id(ElementId::Name(format!("{id}-{suffix}").into()))
+            .w(px(s * w))
+            .h(px(s * SMALL_H))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(3.0))
+    };
+    let m = shade(
+        part("main", SMALL_H).child(gpui::svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(s * 16.0)).text_color(c.icon)),
+        st,
+        &c,
+    );
+    let a = shade(part("arrow", 12.0).child(glyph(Glyph::Down, s * 8.0, c.icon)), State { on: false, ..st }, &c);
+    let (m, a) = if st.disabled {
+        (m, a)
+    } else {
+        (
+            m.on_mouse_down(MouseButton::Left, cx.listener(move |v, _, _, cx| {
+                main(v, cx);
+                cx.notify();
+            })),
+            a.on_mouse_down(MouseButton::Left, cx.listener(move |v, _, _, cx| {
+                arrow(v, cx);
+                cx.notify();
+            })),
+        )
+    };
+    div().id(ElementId::Name(id.clone())).flex().flex_row().flex_none().child(m).child(a)
 }
 
 /// A check box with its label: a 16 px box with a 1 px line and 2 px corners, filled with the

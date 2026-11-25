@@ -1,0 +1,206 @@
+//! Pieces of the ribbon that need the sheet's state: which format buttons are pressed, the
+//! name the number format combo box shows, and the cell styles gallery.
+
+use crate::*;
+use book::{CellFormat, HAlign, VAlign};
+use gpui::{div, prelude::*, AnyElement, Context};
+
+/// One style of the gallery: the key that `cell-style` picks by, the name shown, and the
+/// format that applying it gives.
+pub(crate) struct StyleEntry {
+    pub(crate) key: String,
+    pub(crate) label: String,
+    pub(crate) fmt: CellFormat,
+}
+
+impl Calc {
+    /// Whether the format button `id` is pressed for the cell with format `f`
+    /// (Euro-Office shows Bold, the alignments and Wrap text pressed for the active cell).
+    pub(crate) fn fmt_is_on(id: &str, f: &CellFormat) -> bool {
+        match id {
+            "bold" => f.bold,
+            "italic" => f.italic,
+            "underline" => f.underline,
+            "strikeout" => f.strike,
+            "subscript" => f.subscript,
+            "wrap" => f.wrap,
+            "align-left" => f.align == HAlign::Left,
+            "align-center" => f.align == HAlign::Center,
+            "align-right" => f.align == HAlign::Right,
+            "align-just" => f.align == HAlign::Justify,
+            "top" => f.valign == VAlign::Top,
+            "middle" => f.valign == VAlign::Middle,
+            "bottom" => f.valign == VAlign::Bottom,
+            _ => false,
+        }
+    }
+
+    /// The name of the number format of the active cell for the combo box: a row of the
+    /// format list when the code matches one, otherwise the code itself.
+    pub(crate) fn numfmt_label(&self) -> String {
+        let cur = self.sheet().get(self.cursor).and_then(|c| c.fmt.number_format.clone());
+        let Some(code) = cur else {
+            return ui::tr("general").to_string();
+        };
+        util::numfmts()
+            .iter()
+            .find(|(_, _, c)| c.is_some_and(|c| c == code))
+            .map(|(_, l, _)| l.to_string())
+            .unwrap_or(code)
+    }
+
+    /// The rows of the ribbon menu that is open (Format, Paste or AutoSum).
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn rib_menu_entries(&self) -> Vec<(&'static str, &'static str, &'static str, bool, bool)> {
+        match self.menu_rib {
+            Some("paste-menu") => vec![
+                ("paste", ui::t!("paste"), "Ctrl+V", true, false),
+                ("", "", "", false, false),
+                ("ps-values", ui::t!("pm_values"), "", true, false),
+                ("ps-formulas", ui::t!("pm_formulas"), "", true, false),
+                ("ps-formats", ui::t!("pm_format"), "", self.clip_cells.is_some(), false),
+                ("ps-transpose", ui::t!("pm_transpose"), "", true, false),
+            ],
+            Some("sum-menu") => vec![
+                ("sum", ui::t!("sum"), "", true, false),
+                ("average", ui::t!("average"), "", true, false),
+                ("count", ui::t!("count"), "", true, false),
+                ("max", ui::t!("maximum"), "", true, false),
+                ("min", ui::t!("minimum"), "", true, false),
+                ("", "", "", false, false),
+                ("insert-function", ui::t!("ctx_insert_function"), "", true, false),
+            ],
+            _ => self.format_menu_entries(),
+        }
+    }
+
+    /// The rows of the Format button's menu, in Euro-Office's order (Toolbar.js
+    /// `btnFormatCell`): row height, column width, hide, show, rename sheet, move or copy
+    /// sheet, tab colour, protect sheet, locked cell, format cells.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn format_menu_entries(&self) -> Vec<(&'static str, &'static str, &'static str, bool, bool)> {
+        let sep = ("", "", "", false, false);
+        let locked = self.book.lock_structure;
+        let protected = self.sheet().protected;
+        vec![
+            ("rowh-sub", ui::t!("ctx_row_height"), "", true, true),
+            ("colw-sub", ui::t!("ctx_col_width"), "", true, true),
+            sep,
+            ("fm-hide", ui::t!("ctx_hide"), "", true, true),
+            ("fm-show", ui::t!("ctx_show"), "", true, true),
+            sep,
+            ("fm-rename", ui::t!("tabm_rename"), "", !locked, false),
+            ("fm-move", ui::t!("tabm_move_copy"), "", !locked, false),
+            ("fm-tabcolor", ui::t!("tabm_tab_color"), "", true, false),
+            ("fm-protect", if protected { ui::t!("unprotect_sheet") } else { ui::t!("tabm_protect") }, "", true, false),
+            sep,
+            ("fm-lock", ui::t!("fm_locked_cell"), "", true, false),
+            sep,
+            ("fm-cells", ui::t!("ctx_format_cells"), "", true, false),
+        ]
+    }
+
+    /// The rows of a menu as `ui::menu` items: `(id, label, shortcut, enabled, has a submenu)`;
+    /// an empty id and label is a divider.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn entries_to_items(
+        &self,
+        entries: &[(&'static str, &'static str, &'static str, bool, bool)],
+    ) -> Vec<ui::menu::Item> {
+        let mut items = Vec::new();
+        for (id, label, hint, ready, is_sub) in entries {
+            if id.is_empty() && label.is_empty() {
+                items.push(ui::menu::Item::separator());
+                continue;
+            }
+            let mut it = ui::menu::Item::new(*id, *label);
+            if !hint.is_empty() {
+                it = it.shortcut(*hint);
+            }
+            if !*ready {
+                it = it.disabled();
+            }
+            if *is_sub {
+                let subs = self.menu_sub_entries(id).into_iter().map(|(sid, sl, sr)| {
+                    let x = ui::menu::Item::new(sid, sl);
+                    if sr { x } else { x.disabled() }
+                });
+                it = it.submenu(subs.collect());
+            }
+            items.push(it);
+        }
+        items
+    }
+
+    /// The cell styles the gallery lists: the ones the workbook defines (`cellStyles` of
+    /// styles.xml, read into `named_styles`), then the program's built-in ones that the
+    /// workbook does not already define under the same name. ECMA-376 18.8.7 gives the
+    /// built-in names and ids; the formats are Excel's defaults, which the specification
+    /// does not state.
+    pub(crate) fn style_entries(&self) -> Vec<StyleEntry> {
+        let mut out: Vec<StyleEntry> = Vec::new();
+        let defined = self.book.named_styles.iter().map(|(n, _, f)| (n, f));
+        for (name, f) in defined.chain(self.book.named_styles_new.iter().map(|(n, f)| (n, f))) {
+            out.push(StyleEntry { key: format!("book:{name}"), label: name.clone(), fmt: f.clone() });
+        }
+        for (key, label, apply) in util::cell_styles() {
+            if out.iter().any(|e| e.label == label) {
+                continue;
+            }
+            let mut f = CellFormat::default();
+            apply(&mut f);
+            out.push(StyleEntry { key: key.to_string(), label: label.to_string(), fmt: f });
+        }
+        out
+    }
+
+    /// Applies the gallery style `key`.
+    pub(crate) fn apply_style(&mut self, key: &str) {
+        if let Some(e) = self.style_entries().into_iter().find(|e| e.key == key) {
+            let (f, label) = (e.fmt, e.label);
+            self.fmt(|c| *c = f.clone());
+            self.status = ui::tf!("cell_style_applied", label).into();
+        }
+    }
+
+    /// The cell styles gallery of the Home tab (Euro-Office: 3 x 2 samples of 105 x 22 px and
+    /// the arrow that opens all of them). Returns the element and its width.
+    pub(crate) fn cell_styles_gallery(
+        &self,
+        chrome: &ui::theme::Chrome,
+        us: f32,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, f32) {
+        let shape = ui::ribbonw::GalleryShape::CELL_STYLES;
+        let samples: Vec<ui::ribbonw::Sample> = self
+            .style_entries()
+            .into_iter()
+            .map(|e| ui::ribbonw::Sample {
+                id: e.key.into(),
+                label: e.label.into(),
+                bg: e.fmt.fill.as_deref().map(hex),
+                fg: e.fmt.color.as_deref().map(hex).unwrap_or(chrome.text),
+                size: e.fmt.size_c.map(|c| c as f32 / 100.0).unwrap_or(11.0).clamp(9.0, 14.0),
+                bold: e.fmt.bold,
+                border: e.fmt.borders.any().then(|| hex("7F7F7F")),
+            })
+            .collect();
+        let w = us * (shape.item_w * shape.cols as f32 + 2.0 * (shape.cols as f32 - 1.0) + 2.0 + 16.0);
+        let el = ui::ribbonw::gallery(
+            "styles",
+            &samples,
+            None,
+            shape,
+            self.gallery_open,
+            chrome,
+            us,
+            cx,
+            |this: &mut Calc, id, _cx| {
+                this.gallery_open = false;
+                this.apply_style(id);
+            },
+            |this: &mut Calc, open, _cx| this.gallery_open = open,
+        );
+        (div().child(el).into_any_element(), w)
+    }
+}

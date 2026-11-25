@@ -619,46 +619,46 @@ impl Render for Calc {
         // リボンのボタン: 本家のデスクトップ版の一段の絵ボタン(writer の写し)。
         // 主要なボタンは名札つきの大ボタン、他は絵だけ(乗ると名前が下のステータス
         // バーへ)。絵の無いボタンは小さな文字のボタン。ホームだけ2段(ボタンが多い)
-        const BIG: &[(&str, &str)] = &[
-            ("instable", "表"), ("insimage-c", "画像"), ("insshape", "図形"),
-            ("inschart", "グラフ"), ("inssmartart", "SmartArt"),
-            ("autosum", "オートSUM"), ("recent", "最近"),
-            ("pagemargins", "余白"), ("pageorient", "向き"), ("pagesize", "サイズ"),
-            ("printarea", "印刷範囲"), ("macros", "マクロ"),
-            ("data-from-text", "テキストから"), ("custom-sort", "並べ替え"),
-            ("setfilter", "フィルター"), ("python", "Python"),
-            ("subtotal", "小計"), ("solver", "ソルバー"), ("group", "グループ化"),
-            ("pivot-insert", "ピボットテーブル"),
-            ("td-header", "ヘッダー行"), ("td-total", "合計行"),
-            ("coauth-mode", "モード"), ("co-addcomment", "コメント"),
-            ("co-chat", "チャット"), ("co-history", "履歴"),
-            ("prot-encrypt", "暗号化"), ("prot-sign", "署名"), ("prot-doc", "保護"),
-            ("freeze", "枠の固定"), ("pen", "ペン"), ("highlighter", "蛍光ペン"),
-            ("eraser", "消しゴム"),
+        const LARGE: &[&str] = &[
+            "instable", "insimage-c", "insshape",
+            "inschart", "inssmartart",
+            "autosum", "recent", "cell-format",
+            "pagemargins", "pageorient", "pagesize",
+            "printarea", "macros",
+            "data-from-text", "custom-sort",
+            "setfilter", "python",
+            "subtotal", "solver", "group",
+            "pivot-insert",
+            "td-header", "td-total",
+            "coauth-mode", "co-addcomment",
+            "co-chat", "co-history",
+            "prot-encrypt", "prot-sign", "prot-doc",
+            "freeze", "pen", "highlighter",
+            "eraser",
             // The large buttons of Euro-Office's other tabs (2026-11-25)
-            ("add-pivot", "ピボット"), ("inscheckbox", "チェック"),
-            ("insrecommend", "おすすめ"), ("inssparkline", "スパーク"),
-            ("ins-comment", "コメント"), ("inshyperlink", "リンク"),
-            ("insslicer", "スライサー"), ("instext", "テキスト"),
-            ("instextart", "アート"), ("editheader", "ヘッダー"),
-            ("insequation", "方程式"), ("inssymbol", "記号"),
-            ("pagebreak", "区切り"), ("printtitles", "印刷タイトル"),
-            ("rtl-sheet", "右から左"), ("img-movefrwd", "前面へ移動"),
-            ("img-movebkwd", "背面へ移動"), ("img-align", "整列"),
-            ("img-group", "グループ"), ("shapes-merge", "図形を結合"),
-            ("colorschemas", "色"), ("additional-formula", "数式"),
-            ("recent", "最近"), ("financial", "財務"), ("logical", "論理"),
-            ("text", "文字列操作"), ("datetime", "日付/時刻"), ("lookup", "検索/行列"),
-            ("math", "数学/三角"), ("more", "その他の関数"),
-            ("named-range-huge", "名前管理"), ("watch-window", "ウォッチ"),
-            ("calculate", "計算"), ("data-external-links", "外部リンク"),
-            ("text-column", "区切り"), ("rem-duplicates", "重複削除"),
-            ("data-validation", "入力規則"), ("goal-seek", "ゴールシーク"),
-            ("ungroup", "グループ解除"), ("sheet-view", "シート ビュー"),
-            ("view-normal", "標準"), ("view-pagebreak", "改ページ"),
-            ("theme", "テーマ"), ("darkmode", "テーマ"), ("insertimage", "画像"), ("select-tool", "選択"),
-            ("protect-workbook", "ブックを保護"), ("protect-sheet", "シートを保護"),
-            ("protect-range", "範囲を保護"),
+            "add-pivot", "inscheckbox",
+            "insrecommend", "inssparkline",
+            "ins-comment", "inshyperlink",
+            "insslicer", "instext",
+            "instextart", "editheader",
+            "insequation", "inssymbol",
+            "pagebreak", "printtitles",
+            "rtl-sheet", "img-movefrwd",
+            "img-movebkwd", "img-align",
+            "img-group", "shapes-merge",
+            "colorschemas", "additional-formula",
+            "recent", "financial", "logical",
+            "text", "datetime", "lookup",
+            "math", "more",
+            "named-range-huge", "watch-window",
+            "calculate", "data-external-links",
+            "text-column", "rem-duplicates",
+            "data-validation", "goal-seek",
+            "ungroup", "sheet-view",
+            "view-normal", "view-pagebreak",
+            "theme", "darkmode", "insertimage", "select-tool",
+            "protect-workbook", "protect-sheet",
+            "protect-range",
         ];
         // The tabs after Home, laid out as Euro-Office's spreadsheet editor lays them
         // out (its Toolbar.template and tab views). "‖" is a separator, "[" and "]"
@@ -716,7 +716,6 @@ impl Render for Calc {
             ]),
         ];
         let th_cmd_border = th_line;
-        let th_btn_hover = th_hover;
         let mut cmds = div().flex().flex_col().gap_0p5()
             .px_3().py_1().bg(th_band);
         // 静的な表のボタン + **利用者が置いたマクロ**(~/.config/officework/ribbon)。
@@ -732,6 +731,7 @@ impl Render for Calc {
         let cur_fmt = self.sheet().get(self.cursor).map(|c| c.fmt.clone()).unwrap_or_default();
         let cur_font: SharedString = cur_fmt.font.clone()
             .unwrap_or_else(|| "Noto Sans JP".into()).into();
+        let cur_numfmt: SharedString = self.numfmt_label().into();
         let cur_size: SharedString = {
             let pt = cur_fmt.size_c.map(|c| c as f32 / 100.0).unwrap_or(11.0);
             if (pt - pt.round()).abs() < 0.05 {
@@ -742,33 +742,6 @@ impl Render for Calc {
         };
         // Builds one button (a large button with a label / icon only / a small text button).
         // Used both by the paired layout on Home and by the single row on the other tabs.
-        // **Short labels** (ja) for buttons that have no icon. The full name goes to the
-        // tooltip and the status bar. The owner decided on 2026-08-07 to make text buttons
-        // that take up space narrower
-        const SHORT: &[(&str, &str)] = &[
-            ("fillparag", "塗り"), ("text-orient", "向き"),
-            ("clear-filter", "解除"), ("format", "書式"),
-            ("digit-dec", "桁−"), ("digit-inc", "桁+"),
-            ("cell-format", "セル書式"), ("table-tpl", "表↧"),
-            ("inscheckbox", "チェック"), ("insrecommend", "おすすめ"),
-            ("inshyperlink", "リンク"), ("rtl-sheet", "右から"),
-            ("print-gridlines", "枠線"), ("print-headings", "見出し"),
-            ("defname", "名前"), ("trace-prec", "参照元"),
-            ("trace-dep", "参照先"), ("remove-arrows", "矢印消"),
-            ("data-from-text", "テキスト"), ("data-external-links", "リンク編集"),
-            ("ungroup", "解除"), ("show-details", "詳細+"),
-            ("hide-details", "詳細−"), ("pivot-fields", "フィールド"),
-            ("pivot-refresh-all", "全更新"), ("pivot-select", "選択"),
-            ("pivot-layout", "レイアウト"), ("td-band-row", "縞(行)"),
-            ("td-first", "先頭列"), ("td-last", "末尾列"),
-            ("td-band-col", "縞(列)"), ("td-filter", "▼ボタン"),
-            ("rem-duplicates", "重複削除"), ("td-torange", "範囲へ"),
-            ("td-resize", "サイズ"), ("sheet-view", "表示"),
-            ("ui-bigger", "字を大"), ("ui-smaller", "字を小"),
-            ("darkmode", "ダークモード"), ("freeze", "固定"),
-            ("show-gridlines", "枠線"), ("show-headings", "見出し"),
-            ("show-zeros", "0表示"),
-        ];
         // ボタンの印は3値: ▾=一覧が真下に開く / …=小窓が開く / 無印=すぐ効く。
         // id からの導出(リボンの表は触らない)— 開かない物に開く印を出さない
         let marker_of = |id: &'static str| -> Option<&'static str> {
@@ -795,7 +768,7 @@ impl Render for Calc {
         };
         let rec_on = self.rec.is_some();
         let rec_paused = self.rec_paused;
-        let mk_btn_ex = |cmd: &ribbon::Cmd, cap: bool, small: bool, cx: &mut Context<Self>| -> gpui::AnyElement {
+        let mk_btn_ex = |cmd: &ribbon::Cmd, cap: bool, small: bool, cx: &mut Context<Self>| -> (gpui::AnyElement, f32) {
             // The record button becomes Stop while recording, and the pause
             // button becomes Resume while paused (Euro-Office: updateMacroState)
             let (label, icon) = match cmd.id {
@@ -804,62 +777,14 @@ impl Render for Calc {
                 "macros-pause" if rec_paused => (ui::t!("macro_view_resume"), cmd.icon),
                 _ => (cmd.label, cmd.icon),
             };
-            // gpui の要素の鍵。**絵の名前では足りない** — 段の中で絵が重なると
-            // 後のボタンの押下が拾われなくなる(2026-08-16 実機で踏んだ:
-            // 利用者が置いたマクロが rec-toggle と同じ py-run の絵を名乗り、
-            // ボタンは出るのに押しても走らなかった)。id は段の中で一意
+            // The large Format button opens its menu; "cell-format" itself is the dialog
+            let cid = if cmd.id == "cell-format" { "format-menu" } else { cmd.id };
+            // The element key must be unique in the row, not the icon name: two buttons
+            // with the same icon would lose the press of the later one
             let key = SharedString::from(format!(
                 "h-{}",
                 if cmd.id.is_empty() { cmd.label } else { cmd.id }
             ));
-            // 書体と大きさはボタンでなく**欄**(本家の形): 今の値を枠の中に見せ、
-            // 押すと一覧が開く
-            if cmd.id == "fontname" || cmd.id == "fontsize" {
-                let (w, val) = if cmd.id == "fontname" {
-                    (110.0, cur_font.clone())
-                } else {
-                    (38.0, cur_size.clone())
-                };
-                let cid = cmd.id;
-                let hoverable = cx.listener(move |this: &mut Calc, on: &bool, _, cx| {
-                    if *on {
-                        this.hover_hint = Some(label);
-                    } else if this.hover_hint == Some(label) {
-                        this.hover_hint = None;
-                    }
-                    cx.notify()
-                });
-                let mut b = div().id(key.clone())
-                    .relative().child(mark(cid))
-                    .children(hint_cmd.get(cid).map(|h| badge(h, us)))
-                    .w(px(us * w)).h(px(us * 22.0)).px_1p5().rounded_sm()
-                    .border_1().border_color(th_line)
-                    .flex().items_center()
-                    .text_size(px(us * 10.5))
-                    .text_color(if dlg_open { th_gray } else { th_fg })
-                    .whitespace_nowrap().overflow_hidden()
-                    .on_hover(hoverable)
-                    .tooltip(move |_, cx| cx.new(|_| Tip(label.into(), us)).into())
-                    .tooltip_show_delay(std::time::Duration::from_millis(150))
-                    .child(val);
-                // 小窓中は欄も無反応(リボン全体を無効にする約束)
-                if !dlg_open {
-                    b = b.cursor_pointer().hover(move |st| st.bg(th_btn_hover))
-                        .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                            this.run_from_ribbon(cid, f32::from(ev.position().x), cx);
-                            cx.notify()
-                        }));
-                }
-                return b.into_any_element();
-            }
-            let has_icon = ui::icons::find(icon).is_some();
-            let big = BIG.iter().find(|(k, _)| *k == icon && !small && !cap).map(|(_, s)| *s);
-            // 名札の短い形は ja 向け — 他の言語では表の語を使う
-            let big = if ui::settings::language() == "ja" {
-                big
-            } else {
-                big.map(|_| cmd.label)
-            };
             let hoverable = cx.listener(move |this: &mut Calc, on: &bool, _, cx| {
                 if *on {
                     this.hover_hint = Some(label);
@@ -868,204 +793,203 @@ impl Render for Calc {
                 }
                 cx.notify()
             });
-            // ピボットの上で締めるボタンは灰色に(本家の editPivot ロック。
-            // 押しても run_cmd 側で断るが、見た目でも先に伝える)。
-            // 小窓中(dlg_open)も同じ描き方 — ready でないボタンと同じ扱い
-            // **いまの状況で意味が無いボタンも灰色に**(2026-08-21 の B-5)。
-            // ピボットの締めと同じ扱いにします — 押しても腕が断る物を、
-            // 押す前に見て分かるようにするためです
-            // リボンは1つ: この画面が知らないボタン(文章だけの物)も灰色(2026-09-04)
-            let locked = (on_pivot && Calc::PIVOT_LOCKED.contains(&cmd.id))
-                || !self.can_press(cmd.id)
-                || !Calc::HANDLED.contains(&cmd.id)
-                // Pause is for a recording that is going on
-                || (cmd.id == "macros-pause" && !rec_on);
-            // **記録中は「操作を記録」のボタンを赤く**(発注者 2026-08-16
-            // 「記録中は、それがわかるようにして」)。下のステータスバーの印と二重にする —
-            // 押した所を見ている目と、画面全体を見ている目は別
-            let recording = cmd.id == "macros-record" && rec_on;
-            // **入切のボタンは、入っている間ずっと押された形。**
-            // 記録中のボタンだけ前から赤くしていましたが、同じ考えを
-            // 入切の全部に広げます(2026-08-21 発注者)
-            let on_of = cmd.kind == ribbon::Kind::Toggle && self.is_on(cmd.id);
-            let fg = if recording {
-                rgb(0xC7433F)
-            } else if cmd.ready && !locked && !dlg_open {
-                th_fg
-            } else {
-                th_gray
-            };
-            let marker = marker_of(cmd.id);
-            if let Some(short) = big {
-                // 名札つきの大ボタン(絵の下に短い名前 — 本家の言い方)。
-                // 開くボタンは名札の横に小さな印(▾=一覧 / …=小窓)
-                let mut b = div().id(key.clone())
-                    .px_2().h(px(us * 54.0)).rounded_sm()
-                    // 入っている入切のボタンは地を敷いて、押された形に見せる
-                    .when(on_of, |d| d.bg(chrome.pressed))
-                    .flex().flex_col().items_center().justify_center().gap_1()
+            // Font name, font size and number format are combo boxes that show the value
+            // of the current cell (Euro-Office: slot-field-fontname, -fontsize, slot-btn-format)
+            if matches!(cmd.id, "fontname" | "fontsize" | "format") {
+                let (w, val) = match cmd.id {
+                    "fontname" => (ui::ribbonw::FONT_NAME_W, cur_font.clone()),
+                    "fontsize" => (ui::ribbonw::FONT_SIZE_W, cur_size.clone()),
+                    _ => (ui::ribbonw::NUMBER_FORMAT_W, cur_numfmt.clone()),
+                };
+                let el = div().id(gpui::ElementId::Name(key.clone()))
+                    .relative().w(px(us * w)).flex_none()
+                    .child(ui::controls::combo(
+                        SharedString::from(format!("{key}-combo")), val, false, !dlg_open, &chrome, us, cx,
+                        move |this: &mut Calc, cx| this.run_from_ribbon(cid, 0.0, cx),
+                    ))
+                    .child(mark(cid))
+                    .children(hint_cmd.get(cid).map(|h| badge(h, us)))
                     .on_hover(hoverable)
                     .tooltip(move |_, cx| cx.new(|_| Tip(label.into(), us)).into())
-                    .tooltip_show_delay(std::time::Duration::from_millis(150))
-                    .children(has_icon.then(|| {
-                        gpui::svg()
-                            .path(SharedString::from(format!("icons/{icon}.svg")))
-                            .size(px(us * 26.0)).text_color(fg)
-                    }))
-                    .child(div().flex().flex_row().items_center().gap_0p5()
-                        .text_size(px(us * 10.5)).text_color(fg)
-                        .child(short)
-                        .children(marker.map(|m| div()
-                            .text_size(px(us * 8.0)).text_color(th_gray)
-                            .child(m))));
-                if cmd.ready && Calc::HANDLED.contains(&cmd.id) && !dlg_open {
-                    let cid = cmd.id;
-                    b = b.relative().child(mark(cid))
-                        .children(hint_cmd.get(cid).map(|h| badge(h, us)));
-                    b = b.cursor_pointer().hover(move |st| st.bg(th_btn_hover))
-                        .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                            this.run_from_ribbon(cid, f32::from(ev.position().x), cx);
-                            cx.notify()
-                        }));
-                }
-                return b.into_any_element();
+                    .tooltip_show_delay(std::time::Duration::from_millis(150));
+                return (el.into_any_element(), us * w);
             }
-            // `cap`: a small button with its caption beside the icon (the two small
-            // buttons stacked beside Macros, as in Euro-Office's View tab)
-            let cap = cap && has_icon;
-            let mut b = div().id(key.clone())
-                .h(px(us * if cap { 22.0 } else { 26.0 })).rounded_sm()
-                .when(on_of, |d| d.bg(chrome.pressed))
-                .flex().items_center().justify_center()
-                .when(cap, |d| d.justify_start().gap_1().px_1p5())
+            // The View tab's switches are check boxes (Euro-Office: Formula bar, Headings,
+            // Gridlines, Zeros, Toolbar, Status bar, Left and Right panel)
+            if cap && matches!(cmd.id, "formula-bar" | "show-headings" | "show-gridlines" | "show-zeros"
+                | "show-left" | "show-right")
+            {
+                let on = self.is_on(cmd.id);
+                let usable = cmd.ready && Calc::HANDLED.contains(&cmd.id) && !dlg_open;
+                let el = ui::ribbonw::check_box(key, label, on, !usable, &chrome, us, cx,
+                    move |this: &mut Calc, _on, cx| this.run_from_ribbon(cid, 0.0, cx))
+                    .relative()
+                    .child(mark(cid))
+                    .children(hint_cmd.get(cid).map(|h| badge(h, us)));
+                // The box, its gap and the caption
+                let w = us * (16.0 + 10.0) + ui::ribbonw::text_width(label, ui::ribbonw::TEXT) * us;
+                return (div().flex_none().w(px(w)).child(el).into_any_element(), w);
+            }
+            let has_icon = ui::icons::find(icon).is_some();
+            let large = !small && !cap && has_icon && LARGE.contains(&icon);
+            // A button the situation gives no meaning stays dimmed but presses (the command
+            // explains why it refuses); one the screen cannot run is dead
+            let locked = (on_pivot && Calc::PIVOT_LOCKED.contains(&cmd.id))
+                || !self.can_press(cmd.id)
+                // Pause is for a recording that is going on
+                || (cmd.id == "macros-pause" && !rec_on);
+            let usable = cmd.ready && Calc::HANDLED.contains(&cmd.id) && !dlg_open;
+            // A toggle stays pressed while it is on; the record button too while recording
+            let on_of = (cmd.kind == ribbon::Kind::Toggle && self.is_on(cmd.id))
+                || (cmd.id == "macros-record" && rec_on)
+                || Calc::fmt_is_on(cmd.id, &cur_fmt);
+            let menu = marker_of(cmd.id) == Some("▾");
+            let st = ui::ribbonw::State { on: on_of, disabled: !usable };
+            let press = move |this: &mut Calc, cx: &mut Context<Calc>| this.run_from_ribbon(cid, 0.0, cx);
+            // Paste and AutoSum are split buttons: the icon acts, the arrow opens the list
+            let split_menu = match cmd.id {
+                "paste" => Some("paste-menu"),
+                "sum" => Some("sum-menu"),
+                _ => None,
+            };
+            let (b, w) = if let (Some(am), true) = (split_menu, has_icon && !large) {
+                let arrow = move |this: &mut Calc, cx: &mut Context<Calc>| this.run_from_ribbon(am, 0.0, cx);
+                (
+                    ui::ribbonw::split_button(key, icon, st, &chrome, us, cx, press, arrow),
+                    ui::ribbonw::small_width(true, None, true, us),
+                )
+            } else if large {
+                // Euro-Office captions the Format button "Format", not "Format cells"
+                let label = if cmd.id == "cell-format" { ui::t!("ctx_clear_format") } else { label };
+                let w = ui::ribbonw::large_width(label, us);
+                (ui::ribbonw::large_button(key, icon, label, menu, st, w, &chrome, us, cx, press), w)
+            } else {
+                // A caption goes beside the icon when asked for, and a button with no icon
+                // in the set is its caption
+                let lab = (cap || !has_icon).then_some(label);
+                (
+                    ui::ribbonw::small_button(key, has_icon.then_some(icon), lab, menu, st, &chrome, us, cx, press),
+                    ui::ribbonw::small_width(has_icon, lab, menu, us),
+                )
+            };
+            let b = b
+                .relative()
+                .child(mark(cid))
+                .children(hint_cmd.get(cid).map(|h| badge(h, us)))
+                .when(usable && locked, |d| d.opacity(chrome.disabled_opacity))
                 .on_hover(hoverable)
                 .tooltip(move |_, cx| cx.new(|_| Tip(label.into(), us)).into())
                 .tooltip_show_delay(std::time::Duration::from_millis(150));
-            b = if cap {
-                b
-            } else if has_icon {
-                if marker.is_some() { b.px_0p5() } else { b.w(px(us * 26.0)) }
-            } else {
-                b.px_1p5()
-            };
-            b = b
-                .children(has_icon.then(|| {
-                    gpui::svg()
-                        .path(SharedString::from(format!("icons/{icon}.svg")))
-                        .size(px(us * if cap { 16.0 } else { 22.0 })).text_color(fg)
-                }))
-                .children(cap.then(|| {
-                    div().text_size(px(us * 10.5)).text_color(fg).whitespace_nowrap().child(label)
-                }))
-                .children(has_icon.then_some(marker).flatten().map(|m| {
-                    // 開く印(▾=一覧 / …=小窓。本家の ▼ の位置)
-                    div().text_size(px(us * 8.0)).text_color(th_gray).child(m)
-                }))
-                .children((!has_icon).then(|| {
-                    // Use the short label when there is one (the full name goes to the
-                    // tooltip and the status bar). Shortening applies to ja only — other
-                    // languages keep the word from the table
-                    let text = if ui::settings::language() == "ja" {
-                        SHORT
-                            .iter()
-                            .find(|(k, _)| *k == cmd.id)
-                            .map(|(_, v)| *v)
-                            .unwrap_or(label)
-                    } else {
-                        label
-                    };
-                    div().text_size(px(us * 10.5)).text_color(fg)
-                        .flex().flex_row().items_center().gap_0p5()
-                        .child(text)
-                        .children(marker.map(|m| div()
-                            .text_size(px(us * 8.0)).text_color(th_gray)
-                            .child(m)))
-                }));
-            if cmd.ready && Calc::HANDLED.contains(&cmd.id) && !dlg_open {
-                let cid = cmd.id;
-                b = b.relative().child(mark(cid))
-                    .children(hint_cmd.get(cid).map(|h| badge(h, us)));
-                b = b.cursor_pointer().hover(move |st| st.bg(th_btn_hover))
-                    .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                        this.run_from_ribbon(cid, f32::from(ev.position().x), cx);
-                        cx.notify()
-                    }));
-            }
-            b.into_any_element()
+            (b.into_any_element(), w)
         };
         let mk_btn_cap = |cmd: &ribbon::Cmd, cap: bool, cx: &mut Context<Self>| mk_btn_ex(cmd, cap, false, cx);
         let mk_btn = |cmd: &ribbon::Cmd, cx: &mut Context<Self>| mk_btn_cap(cmd, false, cx);
         if ribbon::skeleton()[self.tab].name == "Home" {
-            // 本家のホームは**単純な2行割りではない**(発注者 2026-08-06
-            // スクショ)。組ごとに上の段と下の段が対になっている —
-            // コピーの下に貼り付け、書体の下に B I U…、縦揃えの下に横揃え。
-            // その対をそのまま書き、組の間に縦の区切り線を引く
-            const HOME_PAIRS: &[(&[&str], &[&str])] = &[
-                (&["copy", "cut"], &["paste", "copystyle"]),
-                (&["fontname", "fontsize", "incfont", "decfont", "changecase"],
-                 &["bold", "italic", "underline", "strikeout", "subscript",
-                   "fontcolor", "fillparag", "borders"]),
-                (&["top", "middle", "bottom", "wrap", "text-orient"],
-                 &["align-left", "align-center", "align-right", "align-just",
-                   "align-dist", "merge", "direction"]),
-                (&["insert-function", "fill-num"], &["defname", "clear"]),
-                (&["sort-desc", "sort-asc"], &["setfilter", "clear-filter"]),
-                (&["format", "currency", "percents"],
-                 &["comma", "digit-dec", "digit-inc"]),
-                (&["cell-ins", "cell-del", "cell-format"],
-                 &["condformat", "table-tpl", "cell-styles"]),
-                (&["replace"], &["selectall"]),
+            // Euro-Office's Home tab (Toolbar.template, data-tab="home"): every group is two
+            // rows of small buttons, the Format button is large, and the cell styles
+            // gallery stands before Replace and Select all. The groups go to the shared
+            // card, and those that do not fit move into its "more" panel
+            enum HG {
+                Pair(&'static [&'static str], &'static [&'static str]),
+                Large(&'static str),
+                Styles,
+            }
+            const HOME_GROUPS: &[HG] = &[
+                HG::Pair(&["copy", "cut"], &["paste", "copystyle"]),
+                HG::Pair(
+                    &["fontname", "fontsize", "incfont", "decfont", "changecase"],
+                    &["bold", "italic", "underline", "strikeout", "subscript", "fontcolor",
+                      "fillparag", "borders"],
+                ),
+                HG::Pair(
+                    &["top", "middle", "bottom", "wrap", "text-orient"],
+                    &["align-left", "align-center", "align-right", "align-just", "merge",
+                      "direction"],
+                ),
+                HG::Pair(&["sum", "fill-num"], &["defname", "clear"]),
+                HG::Pair(&["sort-desc", "sort-asc"], &["setfilter", "clear-filter"]),
+                HG::Pair(&["format"], &["currency", "percents", "comma", "digit-dec", "digit-inc"]),
+                HG::Pair(&["cell-ins"], &["cell-del"]),
+                HG::Large("cell-format"),
+                HG::Pair(&["condformat"], &["table-tpl"]),
+                HG::Styles,
+                HG::Pair(&["replace"], &["selectall"]),
             ];
-            let mut used: std::collections::HashSet<&str> = Default::default();
-            // The groups go to the shared card (ui::ribbonw::card): those that do not fit
-            // the width move into its "more" panel. Widths are estimates.
+            // Buttons the Home table has and Euro-Office's Home tab does not
+            const NOT_ON_HOME: &[&str] = &["align-dist", "cell-styles"];
+            let mut used: std::collections::HashSet<&str> = NOT_ON_HOME.iter().copied().collect();
             let mut groups: Vec<ui::ribbonw::Group> = Vec::new();
-            let est = |ids: &[&str]| -> f32 {
-                ids.iter().map(|i| match *i {
-                    "fontname" => ui::ribbonw::FONT_NAME_W + 4.0,
-                    "fontsize" => ui::ribbonw::FONT_SIZE_W + 4.0,
-                    "format" => ui::ribbonw::NUMBER_FORMAT_W + 4.0,
-                    _ => 30.0,
-                }).sum::<f32>()
-            };
-            for (topr, botr) in HOME_PAIRS {
-                if topr.iter().chain(botr.iter())
-                    .all(|id| !items.iter().any(|c| c.id == *id))
-                {
-                    continue; // 表に無い組は出さない(将来の並び替えでも落ちない)
-                }
-                let gw = est(topr).max(est(botr)) + 14.0;
-                let mut col = div().flex().flex_col().gap_0p5().mr(px(us * 6.0)).pr(px(us * 6.0))
-                    .border_r_1().border_color(th_cmd_border);
-                for ids in [*topr, *botr] {
-                    let mut r = div().flex().flex_row().items_center()
-                        .gap_0p5().h(px(us * 26.0));
-                    for id in ids {
-                        if let Some(cmd) = items.iter().find(|c| c.id == *id) {
-                            used.insert(cmd.id);
-                            r = r.child(mk_btn(cmd, cx));
+            let line_w = us * (1.0 + 2.0 * ui::ribbonw::GROUP_PAD);
+            let btn_gap = us * 2.0;
+            for g in HOME_GROUPS {
+                match g {
+                    HG::Pair(topr, botr) => {
+                        let mut col = div().flex().flex_col().gap(px(us * ui::ribbonw::ROW_GAP));
+                        let mut cw = 0.0f32;
+                        let mut any = false;
+                        for ids in [*topr, *botr] {
+                            let mut r = div().flex().flex_row().items_center().gap(px(btn_gap))
+                                .h(px(us * ui::ribbonw::SMALL_H));
+                            let (mut rw, mut n) = (0.0f32, 0usize);
+                            for id in ids {
+                                if let Some(cmd) = items.iter().find(|c| c.id == *id) {
+                                    used.insert(cmd.id);
+                                    let (el, w) = mk_btn_ex(cmd, false, true, cx);
+                                    r = r.child(el);
+                                    rw += w + if n > 0 { btn_gap } else { 0.0 };
+                                    n += 1;
+                                    any = true;
+                                }
+                            }
+                            cw = cw.max(rw);
+                            col = col.child(r);
+                        }
+                        if any {
+                            let el = div().flex().flex_row().items_center().child(col)
+                                .child(ui::ribbonw::group_gap(&chrome, us));
+                            groups.push(ui::ribbonw::Group { el: el.into_any_element(), width: cw + line_w });
                         }
                     }
-                    col = col.child(r);
+                    HG::Large(id) => {
+                        if let Some(cmd) = items.iter().find(|c| c.id == *id) {
+                            used.insert(cmd.id);
+                            let (el, w) = mk_btn_ex(cmd, false, false, cx);
+                            let el = div().flex().flex_row().items_center().child(el)
+                                .child(ui::ribbonw::group_gap(&chrome, us));
+                            groups.push(ui::ribbonw::Group { el: el.into_any_element(), width: w + line_w });
+                        }
+                    }
+                    HG::Styles => {
+                        let (el, w) = self.cell_styles_gallery(&chrome, us, cx);
+                        let el = div().flex().flex_row().items_center().child(el)
+                            .child(ui::ribbonw::group_gap(&chrome, us));
+                        groups.push(ui::ribbonw::Group { el: el.into_any_element(), width: w + line_w });
+                    }
                 }
-                groups.push(ui::ribbonw::Group { el: col.into_any_element(), width: gw * us });
             }
-            // 対の表に無いボタンも**黙って落とさない** — 右端に半々で足す
-            let rest: Vec<&ribbon::Cmd> =
-                items.iter().copied().filter(|c| !used.contains(c.id)).collect();
+            // Buttons that the groups above do not name (the user's own buttons too) are
+            // never dropped silently: they stand last
+            let rest: Vec<&ribbon::Cmd> = items.iter().copied()
+                .filter(|c| !used.contains(c.id))
+                .filter(|c| c.id.starts_with(ribbon::USER_PREFIX) || Calc::HANDLED.contains(&c.id))
+                .collect();
             if !rest.is_empty() {
                 let half = rest.len().div_ceil(2);
-                let gw = (half as f32 * 30.0 + 14.0) * us;
-                let mut col = div().flex().flex_col().gap_0p5();
+                let mut col = div().flex().flex_col().gap(px(us * ui::ribbonw::ROW_GAP));
+                let mut cw = 0.0f32;
                 for chunk in rest.chunks(half.max(1)) {
-                    let mut r = div().flex().flex_row().items_center()
-                        .gap_0p5().h(px(us * 26.0));
-                    for cmd in chunk {
-                        r = r.child(mk_btn(cmd, cx));
+                    let mut r = div().flex().flex_row().items_center().gap(px(btn_gap))
+                        .h(px(us * ui::ribbonw::SMALL_H));
+                    let mut rw = 0.0f32;
+                    for (n, cmd) in chunk.iter().enumerate() {
+                        let (el, w) = mk_btn_ex(cmd, false, true, cx);
+                        r = r.child(el);
+                        rw += w + if n > 0 { btn_gap } else { 0.0 };
                     }
+                    cw = cw.max(rw);
                     col = col.child(r);
                 }
-                groups.push(ui::ribbonw::Group { el: col.into_any_element(), width: gw });
+                groups.push(ui::ribbonw::Group { el: col.into_any_element(), width: cw + line_w });
             }
             let avail = self.view_w_px - us * 32.0;
             cmds = cmds.child(ui::ribbonw::card("ribbon", groups, avail, self.more_open, &chrome, us, cx,
@@ -1074,29 +998,35 @@ impl Render for Calc {
             TAB_ROWS.iter().find(|(n, _)| *n == ribbon::skeleton()[self.tab].name)
         {
             // Groups end at each separator; they go to the shared card, and those that do
-            // not fit move into its "more" panel (widths are estimates)
+            // not fit move into its "more" panel. A group's width is the sum of its buttons'
             let mut groups: Vec<ui::ribbonw::Group> = Vec::new();
             let mut cur: Vec<gpui::AnyElement> = Vec::new();
             let mut cur_w = 0.0f32;
-            let mut stack: Option<Vec<gpui::AnyElement>> = None;
+            let mut stack: Option<(Vec<gpui::AnyElement>, f32)> = None;
             let mut used: std::collections::HashSet<&str> = Default::default();
+            let btn_gap = us * 2.0;
+            let line_w = us * (1.0 + 2.0 * ui::ribbonw::GROUP_PAD);
             let flush = |cur: &mut Vec<gpui::AnyElement>, w: &mut f32, groups: &mut Vec<ui::ribbonw::Group>| {
                 if !cur.is_empty() {
-                    let el = div().flex().flex_row().items_center().gap_0p5()
-                        .pr(px(us * 6.0)).mr(px(us * 6.0)).border_r_1().border_color(th_cmd_border)
-                        .children(std::mem::take(cur));
-                    groups.push(ui::ribbonw::Group { el: el.into_any_element(), width: (*w + 14.0) * us });
+                    let el = div().flex().flex_row().items_center().gap(px(btn_gap))
+                        .children(std::mem::take(cur))
+                        .child(ui::ribbonw::group_gap(&chrome, us));
+                    groups.push(ui::ribbonw::Group { el: el.into_any_element(), width: *w + line_w });
                     *w = 0.0;
                 }
+            };
+            let add = |cur: &mut Vec<gpui::AnyElement>, w: &mut f32, el: gpui::AnyElement, bw: f32| {
+                *w += bw + if cur.is_empty() { 0.0 } else { btn_gap };
+                cur.push(el);
             };
             for &tok in *toks {
                 match tok {
                     "‖" => flush(&mut cur, &mut cur_w, &mut groups),
-                    "[" => stack = Some(Vec::new()),
+                    "[" => stack = Some((Vec::new(), 0.0)),
                     "]" => {
-                        if let Some(v) = stack.take() {
-                            cur.push(div().flex().flex_col().items_stretch().gap_0p5().children(v).into_any_element());
-                            cur_w += 84.0;
+                        if let Some((v, w)) = stack.take() {
+                            let col = div().flex().flex_col().gap(px(us * ui::ribbonw::ROW_GAP)).children(v);
+                            add(&mut cur, &mut cur_w, col.into_any_element(), w);
                         }
                     }
                     _ => {
@@ -1106,14 +1036,13 @@ impl Render for Calc {
                         };
                         if let Some(cmd) = items.iter().find(|c| c.id == id) {
                             used.insert(cmd.id);
-                            let in_stack = stack.is_some();
-                            let el = mk_btn_ex(cmd, cap, in_stack, cx);
+                            let (el, w) = mk_btn_ex(cmd, cap, stack.is_some(), cx);
                             match stack.as_mut() {
-                                Some(v) => v.push(el),
-                                None => {
-                                    cur.push(el);
-                                    cur_w += 60.0;
+                                Some((v, sw)) => {
+                                    v.push(el);
+                                    *sw = sw.max(w);
                                 }
+                                None => add(&mut cur, &mut cur_w, el, w),
                             }
                         }
                     }
@@ -1128,46 +1057,63 @@ impl Render for Calc {
                 .filter(|c| c.id.starts_with(ribbon::USER_PREFIX) || Calc::HANDLED.contains(&c.id))
                 .collect();
             for cmd in rest {
-                cur.push(mk_btn(cmd, cx));
-                cur_w += 60.0;
+                let (el, w) = mk_btn(cmd, cx);
+                add(&mut cur, &mut cur_w, el, w);
             }
             flush(&mut cur, &mut cur_w, &mut groups);
             let avail = self.view_w_px - us * 32.0;
             cmds = cmds.child(ui::ribbonw::card("ribbon", groups, avail, self.more_open, &chrome, us, cx,
                 |this: &mut Calc, open, _cx| this.more_open = open));
         } else {
-            let mut row = div().flex().flex_row().items_center().gap_0p5();
-            // The macro buttons stand last, whatever order the merged table has them in
-            // (Euro-Office's View tab ends with them)
+            // The other tabs (the context tabs and the user's Python buttons): one group
+            // of buttons, in the shared card. The macro buttons stand last, whatever order the
+            // merged table has them in (Euro-Office's View tab ends with them)
             let is_macro = |c: &&ribbon::Cmd| matches!(c.id, "macros" | "macros-record" | "macros-pause");
             let all: Vec<&ribbon::Cmd> = items.iter().copied().collect();
             let mut items: Vec<&ribbon::Cmd> = all.iter().copied().filter(|c| !is_macro(c)).collect();
             for id in ["macros", "macros-record", "macros-pause"] {
                 items.extend(all.iter().copied().filter(|c| c.id == id));
             }
+            let btn_gap = us * 2.0;
+            let line_w = us * (1.0 + 2.0 * ui::ribbonw::GROUP_PAD);
+            let mut groups: Vec<ui::ribbonw::Group> = Vec::new();
+            let mut row = div().flex().flex_row().items_center().gap(px(btn_gap));
+            let (mut rw, mut n) = (0.0f32, 0usize);
             let mut i = 0;
             while i < items.len() {
                 let cmd = items[i];
                 // Euro-Office's View tab: a separator, Macros (large), and Record macro
                 // over Pause recording as two small buttons with captions
-                if cmd.id == "macros" {
-                    row = row.child(div().w(px(1.0)).h(px(us * 54.0)).bg(th_cmd_border).mx_1());
+                if cmd.id == "macros" && n > 0 {
+                    row = row.child(ui::ribbonw::group_gap(&chrome, us));
+                    rw += line_w;
                 }
                 if cmd.id == "macros-record" {
-                    let mut col = div().flex().flex_col().items_stretch().gap_0p5();
-                    col = col.child(mk_btn_cap(cmd, true, cx));
+                    let mut col = div().flex().flex_col().gap(px(us * ui::ribbonw::ROW_GAP));
+                    let (el, mut w) = mk_btn_cap(cmd, true, cx);
+                    col = col.child(el);
                     if let Some(p) = items.get(i + 1).filter(|c| c.id == "macros-pause") {
-                        col = col.child(mk_btn_cap(p, true, cx));
+                        let (el, pw) = mk_btn_cap(p, true, cx);
+                        col = col.child(el);
+                        w = w.max(pw);
                         i += 1;
                     }
                     row = row.child(col);
+                    rw += w + if n > 0 { btn_gap } else { 0.0 };
+                    n += 1;
                     i += 1;
                     continue;
                 }
-                row = row.child(mk_btn(cmd, cx));
+                let (el, w) = mk_btn(cmd, cx);
+                row = row.child(el);
+                rw += w + if n > 0 { btn_gap } else { 0.0 };
+                n += 1;
                 i += 1;
             }
-            cmds = cmds.child(row);
+            groups.push(ui::ribbonw::Group { el: row.into_any_element(), width: rw + line_w });
+            let avail = self.view_w_px - us * 32.0;
+            cmds = cmds.child(ui::ribbonw::card("ribbon", groups, avail, self.more_open, &chrome, us, cx,
+                |this: &mut Calc, open, _cx| this.more_open = open));
         }
         let bar = if self.tab == 0 {
             // ファイルの全面ページはリボンのボタンを持たない(本家の形)
@@ -2840,9 +2786,9 @@ impl Render for Calc {
                     cx.notify();
                 },
                 |this: &mut Calc, sub, cx| {
-                    const SUBS: [&str; 15] = ["ins", "del", "clr", "sort", "filter", "numfmt", "cond",
+                    const SUBS: [&str; 17] = ["ins", "del", "clr", "sort", "filter", "numfmt", "cond",
                         "pastesp", "subtotal", "rowh-sub", "colw-sub", "sh-order", "sh-align",
-                        "sh-bool", "sh-rotate"];
+                        "sh-bool", "sh-rotate", "fm-hide", "fm-show"];
                     let next = sub.and_then(|s| SUBS.iter().find(|k| **k == s.as_ref()).copied());
                     if this.menu_sub != next {
                         this.menu_sub = next;
@@ -5669,6 +5615,28 @@ impl Render for Calc {
             )
         });
 
+        // The menu a ribbon button opens (the Format button) goes at the root, in the
+        // window's coordinates, so that it can come out below the ribbon
+        let rib_menu = self.menu_rib.map(|_| {
+            let (mx, my) = self.menu_rib_at;
+            let items = self.entries_to_items(&self.rib_menu_entries());
+            let mx = mx.min((self.view_w_px - ui::menu::width(&items, us) - 8.0).max(0.0));
+            let el = ui::menu::menu("ribmenu", &items, self.menu_sub, &chrome, us, cx,
+                |this: &mut Calc, id, window, cx| {
+                    this.menu_action(id, window, cx);
+                    cx.notify();
+                },
+                |this: &mut Calc, sub, cx| {
+                    const SUBS: [&str; 4] = ["rowh-sub", "colw-sub", "fm-hide", "fm-show"];
+                    let next = sub.and_then(|s| SUBS.iter().find(|k| **k == s.as_ref()).copied());
+                    if this.menu_sub != next {
+                        this.menu_sub = next;
+                        cx.notify();
+                    }
+                });
+            div().absolute().left(px(mx)).top(px(my)).child(el)
+        });
+
         let notes = if self.notes.is_empty() { None } else {
             // 拾い集めたブックは**別の見出しと色**にします。読み飛ばしと
             // 拾い集めは重さが違います(2026-08-22。台帳「開いて修復」)
@@ -6123,6 +6091,13 @@ impl Render for Calc {
             // near the bottom is not hidden
             .children(border_palette)
             .children(pick_panel)
+            .children(rib_menu)
+            .child({
+                let origin = self.root_origin.clone();
+                gpui::canvas(move |b: gpui::Bounds<gpui::Pixels>, _, _| {
+                    origin.set((f32::from(b.origin.x), f32::from(b.origin.y)));
+                }, |_, _: (), _, _| {}).absolute().size_full()
+            })
             // The macros dialog goes over the whole window
             .children(self.macro_dlg.as_ref().map(|d| {
                 let look = ui::macrodlg::Look::from_chrome(&chrome);

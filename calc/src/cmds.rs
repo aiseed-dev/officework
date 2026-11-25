@@ -127,7 +127,7 @@ impl Calc {
         "align-left", "align-center", "align-right",
         "comma", "currency", "percents", "digit-inc", "digit-dec", "clear",
         "strikeout", "top", "middle", "bottom", "wrap", "incfont", "decfont",
-        "cell-ins", "cell-del", "insrow", "inscol",
+        "cell-ins", "cell-del", "insrow", "inscol", "format-menu", "paste-menu", "sum-menu",
         "merge", "custom-sort", "sort-asc", "sort-desc",
         "rem-duplicates", "setfilter", "clear-filter",
         "fill-num", "freeze", "show-formulas", "show-gridlines",
@@ -3766,6 +3766,30 @@ impl Calc {
                 self.commit();
                 // 本家の3タブのダイアログと同じ形のパネル(発注者 2026-08-07)
                 self.dv_open();
+            }
+            // The Home tab's large Format button (Euro-Office: rows, columns and sheet
+            // options). It opens under the button; "cell-format" is the dialog's own command
+            "format-menu" | "paste-menu" | "sum-menu" => {
+                self.commit();
+                // Under the button, in the window's coordinates
+                self.menu_rib_at = self
+                    .btn_box
+                    .borrow()
+                    .get(match id {
+                        "paste-menu" => "paste",
+                        "sum-menu" => "sum",
+                        _ => id,
+                    })
+                    .map(|b| (b.0, b.1 + b.3))
+                    .unwrap_or((0.0, 0.0));
+                let (ox, oy) = self.root_origin.get();
+                self.menu_rib_at = (self.menu_rib_at.0 - ox, self.menu_rib_at.1 - oy);
+                self.menu_sub = None;
+                self.menu_rib = Some(match id {
+                    "paste-menu" => "paste-menu",
+                    "sum-menu" => "sum-menu",
+                    _ => "format-menu",
+                });
             }
             // 条件付き書式。右クリックメニューと同じ一覧を開く(道は1本)
             "condformat" => {

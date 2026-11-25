@@ -111,6 +111,7 @@ impl Calc {
         match id {
             "formula-bar" => self.show_formula_bar,
             "show-zeros" => self.show_zeros,
+            "show-gridlines" => self.gridlines,
             "show-headings" => self.show_headers,
             "show-left" => self.left_open,
             "show-right" => self.right_open,
@@ -349,6 +350,7 @@ impl Calc {
             pop_at: None,
             tab_first: 0,
             more_open: false,
+            gallery_open: false,
             vbar: ui::scrollbar::BarState::new(),
             hbar: ui::scrollbar::BarState::new(),
             zoom_open: false,
@@ -373,6 +375,9 @@ impl Calc {
             name_new: None,
             brush: None,
             menu_head: None,
+            menu_rib: None,
+            menu_rib_at: (0.0, 0.0),
+            root_origin: Default::default(),
             solver: None,
             sa_cat: 0,
             slicers: Vec::new(),
@@ -2311,6 +2316,7 @@ impl Calc {
     pub(crate) fn close_menus(&mut self) {
         self.close_pick();
         self.menu_at = None;
+        self.menu_rib = None;
         self.menu_direct = false;
         self.border_pal = None;
     }

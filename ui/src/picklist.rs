@@ -132,8 +132,9 @@ pub fn panel<V: gpui::Render>(
     }
     let mut p = p
         .overflow_y_scroll()
-        .p_1()
-        .rounded_md()
+        // The same panel as ui::menu: 8 px corners, 5 px above and below the rows
+        .py(px(s * crate::menu::size::PAD_Y))
+        .rounded(px(s * crate::menu::size::RADIUS))
         .bg(look.bg)
         .border_1()
         .border_color(look.border)
@@ -236,16 +237,16 @@ pub fn panel<V: gpui::Render>(
         let (hover, border) = (look.hover, look.border);
         let mut row = div()
             .id(SharedString::from(format!("pk{i}")))
-            .px_2()
-            .py_1()
-            .rounded_sm()
+            // A row is a ui::menu row: 26 px high, 20 px at the sides, the 11 px text
+            .min_h(px(s * crate::menu::size::ITEM_H))
+            .px(px(s * crate::menu::size::PAD_X))
             .cursor_pointer()
             .hover(move |st| st.bg(hover))
             .flex()
             .flex_row()
             .items_center()
             .gap_2()
-            .text_size(px(s * 12.5))
+            .text_size(px(s * crate::menu::size::TEXT))
             // 選んでいる項は下地の色で示します(↑↓・Enter の相手が目で分かる)
             .when(on, |st| st.bg(look.hover))
             .text_color(if advance { look.accent } else { look.fg })

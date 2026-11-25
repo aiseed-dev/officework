@@ -2,9 +2,6 @@
 
 use crate::*;
 
-/// Euro-Office's list of zooms, in percent.
-pub(crate) const ZOOMS: [i32; 10] = [50, 75, 100, 125, 150, 175, 200, 300, 400, 500];
-
 impl Calc {
     /// 一覧を閉じる。**絞り込みの検索欄と選択も必ず一緒に片づける** —
     /// pick だけ消して pick_filter を残すと、次に開いた素の一覧へ古い打鍵が流れる。
@@ -1621,12 +1618,6 @@ impl Calc {
                     self.commit_name_box();
                 }
             }
-            "zoom-list" => {
-                if let Ok(z) = v.parse::<i32>() {
-                    self.zoom = z as f32 / 100.0;
-                    self.status = ui::tf!("zoom", z).into();
-                }
-            }
             "status-menu" => {
                 let at = ["status", "average", "count", "min", "max", "sum"]
                     .iter()
@@ -1821,7 +1812,30 @@ impl Calc {
     pub(crate) fn menu_action(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let menu_was_at = self.menu_at.take();
         self.menu_sub = None;
+        self.menu_rib = None;
         match id {
+            // The Format button's menu (the sheet's own commands work on the shown sheet)
+            "fm-rename" | "fm-move" | "fm-tabcolor" | "fm-protect" | "fm-hide-sheet"
+            | "fm-show-sheet" => {
+                self.sheet_menu_at = Some(self.active);
+                let v = match id {
+                    "fm-rename" => "rename",
+                    "fm-move" => "move_copy",
+                    "fm-tabcolor" => "tab_colour",
+                    "fm-hide-sheet" => "hide",
+                    "fm-show-sheet" => "unhide",
+                    _ if self.sheet().protected => "unprotect_sheet",
+                    _ => "protect_sheet",
+                };
+                self.pick_kind = "sheet-menu";
+                self.sheet_menu_action(v);
+            }
+            "fm-hide-rows" => self.hide_lines("hide-rows"),
+            "fm-hide-cols" => self.hide_lines("hide-cols"),
+            "fm-show-rows" => self.hide_lines("unhide-rows"),
+            "fm-show-cols" => self.hide_lines("unhide-cols"),
+            "fm-lock" => self.run_cmd("cell-lock", cx),
+            "fm-cells" => self.run_cmd("cell-format", cx),
             "cut" => self.a_cut(&ui::Cut, window, cx),
             "copy" => self.a_copy(&ui::Copy, window, cx),
             "paste" => self.a_paste(&ui::Paste, window, cx),
@@ -2168,6 +2182,17 @@ impl Calc {
             "colw-sub" => vec![
                 ("autofit-col", ui::t!("ctx_auto_col"), true),
                 ("colw", ui::t!("ctx_custom_col"), true),
+            ],
+            // The Format button's Hide and Show (rows, columns, sheet)
+            "fm-hide" => vec![
+                ("fm-hide-rows", ui::t!("rp_rows"), true),
+                ("fm-hide-cols", ui::t!("rp_columns"), true),
+                ("fm-hide-sheet", ui::t!("fm_sheet"), self.book.sheets.iter().filter(|s| !s.hidden).count() > 1),
+            ],
+            "fm-show" => vec![
+                ("fm-show-rows", ui::t!("rp_rows"), true),
+                ("fm-show-cols", ui::t!("rp_columns"), true),
+                ("fm-show-sheet", ui::t!("sheets"), self.book.sheets.iter().any(|s| s.hidden)),
             ],
             // 図形の配置(重なり順)と回転
             "sh-order" => vec![
@@ -5298,36 +5323,6 @@ impl Calc {
             items.push((d.name.clone(), d.name.clone()));
         }
         self.pick = Some((items, at));
-    }
-
-    /// The list of zooms (Euro-Office's label beside the zoom buttons).
-    pub(crate) fn open_zoom_list(&mut self, x: f32) {
-        self.close_menus();
-        self.pick_kind = "zoom-list";
-        let at = self.status_pop(x, 90.0);
-        let cur = (self.zoom * 100.0).round() as i32;
-        self.pick = Some((
-            ZOOMS
-                .iter()
-                .map(|z| (z.to_string(), format!("{}{z}%", if *z == cur { "✓ " } else { "" })))
-                .collect(),
-            at,
-        ));
-    }
-
-    /// The smaller and bigger buttons of the zoom: the next value of Euro-Office's list
-    /// of zooms (50 to 500%) below or above the current one.
-    pub(crate) fn zoom_step(&mut self, bigger: bool) {
-        let cur = (self.zoom * 100.0).round() as i32;
-        let next = if bigger {
-            ZOOMS.iter().copied().find(|z| *z > cur)
-        } else {
-            ZOOMS.iter().copied().rev().find(|z| *z < cur)
-        };
-        if let Some(z) = next {
-            self.zoom = z as f32 / 100.0;
-            self.status = ui::tf!("zoom", z).into();
-        }
     }
 
     /// The menu of the status bar (Euro-Office's): which items it shows. Each line is
