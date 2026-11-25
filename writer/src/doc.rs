@@ -256,6 +256,7 @@ impl Writer {
             rp_combo: None,
             dlg: None,
             find_case: false,
+            print_page: 0,
             find_whole: false,
             show_toolbar: true,
             show_statusbar: true,

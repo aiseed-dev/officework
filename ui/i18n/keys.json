@@ -10718,5 +10718,93 @@
   {
     "key": "fd_list",
     "kind": "msg"
+  },
+  {
+    "key": "pp_title",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_printer",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_pdf",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_range",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_all",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_size",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_orient",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_portrait",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_landscape",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_margins",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_system",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_page",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_of",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_print",
+    "kind": "msg"
+  },
+  {
+    "key": "af_search",
+    "kind": "msg"
+  },
+  {
+    "key": "af_select_all",
+    "kind": "msg"
+  },
+  {
+    "key": "af_blank",
+    "kind": "msg"
+  },
+  {
+    "key": "af_sort_low",
+    "kind": "msg"
+  },
+  {
+    "key": "af_sort_high",
+    "kind": "msg"
+  },
+  {
+    "key": "af_clear",
+    "kind": "msg"
+  },
+  {
+    "key": "af_num_filter",
+    "kind": "msg"
+  },
+  {
+    "key": "af_text_filter",
+    "kind": "msg"
   }
 ]

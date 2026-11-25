@@ -1650,7 +1650,7 @@ impl Writer {
             },
             I::new("f-save", ui::t!("save")).gap(),
             I::new("f-saveas", ui::t!("save_2")),
-            I::new("f-print", ui::t!("print")),
+            I::new("f-print", ui::t!("print")).on(self.file_view == 6),
             // **形を選んで書き出す1つの入り口**
             // (手引き `docs/ja/commands/ファイル/エクスポート.adoc`)。
             // 前は「印刷」「Web の形で書き出す」に分かれていて、
@@ -1697,7 +1697,11 @@ impl Writer {
                     ui::t!("type_url_press_enter").into();
             }
             "f-style" => self.file_view = 5,
-            "f-print" => self.save_pdf(cx),
+            // Euro-Office opens the print page (settings and the preview); the PDF is written from there
+            "f-print" => {
+                self.file_view = 6;
+                self.print_page = 0;
+            }
             "f-export" => {
                 self.tab = self.prev_tab;
                 self.open_list = (self.open_list != Some("f-export")).then_some("f-export");

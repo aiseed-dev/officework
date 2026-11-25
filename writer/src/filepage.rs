@@ -33,6 +33,9 @@ impl Writer {
         let item_bg = if dk { rgb(0x2C333A) } else { rgb(0xE2E6EA) };
         // 統計。**render から持ち込まずここで数えます** — 呼ぶ側が
         // officework になっても同じ数が出るように
+        if self.file_view == 6 {
+            return self.print_pane(cx);
+        }
         let total_pages = self.page_offsets.len().max(1);
         let nchars = self.doc.body_text().chars().filter(|c| !c.is_whitespace()).count();
         let mut pane = div().flex_1().bg(th_cmd_bg).p_8()

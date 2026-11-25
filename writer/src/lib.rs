@@ -483,6 +483,8 @@ pub struct Writer {
     rp_field: Option<&'static str>,
     rp_ed: Editor,
     rp_combo: Option<&'static str>,
+    /// The page the print preview shows (0 based)
+    print_page: usize,
     /// The two options of the search panel: case sensitive, whole words only
     find_case: bool,
     find_whole: bool,
@@ -1645,6 +1647,7 @@ mod panels;
 mod rpanel;
 mod dialogs;
 mod search;
+mod printpage;
 mod leftpanel;
 mod ctxmenu;
 pub(crate) use panels::Panels;
