@@ -37,6 +37,8 @@ pub mod menu;
 pub mod zoom;
 /// Fields, combo boxes and spinners of the dialogs
 pub mod controls;
+/// The tab bar of the open documents and the title row
+pub mod winbar;
 /// Ribbon widgets: large and small buttons, check box, styles gallery, collapsing card
 pub mod ribbonw;
 pub use lang::ai;

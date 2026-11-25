@@ -769,78 +769,51 @@ impl Render for Office {
                 Pane::Sheet(_) => ui::theme::App::Sheet,
             },
         );
-        let ground = chrome.tab_bar;
-        let text = chrome.text;
-        let dim_text = chrome.text2;
-        let sel = chrome.header_bg;
-        let tabs = (self.tabs.len() > 1).then(|| {
-            let mut row = div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .h(px(ui::ui_scale() * ui::theme::size::TAB_BAR_H))
-                .bg(ground)
-                .border_b(px(4.0))
-                .border_color(chrome.accent);
-            // **文字の大きさの設定を、ここでも読む**(2026-08-20 発注者)。
-            // 表の画面だけ大きくなって、その上のタブの行が元のままだと
-            // 揃いません
-            let times = ui::ui_scale();
-            let at = self.at;
-            let self_on_i = move |i: usize| i == at;
-            for i in 0..self.tabs.len() {
-                let on = i == self.at;
-                let mut label_text = self.tabs[i].name(cx);
-                if self.tabs[i].draft(cx) {
-                    // **書きかけの印。** 閉じる前に気づけるように
-                    label_text.push('*');
+        // The tab bar is always shown (Euro-Office's desktop editors do the same): the home
+        // tab opens the File page of the shown editor, then the open documents, and the window
+        // buttons stand at the right end. The editors leave their own window buttons out.
+        ui::winbar::set_shell_has_controls(true);
+        let times = ui::ui_scale();
+        let home_shown = self.showing().on_file_page(cx);
+        let tab_list: Vec<ui::winbar::Tab> = (0..self.tabs.len())
+            .map(|i| ui::winbar::Tab {
+                title: self.tabs[i].name(cx).into(),
+                kind: match self.tabs[i] {
+                    Pane::Doc(_) => ui::glyph::TabIcon::Doc,
+                    Pane::Sheet(_) => ui::glyph::TabIcon::Sheet,
+                },
+                draft: self.tabs[i].draft(cx),
+            })
+            .collect();
+        let maximized = window.is_maximized();
+        let tabs = Some(ui::winbar::tab_bar(
+            &tab_list,
+            self.at,
+            home_shown,
+            face::profile::app_name(),
+            &chrome,
+            times,
+            maximized,
+            cx,
+            |this: &mut Office, cx| {
+                // The home tab: the File page of the shown editor
+                this.showing().align_tabs(0, cx);
+                this.move_focus = true;
+                cx.notify()
+            },
+            |this: &mut Office, i, cx| {
+                let tab = this.showing().tab_pos(cx);
+                this.at = i;
+                if let Some(positions) = tab {
+                    this.showing().align_tabs(positions, cx);
                 }
-                row = row.child(
-                    div()
-                        .id(gpui::SharedString::from(format!("tab{i}")))
-                        .pl(px(times * 12.0))
-                        .pr_0()
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .cursor_pointer()
-                        .bg(if on { sel } else { gpui::transparent_black().into() })
-                        .hover(move |s| if on { s } else { s.bg(chrome.hover) })
-                        .text_size(px(times * 12.0))
-                        .text_color(if on { text } else { dim_text })
-                        .child(gpui::SharedString::from(label_text))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let tab = this.showing().tab_pos(cx);
-                            this.at = i;
-                            if let Some(positions) = tab {
-                                this.showing().align_tabs(positions, cx);
-                            }
-                            this.move_focus = true;
-                            this.save_snapshot(cx);
-                            cx.notify()
-                        })),
-                );
-                row = row.child(
-                    div()
-                        .id(gpui::SharedString::from(format!("tabx{i}")))
-                        .pl_1()
-                        .pr_2()
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .cursor_pointer()
-                        .bg(if self_on_i(i) { sel } else { gpui::transparent_black().into() })
-                        .text_size(px(times * 12.0))
-                        .text_color(dim_text)
-                        .child("×")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.close_tab(i, cx);
-                            cx.notify()
-                        })),
-                );
-            }
-            row
-        });
+                this.move_focus = true;
+                this.save_snapshot(cx);
+                cx.notify()
+            },
+            |this: &mut Office, i, cx| this.close_tab(i, cx),
+            |_, window, cx| window.dispatch_action(gpui::Action::boxed_clone(&ui::Quit), cx),
+        ));
         div()
             .size_full()
             .flex()
