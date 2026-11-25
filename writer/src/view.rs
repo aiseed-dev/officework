@@ -92,27 +92,29 @@ impl Render for Writer {
         // ダークモードは**紙以外**を暗くする — 紙は白いまま(印刷と同じ)。
         // 文書は何も変わらない(見え方だけ)
         let dk = self.dark;
-        let th_tab_on_bg = if dk { rgb(0x22262A) } else { rgb(0xFFFFFF) };
-        let th_tab_on_fg = if dk { rgb(0xCFE0EA) } else { rgb(0x165E83) };
-        let th_cmd_bg = if dk { rgb(0x22262A) } else { rgb(0xFFFFFF) };
-        let th_cmd_border = if dk { rgb(0x33383D) } else { rgb(0xE1E6EA) };
-        let th_btn = if dk { rgb(0x7FB2D0) } else { rgb(0x165E83) };
-        let th_btn_hover = if dk { rgb(0x2C333A) } else { rgb(0xEAF2F7) };
-        let th_gray_border = if dk { rgb(0x2E3338) } else { rgb(0xEDEFF1) };
-        let th_gray_fg = if dk { rgb(0x565D64) } else { rgb(0xB6BDC4) };
-        let th_status = if dk { rgb(0x9AA5AE) } else { rgb(0x66707A) };
-        let th_desk = if dk { rgb(0x191C1F) } else { rgb(0x63686D) };
-        // デスクトップ版の画面の組み立て: 1行目がクイックアクセス+文書名(=取っ手)、
-        // 2段目が下線つきのタブ(現在地は青い下線)、3段目がリボンのボタン
-        let th_top_bg = if dk { rgb(0x1B1E21) } else { rgb(0xF1F3F5) };
-        let th_top_fg = if dk { rgb(0xCFD6DC) } else { rgb(0x444B52) };
-        let th_qa_hover = if dk { rgb(0x2C333A) } else { rgb(0xE2E6EA) };
+        // The colours are Euro-Office's (ui::theme): theme-white, or theme-night in dark mode
+        let chrome = ui::theme::chrome(dk, ui::theme::App::Doc);
+        let th_tab_on_bg = chrome.header_bg;
+        let th_tab_on_fg = chrome.text;
+        let th_cmd_bg = chrome.toolbar;
+        let th_cmd_border = chrome.divider;
+        let th_btn = chrome.accent;
+        let th_btn_hover = chrome.hover;
+        let th_gray_border = chrome.divider;
+        let th_gray_fg = chrome.text3;
+        let th_status = chrome.text2;
+        let th_desk = chrome.canvas;
+        let th_top_bg = chrome.header_bg;
+        let th_top_fg = chrome.header_fg;
+        let th_qa_hover = chrome.header_hover;
         let qa = |id: &'static str, icon: &'static str| {
-            div().id(id).px_2().py_1().rounded_sm().cursor_pointer()
+            // A quick button is a 24 px square with a 16 px icon (Euro-Office's header)
+            div().id(id).w(px(us * 24.0)).h(px(us * 24.0)).flex().items_center().justify_center()
+                .rounded_sm().cursor_pointer()
                 .hover(move |s| s.bg(th_qa_hover))
                 .child(gpui::svg()
                     .path(SharedString::from(format!("icons/{icon}.svg")))
-                    .size(px(us * 15.0)).text_color(th_top_fg))
+                    .size(px(us * 16.0)).text_color(th_top_fg))
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };
         let title = self
@@ -121,16 +123,16 @@ impl Render for Writer {
             .and_then(|q| q.file_name().map(|n| n.to_string_lossy().to_string()))
             .unwrap_or_else(|| ui::t!("untitled_document").into());
         let winbtn = |id: &'static str, label: &'static str| {
-            div().id(id).px_2p5().py_1().rounded_sm()
+            div().id(id).px_2p5().h(px(us * 24.0)).flex().items_center().rounded_sm()
                 .text_size(px(us * 12.0)).text_color(th_top_fg)
                 .cursor_pointer()
                 .hover(move |s| if id == "close" { s.bg(rgb(0xC0392B)).text_color(rgb(0xFFFFFF)) }
-                                else { s.bg(rgb(0x2C7DA6)).text_color(rgb(0xFFFFFF)) })
+                                else { s.bg(th_qa_hover) })
                 .child(label)
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };
         let top = div().id("titlebar").flex().flex_row().items_center().gap_0p5()
-            .px_2().py_0p5().bg(th_top_bg)
+            .px_2().h(px(us * ui::theme::size::HEADER_H)).bg(th_top_bg)
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(
                 |_, e: &gpui::MouseDownEvent, window, _| {
                     if e.click_count >= 2 {
@@ -176,7 +178,7 @@ impl Render for Writer {
                 this.request_quit(cx);
             })));
 
-        let th_tab_idle = if dk { rgb(0x9AA5AE) } else { rgb(0x555E66) };
+        let th_tab_idle = chrome.text;
         // 小窓(…)が開いている間はリボン全体 — タブの切替も — を無効にする。
         // 一覧(▾)は他を押せば閉じる作りなので対象外
         let dlg_open = self.dialog_open();
@@ -205,12 +207,12 @@ impl Render for Writer {
             dlg_open,
             ui::tabrow::Look {
                 row_bg: th_tab_on_bg,
+                tab_on_bg: chrome.tab_on,
                 grey: th_gray_fg,
                 on_fg: th_tab_on_fg,
                 idle_fg: th_tab_idle,
                 hover_fg: th_tab_on_fg,
                 find_fg: th_tab_idle,
-                underline_on: th_btn,
                 ctx_fg: th_gray_fg,
                 ctx_bg: th_tab_on_bg,
             },
@@ -242,8 +244,7 @@ impl Render for Writer {
         );
 
         let mut cmds = div().flex().flex_col().gap_0p5()
-            .px_3().py_1().bg(th_cmd_bg)
-            .border_b_1().border_color(th_cmd_border);
+            .px_3().py_1().bg(th_cmd_bg);
         // 本家風のタブ配置。(id, 大ボタンの名札)。"‖" は群の区切り線。
         // 名札つきは絵の下に短い名前(本家の言い方)、無印は絵だけのボタン。
         // ボタンの名前は乗ったときに下のステータスバーへ出す(hover_hint)
@@ -750,7 +751,8 @@ impl Render for Writer {
             // リボンのボタンを持たない(タブは残る — 押せば中身へ行ける)
             div().flex().flex_col().child(top).child(tabs)
         } else {
-            div().flex().flex_col().child(top).child(tabs).child(cmds)
+            div().flex().flex_col().child(top).child(tabs)
+                .child(ui::theme::ribbon_card(cmds, &chrome, us))
         };
 
         // ---- ファイルのタブ(何枚も開いているとき) ----
@@ -871,8 +873,8 @@ impl Render for Writer {
                 .child(label)
         };
         let statusbar = div().flex().flex_row().items_center().gap_3()
-            .px_3().py_0p5().bg(th_top_bg)
-            .border_t_1().border_color(th_cmd_border)
+            .px_3().h(px(us * ui::theme::size::STATUS_H)).bg(chrome.toolbar)
+            .border_t_1().border_color(chrome.border)
             .text_size(px(us * 11.0)).text_color(th_status)
             .child(SharedString::from(ui::tf!("page", cur_page, total_pages)))
             .child(SharedString::from(ui::tf!("characters", nchars)))

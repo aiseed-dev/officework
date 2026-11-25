@@ -498,19 +498,23 @@ impl Render for Calc {
         // 画面の明暗(インターフェイステーマ)。**セルは白のまま** —
         // 暗くするのは周り(リボン・タブ・ボタン・見出し)だけ
         let dk = self.dark;
-        let th_bar = if dk { rgb(0x14432A) } else { rgb(0x1B6E3C) };
-        let th_band = if dk { rgb(0x1B1E21) } else { rgb(0xFFFFFF) };
-        let th_fg = if dk { rgb(0xCFD6DC) } else { rgb(0x444B52) };
-        let th_gray = if dk { rgb(0x565D64) } else { rgb(0xB6BDC4) };
-        let th_hover = if dk { rgb(0x2C333A) } else { rgb(0xEAF5EE) };
-        let th_line = if dk { rgb(0x33383D) } else { rgb(0xE1E6EA) };
-        let th_head = if dk { rgb(0x22262A) } else { rgb(0xEFF2F4) };
+        // The colours are Euro-Office's (ui::theme): theme-white, or theme-night in dark mode
+        let chrome = ui::theme::chrome(dk, ui::theme::App::Sheet);
+        let th_bar = chrome.header_bg;
+        let th_band = chrome.toolbar;
+        let th_fg = chrome.text;
+        let th_gray = chrome.text3;
+        let th_hover = chrome.hover;
+        let th_line = chrome.divider;
+        let th_head = chrome.cell_title_bg;
         let qa = |id: &'static str, icon: &'static str| {
-            div().id(id).px_2().py_1().rounded_sm().cursor_pointer()
-                .hover(move |s| s.bg(rgb(0x2E8B57)))
+            // A quick button is a 24 px square with a 16 px icon (Euro-Office's header)
+            div().id(id).w(px(us * 24.0)).h(px(us * 24.0)).flex().items_center().justify_center()
+                .rounded_sm().cursor_pointer()
+                .hover(move |s| s.bg(chrome.header_hover))
                 .child(gpui::svg()
                     .path(SharedString::from(format!("icons/{icon}.svg")))
-                    .size(px(us * 15.0)).text_color(rgb(0xE8F3EC)))
+                    .size(px(us * 16.0)).text_color(chrome.header_fg))
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };
         let title = self
@@ -519,16 +523,16 @@ impl Render for Calc {
             .and_then(|q| q.file_name().map(|n| n.to_string_lossy().to_string()))
             .unwrap_or_else(|| ui::t!("untitled_workbook").into());
         let winbtn = |id: &'static str, label: &'static str| {
-            div().id(id).px_2p5().py_1().rounded_sm()
-                .text_size(px(us * 12.0)).text_color(rgb(0xCFE6D8))
+            div().id(id).px_2p5().h(px(us * 24.0)).flex().items_center().rounded_sm()
+                .text_size(px(us * 12.0)).text_color(chrome.header_fg)
                 .cursor_pointer()
                 .hover(move |s| if id == "close" { s.bg(rgb(0xC0392B)).text_color(rgb(0xFFFFFF)) }
-                                else { s.bg(rgb(0x2E8B57)).text_color(rgb(0xFFFFFF)) })
+                                else { s.bg(chrome.header_hover) })
                 .child(label)
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };
         let top = div().id("titlebar").flex().flex_row().items_center().gap_0p5()
-            .px_2().py_0p5().bg(th_bar)
+            .px_2().h(px(us * ui::theme::size::HEADER_H)).bg(th_bar)
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(
                 |_, e: &gpui::MouseDownEvent, window, _| {
                     if e.click_count >= 2 {
@@ -554,14 +558,14 @@ impl Render for Calc {
                 cx.notify()
             })))
             .child(div().flex_1())
-            .child(div().text_size(px(us * 12.5)).text_color(rgb(0xFFFFFF))
+            .child(div().text_size(px(us * 12.5)).text_color(chrome.header_fg)
                 .whitespace_nowrap().overflow_hidden()
                 .child(SharedString::from(format!(
                     "{}{title}",
                     if self.dirty { "*" } else { "" }
                 ))))
             .child(div().flex_1())
-            .child(div().pr_2().text_size(px(us * 10.5)).text_color(rgb(0x9CC9AF))
+            .child(div().pr_2().text_size(px(us * 10.5)).text_color(chrome.text3)
                 .child(SharedString::from(ui::tf!("calc_implemented", ready, all))))
             .child(winbtn("min", "─").on_click(cx.listener(|_, _, window, _| {
                 window.minimize_window();
@@ -633,13 +637,13 @@ impl Render for Calc {
             us,
             dlg_open,
             ui::tabrow::Look {
-                row_bg: th_band,
+                row_bg: chrome.header_bg,
+                tab_on_bg: chrome.tab_on,
                 grey: th_gray,
-                on_fg: rgb(0x2E8B57),
+                on_fg: chrome.text,
                 idle_fg: th_fg,
-                hover_fg: rgb(0x1B6E3C),
-                find_fg: rgb(0x555E66),
-                underline_on: rgb(0x2E8B57),
+                hover_fg: chrome.text,
+                find_fg: chrome.text2,
                 ctx_fg: rgb(0x8A63C9),
                 ctx_bg: rgb(0xF3EDFB),
             },
@@ -693,8 +697,7 @@ impl Render for Calc {
         let th_cmd_border = th_line;
         let th_btn_hover = th_hover;
         let mut cmds = div().flex().flex_col().gap_0p5()
-            .px_3().py_1().bg(th_band)
-            .border_b_1().border_color(th_cmd_border);
+            .px_3().py_1().bg(th_band);
         // 静的な表のボタン + **利用者が置いたマクロ**(~/.config/officework/ribbon)。
         // 段は ja の名前で照合する(表の内部の照合が ja なのと同じ)
         let items: Vec<&ribbon::Cmd> = ribbon::calc_tabs()[self.tab]
@@ -1076,7 +1079,8 @@ impl Render for Calc {
             // ファイルの全面ページはリボンのボタンを持たない(本家の形)
             div().flex().flex_col().child(top).child(tabs)
         } else {
-            div().flex().flex_col().child(top).child(tabs).child(cmds)
+            div().flex().flex_col().child(top).child(tabs)
+                .child(ui::theme::ribbon_card(cmds, &chrome, us))
         };
 
         // ---- 数式バー ----
@@ -1406,24 +1410,24 @@ impl Render for Calc {
             && (sel_b.row, sel_b.col) == (crate::util::LAST_ROW, crate::util::LAST_COL);
         let mut head = div().flex().flex_row().flex_none()
             .child(div().flex_none().w(px(HEAD_W)).h(px(ROW_H))
-                   .bg(if all_on { rgb(0xCFE6D8) } else { th_head })
-                   .border_r_1().border_b_1().border_color(rgb(0xD5DBE0))
+                   .bg(if all_on { (if dk { rgb(0x333333) } else { rgb(0xCFCFCF) }) } else { th_head })
+                   .border_r_1().border_b_1().border_color(chrome.cell_title_border)
                    .cursor_pointer()
                    // 隅に小さな三角(本家と同じ印 — 押せると分かる)
                    .flex().items_end().justify_end().pb_0p5().pr_0p5()
                    .text_size(px(us * 8.0))
-                   .text_color(if all_on { rgb(0x1B6E3C) } else { rgb(0x9AA5AE) })
+                   .text_color(if all_on { chrome.text } else { chrome.cell_title_fg })
                    .child("◢"));
         for c in self.visible_cols() {
             // 選択に入っている列の見出しは色を変える(いまどこを選んでいるかの道標)
             let on = has_sel && (sel_a.col..=sel_b.col).contains(&c) || c == self.cursor.col;
             head = head.child(div().flex_none().w(px(self.col_px(c))).h(px(ROW_H))
-                .bg(if on { rgb(0xCFE6D8) } else { th_head })
+                .bg(if on { (if dk { rgb(0x333333) } else { rgb(0xCFCFCF) }) } else { th_head })
                 .border_r_1().border_b_1()
-                .border_color(rgb(0xD5DBE0))
+                .border_color(chrome.cell_title_border)
                 .flex().items_center().justify_center()
                 .text_size(px(us * 11.5))
-                .text_color(if on { rgb(0x1B6E3C) } else if dk { rgb(0x9AA5AE) } else { rgb(0x66707A) })
+                .text_color(if on { chrome.text } else if dk { chrome.cell_title_fg } else { chrome.cell_title_fg })
                 .child(SharedString::from(if self.book.r1c1 {
                     (c + 1).to_string()
                 } else {
@@ -1456,12 +1460,12 @@ impl Render for Calc {
                 });
             let mut row = div().flex().flex_row().flex_none()
                 .children(self.show_headers.then(|| div().flex_none().w(px(HEAD_W)).h(px(rh))
-                    .bg(if row_on { rgb(0xCFE6D8) } else { th_head })
+                    .bg(if row_on { (if dk { rgb(0x333333) } else { rgb(0xCFCFCF) }) } else { th_head })
                     .border_r_1().border_b_1()
-                    .border_color(rgb(0xD5DBE0))
+                    .border_color(chrome.cell_title_border)
                     .flex().items_center().justify_center()
                     .text_size(px(us * 11.5))
-                    .text_color(if row_on { rgb(0x1B6E3C) } else if filtered_blue { rgb(0x1B6EC2) } else if dk { rgb(0x9AA5AE) } else { rgb(0x66707A) })
+                    .text_color(if row_on { chrome.text } else if filtered_blue { rgb(0x1B6EC2) } else if dk { chrome.cell_title_fg } else { chrome.cell_title_fg })
                     .child(SharedString::from((r + 1).to_string()))
                     // 下端の細い所は高さを変える取っ手(列見出しの右端と同じ仕掛け)
                     .relative().children((std::env::var_os("JO_NO_STRIPS").is_none()).then(|| {
@@ -2157,8 +2161,8 @@ impl Render for Calc {
 
         // ---- シートのタブ(Excel と同じく下に置く) ----
         let mut sheets_bar = div().flex().flex_row().items_center().gap_1()
-            .px_3().py_1().bg(th_head)
-            .border_t_1().border_color(rgb(0xD5DBE0));
+            .px_3().h(px(us * ui::theme::size::STATUS_H)).bg(chrome.toolbar)
+            .border_t_1().border_color(chrome.border);
         for (i, s) in self.book.sheets.iter().enumerate() {
             if s.hidden {
                 continue; // 隠したシートはタブに出さない(表示タブで戻す)
@@ -2174,27 +2178,27 @@ impl Render for Calc {
                 .unwrap_or(false);
             sheets_bar = sheets_bar.child(div()
                 .id(SharedString::from(format!("sheet{i}")))
-                .px_3().py_1().rounded_sm()
+                .px_3().h_full().flex().items_center()
+                // Euro-Office: the selected sheet tab is the pane colour with a line in the
+                // accent colour along its top edge; the others have no fill
                 .bg(match (on, tabc) {
-                    (true, _) => rgb(0xFFFFFF),
+                    (true, _) => chrome.pane,
                     (false, Some(c)) => c,
-                    (false, None) => rgb(0xEFF2F4),
+                    (false, None) => chrome.toolbar,
                 })
-                .border_1().border_color(match (on, tabc) {
+                .border_t(px(if on { 4.0 } else { 0.0 }))
+                .border_color(match (on, tabc) {
                     (_, Some(c)) => c,
-                    (true, None) => rgb(0x1B6E3C),
-                    (false, None) => rgb(0xD5DBE0),
+                    (true, None) => chrome.accent,
+                    (false, None) => chrome.toolbar,
                 })
                 .text_size(px(us * 11.5))
-                .text_color(if on {
-                    rgb(0x1B6E3C)
-                } else if dark_bg {
+                .text_color(if dark_bg && !on {
                     rgb(0xFFFFFF)
                 } else {
-                    rgb(0x66707A)
+                    chrome.text
                 })
-                .font_weight(if on { gpui::FontWeight::BOLD } else { gpui::FontWeight::NORMAL })
-                .cursor_pointer().hover(|s| s.bg(gpui::white()))
+                .cursor_pointer().hover(move |s| s.bg(chrome.hover))
                 .child(SharedString::from(format!(
                     "{}{}",
                     if s.protected { "🔒" } else { "" },
@@ -2226,8 +2230,8 @@ impl Render for Calc {
         sheets_bar = sheets_bar.child(div()
             .id("addsheet")
             .px_2().py_1().rounded_sm()
-            .text_size(px(us * 12.5)).text_color(rgb(0x1B6E3C))
-            .cursor_pointer().hover(|s| s.bg(gpui::white()))
+            .text_size(px(us * 12.5)).text_color(chrome.text)
+            .cursor_pointer().hover(move |s| s.bg(chrome.hover))
             .child("＋")
             .on_click(cx.listener(|this, _, _, cx| {
                 this.add_sheet();
@@ -2330,7 +2334,7 @@ impl Render for Calc {
             );
         }
         sheets_bar = sheets_bar
-            .child(div().pl_3().text_size(px(us * 11.0)).text_color(rgb(0x66707A))
+            .child(div().pl_3().text_size(px(us * 11.0)).text_color(chrome.text2)
                 .whitespace_nowrap().overflow_hidden()
                 .child(SharedString::from(match self.hover_hint {
                     // ボタンに乗っている間はその名前(本家の作法)
@@ -2350,7 +2354,7 @@ impl Render for Calc {
             }))
             .children(self.sel_stats().map(|s| {
                 div().pr_2().text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x1B6E3C)).whitespace_nowrap()
+                    .text_color(chrome.accent).whitespace_nowrap()
                     .child(SharedString::from(s))
             }))
             // ---- 右下のズーム(本家と同じ場所)。押した所がそのまま倍率 ----
@@ -2358,8 +2362,8 @@ impl Render for Calc {
                 .child(div()
                     .id("zoom-out")
                     .px_1p5().rounded_sm().cursor_pointer()
-                    .text_size(px(us * 13.0)).text_color(rgb(0x66707A))
-                    .hover(|s| s.bg(gpui::white()).text_color(rgb(0x1B6E3C)))
+                    .text_size(px(us * 13.0)).text_color(chrome.text2)
+                    .hover(move |s| s.bg(chrome.hover).text_color(chrome.text))
                     .child("−")
                     .on_click(cx.listener(|this: &mut Calc, _, _, cx| {
                         this.run_cmd("zoom-out", cx);
@@ -2369,9 +2373,9 @@ impl Render for Calc {
                 .child(div()
                     .id("zoom-now")
                     .px_1().rounded_sm().cursor_pointer()
-                    .text_size(px(us * 11.0)).text_color(rgb(0x66707A))
+                    .text_size(px(us * 11.0)).text_color(chrome.text2)
                     .whitespace_nowrap()
-                    .hover(|s| s.bg(gpui::white()).text_color(rgb(0x1B6E3C)))
+                    .hover(move |s| s.bg(chrome.hover).text_color(chrome.text))
                     .child(SharedString::from(format!("{}%", (self.zoom * 100.0).round() as i32)))
                     .on_click(cx.listener(|this: &mut Calc, _, _, cx| {
                         this.zoom = 1.0;
@@ -2381,8 +2385,8 @@ impl Render for Calc {
                 .child(div()
                     .id("zoom-in")
                     .px_1p5().rounded_sm().cursor_pointer()
-                    .text_size(px(us * 13.0)).text_color(rgb(0x66707A))
-                    .hover(|s| s.bg(gpui::white()).text_color(rgb(0x1B6E3C)))
+                    .text_size(px(us * 13.0)).text_color(chrome.text2)
+                    .hover(move |s| s.bg(chrome.hover).text_color(chrome.text))
                     .child("＋")
                     .on_click(cx.listener(|this: &mut Calc, _, _, cx| {
                         this.run_cmd("zoom-in", cx);

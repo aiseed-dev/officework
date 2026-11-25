@@ -11,7 +11,7 @@
 //!
 //! This file holds no drawing code, so the screens and the dialogs read the same numbers.
 
-use gpui::{rgb, Rgba};
+use gpui::{div, prelude::*, px, rgb, Div, Rgba};
 
 /// Which editor the chrome is drawn for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -208,6 +208,25 @@ pub fn chrome(dark: bool, app: App) -> Chrome {
             disabled_opacity: 0.4,
         }
     }
+}
+
+/// The ribbon card: the ribbon's buttons on a white rounded card that stands on the pane,
+/// with 10 px at the sides and 4 px below, 84 px tall (Euro-Office's toolbar).
+pub fn ribbon_card(buttons: Div, c: &Chrome, scale: f32) -> Div {
+    div()
+        .px(px(size::TOOLBAR_PAD_X))
+        .pb(px(4.0))
+        .bg(c.pane)
+        .child(
+            buttons
+                .h(px(scale * size::RIBBON_H))
+                .rounded(px(size::RADIUS_TOOLBAR))
+                .bg(c.toolbar)
+                .shadow_sm()
+                .flex()
+                .flex_col()
+                .justify_center(),
+        )
 }
 
 #[cfg(test)]

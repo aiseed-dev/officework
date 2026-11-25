@@ -28,12 +28,13 @@ pub enum Side {
 /// 表は緑という違いは画面の物です)。
 pub struct Look {
     pub row_bg: Rgba,
+    /// Fill of the selected tab (Euro-Office: the same as the ribbon card, rounded at the top)
+    pub tab_on_bg: Rgba,
     pub grey: Rgba,
     pub on_fg: Rgba,
     pub idle_fg: Rgba,
     pub hover_fg: Rgba,
     pub find_fg: Rgba,
-    pub underline_on: Rgba,
     /// 文脈タブ(ピボットなど)。使わない画面は他の欄と同じ値でよい
     pub ctx_fg: Rgba,
     pub ctx_bg: Rgba,
@@ -69,7 +70,8 @@ pub fn build<V: 'static>(
     // 「小さくて読めない」からなので、タブだけ小さいままにする道は取れません。
     // 押せない段が出るくらいなら、行が2段になる方がましです。
     let mut row =
-        div().flex().flex_row().flex_wrap().items_end().gap_1().px_2().bg(look.row_bg);
+        div().flex().flex_row().flex_wrap().items_end().min_h(px(scale * crate::theme::size::RIBBON_TABS_H))
+            .px(px(crate::theme::size::TOOLBAR_PAD_X)).bg(look.row_bg);
     for (positions, tab) in tabs::merged().into_iter().enumerate() {
         let name = tab.name;
         let idx = match side {
@@ -81,16 +83,13 @@ pub fn build<V: 'static>(
             row = row.child(
                 div()
                     .id(SharedString::from(format!("tab{positions}")))
-                    .px_2p5()
-                    .pt_1p5()
+                    .px(px(scale * 12.0))
+                    .h(px(scale * crate::theme::size::RIBBON_TABS_H))
                     .text_size(px(scale * 12.0))
                     .text_color(look.grey)
                     .flex()
-                    .flex_col()
                     .items_center()
-                    .gap_1()
-                    .child(name)
-                    .child(div().h(px(2.0)).w_full()),
+                    .child(name),
             );
             continue;
         };
@@ -140,9 +139,13 @@ pub fn build<V: 'static>(
                         .text_size(px(scale * 9.5))
                         .child(SharedString::from(h))
                 }))
-                .px_2p5()
-                .pt_1p5()
-                .when(is_ctx, |d| d.bg(look.ctx_bg).rounded_t_md())
+                .px(px(scale * 12.0))
+                .h(px(scale * crate::theme::size::RIBBON_TABS_H))
+                // The selected tab is the ribbon card's colour, rounded at the top (5 px)
+                .when(on && !is_ctx, |d| {
+                    d.bg(look.tab_on_bg).rounded_t(px(crate::theme::size::RADIUS_TAB))
+                })
+                .when(is_ctx, |d| d.bg(look.ctx_bg).rounded_t(px(crate::theme::size::RADIUS_TAB)))
                 .text_size(px(scale * 12.0))
                 // 小窓中はタブも灰色・無反応(未実装のボタンと同じ描き方)
                 .text_color(if disabled {
@@ -154,27 +157,14 @@ pub fn build<V: 'static>(
                 } else {
                     look.idle_fg
                 })
-                .font_weight(if on { gpui::FontWeight::BOLD } else { gpui::FontWeight::NORMAL })
-                .when(!disabled, |d| {
+                                .when(!disabled, |d| {
                     d.cursor_pointer()
                         .hover(move |s| s.text_color(hover_fg))
                         .on_click(cx.listener(move |v, _, _, cx| on_pick(v, i, cx)))
                 })
                 .flex()
-                .flex_col()
                 .items_center()
-                .gap_1()
-                .child(name)
-                // 現在地の下線(デスクトップ版の形)
-                .child(div().h(px(2.5)).w_full().rounded_sm().bg(if on && is_ctx {
-                    look.ctx_fg
-                } else if on {
-                    look.underline_on
-                } else if is_ctx {
-                    look.ctx_bg
-                } else {
-                    look.row_bg
-                })),
+                .child(name),
         );
     }
     let find_hover = look.hover_fg;
@@ -182,7 +172,9 @@ pub fn build<V: 'static>(
         div()
             .id("tab-find")
             .px_2()
-            .pb_1()
+            .h(px(scale * crate::theme::size::RIBBON_TABS_H))
+            .flex()
+            .items_center()
             .text_size(px(scale * 12.0))
             .text_color(look.find_fg)
             .when(!disabled, |d| {
