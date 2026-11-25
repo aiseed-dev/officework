@@ -2666,5 +2666,20 @@
  "pm_values": "僅粘貼值",
  "pm_formulas": "僅粘貼公式",
  "pm_format": "僅貼上格式",
- "pm_transpose": "轉置"
+ "pm_transpose": "轉置",
+ "sd_title": "排序",
+ "sd_levels": "層級",
+ "sd_new": "新增",
+ "sd_copy": "複製",
+ "sd_delete": "刪除",
+ "sd_up": "向上移動層級",
+ "sd_down": "向下移動層級",
+ "sd_sort_by": "排序方式",
+ "sd_then_by": "然後按",
+ "sd_values": "值",
+ "sd_column": "欄",
+ "sd_sort_on": "排序",
+ "sd_order": "排序",
+ "sd_az": "A 到 Z",
+ "sd_za": "從Z到A"
 }

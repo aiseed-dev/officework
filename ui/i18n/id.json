@@ -2666,5 +2666,20 @@
  "pm_values": "Paste hanya nilai",
  "pm_formulas": "Paste hanya formula",
  "pm_format": "Paste hanya pemformatan",
- "pm_transpose": "Transpose"
+ "pm_transpose": "Transpose",
+ "sd_title": "Sortasi",
+ "sd_levels": "Level",
+ "sd_new": "Baru",
+ "sd_copy": "Salin",
+ "sd_delete": "Hapus",
+ "sd_up": "Pindah ke level atas",
+ "sd_down": "Pindah ke level bawah",
+ "sd_sort_by": "Urutkan berdasar",
+ "sd_then_by": "Then by",
+ "sd_values": "Nilai",
+ "sd_column": "Kolom",
+ "sd_sort_on": "Sortir pada",
+ "sd_order": "Pesanan",
+ "sd_az": "A sampai Z",
+ "sd_za": "Z ke A"
 }

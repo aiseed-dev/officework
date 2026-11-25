@@ -2666,5 +2666,20 @@
  "pm_values": "値のみを貼り付け",
  "pm_formulas": "数式だけを貼り付ける",
  "pm_format": "書式のみ貼り付け",
- "pm_transpose": "入れ替える"
+ "pm_transpose": "入れ替える",
+ "sd_title": "並べ替え",
+ "sd_levels": "レベル",
+ "sd_new": "新しい",
+ "sd_copy": "コピー",
+ "sd_delete": "削除",
+ "sd_up": "レベルを上げる",
+ "sd_down": "レベルを下げる",
+ "sd_sort_by": "並べ替え",
+ "sd_then_by": "次に優先されるキー",
+ "sd_values": "値",
+ "sd_column": "列",
+ "sd_sort_on": "並べ替え",
+ "sd_order": "順",
+ "sd_az": "昇順",
+ "sd_za": "降順"
 }

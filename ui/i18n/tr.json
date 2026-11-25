@@ -2666,5 +2666,20 @@
  "pm_values": "Sadece değerle yapıştır",
  "pm_formulas": "Sadece formülle yapıştır",
  "pm_format": "Sadece formatla yapıştır",
- "pm_transpose": "Transpoz"
+ "pm_transpose": "Transpoz",
+ "sd_title": "Sırala",
+ "sd_levels": "Levels",
+ "sd_new": "New",
+ "sd_copy": "Copy",
+ "sd_delete": "Delete",
+ "sd_up": "Seviyeyi yukarı taşı",
+ "sd_down": "Seviyeyi aşağı taşı",
+ "sd_sort_by": "Şöyle sırala:",
+ "sd_then_by": "Sonra tarafında",
+ "sd_values": "Değerler",
+ "sd_column": "Sütun",
+ "sd_sort_on": "Sırala",
+ "sd_order": "Sipariş Et",
+ "sd_az": "A'dan Z'ye",
+ "sd_za": "Z'den A'ya"
 }

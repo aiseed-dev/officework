@@ -2666,5 +2666,20 @@
  "pm_values": "Nur die Werte einfügen",
  "pm_formulas": "Nur Formel einfügen",
  "pm_format": "Nur Formatierung einfügen",
- "pm_transpose": "Vertauschen"
+ "pm_transpose": "Vertauschen",
+ "sd_title": "Sortieren",
+ "sd_levels": "Niveaus",
+ "sd_new": "Neu",
+ "sd_copy": "Kopieren",
+ "sd_delete": "Löschen",
+ "sd_up": "Ebene nach oben verschieben",
+ "sd_down": "Ebene nach unten verschieben",
+ "sd_sort_by": "Sortieren nach",
+ "sd_then_by": "Dann nach",
+ "sd_values": "Werte",
+ "sd_column": "Spalte",
+ "sd_sort_on": "Sortierung",
+ "sd_order": "Reihenfolge",
+ "sd_az": "A bis Z",
+ "sd_za": "Z bis A"
 }

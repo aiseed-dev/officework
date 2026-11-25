@@ -10642,5 +10642,65 @@
   {
     "key": "pm_transpose",
     "kind": "msg"
+  },
+  {
+    "key": "sd_title",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_levels",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_new",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_copy",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_delete",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_up",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_down",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_sort_by",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_then_by",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_values",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_column",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_sort_on",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_order",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_az",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_za",
+    "kind": "msg"
   }
 ]

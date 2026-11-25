@@ -2666,5 +2666,20 @@
  "pm_values": "값만 붙여 넣기",
  "pm_formulas": "수식 만 붙여 넣기",
  "pm_format": "서식 붙이기 만 붙여 넣기",
- "pm_transpose": "Transpose"
+ "pm_transpose": "Transpose",
+ "sd_title": "정렬",
+ "sd_levels": "레벨들",
+ "sd_new": "신규",
+ "sd_copy": "복사",
+ "sd_delete": "삭제",
+ "sd_up": "레벨 위로 이동",
+ "sd_down": "레벨 아래로 이동",
+ "sd_sort_by": "정렬 기준",
+ "sd_then_by": "다음 우선되는 키",
+ "sd_values": "값",
+ "sd_column": "열",
+ "sd_sort_on": "정렬",
+ "sd_order": "순서",
+ "sd_az": "오름차순 A > Z",
+ "sd_za": "내림차순 Z > A"
 }

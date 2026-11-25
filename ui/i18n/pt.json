@@ -2666,5 +2666,20 @@
  "pm_values": "Colar apenas os valores",
  "pm_formulas": "Colar apenas a fórmula",
  "pm_format": "Colar apenas a formatação",
- "pm_transpose": "Transpor"
+ "pm_transpose": "Transpor",
+ "sd_title": "Classificar",
+ "sd_levels": "Levels",
+ "sd_new": "New",
+ "sd_copy": "Copy",
+ "sd_delete": "Eliminar",
+ "sd_up": "Mover para nível mais alto",
+ "sd_down": "Mover para nível mais baixo",
+ "sd_sort_by": "Ordenar por",
+ "sd_then_by": "Depois por",
+ "sd_values": "Valores",
+ "sd_column": "Coluna",
+ "sd_sort_on": "Ordenar ligado",
+ "sd_order": "Ordenar",
+ "sd_az": "A -> Z",
+ "sd_za": "Z -> A "
 }
