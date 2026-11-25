@@ -441,6 +441,7 @@ impl Writer {
             }
             // 書式のクリア。文字書式だけを外す(本文と段落の性質は残す)
             "clearstyle" => self.toggle(|f| *f = Default::default()),
+            "copystyle" => self.painter_toggle(),
             // 段落の揃え
             "align-left" => self.set_align(Align::Left),
             "align-center" => self.set_align(Align::Center),

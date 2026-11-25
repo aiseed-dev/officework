@@ -397,7 +397,7 @@ impl Writer {
         // なったので、リボンから届くようにしました)
         "img-movefrwd", "img-movebkwd", "img-align", "img-group", "shapes-merge",
         "open", "save", "undo", "redo", "selectall", "pdf",
-        "bold", "italic", "underline", "strikeout", "fontcolor",
+        "bold", "italic", "underline", "strikeout", "fontcolor", "copystyle",
         "superscript", "subscript", "highlight", "clearstyle",
         "align-left", "align-center", "align-right", "align-just", "align-dist",
         "ruby", "direction", "footnote",
@@ -741,6 +741,12 @@ impl Writer {
         // パネルの焦点は Esc で本文へ返す(パネルは開いたまま)
         if self.fl_focus {
             self.fl_focus = false;
+            self.status = ui::t!("back_text_editing").into();
+            cx.notify();
+            return;
+        }
+        // The format painter waits for a selection: Esc drops it
+        if self.painter.take().is_some() {
             self.status = ui::t!("back_text_editing").into();
             cx.notify();
             return;

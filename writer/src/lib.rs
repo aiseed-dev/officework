@@ -263,6 +263,8 @@ pub struct Writer {
     scroll_x_px: f32,
     /// The ribbon's paragraph styles gallery and its "more" panel are open
     gallery_open: bool,
+    /// The format painter's copy, while it waits for a selection
+    painter: Option<painter::Painter>,
     more_open: bool,
     /// Which scroll bars the last frame drew (vertical, horizontal)
     bars_on: std::cell::Cell<(bool, bool)>,
@@ -1644,6 +1646,7 @@ impl Writer {
 
 mod cmds;
 mod pagebox;
+mod painter;
 mod rib;
 mod review;
 mod io;

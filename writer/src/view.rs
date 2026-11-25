@@ -1927,6 +1927,11 @@ impl gpui::Element for InputSink {
                     cx.notify();
                 }
                 w.drag_select = false;
+                // The format painter takes the selection the mouse just made
+                if w.painter.is_some() && w.ed.has_selection() {
+                    w.painter_apply();
+                    cx.notify();
+                }
                 // A shape let go where it was dragged: the page pictures
                 // and the PDF are made again from its new place
                 if w.shape_drag.take().is_some() {
