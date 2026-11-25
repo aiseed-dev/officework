@@ -47,7 +47,7 @@ impl Render for Gallery {
         let o = ui::ruler::Options::new(ui::ruler::Unit::Cm, 1.0, s);
         let page = ui::ruler::Page { start: 20.0, length_mm: 210.0, margin_a_mm: 30.0, margin_b_mm: 20.0 };
         let para = ui::ruler::Paragraph { left_mm: 10.0, first_line_mm: -5.0, right_mm: 5.0, tabs: vec![(60.0, ui::ruler::TabKind::Left), (100.0, ui::ruler::TabKind::Center)] };
-        let hr = ui::ruler::hruler(&page, Some(&para), &o, &c);
+        let hr = ui::ruler::hruler(&page, Some(&para), &o, &c, Default::default());
         let vpage = ui::ruler::Page { start: 10.0, length_mm: 297.0, margin_a_mm: 25.0, margin_b_mm: 25.0 };
         let vr = ui::ruler::vruler(&vpage, &o, &c);
         let items = vec![
