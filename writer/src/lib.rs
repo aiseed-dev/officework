@@ -290,6 +290,14 @@ pub struct Writer {
     show_marks: bool,
     /// ルーラー(mm の目盛り)を見せるか
     ruler: bool,
+    /// Where the horizontal ruler's top left corner was in the window at the last frame
+    ruler_org: std::rc::Rc<std::cell::Cell<(f32, f32)>>,
+    /// The marker, tab stop or margin edge being dragged on the ruler
+    ruler_drag: Option<rulerdrag::Drag>,
+    /// The type of tab stop that a click on the ruler adds (the corner box cycles it)
+    ruler_tab: ui::ruler::TabKind,
+    /// The unit of the rulers (settings.toml `ruler_unit` = "cm", "pt" or "inch")
+    ruler_unit: ui::ruler::Unit,
     /// 行番号を見せるか(見え方だけ。文書は変わらない)
     line_numbers: bool,
     /// コメントの印と一覧を見せるか(見え方だけ)
@@ -1655,6 +1663,7 @@ impl Writer {
 mod cmds;
 mod dk;
 mod pagebox;
+mod rulerdrag;
 mod painter;
 mod rib;
 mod review;

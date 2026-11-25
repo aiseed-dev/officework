@@ -120,7 +120,7 @@ impl Writer {
 
     /// The page the caret stands on, for the rulers: its top in mm of the
     /// roll, its paper and the right margin
-    fn ruler_page(&self, cy_mm: f32) -> (f32, paper::Paper) {
+    pub(crate) fn ruler_page(&self, cy_mm: f32) -> (f32, paper::Paper) {
         // The caret's page, or the page in the middle of the view when the caret is out of it
         let pxmm = PX_PER_MM * self.zoom;
         let view_mm = self.view_h_px / pxmm;
@@ -137,7 +137,7 @@ impl Writer {
     }
 
     /// The rulers' description of the paragraph under the caret
-    fn ruler_paragraph(&self) -> Option<ui::ruler::Paragraph> {
+    pub(crate) fn ruler_paragraph(&self) -> Option<ui::ruler::Paragraph> {
         let p = self.rp_para()?;
         let tabs = p
             .tab_stops
@@ -200,27 +200,73 @@ impl Writer {
         let mut col = div().flex_1().min_w(px(0.0)).flex().flex_col().overflow_hidden();
         let rulers = self.ruler && !part && self.code.is_none();
         if rulers {
-            let o = ui::ruler::Options::new(ui::ruler::Unit::Cm, self.zoom / us, us);
+            let (hpage, para, o) = self.ruler_h(caret_mm.1);
             let (ptop, paper) = self.ruler_page(caret_mm.1);
-            let hpage = ui::ruler::Page {
-                start: pb.left,
-                length_mm: paper.width_mm,
-                margin_a_mm: self.left_at(caret_mm.1),
-                margin_b_mm: self.pg.right_mm,
-            };
             let vpage = ui::ruler::Page {
                 start: pb.px_y(ptop),
                 length_mm: paper.height_mm,
                 margin_a_mm: paper.top_mm,
                 margin_b_mm: paper.bottom_mm,
             };
-            let para = self.ruler_paragraph();
+            let org = self.ruler_org.clone();
+            let corner = div()
+                .id("ruler-corner")
+                .flex_none()
+                .cursor_pointer()
+                .child(ui::ruler::corner(self.ruler_tab, &o, c))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.ruler_corner();
+                    cx.notify();
+                }));
+            let hr = div()
+                .id("ruler-h")
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .child(ui::ruler::hruler(&hpage, para.as_ref(), &o, c, org))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
+                    this.ruler_down(f32::from(e.position.x), f32::from(e.position.y), e.click_count);
+                    cx.notify();
+                }));
             col = col.child(
                 div().flex_none().flex().flex_row().w_full()
-                    .child(ui::ruler::corner(ui::ruler::TabKind::Left, &o, c))
-                    .child(div().flex_1().min_w(px(0.0)).overflow_hidden().child(ui::ruler::hruler(&hpage, para.as_ref(), &o, c)))
+                    .child(corner)
+                    .child(hr)
                     .children(show_v.then(|| div().flex_none().w(px(bar_w)).h(px(us * ui::ruler::STRIP)).bg(c.canvas))),
             );
+            // While a drag is on, the pointer is followed anywhere in the window
+            if self.ruler_drag.is_some() {
+                let ent = cx.entity();
+                col = col.child(gpui::canvas(|_, _, _| {}, move |_, _, window, _| {
+                    let e1 = ent.clone();
+                    window.on_mouse_event(move |e: &gpui::MouseMoveEvent, phase, window, cx| {
+                        if phase != gpui::DispatchPhase::Capture {
+                            return;
+                        }
+                        let (x, y) = (f32::from(e.position.x), f32::from(e.position.y));
+                        let down = e.pressed_button == Some(gpui::MouseButton::Left);
+                        e1.update(cx, |v, cx| {
+                            if down {
+                                v.ruler_move(x, y);
+                            } else {
+                                v.ruler_up();
+                            }
+                            cx.notify();
+                        });
+                        window.refresh();
+                    });
+                    let e2 = ent.clone();
+                    window.on_mouse_event(move |_: &gpui::MouseUpEvent, phase, window, cx| {
+                        if phase == gpui::DispatchPhase::Capture {
+                            e2.update(cx, |v, cx| {
+                                v.ruler_up();
+                                cx.notify();
+                            });
+                            window.refresh();
+                        }
+                    });
+                }).absolute().size_full());
+            }
             let vr = ui::ruler::vruler(&vpage, &o, c);
             col = col.child(self.doc_row(Some(vr), viewport, show_v, bar_w, c, cx));
         } else {

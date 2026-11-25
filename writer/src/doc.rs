@@ -169,6 +169,14 @@ impl Writer {
             target: Target::Body,
             show_marks: false,
             ruler: true,
+            ruler_org: Default::default(),
+            ruler_drag: None,
+            ruler_tab: ui::ruler::TabKind::Left,
+            ruler_unit: match ui::settings::get("ruler_unit").as_deref() {
+                Some("pt") | Some("point") => ui::ruler::Unit::Point,
+                Some("inch") | Some("in") => ui::ruler::Unit::Inch,
+                _ => ui::ruler::Unit::Cm,
+            },
             line_numbers: false,
             show_comments: true,
             open_list: None,
@@ -4199,14 +4207,6 @@ impl Writer {
         self.status = ui::t!("style_removed").into();
     }
 
-    /// スタイルを着る(右パネル)。
-    ///
-    /// 役割の名前(本文・見出し1 など)は段落の役割を替えます。それ以外の
-    /// 名前は、**字を選んでいれば字に、選んでいなければ段落に**掛けます。
-    /// 字に付いた名前は `[.名前]#字#` として保存されます。
-    pub(crate) fn wear_style(&mut self, name: &str) {
-        self.switch_target(Target::Body);
-        self.checkpoint(false);
     /// Gives the paragraph at the caret (or the selected paragraphs) the style `name`: a role's
     /// fixed name (normal, title, quote, headings) sets the role, any other name is the style id.
     /// Unlike [`Self::wear_style`] it never turns a selection into a character style.
@@ -4237,6 +4237,14 @@ impl Writer {
         self.status = ui::tf!("now_using", name.to_string()).into();
     }
 
+    /// スタイルを着る(右パネル)。
+    ///
+    /// 役割の名前(本文・見出し1 など)は段落の役割を替えます。それ以外の
+    /// 名前は、**字を選んでいれば字に、選んでいなければ段落に**掛けます。
+    /// 字に付いた名前は `[.名前]#字#` として保存されます。
+    pub(crate) fn wear_style(&mut self, name: &str) {
+        self.switch_target(Target::Body);
+        self.checkpoint(false);
         self.flush_target();
         let sel = self.ed.selection();
         let role = match name {
