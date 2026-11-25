@@ -4,6 +4,38 @@
 *設計と決定事項の正本は link:SEKKEI.adoc[SEKKEI.adoc]* — まずそちらを読むこと。
 ここには SEKKEI に書かない「進め方の作法」と「直近の状態」だけを書く。
 
+== 2026-11-25 の状態: Python のマクロ
+
+設計は docs/sekkei/python-macro.ja.adoc です。4 段とも済みました。
+
+済んでいること:
+
+* マクロは文書のフォルダーの `pyproject.toml` と、Python の環境の `entry_points.txt` から見つけます。
+  「表示」タブの「マクロ」のダイアログと、記録(calc と writer)があります。
+* 文書のマクロは `officework.writer` で、開いている文書を直に、ブロックの単位で操ります。
+  書式は `format_blocks` で付けます。記録は、AsciiDoc で書けない書式(色・大きさ・書体・配置・行間)も
+  `format_blocks` で書きます。部分だけ違う書式は書けないので、コメントの行になります。
+* `officework.sheet` で ods を開いて保存できます。
+* odt の入力フィールド・ユーザーフィールド・変数を、`fields()` と `fill()` で扱えます。
+* ODF の Basic と Python のマクロ、docx と xlsx の VBA は、走らせません。開いたときに注記を出し、
+  保存では書かず、書かないと言います。以前は docx と xlsx の保存で VBA の部品が残り、マクロ有効の
+  宣言が付いたまま `.docx` や `.xlsx` になっていたので、部品と宣言を外しました。
+* 2 つの文書を 2 つのタブで開き、タブ 2 から始めたマクロがタブ 2 だけを直す試験があります
+  (`officework/src/main.rs`)。
+* Shift+Home・End・PageUp・PageDown で選べます(コードの編集画面、文書、セルの編集)。
+
+残っていること:
+
+* Windows にはソケットが無いので、マクロは動きません。
+* docx は既定で表示だけで開くので、`docx_edit = "1"` にしないと、マクロは docx を直せません。
+* ダイアログの「?」のヘルプのボタンは作っていません。
+* VBA からの変換は作っていません。
+* Flet の表の部品のセル関数(`register`・`unregister`・`functions`)は作っていません。窓が別のプロセスなので、
+  Python の関数を呼び返す道が要ります。numpy(`write_array`・`read_array`)と、文書の部品のブロック操作は
+  あります。
+* `.xlsm` を Ctrl+S で保存すると、マクロの無い xlsx が `.xlsm` の名前で書かれます。
+* odt の `text:placeholder` と、フォームのコントロールは、記入欄として扱っていません。
+
 == 2026-11-05 の状態
 
 * odt の表示と印刷を LibreOffice と同じにする作業を続けています。分かったことと、残りの違いの
