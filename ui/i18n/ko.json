@@ -2841,5 +2841,18 @@
  "nm_invalid_name": "이름은 문자 또는 밑줄로 시작해야하며 잘못된 문자를 포함해서는 안됩니다.",
  "nm_invalid_range": "오류! 잘못된 셀 범위",
  "nm_name_exists": "오류! 같은 이름의 범위가 이미 있습니다",
- "nm_saved": "Name saved."
+ "nm_saved": "Name saved.",
+ "lk_title": "하이퍼 링크 설정",
+ "lk_link_to": "링크 대상",
+ "lk_external": "외부 링크",
+ "lk_internal": "내부 데이터 범위",
+ "lk_sheet": "시트",
+ "lk_range": "Range",
+ "lk_display": "표시",
+ "lk_invalid_range": "오류! 셀 범위가 잘못되었습니다.",
+ "dd_title": "중복된 항목 제거",
+ "dd_description": "중복 값을 제거하려면 중복이 포함된 열을 하나 이상 선택하십시오.",
+ "dd_headers": "내 데이터에 제목이 있습니다.",
+ "dd_columns": "열",
+ "dd_select_all": "모두 선택"
 }

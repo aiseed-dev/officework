@@ -2841,5 +2841,18 @@
  "nm_invalid_name": "Nama harus dimulai dengan huruf atau garis bawah dan tidak boleh memiliki karakter yang tidak valid",
  "nm_invalid_range": "KESALAHAN! Rentang sel tidak valid",
  "nm_name_exists": "KESALAHAN! Rentang dengan nama itu sudah ada",
- "nm_saved": "Name saved."
+ "nm_saved": "Name saved.",
+ "lk_title": "Pengaturan Hyperlink",
+ "lk_link_to": "Tautkan dengan",
+ "lk_external": "Tautan eksternal",
+ "lk_internal": "Rentang data internal",
+ "lk_sheet": "Sheet",
+ "lk_range": "Rentang",
+ "lk_display": "Tampilan",
+ "lk_invalid_range": "KESALAHAN! Rentang sel tidak valid",
+ "dd_title": "Hapus duplikat",
+ "dd_description": "Untuk menghapus nilai duplikat, pilih satu atau lebih kolom yang memiliki duplikat.",
+ "dd_headers": "Data saya memiliki header",
+ "dd_columns": "Kolom",
+ "dd_select_all": "Pilih semua"
 }

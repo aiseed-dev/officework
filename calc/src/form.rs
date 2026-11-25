@@ -17,6 +17,8 @@ pub(crate) enum FormData {
     NameMgr(crate::namedlg::NameMgr),
     NameEdit(crate::namedlg::NameEdit),
     NamePaste(crate::namedlg::NamePaste),
+    Link(crate::linkdlg::LinkDlg),
+    Dedup(crate::linkdlg::DedupDlg),
 }
 
 /// An open dialog.
@@ -39,7 +41,8 @@ impl Form {
             FormData::Top10(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::CfEdit(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::NameEdit(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
-            FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) => 0,
+            FormData::Link(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
+            FormData::Dedup(_) | FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) => 0,
         }
     }
 
@@ -52,7 +55,8 @@ impl Form {
             FormData::CfEdit(d) => Some(&mut d.menu),
             FormData::CfManager(d) => Some(&mut d.menu),
             FormData::NameEdit(d) => Some(&mut d.menu),
-            FormData::NameMgr(_) | FormData::NamePaste(_) => None,
+            FormData::Link(d) => Some(&mut d.menu),
+            FormData::NameMgr(_) | FormData::NamePaste(_) | FormData::Dedup(_) => None,
         }
     }
 }
@@ -148,7 +152,11 @@ impl Calc {
                 f.focus = d.next_slot(f.focus, back);
             }
             FormData::NameEdit(d) => f.focus = d.next_slot(f.focus, back),
-            FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) => {}
+            FormData::Link(d) => {
+                d.menu = 0;
+                f.focus = d.next_slot(f.focus, back);
+            }
+            FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) | FormData::Dedup(_) => {}
         }
     }
 
@@ -164,6 +172,8 @@ impl Calc {
             FormData::CfManager(d) => d.step(down),
             FormData::NameMgr(d) => d.step(down),
             FormData::NamePaste(d) => d.step(down),
+            FormData::Dedup(d) => d.step(down),
+            FormData::Link(d) => d.step(f.focus, down, sheets),
             FormData::NameEdit(d) => d.step(f.focus, down, sheets),
         }
     }
@@ -179,6 +189,8 @@ impl Calc {
             FormData::NameMgr(_) => {}
             FormData::NameEdit(d) => self.name_edit_ok(d, f.eds),
             FormData::NamePaste(d) => self.name_paste_ok(d),
+            FormData::Link(d) => self.link_ok(d, f.eds),
+            FormData::Dedup(d) => self.dedup_ok(d, f.eds),
         }
     }
 
@@ -193,6 +205,8 @@ impl Calc {
             FormData::NameMgr(d) => Some(self.name_manager_view(d, ch, us, cx)),
             FormData::NameEdit(d) => Some(self.name_edit_view(d, f, ch, us, cx)),
             FormData::NamePaste(d) => Some(self.name_paste_view(d, ch, us, cx)),
+            FormData::Link(d) => Some(self.link_view(d, f, ch, us, cx)),
+            FormData::Dedup(d) => Some(self.dedup_view(d, ch, us, cx)),
         }
     }
 }

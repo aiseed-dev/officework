@@ -2841,5 +2841,18 @@
  "nm_invalid_name": "El nombre debe comenzar con una letra o un guion bajo y no debe contener caracteres no válidos.",
  "nm_invalid_range": "¡Error! Alcance de celdas no válido",
  "nm_name_exists": "¡Error! Ya existe una banda con este nombre",
- "nm_saved": "Name saved."
+ "nm_saved": "Name saved.",
+ "lk_title": "Ajustes de enlace",
+ "lk_link_to": "Enlace a",
+ "lk_external": "Enlace externo",
+ "lk_internal": "Rango de datos interno",
+ "lk_sheet": "Hoja",
+ "lk_range": "Rango",
+ "lk_display": "Mostrar",
+ "lk_invalid_range": "¡ERROR! Rango de celdas inválido",
+ "dd_title": "Eliminar duplicados",
+ "dd_description": "Para eliminar los valores duplicados, seleccione una o más columnas que contengan duplicados.",
+ "dd_headers": "Mis datos tienen encabezados",
+ "dd_columns": "Columnas",
+ "dd_select_all": "Seleccionar todo"
 }

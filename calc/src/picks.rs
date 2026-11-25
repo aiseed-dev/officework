@@ -2098,11 +2098,7 @@ impl Calc {
                     .unwrap_or_default();
                 self.prompt = Some(("comment", Editor::new(&cur)));
             }
-            "hyperlink" => {
-                self.commit();
-                let cur = self.sheet().links.get(&self.cursor).cloned().unwrap_or_default();
-                self.prompt = Some(("link", Editor::new(&cur)));
-            }
+            "hyperlink" => self.open_link_dlg(),
             "fmtcells" => {
                 // メニューの出ていた場所の近くに小窓を開く
                 self.fmt_panel = Some(menu_was_at.unwrap_or((HEAD_W + 24.0, ROW_H + 24.0)));

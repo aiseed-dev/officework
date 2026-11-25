@@ -1466,7 +1466,8 @@ mod pivot_tests {
                     || this.fn_dlg.is_some()
                     || this.fmt_panel.is_some()
                     || this.dv_dlg.is_some()
-                    || this.solver.is_some();
+                    || this.solver.is_some()
+                    || this.form.is_some();
                 if flagged {
                     assert!(
                         this.dialog_open(),
@@ -1484,6 +1485,7 @@ mod pivot_tests {
                 this.fmt_panel = None;
                 this.dv_dlg = None;
                 this.solver = None;
+                this.form = None;
             }
             // 下限は実測。**2026-08-15 に 16 → 14 へ下げた** — AI タブを
             // 廃し、ai-table と ai-ask(どちらも小窓を開いた)が消えたぶん。
@@ -2775,13 +2777,13 @@ mod recalc_tests {
                 this.book.sheets[0].set(Pos::new(r as u32, 1), book::Cell::input(amt));
             }
             this.run_cmd("rem-duplicates", cx);
-            assert_eq!(this.pick_kind, "dedup-pick", "選ぶパネルが開かない");
-            assert!(this.dedup_pend.is_some());
-            // 「金額」を外す → 品名だけで比べる
-            this.apply_pick("金額", cx);
-            assert_eq!(this.pick_kind, "dedup-pick", "入切でパネルが閉じた");
-            // **品書きの札は訳で出ます。** 鍵ではなく、production と同じ形で組む
-            this.apply_pick(&format!("→ {}", ui::t!("delete")), cx);
+            assert!(matches!(this.form.as_ref().map(|f| &f.data), Some(crate::form::FormData::Dedup(_))), "the window does not open");
+            // Untick the amount: only the item is compared
+            {
+                let crate::form::FormData::Dedup(d) = &mut this.form.as_mut().unwrap().data else { panic!() };
+                d.cols[1].2 = false;
+            }
+            this.form_ok(cx);
             let s = &this.book.sheets[0];
             assert_eq!(s.get(Pos::new(1, 0)).unwrap().value.display(), "鉛筆");
             assert_eq!(s.get(Pos::new(2, 0)).unwrap().value.display(), "消しゴム");
@@ -9943,6 +9945,71 @@ mod name_dialog_tests {
             assert_eq!((names[0].name.as_str(), names[0].scoped, names.len()), ("Sum_Col", true, 1));
             this.name_manager_act(2);
             assert!(this.book.sheets[this.active].names.is_empty());
+        });
+    }
+}
+
+mod link_dialog_tests {
+    use crate::*;
+
+    #[gpui::test]
+    fn the_link_window_sets_an_address_or_a_range_and_the_text(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            this.open_link_dlg();
+            {
+                let f = this.form.as_mut().unwrap();
+                f.eds[0] = Editor::new("https://example.com");
+                f.eds[2] = Editor::new("Example");
+            }
+            this.form_ok(cx);
+            assert_eq!(this.sheet().links.get(&Pos::new(0, 0)).map(|s| s.as_str()), Some("https://example.com"));
+            assert_eq!(this.sheet().get(Pos::new(0, 0)).unwrap().value.display(), "Example");
+            // The same cell, now a range of the book; a bad range keeps the window
+            this.open_link_dlg();
+            {
+                let f = this.form.as_mut().unwrap();
+                let crate::form::FormData::Link(d) = &mut f.data else { panic!() };
+                d.internal = true;
+                f.eds[1] = Editor::new("Z");
+            }
+            this.form_ok(cx);
+            assert!(this.form.is_some());
+            this.form.as_mut().unwrap().eds[1] = Editor::new("$C$3:D4");
+            this.form_ok(cx);
+            let sheet = this.sheet().name.clone();
+            assert_eq!(this.sheet().links.get(&Pos::new(0, 0)), Some(&format!("#{sheet}!C3:D4")));
+            // An empty address takes the link away
+            this.open_link_dlg();
+            {
+                let f = this.form.as_mut().unwrap();
+                let crate::form::FormData::Link(d) = &mut f.data else { panic!() };
+                d.internal = false;
+                f.eds[0] = Editor::new("");
+            }
+            this.form_ok(cx);
+            assert!(this.sheet().links.is_empty());
+        });
+    }
+
+    #[gpui::test]
+    fn the_remove_duplicates_window_compares_the_ticked_columns(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            for (r, row) in [["h1", "h2"], ["a", "1"], ["a", "2"], ["a", "1"]].iter().enumerate() {
+                for (c, v) in row.iter().enumerate() {
+                    this.book.sheets[this.active].set(Pos::new(r as u32, c as u32), Cell::input(v));
+                }
+            }
+            this.open_dedup_dlg();
+            {
+                let f = this.form.as_mut().unwrap();
+                let crate::form::FormData::Dedup(d) = &mut f.data else { panic!() };
+                // Only the first column: a, a, a are the same, so one row stays
+                d.cols[1].2 = false;
+            }
+            this.form_ok(cx);
+            assert_eq!(this.sheet().extent().0, 2);
         });
     }
 }

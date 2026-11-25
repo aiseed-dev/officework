@@ -2841,5 +2841,18 @@
  "nm_invalid_name": "Der Name muss mit einem Buchstaben oder Unterstrich beginnen und keine ungültigen Zeichen enthalten.",
  "nm_invalid_range": "FEHLER! Ungültiger Zellbereich",
  "nm_name_exists": "FEHLER! Bereich mit einem solchen Namen existiert bereits",
- "nm_saved": "Name saved."
+ "nm_saved": "Name saved.",
+ "lk_title": "Linkeinstellungen",
+ "lk_link_to": "Verknüpfen mit",
+ "lk_external": "Externer Link",
+ "lk_internal": "Interner Datenbereich",
+ "lk_sheet": "Sheet",
+ "lk_range": "Bereich",
+ "lk_display": "Anzeigen",
+ "lk_invalid_range": "FEHLER! Ungültiger Zellenbereich",
+ "dd_title": "Entferne Duplikate",
+ "dd_description": "Wählen Sie zum Löschen doppelter Werte mindestens eine Spalte aus, die doppelte Werte enthält.",
+ "dd_headers": "Meine Daten haben Kopfzeilen",
+ "dd_columns": "Spalten",
+ "dd_select_all": "Alles auswählen"
 }

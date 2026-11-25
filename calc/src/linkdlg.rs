@@ -1,0 +1,302 @@
+//! Euro-Office's Link settings window (HyperlinkSettingsDialog.js: an external link or a range
+//! of the book, with the text to show) and its Remove duplicates window
+//! (RemoveDuplicatesDialog.js: "My data has headers" and the columns to compare).
+
+use crate::form::{header, keep_in_view, list_box, with_caret, Form, FormData};
+use crate::*;
+use gpui::{div, prelude::*, px, AnyElement, Context, SharedString};
+use ui::theme::Chrome;
+
+// ---- the link window ----
+
+const L_TYPE: usize = 0;
+const L_URL: usize = 1;
+const L_SHEET: usize = 2;
+const L_RANGE: usize = 3;
+const L_TEXT: usize = 4;
+
+pub(crate) struct LinkDlg {
+    pub(crate) cell: Pos,
+    /// True for a range of the book, false for an address
+    pub(crate) internal: bool,
+    pub(crate) sheet: usize,
+    pub(crate) menu: u8,
+    pub(crate) warn: Option<String>,
+}
+
+impl LinkDlg {
+    pub(crate) fn editor_of(&self, slot: usize) -> usize {
+        match slot {
+            L_URL => 0,
+            L_RANGE => 1,
+            L_TEXT => 2,
+            _ => 3,
+        }
+    }
+
+    pub(crate) fn next_slot(&self, now: usize, back: bool) -> usize {
+        let s: &[usize] = if self.internal { &[L_TYPE, L_SHEET, L_RANGE, L_TEXT] } else { &[L_TYPE, L_URL, L_TEXT] };
+        let i = s.iter().position(|x| *x == now).unwrap_or(0);
+        s[if back { (i + s.len() - 1) % s.len() } else { (i + 1) % s.len() }]
+    }
+
+    pub(crate) fn step(&mut self, slot: usize, down: bool, sheets: usize) {
+        match slot {
+            L_TYPE => self.internal = down,
+            L_SHEET => self.sheet = if down { (self.sheet + 1).min(sheets.saturating_sub(1)) } else { self.sheet.saturating_sub(1) },
+            _ => {}
+        }
+    }
+}
+
+/// The link of the sheet for a range: #'Sheet 1'!A1:B2
+fn internal_target(sheet: &str, range: &str) -> String {
+    if sheet.contains([' ', '\'', '-']) {
+        format!("#'{}'!{}", sheet.replace('\'', "''"), range)
+    } else {
+        format!("#{sheet}!{range}")
+    }
+}
+
+impl Calc {
+    pub(crate) fn open_link_dlg(&mut self) {
+        self.commit();
+        let cell = self.cursor;
+        let cur = self.sheet().links.get(&cell).cloned().unwrap_or_default();
+        let (internal, sheet, range) = match cur.strip_prefix('#') {
+            Some(loc) => {
+                let (n, r) = loc.split_once('!').map(|(n, r)| (n.trim_matches('\'').replace("''", "'"), r.to_string())).unwrap_or((self.sheet().name.clone(), loc.to_string()));
+                (true, self.book.sheets.iter().position(|s| s.name == n).unwrap_or(self.active), r)
+            }
+            None => (false, self.active, cell.a1()),
+        };
+        let text = self.sheet().get(cell).map(|c| c.value.display()).unwrap_or_default();
+        self.close_menus();
+        self.form = Some(Form {
+            eds: vec![Editor::new(if internal { "" } else { &cur }), Editor::new(&range), Editor::new(&text), Editor::new("")],
+            focus: if internal { L_RANGE } else { L_URL },
+            data: FormData::Link(LinkDlg { cell, internal, sheet, menu: 0, warn: None }),
+        });
+    }
+
+    pub(crate) fn link_ok(&mut self, mut d: LinkDlg, eds: Vec<Editor>) {
+        let url = eds[0].text().trim().to_string();
+        let target = if d.internal {
+            let r = eds[1].text().replace('$', "");
+            let mut it = r.trim().split(':');
+            let ok = it.next().and_then(|a| book::Pos::parse(a.trim())).is_some()
+                && it.next().map(|b| book::Pos::parse(b.trim()).is_some()).unwrap_or(true)
+                && it.next().is_none();
+            if !ok {
+                d.warn = Some(ui::t!("lk_invalid_range").to_string());
+                self.form = Some(Form { eds, focus: L_RANGE, data: FormData::Link(d) });
+                return;
+            }
+            internal_target(&self.book.sheets[d.sheet].name, r.trim())
+        } else {
+            if url.is_empty() {
+                // Nothing to link to: an empty address takes the link away
+                self.checkpoint();
+                if self.book.sheets[self.active].links.remove(&d.cell).is_some() {
+                    self.dirty = true;
+                    self.status = ui::tf!("unlinked", d.cell.a1()).into();
+                }
+                return;
+            }
+            url
+        };
+        self.checkpoint();
+        self.book.sheets[self.active].links.insert(d.cell, target);
+        let text = eds[2].text().to_string();
+        let cur = self.sheet().get(d.cell).map(|c| c.value.display()).unwrap_or_default();
+        if !text.is_empty() && text != cur {
+            let mut cell = self.sheet().get(d.cell).cloned().unwrap_or_default();
+            let v = book::Cell::input(&text);
+            cell.formula = v.formula;
+            cell.value = v.value;
+            self.book.sheets[self.active].set(d.cell, cell);
+            recalc_book(&mut self.book, self.active);
+        }
+        self.dirty = true;
+        self.sync_input();
+        self.status = ui::tf!("added_link_ctrl_click", d.cell.a1()).into();
+    }
+
+    pub(crate) fn link_view(&self, d: &LinkDlg, f: &Form, ch: &Chrome, us: f32, cx: &mut Context<Self>) -> AnyElement {
+        let ch = *ch;
+        let focus = f.focus;
+        let radio = |id: &'static str, text: &'static str, on: bool, internal: bool, cx: &mut Context<Self>| {
+            div().id(id).flex().flex_row().items_center().gap(px(us * 6.0)).cursor_pointer()
+                .text_size(px(us * 11.0)).text_color(ch.text)
+                .child(div().w(px(us * 14.0)).h(px(us * 14.0)).rounded_full().border_1()
+                    .border_color(if on { ch.primary } else { ch.control_border }).bg(ch.toolbar)
+                    .flex().items_center().justify_center()
+                    .children(on.then(|| div().w(px(us * 6.0)).h(px(us * 6.0)).rounded_full().bg(ch.primary))))
+                .child(text)
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(Form { data: FormData::Link(d), focus, .. }) = this.form.as_mut() {
+                        d.internal = internal;
+                        d.menu = 0;
+                        *focus = if internal { L_RANGE } else { L_URL };
+                    }
+                    cx.notify();
+                }))
+        };
+        let field = |id: &'static str, slot: usize, ed: usize, cx: &mut Context<Self>| {
+            div().id(id).w_full()
+                .child(ui::controls::field(with_caret(&f.eds[ed], focus == slot), focus == slot, true, &ch, us))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(Form { data: FormData::Link(d), focus, .. }) = this.form.as_mut() {
+                        *focus = slot;
+                        d.menu = 0;
+                    }
+                    cx.notify();
+                }))
+        };
+        let mut body = div().p(px(us * 16.0)).min_h(px(us * 250.0)).flex().flex_col().gap(px(us * 8.0))
+            .child(header(&ch, us, ui::t!("lk_link_to")))
+            .child(div().flex().flex_row().gap(px(us * 24.0))
+                .child(radio("lk-ext", ui::t!("lk_external"), !d.internal, false, cx))
+                .child(radio("lk-int", ui::t!("lk_internal"), d.internal, true, cx)));
+        let mut sheet_y = 0.0;
+        if d.internal {
+            let name: SharedString = self.book.sheets.get(d.sheet).map(|s| s.name.clone()).unwrap_or_default().into();
+            sheet_y = 36.0 + 16.0 + 16.0 + 18.0 + 8.0 + 16.0 + 22.0;
+            body = body.child(header(&ch, us, ui::t!("lk_sheet")))
+                .child(ui::controls::combo("lk-sheet", name, focus == L_SHEET, true, &ch, us, cx, |this, _| {
+                    if let Some(Form { data: FormData::Link(d), focus, .. }) = this.form.as_mut() {
+                        *focus = L_SHEET;
+                        d.menu = if d.menu == 1 { 0 } else { 1 };
+                    }
+                }))
+                .child(header(&ch, us, ui::t!("lk_range")))
+                .child(field("lk-range", L_RANGE, 1, cx));
+        } else {
+            body = body.child(header(&ch, us, ui::t!("lk_link_to")))
+                .child(field("lk-url", L_URL, 0, cx));
+        }
+        body = body.child(header(&ch, us, ui::t!("lk_display"))).child(field("lk-text", L_TEXT, 2, cx));
+        if let Some(w) = &d.warn {
+            body = body.child(div().text_size(px(us * 11.0)).text_color(ch.primary).child(SharedString::from(w.clone())));
+        }
+        let look = ui::picklist::Look {
+            bg: ch.toolbar, border: ch.border, fg: ch.text, dim: ch.text2, ghost: ch.text3,
+            hover: ch.hover, accent: ch.accent, scale: us,
+        };
+        let overlay: Option<AnyElement> = (d.menu == 1).then(|| {
+            let items: Vec<(String, String)> = self.book.sheets.iter().enumerate().map(|(i, s)| (i.to_string(), s.name.clone())).collect();
+            ui::picklist::panel(&look,
+                Some(&ui::picklist::Place { x: us * 17.0, at: us * sheet_y, up: false, max_h: 160.0 * us,
+                    width: ui::picklist::Width::Fixed(us * 346.0), grid: None }),
+                None, None, &items, d.sheet, |_| ui::picklist::Deco::default(), cx,
+                move |this: &mut Calc, key, _| {
+                    if let Some(Form { data: FormData::Link(d), .. }) = this.form.as_mut() {
+                        d.sheet = key.parse().unwrap_or(0);
+                        d.menu = 0;
+                    }
+                }).into_any_element()
+        });
+        crate::form::dialog(&ch, us, 380.0, ui::t!("lk_title"), cx, body, overlay)
+    }
+}
+
+// ---- remove duplicates ----
+
+pub(crate) struct DedupDlg {
+    /// (column, name, compared)
+    pub(crate) cols: Vec<(u32, String, bool)>,
+    pub(crate) header: bool,
+    pub(crate) sel: usize,
+    pub(crate) top: usize,
+}
+
+const DD_ROWS: usize = 6;
+
+impl DedupDlg {
+    pub(crate) fn step(&mut self, down: bool) {
+        self.sel = if down { (self.sel + 1).min(self.cols.len().saturating_sub(1)) } else { self.sel.saturating_sub(1) };
+        keep_in_view(&mut self.top, self.sel, DD_ROWS);
+    }
+
+    fn all(&self) -> bool {
+        self.cols.iter().all(|c| c.2)
+    }
+}
+
+impl Calc {
+    pub(crate) fn open_dedup_dlg(&mut self) {
+        self.commit();
+        let (rows, cols) = self.sheet().extent();
+        if rows == 0 {
+            self.status = ui::t!("no_table").into();
+            return;
+        }
+        let list: Vec<(u32, String, bool)> = (0..cols.max(1))
+            .map(|col| {
+                let head = self.sheet().get(book::Pos::new(0, col)).map(|x| x.value.display()).unwrap_or_default();
+                let name = if head.is_empty() { ui::tf!("column", crate::util::col_name(col)).to_string() } else { head };
+                (col, name, true)
+            })
+            .collect();
+        self.close_menus();
+        self.form = Some(Form {
+            eds: vec![Editor::new("")],
+            focus: 0,
+            data: FormData::Dedup(DedupDlg { cols: list, header: true, sel: 0, top: 0 }),
+        });
+    }
+
+    pub(crate) fn dedup_ok(&mut self, d: DedupDlg, eds: Vec<Editor>) {
+        let cols: Vec<u32> = d.cols.iter().filter(|c| c.2).map(|c| c.0).collect();
+        if cols.is_empty() {
+            self.status = ui::t!("pick_least_one_column").into();
+            self.form = Some(Form { eds, focus: 0, data: FormData::Dedup(d) });
+            return;
+        }
+        self.checkpoint();
+        let all = cols.len() == d.cols.len();
+        let n = self.book.sheets[self.active].remove_duplicate_rows_in(d.header, if all { &[] } else { &cols });
+        self.dirty = true;
+        recalc_book(&mut self.book, self.active);
+        self.sync_input();
+        self.status = ui::tf!("duplicate_rows_removed", n).into();
+    }
+
+    pub(crate) fn dedup_view(&self, d: &DedupDlg, ch: &Chrome, us: f32, cx: &mut Context<Self>) -> AnyElement {
+        let ch = *ch;
+        let items: Vec<String> = d.cols.iter().map(|c| format!("{} {}", if c.2 { "☑" } else { "☐" }, c.1)).collect();
+        let body = div().p(px(us * 16.0)).min_h(px(us * 280.0)).flex().flex_col().gap(px(us * 8.0))
+            .child(div().text_size(px(us * 11.0)).text_color(ch.text).child(ui::t!("dd_description")))
+            .child(ui::ribbonw::check_box("dd-head", ui::t!("dd_headers"), d.header, false, &ch, us, cx, |this, on, _| {
+                if let Some(Form { data: FormData::Dedup(d), .. }) = this.form.as_mut() {
+                    d.header = on;
+                }
+            }))
+            .child(header(&ch, us, ui::t!("dd_columns")))
+            .child(ui::ribbonw::check_box("dd-all", ui::t!("dd_select_all"), d.all(), false, &ch, us, cx, |this, on, _| {
+                if let Some(Form { data: FormData::Dedup(d), .. }) = this.form.as_mut() {
+                    for c in d.cols.iter_mut() {
+                        c.2 = on;
+                    }
+                }
+            }))
+            .child(list_box(&ch, us, "dd-list", &items, Some(d.sel), d.top, DD_ROWS, 22.0, true, cx,
+                |this, i| {
+                    if let Some(Form { data: FormData::Dedup(d), .. }) = this.form.as_mut() {
+                        d.sel = i;
+                        if let Some(c) = d.cols.get_mut(i) {
+                            c.2 = !c.2;
+                        }
+                    }
+                },
+                |this, down| {
+                    if let Some(Form { data: FormData::Dedup(d), .. }) = this.form.as_mut() {
+                        let n = d.cols.len();
+                        d.top = if down { (d.top + 1).min(n.saturating_sub(DD_ROWS)) } else { d.top.saturating_sub(1) };
+                    }
+                }));
+        crate::form::dialog(&ch, us, 320.0, ui::t!("dd_title"), cx, body, None)
+    }
+}

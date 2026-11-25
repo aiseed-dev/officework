@@ -11342,5 +11342,57 @@
   {
     "key": "nm_saved",
     "kind": "msg"
+  },
+  {
+    "key": "lk_title",
+    "kind": "msg"
+  },
+  {
+    "key": "lk_link_to",
+    "kind": "msg"
+  },
+  {
+    "key": "lk_external",
+    "kind": "msg"
+  },
+  {
+    "key": "lk_internal",
+    "kind": "msg"
+  },
+  {
+    "key": "lk_sheet",
+    "kind": "msg"
+  },
+  {
+    "key": "lk_range",
+    "kind": "msg"
+  },
+  {
+    "key": "lk_display",
+    "kind": "msg"
+  },
+  {
+    "key": "lk_invalid_range",
+    "kind": "msg"
+  },
+  {
+    "key": "dd_title",
+    "kind": "msg"
+  },
+  {
+    "key": "dd_description",
+    "kind": "msg"
+  },
+  {
+    "key": "dd_headers",
+    "kind": "msg"
+  },
+  {
+    "key": "dd_columns",
+    "kind": "msg"
+  },
+  {
+    "key": "dd_select_all",
+    "kind": "msg"
   }
 ]

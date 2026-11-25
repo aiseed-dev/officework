@@ -3665,11 +3665,7 @@ impl Calc {
                     at,
                 ));
             }
-            "inshyperlink" => {
-                self.commit();
-                let cur = self.sheet().links.get(&self.cursor).cloned().unwrap_or_default();
-                self.prompt = Some(("link", Editor::new(&cur)));
-            }
+            "inshyperlink" => self.open_link_dlg(),
             // データの入力規則。選んだ範囲に候補を付ける(パネルで受ける)
             // データの入力規則。本家は 設定/入力メッセージ/エラーアラートの
             // 3タブのダイアログ — calc は種類の一覧 → 聞き取りのパネルの2段
@@ -3924,31 +3920,7 @@ impl Calc {
                 self.commit();
                 self.open_sort_dlg();
             }
-            "rem-duplicates" => {
-                self.commit();
-                // 本家のダイアログと同じく、比べる列と見出しの有無を選んでから消す
-                let (rows, cols) = self.sheet().extent();
-                if rows == 0 {
-                    self.status = ui::t!("no_table").into();
-                    return;
-                }
-                let mut list: Vec<(u32, String, bool)> = Vec::new();
-                for col in 0..cols.max(1) {
-                    let head = self
-                        .sheet()
-                        .get(book::Pos::new(0, col))
-                        .map(|x| x.value.display())
-                        .unwrap_or_default();
-                    let name = if head.is_empty() {
-                        ui::tf!("column", crate::util::col_name(col)).to_string()
-                    } else {
-                        head
-                    };
-                    list.push((col, name, true)); // 既定は「すべて選択」
-                }
-                self.dedup_pend = Some((list, true));
-                self.dedup_pick();
-            }
+            "rem-duplicates" => self.open_dedup_dlg(),
             // **通貨は選ばせる。** 言語から決めない(お金は帳票のもの)。
             // 二段の一覧 — 押すと通貨が並び、選ぶと書式が掛かる
             "currency" => {
