@@ -18,7 +18,12 @@ pub(crate) fn lc(hex: u32) -> Rgba {
         // Edges
         0xC6CDD3 | 0xD5DBE0 => c.control_border,
         // Secondary text and normal text
-        0x66707A | 0x4A5560 => c.text2,
+        0x66707A | 0x4A5560 | 0x60707C | 0x5A6672 => c.text2,
+        // Hints and ghost text
+        0x9AA5AE | 0x9AA3AB => c.text3,
+        // Errors and the remove button's hover (the night theme's red of the icon set)
+        0xB00020 | 0xC0392B => rgb(0xFCA5A5),
+        0xF6E5E2 => c.hover,
         0x1B1B1B => c.text,
         // The accent (green or blue in the light theme)
         0x1B6E3C | 0x165E83 => c.primary,

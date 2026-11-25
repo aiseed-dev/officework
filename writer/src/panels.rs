@@ -413,8 +413,8 @@ impl Writer {
                     .child(div()
                         .id(SharedString::from(format!("bmx-{i}")))
                         .px_1p5().py_0p5().rounded_sm()
-                        .text_size(px(us * 11.5)).text_color(rgb(0x9AA5AE)).cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xF6E5E2)).text_color(rgb(0xC0392B)))
+                        .text_size(px(us * 11.5)).text_color(crate::dk::lc(0x9AA5AE)).cursor_pointer()
+                        .hover(|s| s.bg(crate::dk::lc(0xF6E5E2)).text_color(crate::dk::lc(0xC0392B)))
                         .child("✕")
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.doc.remove_bookmark(&name2);
@@ -1247,7 +1247,7 @@ impl Writer {
                     .border_1().border_color(crate::dk::lc(0x1B6E3C)).bg(crate::dk::lc(0xFFFFFF))
                     .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(t)))
-                .child(div().text_size(px(us * 10.5)).text_color(rgb(0x60707C))
+                .child(div().text_size(px(us * 10.5)).text_color(crate::dk::lc(0x60707C))
                     .child(ui::t!("e_g_frac_sqrt"))))
         };
 
@@ -1367,7 +1367,7 @@ impl Writer {
                         .child(SharedString::from(t)));
                 } else {
                     // **ごみ箱には入りません。** そう書いておきます
-                    d = d.child(div().text_size(px(us * 10.5)).text_color(rgb(0xB00020))
+                    d = d.child(div().text_size(px(us * 10.5)).text_color(crate::dk::lc(0xB00020))
                         .child(ui::t!("not_go_trash_cannot")));
                 }
                 Some(d)
@@ -1392,7 +1392,7 @@ impl Writer {
                     .border_1().border_color(crate::dk::lc(0x1B6E3C)).bg(crate::dk::lc(0xFFFFFF))
                     .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(t)))
-                .child(div().text_size(px(us * 10.5)).text_color(rgb(0x5A6672))
+                .child(div().text_size(px(us * 10.5)).text_color(crate::dk::lc(0x5A6672))
                     .child(ui::t!("table_spans_text_width"))))
         };
         let date_panel = (self.open_list == Some("datetime"))
@@ -1572,7 +1572,7 @@ impl Writer {
                 border: crate::dk::lc(0xC6CDD3),
                 fg: crate::dk::lc(0x1B1B1B),
                 dim: crate::dk::lc(0x66707A),
-                ghost: gpui::rgb(0x9AA3AB),
+                ghost: crate::dk::lc(0x9AA3AB),
                 hover: crate::dk::lc(0xEAF2F7),
                 accent: crate::dk::lc(0x165E83),
                 // **文章の画面は倍率を掛けません**(2026-08-20 発注者。
