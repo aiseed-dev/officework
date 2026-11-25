@@ -203,6 +203,14 @@ pub struct Calc {
     /// **いま開こうとしている一覧を出す場所。** リボンのボタンを押した
     /// ときだけ入り、run_cmd を抜けたら消える。None ならセルの下に出す
     pub(crate) pop_at: Option<(f32, f32)>,
+    /// The first sheet tab drawn in the tab bar; the arrows beside the tabs move it
+    /// (Euro-Office's "scroll sheet list left/right").
+    pub(crate) tab_first: usize,
+    /// The formula bar is grown to several lines (the arrow at its right end).
+    pub(crate) fbar_expand: bool,
+    /// Which items of the status bar are shown, as in Euro-Office's status bar menu:
+    /// saving status, average, count, minimum, maximum, sum.
+    pub(crate) sb_show: [bool; 6],
     /// この品書きは**子から直に開いた**(リボンの「条件付き書式」など)。
     /// 親を通っていないので、Esc は子と親をまとめて閉じる — でないと
     /// 押した覚えのない親の品書きが出てくる(2026-08-08 一巡点検で発見)

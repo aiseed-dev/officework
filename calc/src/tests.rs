@@ -610,9 +610,9 @@ mod filter_tests {
             // B2:B5 を選ぶと、見えている甲の行(1と3)だけ数える
             this.anchor = Some(Pos::parse("B2").unwrap());
             this.cursor = Pos::parse("B5").unwrap();
-            let s = this.sel_stats().expect("生きた値が出ない");
-            assert!(s.contains("合計 4"), "隠れた行を数えている: {s}");
-            assert!(s.contains("個数 2"), "個数が違う: {s}");
+            let m = this.sel_math().expect("生きた値が出ない");
+            assert_eq!(m.sum, 4.0, "隠れた行を数えている");
+            assert_eq!(m.count, 2, "個数が違う");
         });
     }
 }
@@ -5321,7 +5321,7 @@ mod tab_zoom_tests {
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
         c.update(cx, |this, cx| {
             // 掛かっていなければ「シートを保護」
-            this.open_sheet_menu(0);
+            this.open_sheet_menu(0, 100.0);
             let (items, _) = this.pick.clone().expect("タブの品書きが出ない");
             assert!(items.iter().any(|(k, _)| k == "protect_sheet"), "{items:?}");
             assert!(!items.iter().any(|(k, _)| k == "unprotect_sheet"));
@@ -5332,7 +5332,7 @@ mod tab_zoom_tests {
             assert!(this.status.contains("保護しました"), "{}", this.status);
 
             // 掛かっていれば「保護を解除」に変わる(押すまで分からない、を避ける)
-            this.open_sheet_menu(0);
+            this.open_sheet_menu(0, 100.0);
             let (items, _) = this.pick.clone().unwrap();
             assert!(items.iter().any(|(k, _)| k == "unprotect_sheet"), "{items:?}");
             this.apply_pick("unprotect_sheet", cx);

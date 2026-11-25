@@ -5012,10 +5012,6 @@
     "kind": "msg"
   },
   {
-    "key": "unhide",
-    "kind": "msg"
-  },
-  {
     "key": "tab_colour",
     "kind": "msg"
   },
@@ -8836,22 +8832,6 @@
     "kind": "msg"
   },
   {
-    "key": "column_width_menu",
-    "kind": "msg"
-  },
-  {
-    "key": "row_height_menu",
-    "kind": "msg"
-  },
-  {
-    "key": "fit_width_contents",
-    "kind": "msg"
-  },
-  {
-    "key": "fit_height_contents",
-    "kind": "msg"
-  },
-  {
     "key": "group_menu",
     "kind": "msg"
   },
@@ -9745,6 +9725,222 @@
   },
   {
     "key": "macros_not_run",
+    "kind": "msg"
+  },
+  {
+    "key": "sb_average",
+    "kind": "msg"
+  },
+  {
+    "key": "sb_count",
+    "kind": "msg"
+  },
+  {
+    "key": "sb_min",
+    "kind": "msg"
+  },
+  {
+    "key": "sb_max",
+    "kind": "msg"
+  },
+  {
+    "key": "sb_sum",
+    "kind": "msg"
+  },
+  {
+    "key": "sbm_status",
+    "kind": "msg"
+  },
+  {
+    "key": "sbm_average",
+    "kind": "msg"
+  },
+  {
+    "key": "sbm_count",
+    "kind": "msg"
+  },
+  {
+    "key": "sbm_min",
+    "kind": "msg"
+  },
+  {
+    "key": "sbm_max",
+    "kind": "msg"
+  },
+  {
+    "key": "sbm_sum",
+    "kind": "msg"
+  },
+  {
+    "key": "sb_zoom",
+    "kind": "msg"
+  },
+  {
+    "key": "tabm_insert",
+    "kind": "msg"
+  },
+  {
+    "key": "tabm_delete",
+    "kind": "msg"
+  },
+  {
+    "key": "tabm_rename",
+    "kind": "msg"
+  },
+  {
+    "key": "tabm_move_copy",
+    "kind": "msg"
+  },
+  {
+    "key": "tabm_hide",
+    "kind": "msg"
+  },
+  {
+    "key": "tabm_hidden",
+    "kind": "msg"
+  },
+  {
+    "key": "tabm_tab_color",
+    "kind": "msg"
+  },
+  {
+    "key": "nb_manager",
+    "kind": "msg"
+  },
+  {
+    "key": "fx_tip",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_format_cells",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_insert_function",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_hide",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_show",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_row_height",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_col_width",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_auto_row",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_custom_row",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_auto_col",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_custom_col",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_insert_above",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_insert_left",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_shift_right",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_shift_down",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_entire_row",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_entire_col",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_shift_left",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_shift_up",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_clear_all",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_clear_text",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_clear_format",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_clear_comments",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_clear_links",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_asc",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_desc",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_sort_cell_color",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_sort_font_color",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_custom_sort",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_filter_value",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_filter_cell_color",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_filter_font_color",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_filter_clear",
+    "kind": "msg"
+  },
+  {
+    "key": "tabm_protect",
     "kind": "msg"
   }
 ]

@@ -2,6 +2,9 @@
 
 use crate::*;
 
+/// Euro-Office's list of zooms, in percent.
+pub(crate) const ZOOMS: [i32; 10] = [50, 75, 100, 125, 150, 175, 200, 300, 400, 500];
+
 impl Calc {
     /// 一覧を閉じる。**絞り込みの検索欄と選択も必ず一緒に片づける** —
     /// pick だけ消して pick_filter を残すと、次に開いた素の一覧へ古い打鍵が流れる。
@@ -1603,6 +1606,47 @@ impl Calc {
                 self.status =
                     ui::tf!("gradient_set_current_fill", label).into();
             }
+            "sheet-list" => {
+                if let Ok(i) = v.parse::<usize>() {
+                    if i < self.book.sheets.len() {
+                        self.switch_sheet(i);
+                    }
+                }
+            }
+            "name-list" => {
+                if v == "\u{1}manager" {
+                    self.run_cmd("defname", cx);
+                } else {
+                    self.name_edit = Some(Editor::new(v));
+                    self.commit_name_box();
+                }
+            }
+            "zoom-list" => {
+                if let Ok(z) = v.parse::<i32>() {
+                    self.zoom = z as f32 / 100.0;
+                    self.status = ui::tf!("zoom", z).into();
+                }
+            }
+            "status-menu" => {
+                let at = ["status", "average", "count", "min", "max", "sum"]
+                    .iter()
+                    .position(|k| *k == v);
+                if let Some(i) = at {
+                    self.sb_show[i] = !self.sb_show[i];
+                }
+            }
+            "sheet-move-copy" => {
+                // The sheet the tab menu was opened on is the one to move or copy.
+                if let Some(t) = self.sheet_menu_at {
+                    match v {
+                        "duplicate" | "move_left" | "move_right" => {
+                            self.sheet_menu_at = Some(t);
+                            self.sheet_menu_action(v);
+                        }
+                        _ => self.sheet_menu_at = None,
+                    }
+                }
+            }
             "sheet-menu" => {
                 self.sheet_menu_action(v);
                 if self.pick.is_some() || self.prompt.is_some() {
@@ -2067,7 +2111,7 @@ impl Calc {
             "freeze" => self.run_cmd("freeze", cx),
             // 数値の書式・関数はリボンと同じ配線を通す
             "comma" | "currency" | "percents" | "digit-inc" | "digit-dec"
-            | "sum" | "average" | "count" | "max" | "min" => self.run_cmd(id, cx),
+            | "sum" | "average" | "count" | "max" | "min" | "insert-function" => self.run_cmd(id, cx),
             _ => {}
         }
         cx.notify();
@@ -2105,16 +2149,25 @@ impl Calc {
     pub(crate) fn menu_sub_entries(&self, sub: &str) -> Vec<(&'static str, &'static str, bool)> {
         match sub {
             "ins" => vec![
-                ("inscell-right", "セルを右にシフト", true),
-                ("inscell-down", "セルを下にシフト", true),
-                ("insrow", "行全体", true),
-                ("inscol", "列全体", true),
+                ("inscell-right", ui::t!("ctx_shift_right"), true),
+                ("inscell-down", ui::t!("ctx_shift_down"), true),
+                ("insrow", ui::t!("ctx_entire_row"), true),
+                ("inscol", ui::t!("ctx_entire_col"), true),
             ],
             "del" => vec![
-                ("delcell-left", "セルを左にシフト", true),
-                ("delcell-up", "セルを上にシフト", true),
-                ("delrow", "行全体", true),
-                ("delcol", "列全体", true),
+                ("delcell-left", ui::t!("ctx_shift_left"), true),
+                ("delcell-up", ui::t!("ctx_shift_up"), true),
+                ("delrow", ui::t!("ctx_entire_row"), true),
+                ("delcol", ui::t!("ctx_entire_col"), true),
+            ],
+            // Row height and column width of the headings' menu (Euro-Office)
+            "rowh-sub" => vec![
+                ("autofit-row", ui::t!("ctx_auto_row"), true),
+                ("rowh", ui::t!("ctx_custom_row"), true),
+            ],
+            "colw-sub" => vec![
+                ("autofit-col", ui::t!("ctx_auto_col"), true),
+                ("colw", ui::t!("ctx_custom_col"), true),
             ],
             // 図形の配置(重なり順)と回転
             "sh-order" => vec![
@@ -2150,11 +2203,11 @@ impl Calc {
             }
             "clr" => vec![
                 // 本家の消去は5択(すべて/テキスト/書式/コメント/ハイパーリンク)
-                ("clear-all", "all", true),
-                ("clear-text", "テキスト(書式は残す)", true),
-                ("clear-fmt", "書式(中身は残す)", true),
-                ("clear-comment", "comment", !self.sheet().comments.is_empty()),
-                ("clear-link", "ハイパーリンク", !self.sheet().links.is_empty()),
+                ("clear-all", ui::t!("ctx_clear_all"), true),
+                ("clear-text", ui::t!("ctx_clear_text"), true),
+                ("clear-fmt", ui::t!("ctx_clear_format"), true),
+                ("clear-comment", ui::t!("ctx_clear_comments"), !self.sheet().comments.is_empty()),
+                ("clear-link", ui::t!("ctx_clear_links"), !self.sheet().links.is_empty()),
             ],
             // 本家の合計行のセル右の▼と同じ8択(SUBTOTAL の集計番号)
             "subtotal" => vec![
@@ -2170,15 +2223,20 @@ impl Calc {
             "sort" => {
                 let f = self.sheet().get(self.cursor).map(|c| c.fmt.clone()).unwrap_or_default();
                 vec![
-                    ("sort-asc", "ascending", true),
-                    ("sort-desc", "descending", true),
-                    ("sort-fill-top", "選択したセルの色を上に", f.fill.is_some()),
-                    ("sort-font-top", "選択したフォントの色を上に", f.color.is_some()),
+                    ("sort-asc", ui::t!("ctx_asc"), true),
+                    ("sort-desc", ui::t!("ctx_desc"), true),
+                    ("sort-fill-top", ui::t!("ctx_sort_cell_color"), f.fill.is_some()),
+                    ("sort-font-top", ui::t!("ctx_sort_font_color"), f.color.is_some()),
+                    // Euro-Office's custom sort opens the Sort dialog, which we do not have
+                    ("sort-custom", ui::t!("ctx_custom_sort"), false),
                 ]
             }
             "filter" => vec![
-                ("filter-set", "選択した値で絞り込む", true),
-                ("filter-clear", "絞り込みを解く", self.auto_filter.is_some()),
+                ("filter-set", ui::t!("ctx_filter_value"), true),
+                // Euro-Office's filters by cell colour and font colour are not made yet
+                ("filter-fill", ui::t!("ctx_filter_cell_color"), false),
+                ("filter-font", ui::t!("ctx_filter_font_color"), false),
+                ("filter-clear", ui::t!("ctx_filter_clear"), self.auto_filter.is_some()),
             ],
             "pastesp" => vec![
                 ("ps-values", "値だけ(Ctrl+Shift+V)", true),
@@ -2211,13 +2269,6 @@ impl Calc {
                 ("digit-inc", "小数を増やす", true),
                 ("digit-dec", "小数を減らす", true),
                 ("numfmt-more", "その他の表示形式…", true),
-            ],
-            "func" => vec![
-                ("sum", "SUM(合計)", true),
-                ("average", "AVERAGE(平均)", true),
-                ("count", "COUNT(個数)", true),
-                ("max", "MAX(最大)", true),
-                ("min", "MIN(最小)", true),
             ],
             _ => vec![],
         }
@@ -5120,36 +5171,147 @@ impl Calc {
         self.switch_sheet(self.book.sheets.len() - 1);
     }
 
-    /// タブの右クリックメニュー(本家「シートの管理」の並び)。
-    /// 出す場所はタブに近い左下 — パネルを遠くに出さない(終了確認と同じ判断)
-    pub(crate) fn open_sheet_menu(&mut self, i: usize) {
+    /// Where a list opened from the status bar goes: above the bar with its left edge at
+    /// `x` (window coordinates), so that Euro-Office's menus of the status bar open the
+    /// same way. Returns the position for `self.pick`.
+    pub(crate) fn status_pop(&self, x: f32, width: f32) -> (f32, f32) {
+        let (px, py, _, _) = self.pane_box.get();
+        let top = self.view_h_px - self.ui_scale * ui::theme::size::STATUS_H;
+        self.pop_top.set(top - py);
+        self.pop_btn_w.set(width);
+        (x - px, top - py)
+    }
+
+    /// The menu of a sheet tab, in Euro-Office's order: Insert, Delete, Rename, Move or
+    /// copy, Hide, Hidden (only when a sheet is hidden), Protect, Tab color. It opens above
+    /// the tab, at the place that was clicked.
+    pub(crate) fn open_sheet_menu(&mut self, i: usize, x: f32) {
         self.sheet_menu_at = Some(i);
         self.pick_kind = "sheet-menu";
-        let y = (self.view_h_px - 420.0).max(ROW_H + 16.0);
+        let at = self.status_pop(x, 190.0);
+        // 保護は**そのシートの今の状態で言い分を変える**。
+        // 「保護する/解除する」が分かれていないと、押すまで
+        // どちらになるか分からない
+        let prot = if self.book.sheets.get(i).map(|s| s.protected).unwrap_or(false) {
+            ui::item!("unprotect_sheet")
+        } else {
+            ("protect_sheet", ui::t!("tabm_protect"))
+        };
+        let any_hidden = self.book.sheets.iter().any(|s| s.hidden);
+        let mut items = vec![
+            ("insert", ui::t!("tabm_insert")),
+            ("delete", ui::t!("tabm_delete")),
+            ("rename", ui::t!("tabm_rename")),
+            ("move_copy", ui::t!("tabm_move_copy")),
+            ("hide", ui::t!("tabm_hide")),
+        ];
+        if any_hidden {
+            items.push(("unhide", ui::t!("tabm_hidden")));
+        }
+        items.push(prot);
+        items.push(("tab_colour", ui::t!("tabm_tab_color")));
+        self.pick = Some((menu(&items), at));
+    }
+
+    /// The list of sheets (Euro-Office's button beside Add sheet): every sheet, the one
+    /// being shown marked; choosing one shows it.
+    pub(crate) fn open_sheet_list(&mut self, x: f32) {
+        self.close_menus();
+        self.pick_kind = "sheet-list";
+        let at = self.status_pop(x, 160.0);
+        self.pick_paths = Vec::new();
+        let mut items = Vec::new();
+        for (i, s) in self.book.sheets.iter().enumerate() {
+            if s.hidden {
+                continue;
+            }
+            // The key carries the sheet's number; a sheet name is the book's own text and
+            // is never translated.
+            let label = if i == self.active { format!("✓ {}", s.name) } else { s.name.clone() };
+            items.push((i.to_string(), label));
+        }
+        self.pick = Some((items, at));
+    }
+
+    /// The list of names under the name box's arrow: Manager first, then the defined names
+    /// (a name is the book's own text, never translated); choosing one goes there.
+    pub(crate) fn open_name_list(&mut self, x: f32) {
+        self.close_menus();
+        self.commit();
+        self.pick_kind = "name-list";
+        let (px, _, _, _) = self.pane_box.get();
+        // just under the name box, which sits above the sheet
+        self.pop_top.set(-30.0);
+        self.pop_btn_w.set(110.0);
+        let at = ((x - px - 60.0).max(0.0), -2.0);
+        let mut items = vec![("\u{1}manager".to_string(), ui::t!("nb_manager").to_string())];
+        for d in &self.sheet().names {
+            items.push((d.name.clone(), d.name.clone()));
+        }
+        self.pick = Some((items, at));
+    }
+
+    /// The list of zooms (Euro-Office's label beside the zoom buttons).
+    pub(crate) fn open_zoom_list(&mut self, x: f32) {
+        self.close_menus();
+        self.pick_kind = "zoom-list";
+        let at = self.status_pop(x, 90.0);
+        let cur = (self.zoom * 100.0).round() as i32;
         self.pick = Some((
-            {
-                // 保護は**そのシートの今の状態で言い分を変える**。
-                // 「保護する/解除する」が分かれていないと、押すまで
-                // どちらになるか分からない
-                let prot = if self.book.sheets.get(i).map(|s| s.protected).unwrap_or(false) {
-                    ui::item!("unprotect_sheet")
-                } else {
-                    ui::item!("protect_sheet")
-                };
-                menu(&[
-                    ui::item!("insert"),
-                    ui::item!("delete"),
-                    ui::item!("rename"),
-                    ui::item!("duplicate"),
-                    ui::item!("move_left"),
-                    ui::item!("move_right"),
-                    ui::item!("hide"),
-                    ui::item!("unhide"),
-                    ui::item!("tab_colour"),
-                    prot,
-                ])
-            },
-            (HEAD_W + 24.0, y),
+            ZOOMS
+                .iter()
+                .map(|z| (z.to_string(), format!("{}{z}%", if *z == cur { "✓ " } else { "" })))
+                .collect(),
+            at,
+        ));
+    }
+
+    /// The smaller and bigger buttons of the zoom: the next value of Euro-Office's list
+    /// of zooms (50 to 500%) below or above the current one.
+    pub(crate) fn zoom_step(&mut self, bigger: bool) {
+        let cur = (self.zoom * 100.0).round() as i32;
+        let next = if bigger {
+            ZOOMS.iter().copied().find(|z| *z > cur)
+        } else {
+            ZOOMS.iter().copied().rev().find(|z| *z < cur)
+        };
+        if let Some(z) = next {
+            self.zoom = z as f32 / 100.0;
+            self.status = ui::tf!("zoom", z).into();
+        }
+    }
+
+    /// The menu of the status bar (Euro-Office's): which items it shows. Each line is
+    /// marked while it is on; the figures show an example from the selection.
+    pub(crate) fn open_status_menu(&mut self, x: f32) {
+        self.close_menus();
+        self.pick_kind = "status-menu";
+        let at = self.status_pop(x, 190.0);
+        let m = self.sel_math();
+        let rows: [(&str, &str, String); 6] = [
+            ("status", ui::t!("sbm_status"), String::new()),
+            ("average", ui::t!("sbm_average"),
+                m.as_ref().filter(|m| m.nums > 0)
+                    .map(|m| Value::Number((m.sum / m.nums as f64 * 1e5).round() / 1e5).display())
+                    .unwrap_or_default()),
+            ("count", ui::t!("sbm_count"), m.as_ref().map(|m| m.count.to_string()).unwrap_or_default()),
+            ("min", ui::t!("sbm_min"),
+                m.as_ref().filter(|m| m.nums > 0).map(|m| Value::Number(m.min).display()).unwrap_or_default()),
+            ("max", ui::t!("sbm_max"),
+                m.as_ref().filter(|m| m.nums > 0).map(|m| Value::Number(m.max).display()).unwrap_or_default()),
+            ("sum", ui::t!("sbm_sum"),
+                m.as_ref().filter(|m| m.nums > 0).map(|m| Value::Number(m.sum).display()).unwrap_or_default()),
+        ];
+        self.pick = Some((
+            rows.iter()
+                .enumerate()
+                .map(|(i, (k, l, ex))| {
+                    let mark = if self.sb_show[i] { "✓ " } else { "　" };
+                    let ex = if ex.is_empty() { String::new() } else { format!("  {ex}") };
+                    (k.to_string(), format!("{mark}{l}{ex}"))
+                })
+                .collect(),
+            at,
         ));
     }
 
@@ -5305,15 +5467,16 @@ impl Calc {
         match v {
             "insert" => {
                 let name = unique_sheet_name(&self.book);
-                self.book.sheets.insert(t + 1, book::Sheet::new(&name));
-                self.sheet_ui.insert(t + 1, (Pos::new(0, 0), Pos::new(0, 0), None));
+                // Euro-Office inserts the new sheet before the one the menu was opened on
+                self.book.sheets.insert(t, book::Sheet::new(&name));
+                self.sheet_ui.insert(t, (Pos::new(0, 0), Pos::new(0, 0), None));
                 for w in self.watch.iter_mut() {
-                    if w.0 > t {
+                    if w.0 >= t {
                         w.0 += 1;
                     }
                 }
                 self.sheets_restructured();
-                self.active = t + 1;
+                self.active = t;
                 self.restore_ui();
                 self.sync_input();
                 self.status = ui::tf!("inserted_sheet", name).into();
@@ -5331,6 +5494,21 @@ impl Calc {
                 let cur = self.book.sheets[t].name.clone();
                 self.prompt = Some(("sheet-rename", Editor::new(&cur)));
                 return; // sheet_menu_at はパネルの確定まで持ち越す
+            }
+            "move_copy" => {
+                // Euro-Office opens its Move or Copy dialog here; ours offers the three
+                // things that dialog does for a neighbour.
+                self.pick_kind = "sheet-move-copy";
+                let at = self.status_pop(HEAD_W + 24.0, 190.0);
+                self.pick = Some((
+                    menu(&[
+                        ui::item!("duplicate"),
+                        ui::item!("move_left"),
+                        ui::item!("move_right"),
+                    ]),
+                    at,
+                ));
+                return; // sheet_menu_at is kept for the second list
             }
             "duplicate" => {
                 self.status = match self.copy_sheet_at(t, None) {
@@ -5391,11 +5569,11 @@ impl Calc {
                         .iter()
                         .map(|(i, n)| (n.clone(), PathBuf::from(i.to_string())))
                         .collect();
-                    let y = (self.view_h_px - 420.0).max(ROW_H + 16.0);
+                    let at = self.status_pop(HEAD_W + 24.0, 190.0);
                     self.pick = Some((
                         // シート名は帳票の持ち物 — 訳さない
                         plain(hidden.into_iter().map(|(_, n)| n)),
-                        (HEAD_W + 24.0, y),
+                        at,
                     ));
                     self.status = ui::t!("hidden_sheets_pick_one").into();
                     self.sheet_menu_at = None;
@@ -5425,7 +5603,7 @@ impl Calc {
             }
             "tab_colour" => {
                 self.pick_kind = "tab-color";
-                let y = (self.view_h_px - 420.0).max(ROW_H + 16.0);
+                let at = self.status_pop(HEAD_W + 24.0, 190.0);
                 self.pick = Some((
                     menu(&[
                         ui::item!("no_colour"),
@@ -5437,7 +5615,7 @@ impl Calc {
                         ui::item!("purple"),
                         ui::item!("grey"),
                     ]),
-                    (HEAD_W + 24.0, y),
+                    at,
                 ));
                 return; // sheet_menu_at は色の決定まで持ち越す
             }

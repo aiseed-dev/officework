@@ -688,41 +688,45 @@ impl Calc {
         }
     }
 
-    /// 選択の生きた値(Excel の下端と同じ 合計・平均・個数)。
-    /// 2セル以上を選んでいて、数のセルがあるときだけ出す。
-    pub(crate) fn sel_stats(&self) -> Option<String> {
+    /// The figures the status bar shows for the selection, as Euro-Office's
+    /// `getSelectionMathInfo` counts them: `count` is the cells that are not empty (the
+    /// rows a filter hides are left out), and the others run over the numbers among them.
+    /// Nothing is shown for a single cell, or for a selection too large to count at every
+    /// redraw.
+    pub(crate) fn sel_math(&self) -> Option<SelMath> {
         self.anchor?;
         let (a, b) = self.sel_rect();
         let cells = (b.row - a.row + 1) as u64 * (b.col - a.col + 1) as u64;
-        // 全選択のような巨大な矩形は数えない(描画のたびに走るので)
         if !(2..=200_000).contains(&cells) {
             return None;
         }
-        let mut n = 0u64;
-        let mut sum = 0.0f64;
+        let mut m = SelMath { count: 0, nums: 0, min: 0.0, max: 0.0, sum: 0.0 };
         for r in a.row..=b.row {
-            // 絞り込みで隠れた行は数えない(Excel と同じ — 見えている行の値)
             if !self.filter_keeps(r) {
                 continue;
             }
             for c in a.col..=b.col {
-                if let Some(Value::Number(v)) =
-                    self.sheet().get(Pos::new(r, c)).map(|x| &x.value)
-                {
-                    n += 1;
-                    sum += *v;
+                let Some(cell) = self.sheet().get(Pos::new(r, c)) else { continue };
+                match &cell.value {
+                    Value::Empty => {}
+                    Value::Text(t) if t.is_empty() => {}
+                    Value::Number(v) => {
+                        m.count += 1;
+                        if m.nums == 0 {
+                            m.min = *v;
+                            m.max = *v;
+                        } else {
+                            m.min = m.min.min(*v);
+                            m.max = m.max.max(*v);
+                        }
+                        m.nums += 1;
+                        m.sum += *v;
+                    }
+                    _ => m.count += 1,
                 }
             }
         }
-        if n == 0 {
-            return None;
-        }
-        let avg = (sum / n as f64 * 100.0).round() / 100.0;
-        Some(format!(
-            "合計 {} / 平均 {} / 個数 {n}",
-            Value::Number(sum).display(),
-            Value::Number(avg).display()
-        ))
+        (m.count >= 2).then_some(m)
     }
 
     /// チャット(申し送り帳)の置き場。ブックの隣の 名前.xlsx.chat.txt
@@ -1855,4 +1859,14 @@ mod csv_tests {
         // Shift_JIS のバイト列を UTF-8 として読むと断る(黙って化けさせない)
         assert!(decode_csv(&sj, "utf8bom").is_none());
     }
+}
+
+/// What [`Calc::sel_math`] counts in the selection.
+pub(crate) struct SelMath {
+    pub count: u64,
+    /// How many of the counted cells are numbers; min, max and sum run over those.
+    pub nums: u64,
+    pub min: f64,
+    pub max: f64,
+    pub sum: f64,
 }

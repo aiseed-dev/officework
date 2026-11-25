@@ -1231,47 +1231,63 @@ impl Render for Calc {
             }
             if t.is_empty() { " ".to_string() } else { t }
         };
-        // 名前ボックス(左端): 押すと打てる。番地・範囲・名前で飛び、
-        // 知らない名前ならいまの選択に付ける(Excel の名前ボックス)
+        // The name box (Euro-Office's, at the left): clicking the text lets you type a
+        // cell, a range or a name; the arrow at its right opens the list of names.
+        // Euro-Office's look: white fields with a thin border on the pane colour.
         let name_box = if let Some(ed) = &self.name_edit {
             let mut t = ed.text().to_string();
             let cur = ed.cursor().min(t.len());
             t.insert(cur, '|');
-            div().w(px(88.0)).px_1().py_0p5().bg(chrome.toolbar).text_color(chrome.text)
-                .border_1().border_color(chrome.primary).rounded_sm()
-                .text_size(px(us * 12.0)).whitespace_nowrap().overflow_hidden()
+            div().w(px(us * 100.0)).h(px(us * ui::theme::size::CONTROL_H)).px_1()
+                .flex().items_center().bg(chrome.toolbar)
+                .border_1().border_color(chrome.primary).rounded(px(2.0))
+                .text_size(px(us * 12.0)).text_color(chrome.text)
+                .whitespace_nowrap().overflow_hidden()
                 .child(SharedString::from(t))
         } else {
-            div().w(px(88.0)).px_1().py_0p5().bg(chrome.toolbar)
-                .border_1().border_color(chrome.control_border).rounded_sm()
-                .text_size(px(us * 12.0))
-                .text_color(chrome.text)
-                .cursor_text()
-                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.name_edit = Some(Editor::new(""));
-                    this.status = ui::t!(
-                        "name_box_go_cell")
-                    .into();
-                    cx.notify();
-                }))
-                .child(SharedString::from(if self.book.r1c1 {
-                    format!("R{}C{}", self.cursor.row + 1, self.cursor.col + 1)
-                } else {
-                    self.cursor.a1()
-                }))
+            div().w(px(us * 100.0)).h(px(us * ui::theme::size::CONTROL_H))
+                .flex().flex_row().items_center().bg(chrome.toolbar)
+                .border_1().border_color(chrome.control_border).rounded(px(2.0))
+                .text_size(px(us * 12.0)).text_color(chrome.text)
+                .child(div().id("name-text").flex_1().h_full().px_1().flex().items_center()
+                    .cursor_text()
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.name_edit = Some(Editor::new(""));
+                        this.status = ui::t!(
+                            "name_box_go_cell")
+                        .into();
+                        cx.notify();
+                    }))
+                    .child(SharedString::from(if self.book.r1c1 {
+                        format!("R{}C{}", self.cursor.row + 1, self.cursor.col + 1)
+                    } else {
+                        self.cursor.a1()
+                    })))
+                .child(div().id("name-list").w(px(us * 18.0)).h_full()
+                    .flex().items_center().justify_center()
+                    .text_size(px(us * 10.0)).text_color(chrome.icon)
+                    .cursor_pointer().hover(move |s| s.bg(chrome.hover))
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(
+                        |this, e: &gpui::MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.open_name_list(f32::from(e.position.x));
+                            cx.notify();
+                        }))
+                    .child("⌄"))
         };
         let formula_bar = div()
-            .flex().flex_row().items_center().gap_2()
-            .px_4().py_1p5().bg(chrome.pane)
+            .flex().flex_row().items_start().gap_2()
+            .px_4().py_1().bg(chrome.pane)
             .child(name_box)
-            // fx = 関数を挿入(本家と同じ場所)。幅は固定 —
-            // 数式編集のクリック位置の換算(下の 156px)が崩れないように
-            .child(div().id("fx").w(px(28.0)).py_0p5().rounded_sm()
+            // fx = insert function (Euro-Office's place, right after the name box). Its
+            // width is fixed so that the click position in the formula (156px below) does
+            // not move
+            .child(div().id("fx").w(px(us * 28.0)).h(px(us * ui::theme::size::CONTROL_H)).rounded_sm()
                    .flex().items_center().justify_center()
-                   .text_size(px(us * 13.0)).italic()
-                   .text_color(chrome.text2)
+                   .text_size(px(us * 13.0)).italic().text_color(chrome.icon)
                    .cursor_pointer().hover(move |s| s.bg(chrome.hover))
+                   .tooltip(move |_, cx| cx.new(|_| Tip(ui::t!("fx_tip").into(), us)).into())
                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                        cx.stop_propagation();
                        this.fn_dlg = Some(FnDlg {
@@ -1282,19 +1298,24 @@ impl Render for Calc {
                        });
                        cx.notify();
                    }))
-                   .child("fx"))
-            .child(div().flex_1().px_2().py_1().bg(chrome.toolbar).text_color(chrome.text)
+                   .child("ƒx"))
+            .child(div().flex_1().flex().flex_row().items_start()
+                   .min_h(px(us * ui::theme::size::CONTROL_H))
+                   .when(self.fbar_expand, |d| d.h(px(us * 72.0)))
+                   .bg(chrome.toolbar)
                    .border_1().border_color(if in_edit { chrome.primary } else { chrome.control_border })
-                   .rounded_sm()
-                   .text_size(px(us * 13.0)).font_family(self.font_name.clone())
+                   .rounded(px(2.0))
+                   .child(div().flex_1().px_2().py(px(us * 2.0))
+                   .text_size(px(us * 12.0)).text_color(chrome.text)
+                   .font_family(self.font_name.clone())
                    .cursor_text()
                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(
                        |this, e: &gpui::MouseDownEvent, _, cx| {
                            cx.stop_propagation();
                            // 押した位置へ文字カーソル(幅は 全角=1em・半角=0.5em の見積り)。
-                           // 起点 = 左余白16 + 名前ボックス88 + 隙間8 + fx 28 + 隙間8 + 内余白8
+                           // The origin: left margin 16 + name box 100 + gap 8 + fx 28 + gap 8 + inner margin 8
                            let x = f32::from(e.position.x)
-                               - (16.0 + 88.0 + 8.0 + 28.0 + 8.0 + 8.0);
+                               - (16.0 + 100.0 + 8.0 + 28.0 + 8.0 + 8.0);
                            let text = this.input.text().to_string();
                            let mut acc = 0.0;
                            let mut at = text.len();
@@ -1316,7 +1337,19 @@ impl Render for Calc {
                                ui::t!("editing_formula_bar_enter").into();
                            cx.notify();
                        }))
-                   .child(SharedString::from(bar_text)));
+                   .child(SharedString::from(bar_text)))
+                   // Euro-Office's arrow at the right end: it grows the bar to several
+                   // lines and back
+                   .child(div().id("fbar-expand").w(px(us * 18.0)).h(px(us * ui::theme::size::CONTROL_H))
+                       .flex().items_center().justify_center()
+                       .text_size(px(us * 10.0)).text_color(chrome.icon)
+                       .cursor_pointer().hover(move |s| s.bg(chrome.hover))
+                       .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                           cx.stop_propagation();
+                           this.fbar_expand = !this.fbar_expand;
+                           cx.notify();
+                       }))
+                       .child(if self.fbar_expand { "⌃" } else { "⌄" })));
 
         // ---- 折り返しの無い文字の、隣の空セルへのはみ出し(Excel の流儀) ----
         // 折り返し・縮小・回転・右横書きでない文字のセルで、伸びる方向の
@@ -2284,13 +2317,81 @@ impl Render for Calc {
             }
         }
 
-        // ---- シートのタブ(Excel と同じく下に置く) ----
-        let mut sheets_bar = div().flex().flex_row().items_center().gap_1()
-            .px_3().h(px(us * ui::theme::size::STATUS_H)).bg(chrome.toolbar)
-            .border_t_1().border_color(chrome.border);
+        // ---- the status bar ----
+        // Euro-Office's order: the arrows that scroll the sheet tabs, add sheet and the
+        // list of sheets, the tabs, then at the right the figures of the selection and
+        // the zoom. The text the app says about what it just did stays between the tabs
+        // and the figures (Euro-Office shows its saving status there).
+        let status_h = us * ui::theme::size::STATUS_H;
+        let sb_btn = |id: &'static str, glyph: &'static str, on: bool| {
+            div().id(id).w(px(us * 24.0)).h(px(us * 24.0))
+                .flex().items_center().justify_center().rounded_sm()
+                .text_size(px(us * 15.0))
+                .text_color(if on { chrome.icon } else { chrome.text3 })
+                .when(on, |d| d.cursor_pointer().hover(move |s| s.bg(chrome.hover)))
+                .child(glyph)
+        };
+        let sel_math = self.sel_math();
+        // The tab bar's room: the window minus the two button groups at the left and the
+        // zoom (and the figures, when they are shown) at the right. Tab widths are
+        // estimated from the names; only the arrows' enabled state depends on it.
+        let right_w = us * 190.0
+            + if sel_math.is_some() { us * 330.0 } else { 0.0 };
+        let avail_w = (self.view_w_px - us * 160.0 - right_w).max(us * 120.0);
+        let tab_w = |name: &str| {
+            us * (name.chars().map(|c| if (c as u32) < 0x2E80 { 7.0 } else { 12.0 }).sum::<f32>()
+                + 22.0)
+        };
+        let tab_first = self.tab_first.min(self.book.sheets.len().saturating_sub(1));
+        let rest_w: f32 = self.book.sheets.iter().enumerate()
+            .filter(|(i, s)| !s.hidden && *i >= tab_first)
+            .map(|(_, s)| tab_w(&s.name))
+            .sum();
+        let can_back = self.book.sheets.iter().take(tab_first).any(|s| !s.hidden);
+        let can_next = rest_w > avail_w;
+        let mut sheets_bar = div().flex().flex_row().items_center()
+            .h(px(status_h)).bg(chrome.toolbar)
+            .border_t_1().border_color(chrome.border)
+            .child(div().flex().flex_row().items_center().h_full()
+                .pl(px(us * 10.0)).pr(px(us * 12.0))
+                .child(sb_btn("tab-back", "‹", can_back)
+                    .when(can_back, |d| d.on_click(cx.listener(|this, _, _, cx| {
+                        let mut i = this.tab_first;
+                        while i > 0 {
+                            i -= 1;
+                            if !this.book.sheets[i].hidden {
+                                break;
+                            }
+                        }
+                        this.tab_first = i;
+                        cx.notify()
+                    }))))
+                .child(sb_btn("tab-next", "›", can_next)
+                    .when(can_next, |d| d.on_click(cx.listener(|this, _, _, cx| {
+                        let mut i = this.tab_first + 1;
+                        while i + 1 < this.book.sheets.len() && this.book.sheets[i].hidden {
+                            i += 1;
+                        }
+                        this.tab_first = i.min(this.book.sheets.len().saturating_sub(1));
+                        cx.notify()
+                    })))))
+            .child(div().flex().flex_row().items_center().h_full().px(px(us * 8.0))
+                .border_l_1().border_r_1().border_color(chrome.border)
+                .child(sb_btn("addsheet", "+", true)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.add_sheet();
+                        cx.notify()
+                    })))
+                .child(sb_btn("sheet-list", "≡", true)
+                    .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
+                        this.open_sheet_list(f32::from(e.position().x));
+                        cx.notify()
+                    }))));
+        let mut tabs = div().flex().flex_row().h_full().overflow_hidden()
+            .max_w(px(avail_w));
         for (i, s) in self.book.sheets.iter().enumerate() {
-            if s.hidden {
-                continue; // 隠したシートはタブに出さない(表示タブで戻す)
+            if s.hidden || i < tab_first {
+                continue; // a hidden sheet has no tab (Unhide brings it back); the tabs scrolled past are not drawn
             }
             let on = i == self.active;
             // タブの色(xlsx の tabColor)。選んでいるタブは白のまま、色は縁に出す
@@ -2301,27 +2402,33 @@ impl Render for Calc {
             let dark_bg = tabc
                 .map(|c| c.r * 0.299 + c.g * 0.587 + c.b * 0.114 < 0.55)
                 .unwrap_or(false);
-            sheets_bar = sheets_bar.child(div()
+            tabs = tabs.child(div()
                 .id(SharedString::from(format!("sheet{i}")))
-                .px_3().h_full().flex().items_center()
+                .px(px(us * 10.0)).h_full().flex().items_center().flex_shrink_0()
                 // Euro-Office: the selected sheet tab is the pane colour with a line in the
-                // accent colour along its top edge; the others have no fill
+                // accent colour along its top edge, in bold; the others are in the
+                // secondary text colour; every tab has a line at its sides
                 .bg(match (on, tabc) {
                     (true, _) => chrome.pane,
                     (false, Some(c)) => c,
                     (false, None) => chrome.toolbar,
                 })
+                .border_l_1().border_color(chrome.border)
+                .when(i + 1 == self.book.sheets.len(), |d| d.border_r_1())
                 .border_t(px(if on { 4.0 } else { 0.0 }))
                 .border_color(match (on, tabc) {
                     (_, Some(c)) => c,
                     (true, None) => chrome.accent,
-                    (false, None) => chrome.toolbar,
+                    (false, None) => chrome.border,
                 })
                 .text_size(px(us * 11.5))
+                .when(on, |d| d.font_weight(gpui::FontWeight::BOLD))
                 .text_color(if dark_bg && !on {
                     rgb(0xFFFFFF)
-                } else {
+                } else if on {
                     chrome.text
+                } else {
+                    chrome.text2
                 })
                 .cursor_pointer().hover(move |s| s.bg(chrome.hover))
                 .child(SharedString::from(format!(
@@ -2342,9 +2449,9 @@ impl Render for Calc {
                     }))
                 // 右クリックでタブのメニュー(挿入・削除・名前の変更・…)
                 .on_mouse_down(gpui::MouseButton::Right, cx.listener(
-                    move |this, _, _, cx| {
+                    move |this, e: &gpui::MouseDownEvent, _, cx| {
                         cx.stop_propagation();
-                        this.open_sheet_menu(i);
+                        this.open_sheet_menu(i, f32::from(e.position.x));
                         cx.notify()
                     }))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -2352,16 +2459,8 @@ impl Render for Calc {
                     cx.notify()
                 })));
         }
-        sheets_bar = sheets_bar.child(div()
-            .id("addsheet")
-            .px_2().py_1().rounded_sm()
-            .text_size(px(us * 12.5)).text_color(chrome.text)
-            .cursor_pointer().hover(move |s| s.bg(chrome.hover))
-            .child("＋")
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.add_sheet();
-                cx.notify()
-            })));
+        sheets_bar = sheets_bar.child(tabs);
+
         // 描きかけの1筆(点の粒で見せる。離すと1本の線になる)
         let ink_preview: Vec<gpui::AnyElement> = self
             .ink_cur
@@ -2458,63 +2557,88 @@ impl Render for Calc {
                     })),
             );
         }
+        // The figures of the selection (Euro-Office's average, count, minimum, maximum and
+        // sum), each one switched by the status bar menu
+        let math_labels: Vec<String> = sel_math.map(|m| {
+            let num = |v: f64| Value::Number(v).display();
+            let mut v = vec![];
+            if self.sb_show[1] && m.nums > 0 {
+                v.push(format!("{}: {}", ui::t!("sb_average"), num((m.sum / m.nums as f64 * 1e5).round() / 1e5)));
+            }
+            if self.sb_show[2] {
+                v.push(format!("{}: {}", ui::t!("sb_count"), m.count));
+            }
+            if self.sb_show[3] && m.nums > 0 {
+                v.push(format!("{}: {}", ui::t!("sb_min"), num(m.min)));
+            }
+            if self.sb_show[4] && m.nums > 0 {
+                v.push(format!("{}: {}", ui::t!("sb_max"), num(m.max)));
+            }
+            if self.sb_show[5] && m.nums > 0 {
+                v.push(format!("{}: {}", ui::t!("sb_sum"), num(m.sum)));
+            }
+            v
+        }).unwrap_or_default();
+        let divider = move || div().w(px(1.0)).h(px(us * 14.0)).bg(chrome.divider);
         sheets_bar = sheets_bar
-            .child(div().pl_3().text_size(px(us * 11.0)).text_color(chrome.text2)
+            .child(div().id("status-text").flex_1().h_full().min_w_0().pl_3().flex().items_center()
+                .text_size(px(us * 11.0)).text_color(chrome.text2)
                 .whitespace_nowrap().overflow_hidden()
+                // Euro-Office: the menu of the status bar opens on a right click here
+                .on_mouse_down(gpui::MouseButton::Right, cx.listener(
+                    |this, e: &gpui::MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.open_status_menu(f32::from(e.position.x));
+                        cx.notify()
+                    }))
                 .child(SharedString::from(match self.hover_hint {
                     // ボタンに乗っている間はその名前(本家の作法)
                     Some(h) => h.to_string(),
+                    None if !self.sb_show[0] => String::new(),
                     None => format!(
                         "{}{}",
                         if self.dirty { "● " } else { "" },
                         self.status
                     ),
                 })))
-            .child(div().flex_1())
             // 絞り込み中は残りの行数を常に見せる(本家のステータスバーと同じ)
             .children(self.filter_counts().map(|(total, shown)| {
                 div().pr_3().text_size(px(us * 11.0))
-                    .text_color(rgb(0x1B6EC2)).whitespace_nowrap()
+                    .text_color(chrome.text2).whitespace_nowrap()
                     .child(SharedString::from(ui::tf!("rows_shown", total, shown).to_string()))
             }))
-            .children(self.sel_stats().map(|s| {
-                div().pr_2().text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(chrome.accent).whitespace_nowrap()
-                    .child(SharedString::from(s))
+            .children((!math_labels.is_empty()).then(|| {
+                div().flex().flex_row().items_center().gap(px(us * 10.0))
+                    .pl(px(us * 11.0)).pr(px(us * 14.0))
+                    .text_size(px(us * 11.0)).text_color(chrome.text2).whitespace_nowrap()
+                    .child(divider())
+                    .children(math_labels.into_iter().map(SharedString::from))
             }))
-            // ---- 右下のズーム(本家と同じ場所)。押した所がそのまま倍率 ----
-            .child(div().flex().flex_row().items_center().gap_1().pr_3()
-                .child(div()
-                    .id("zoom-out")
-                    .px_1p5().rounded_sm().cursor_pointer()
-                    .text_size(px(us * 13.0)).text_color(chrome.text2)
-                    .hover(move |s| s.bg(chrome.hover).text_color(chrome.text))
-                    .child("−")
+            // ---- the zoom at the bottom right (Euro-Office's place) ----
+            // Its separator at the left, then the smaller button, the label that opens the
+            // list of zooms, and the bigger button
+            .child(div().flex().flex_row().items_center().gap(px(us * 10.0)).pr(px(us * 12.0))
+                .child(divider())
+                .child(sb_btn("zoom-out", "−", true)
                     .on_click(cx.listener(|this: &mut Calc, _, _, cx| {
-                        this.run_cmd("zoom-out", cx);
+                        this.zoom_step(false);
                         cx.notify()
                     })))
-                // 倍率を押すと 100% に戻す(本家は一覧だが、戻したいのが大半)
                 .child(div()
                     .id("zoom-now")
                     .px_1().rounded_sm().cursor_pointer()
-                    .text_size(px(us * 11.0)).text_color(chrome.text2)
+                    .text_size(px(us * 11.0)).text_color(chrome.text)
                     .whitespace_nowrap()
-                    .hover(move |s| s.bg(chrome.hover).text_color(chrome.text))
-                    .child(SharedString::from(format!("{}%", (self.zoom * 100.0).round() as i32)))
-                    .on_click(cx.listener(|this: &mut Calc, _, _, cx| {
-                        this.zoom = 1.0;
-                        this.status = ui::t!("zoom_back_100").into();
+                    .hover(move |s| s.bg(chrome.hover))
+                    .child(SharedString::from(
+                        ui::tf!("sb_zoom", (self.zoom * 100.0).round() as i32).to_string()))
+                    .on_click(cx.listener(|this: &mut Calc, e: &gpui::ClickEvent, _, cx| {
+                        this.open_zoom_list(f32::from(e.position().x));
                         cx.notify()
                     })))
-                .child(div()
-                    .id("zoom-in")
-                    .px_1p5().rounded_sm().cursor_pointer()
-                    .text_size(px(us * 13.0)).text_color(chrome.text2)
-                    .hover(move |s| s.bg(chrome.hover).text_color(chrome.text))
-                    .child("＋")
+                .child(sb_btn("zoom-in", "+", true)
                     .on_click(cx.listener(|this: &mut Calc, _, _, cx| {
-                        this.run_cmd("zoom-in", cx);
+                        this.zoom_step(true);
                         cx.notify()
                     }))));
 
@@ -2563,56 +2687,106 @@ impl Render for Calc {
                 ("sh-del", ui::t!("delete"), "Del", true, false),
             ];
             // (id, 名前, 付記, 押せるか, 子メニューか)
+            // The cell menu follows Euro-Office's (DocumentHolderExt.js): Cut, Copy, Paste;
+            // Insert, Delete, Clear; Sort, Filter, Reapply; Add comment; Format cells,
+            // Number format, Conditional formatting, Select from drop-down list, Define
+            // name; Insert function, Link; Freeze panes. What Euro-Office's menu does not
+            // have follows after a last separator, so that no function is lost.
+            let has_comment = self.sheet().comments.contains_key(&self.cursor);
+            let total_ok = self.sheet().get(self.cursor).and_then(|c| c.formula.as_deref()).is_some_and(
+                |f| {
+                    let f = f.trim_start_matches('=').trim_start().to_ascii_uppercase();
+                    f.starts_with("SUM(") || f.starts_with("SUBTOTAL(")
+                },
+            );
+            let head = self.menu_head;
             #[allow(clippy::type_complexity)]
             let mut entries: Vec<(&'static str, &'static str, &'static str, bool, bool)> = vec![
-                ("cut", ui::t!("cut"), "Ctrl+X", true, false),
-                ("copy", ui::t!("copy"), "Ctrl+C", true, false),
-                ("paste", ui::t!("paste"), "Ctrl+V", true, false),
-                // 本家(Euro-Office)に無いのが残念、との声で追加した唯一の独自項目
-                ("pastesp", ui::t!("paste_special"), "", true, true),
+                ("cut", ui::t!("cut"), "", true, false),
+                ("copy", ui::t!("copy"), "", true, false),
+                ("paste", ui::t!("paste"), "", true, false),
                 ("", "", "", false, false),
-                ("ins", ui::t!("insert"), "", true, true),
-                ("del", ui::t!("delete"), "", true, true),
-                ("clr", ui::t!("clear_menu"), "", true, true),
-                ("", "", "", false, false),
-                ("sort", ui::t!("sort_2"), "", true, true),
-                ("subtotal", ui::t!("total_how"), "", {
-                    // 合計行の =SUM / =SUBTOTAL の上でだけ生かす(本家のセル右の▼)
-                    self.sheet().get(self.cursor).and_then(|c| c.formula.as_deref()).is_some_and(
-                        |f| {
-                            let f = f.trim_start_matches('=').trim_start().to_ascii_uppercase();
-                            f.starts_with("SUM(") || f.starts_with("SUBTOTAL(")
-                        },
-                    )
-                }, true),
-                ("filter", ui::t!("filter_menu"), "", true, true),
-                ("reapply", ui::t!("reapply"), "", self.filter_active(), false),
-                ("", "", "", false, false),
-                ("co-addcomment", ui::t!("add_comment"), "", true, false),
-                // 返信と解決は**コメントが付いているセルでだけ**押せる。
-                // 無いセルで灰色に見えるのが正しい(できないものを、
-                // できるように見せない)
-                ("comment-reply", ui::t!("add_reply"), "",
-                    self.sheet().comments.contains_key(&self.cursor), false),
-                ("comment-done",
+            ];
+            match head {
+                // the row and column headings (Euro-Office: insert above or left, delete,
+                // clear; no sort and filter)
+                Some(true) => {
+                    entries.push(("inscol", ui::t!("ctx_insert_left"), "", true, false));
+                    entries.push(("delcol", ui::t!("delete"), "", true, false));
+                    entries.push(("clr", ui::t!("clear_menu"), "", true, true));
+                }
+                Some(false) => {
+                    entries.push(("insrow", ui::t!("ctx_insert_above"), "", true, false));
+                    entries.push(("delrow", ui::t!("delete"), "", true, false));
+                    entries.push(("clr", ui::t!("clear_menu"), "", true, true));
+                }
+                None => {
+                    entries.push(("ins", ui::t!("insert"), "", true, true));
+                    entries.push(("del", ui::t!("delete"), "", true, true));
+                    entries.push(("clr", ui::t!("clear_menu"), "", true, true));
+                    entries.push(("", "", "", false, false));
+                    entries.push(("sort", ui::t!("sort_2"), "", true, true));
+                    entries.push(("filter", ui::t!("filter_menu"), "", true, true));
+                    entries.push(("reapply", ui::t!("reapply"), "", self.filter_active(), false));
+                    entries.push(("", "", "", false, false));
+                    entries.push(("co-addcomment", ui::t!("add_comment"), "", true, false));
+                }
+            }
+            entries.push(("", "", "", false, false));
+            entries.push(("fmtcells", ui::t!("ctx_format_cells"), "", true, false));
+            entries.push(("numfmt", ui::t!("number_format_menu"), "", true, true));
+            entries.push(("cond", ui::t!("conditional_formatting"), "", true, true));
+            entries.push(("picklist", ui::t!("pick_from_list"), "", true, false));
+            if head.is_none() {
+                entries.push(("defname", ui::t!("define_name"), "", true, false));
+                entries.push(("", "", "", false, false));
+                entries.push(("insert-function", ui::t!("ctx_insert_function"), "", true, false));
+                entries.push(("hyperlink", ui::t!("hyperlink_menu"), "", true, false));
+            }
+            // Row height / column width and Hide / Show (Euro-Office, headings only)
+            match head {
+                Some(true) => {
+                    entries.push(("", "", "", false, false));
+                    entries.push(("colw-sub", ui::t!("ctx_col_width"), "", true, true));
+                    entries.push(("hide-cols", ui::t!("ctx_hide"), "", true, false));
+                    entries.push(("unhide-cols", ui::t!("ctx_show"), "", true, false));
+                }
+                Some(false) => {
+                    entries.push(("", "", "", false, false));
+                    entries.push(("rowh-sub", ui::t!("ctx_row_height"), "", true, true));
+                    entries.push(("hide-rows", ui::t!("ctx_hide"), "", true, false));
+                    entries.push(("unhide-rows", ui::t!("ctx_show"), "", true, false));
+                }
+                None => {}
+            }
+            entries.push(("", "", "", false, false));
+            entries.push(("freeze", ui::t!("freeze_panes"), "", true, false));
+            // Ours only (Euro-Office's menu has no such lines)
+            if head.is_none() && !self.menu_shape {
+                entries.push(("", "", "", false, false));
+                entries.push(("pastesp", ui::t!("paste_special"), "", true, true));
+                entries.push(("subtotal", ui::t!("total_how"), "", total_ok, true));
+                entries.push(("comment-reply", ui::t!("add_reply"), "", has_comment, false));
+                entries.push((
+                    "comment-done",
                     if self.sheet().comments.get(&self.cursor).is_some_and(|t| t.done) {
                         ui::t!("unmark_resolved")
                     } else {
                         ui::t!("mark_resolved")
                     },
                     "",
-                    self.sheet().comments.contains_key(&self.cursor), false),
-                // 一覧はブック全体 — このセルにコメントが無くても押せる
-                ("comment-list",
+                    has_comment,
+                    false,
+                ));
+                entries.push((
+                    "comment-list",
                     if self.comment_list.is_some() { ui::t!("close_comment_list") } else { ui::t!("comment_list") },
                     "",
                     self.book.sheets.iter().any(|s| !s.comments.is_empty()),
-                    false),
-                ("", "", "", false, false),
-                ("fmtcells", ui::t!("format_cells"), "", true, false),
-                // 本家は「セルの書式設定 → 保護」タブ。**式のあるセルでだけ**
-                // 押せる — 式の無いセルで「式を隠す」は掛ける相手がいない
-                ("cell-hide-formula",
+                    false,
+                ));
+                entries.push((
+                    "cell-hide-formula",
                     if self.sheet().get(self.cursor).is_some_and(|c| c.fmt.formula_hidden) {
                         ui::t!("stop_hide_formula")
                     } else {
@@ -2620,41 +2794,15 @@ impl Render for Calc {
                     },
                     "",
                     self.sheet().get(self.cursor).is_some_and(|c| c.formula.is_some()),
-                    false),
-                ("numfmt", ui::t!("number_format_menu"), "", true, true),
-                ("cond", ui::t!("conditional_formatting"), "", true, true),
-                ("picklist", ui::t!("pick_from_list"), "", true, false),
-                ("defname", ui::t!("define_name"), "", true, false),
-                ("", "", "", false, false),
-                ("func", ui::t!("insert_function"), "", true, true),
-                ("hyperlink", ui::t!("hyperlink_menu"), "", true, false),
-                ("", "", "", false, false),
-                ("freeze", ui::t!("freeze_panes"), "", true, false),
-            ];
+                    false,
+                ));
+            }
             if self.menu_shape {
                 entries = shape_entries;
             }
-            // 見出しからのメニューには 幅/高さ の数値指定を頭に(Excel の作法)
-            match self.menu_head {
-                Some(true) => {
-                    entries.insert(0, ("colw", ui::t!("column_width_menu"), "", true, false));
-                    entries.insert(1, ("autofit-col", ui::t!("fit_width_contents"), "", true, false));
-                    entries.insert(2, ("hide-cols", ui::t!("hide"), "", true, false));
-                    entries.insert(3, ("unhide-cols", ui::t!("unhide"), "", true, false));
-                    entries.insert(4, ("", "", "", false, false));
-                }
-                Some(false) => {
-                    entries.insert(0, ("rowh", ui::t!("row_height_menu"), "", true, false));
-                    entries.insert(1, ("autofit-row", ui::t!("fit_height_contents"), "", true, false));
-                    entries.insert(2, ("hide-rows", ui::t!("hide"), "", true, false));
-                    entries.insert(3, ("unhide-rows", ui::t!("unhide"), "", true, false));
-                    entries.insert(4, ("", "", "", false, false));
-                }
-                None => {}
-            }
             // 画面の右・下で切れないように少し戻す
             // 文字の大きさに追従(子メニューの位置合わせにも使う)
-            let item_h: f32 = us * 25.0;
+            let item_h: f32 = us * 26.0;
             let sep_h: f32 = us * 9.0;
             let h_est: f32 = entries.iter()
                 .map(|e| if e.0.is_empty() && e.1.is_empty() { sep_h } else { item_h })
@@ -2665,52 +2813,63 @@ impl Render for Calc {
                     .map(|c| self.col_px(*c))
                     .sum::<f32>();
             let grid_h = if self.view_h_px > 0.0 {
-                self.view_h_px - 120.0
+                // down to the status bar
+                self.view_h_px - self.pane_box.get().1 - us * ui::theme::size::STATUS_H - 8.0
             } else {
                 self.head_h() + ROWS as f32 * ROW_H
             };
             let mx = mx.min((grid_w - 250.0).max(0.0));
             let my = my.min((grid_h - h_est).max(0.0));
 
-            let mut m = div().absolute().left(px(mx)).top(px(my)).w(px(us * 244.0))
-                .p_1().rounded_md().bg(rgb(0xFFFFFF))
-                .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
+            // Euro-Office's menu: the panel colour of the toolbar with a thin border and
+            // rounded corners; every line has a column for its icon, so that the words of
+            // the lines without one start at the same place
+            let menu_w = us * 245.0;
+            let item = move |label: &'static str, icon: Option<&'static str>, ready: bool, sub: bool| {
+                let fg = if ready { chrome.text } else { chrome.text3 };
+                div().flex().flex_row().items_center().h(px(item_h)).mx(px(4.0)).px(px(4.0))
+                    .gap(px(us * 6.0)).rounded(px(3.0))
+                    .child(div().w(px(us * 20.0)).h(px(us * 20.0)).flex().items_center().justify_center()
+                        .children(icon.map(|n| {
+                            gpui::svg().path(SharedString::from(format!("icons/{n}.svg")))
+                                .size(px(us * 16.0)).text_color(fg)
+                        })))
+                    .child(div().flex_1().text_size(px(us * 12.5)).text_color(fg)
+                        .whitespace_nowrap().child(label))
+                    .children(sub.then(|| {
+                        div().text_size(px(us * 9.0)).text_color(fg).child("▸")
+                    }))
+            };
+            let mut m = div().absolute().left(px(mx)).top(px(my)).w(px(menu_w))
+                .py(px(4.0)).bg(chrome.toolbar)
+                .border_1().border_color(chrome.border).rounded(px(6.0)).shadow_lg()
                 // メニューの余白を押してもセルに抜けない
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
             // 開いている子メニューの縦位置(親項目の高さに合わせる)
             let mut sub_panel: Option<gpui::Div> = None;
             let mut y_acc = 4.0f32;
-            for (i, (id, label, hint, ready, is_sub)) in entries.iter().enumerate() {
-                let (id, label, hint, ready, is_sub) = (*id, *label, *hint, *ready, *is_sub);
+            for (i, (id, label, _hint, ready, is_sub)) in entries.iter().enumerate() {
+                let (id, label, ready, is_sub) = (*id, *label, *ready, *is_sub);
                 if id.is_empty() && label.is_empty() {
-                    m = m.child(div().h(px(1.0)).my_1().bg(rgb(0xE1E6EA)));
+                    m = m.child(div().h(px(1.0)).mx(px(4.0)).my(px(4.0)).bg(chrome.divider));
                     y_acc += sep_h;
                     continue;
                 }
                 let row_y = y_acc;
                 y_acc += item_h;
+                let icon = menu_icon(id, self.menu_head.is_some());
                 if !ready {
                     // 未実装。押せるように見せない(場所だけ本家どおりに残す)
-                    m = m.child(div()
-                        .flex().flex_row().items_center().justify_between().gap_4()
-                        .px_3().py_1()
-                        .child(div().text_size(px(us * 12.5)).text_color(rgb(0xB6BDC4))
-                            .child(label))
-                        .child(div().text_size(px(us * 10.5)).text_color(rgb(0xD5DBE0))
-                            .child(if is_sub { "▸" } else { hint })));
+                    m = m.child(item(label, icon, false, is_sub));
                     continue;
                 }
                 if is_sub {
                     let open = self.menu_sub == Some(id);
-                    m = m.child(div()
+                    m = m.child(item(label, icon, true, true)
                         .id(SharedString::from(format!("m{i}")))
-                        .flex().flex_row().items_center().justify_between().gap_4()
-                        .px_3().py_1().rounded_sm().cursor_pointer()
-                        .bg(if open { rgb(0xEAF5EE) } else { rgb(0xFFFFFF) })
-                        .hover(|s| s.bg(rgb(0xEAF5EE)))
-                        .child(div().text_size(px(us * 12.5)).text_color(rgb(0x1B1B1B))
-                            .child(label))
-                        .child(div().text_size(px(us * 11.0)).text_color(rgb(0x66707A)).child("▸"))
+                        .cursor_pointer()
+                        .when(open, |d| d.bg(chrome.hover))
+                        .hover(move |s| s.bg(chrome.hover))
                         // 触れたら開く(本家と同じ)。押しても開く
                         .on_mouse_move(cx.listener(move |this, _, _, cx| {
                             if this.menu_sub != Some(id) {
@@ -2729,26 +2888,23 @@ impl Render for Calc {
                     if open {
                         // 子のパネル。親項目の右横に出す
                         let mut sp = div().absolute()
-                            .left(px(mx + us * 244.0)).top(px(my + row_y))
-                            .w(px(us * 210.0)).p_1().rounded_md().bg(rgb(0xFFFFFF))
-                            .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
+                            .left(px(mx + menu_w)).top(px(my + row_y - 4.0))
+                            .min_w(px(us * 210.0)).py(px(4.0)).bg(chrome.toolbar)
+                            .border_1().border_color(chrome.border).rounded(px(6.0)).shadow_lg()
                             .on_mouse_down(gpui::MouseButton::Left,
                                 |_, _, cx| cx.stop_propagation());
                         for (j, (sid, slabel, sready)) in
                             self.menu_sub_entries(id).into_iter().enumerate()
                         {
                             if !sready {
-                                sp = sp.child(div().px_3().py_1()
-                                    .text_size(px(us * 12.5)).text_color(rgb(0xB6BDC4))
-                                    .child(slabel));
+                                sp = sp.child(item(slabel, None, false, false).pl(px(us * 10.0)));
                                 continue;
                             }
-                            sp = sp.child(div()
+                            sp = sp.child(item(slabel, None, true, false)
                                 .id(SharedString::from(format!("s{i}-{j}")))
-                                .px_3().py_1().rounded_sm().cursor_pointer()
-                                .hover(|s| s.bg(rgb(0xEAF5EE)))
-                                .text_size(px(us * 12.5)).text_color(rgb(0x1B1B1B))
-                                .child(slabel)
+                                .pl(px(us * 10.0))
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(chrome.hover))
                                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(
                                     move |this, _, window, cx| {
                                         cx.stop_propagation();
@@ -2760,14 +2916,10 @@ impl Render for Calc {
                     continue;
                 }
                 // 普通の項目
-                m = m.child(div()
+                m = m.child(item(label, icon, true, false)
                     .id(SharedString::from(format!("m{i}")))
-                    .flex().flex_row().items_center().justify_between().gap_4()
-                    .px_3().py_1().rounded_sm().cursor_pointer()
-                    .hover(|s| s.bg(rgb(0xEAF5EE)))
-                    .child(div().text_size(px(us * 12.5)).text_color(rgb(0x1B1B1B))
-                        .child(label))
-                    .child(div().text_size(px(us * 10.5)).text_color(rgb(0x9AA5AE)).child(hint))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(chrome.hover))
                     // 実行できる普通の項目に触れたら、開いていた子は閉じる
                     .on_mouse_move(cx.listener(move |this, _, _, cx| {
                         if this.menu_sub.is_some() {
@@ -3895,13 +4047,13 @@ impl Render for Calc {
                 };
                 ui::picklist::panel(
                     &ui::picklist::Look {
-                        bg: rgb(0xFFFFFF),
-                        border: rgb(0x1B6E3C),
-                        fg: rgb(0x1B1B1B),
-                        dim: rgb(0x66707A),
-                        ghost: rgb(0x9AA3AB),
-                        hover: rgb(0xEAF5EE),
-                        accent: rgb(0x1B6E3C),
+                        bg: chrome.toolbar,
+                        border: chrome.border,
+                        fg: chrome.text,
+                        dim: chrome.text2,
+                        ghost: chrome.text3,
+                        hover: chrome.hover,
+                        accent: chrome.accent,
                         scale: us,
                     },
                     None,
@@ -5604,13 +5756,13 @@ impl Render for Calc {
             // 文章の画面の4つも同じ物へ乗せ替えます
             ui::picklist::panel(
                 &ui::picklist::Look {
-                    bg: rgb(0xFFFFFF),
-                    border: rgb(0xC6CDD3),
-                    fg: rgb(0x1B1B1B),
-                    dim: rgb(0x66707A),
-                    ghost: rgb(0x9AA3AB),
-                    hover: rgb(0xEAF5EE),
-                    accent: rgb(0x1B6E3C),
+                    bg: chrome.toolbar,
+                    border: chrome.border,
+                    fg: chrome.text,
+                    dim: chrome.text2,
+                    ghost: chrome.text3,
+                    hover: chrome.hover,
+                    accent: chrome.accent,
                     scale: us,
                 },
                 Some(&ui::picklist::Place { x: wx, at, up, max_h, width, grid: None }),
@@ -6318,4 +6470,22 @@ mod trace_tests {
         // 古い形(片側だけ)は色だけで矢印は出ない
         assert!(pairs(&[((0, 0), true), ((1, 0), true)]).is_empty());
     }
+}
+
+/// The icon Euro-Office draws beside a line of its context menu (the cell menu; the
+/// menus of the headings have icons on Cut, Copy, Paste and Clear only).
+fn menu_icon(id: &str, heading: bool) -> Option<&'static str> {
+    Some(match id {
+        "cut" => "cut",
+        "copy" => "copy",
+        "paste" => "paste",
+        "clr" => "eraser",
+        "ins" if !heading => "cell-ins",
+        "del" if !heading => "cell-del",
+        "filter" => "setfilter",
+        "co-addcomment" => "ins-comment",
+        "insert-function" => "formula",
+        "hyperlink" => "inshyperlink",
+        _ => return None,
+    })
 }
