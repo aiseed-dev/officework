@@ -24,6 +24,8 @@
 pub mod custom;
 mod df;
 pub mod funcs;
+/// Worksheet functions taken from GridCraft (MIT OR Apache-2.0)
+mod gc;
 mod parse;
 mod run;
 

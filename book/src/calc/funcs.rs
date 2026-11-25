@@ -4740,9 +4740,16 @@ pub(super) fn call(name: &str, args: Vec<Arg>, date1904: bool) -> Result<Value, 
         // Not a built-in function: a custom function written in Rust or
         // registered from Python, if one has that name (built-ins come first
         // and cannot be replaced)
-        _ => match super::custom::find(name) {
-            Some(f) => f.call(&a, &super::custom::Ctx { date1904 }),
-            None => Value::Error("#NAME?".into()),
+        _ => match super::gc::eval(name, &args, date1904) {
+            // Taken from GridCraft (calc/gc): a grid answer gives its top-left element here
+            Some(super::gc::Answer::Scalar(v)) => v,
+            Some(super::gc::Answer::Grid(g)) => {
+                g.into_iter().next().and_then(|r| r.into_iter().next()).unwrap_or(Value::Empty)
+            }
+            None => match super::custom::find(name) {
+                Some(f) => f.call(&a, &super::custom::Ctx { date1904 }),
+                None => Value::Error("#NAME?".into()),
+            },
         },
     })
 }
@@ -5072,7 +5079,13 @@ pub(super) fn array_call(name: &str, args: Vec<Arg>) -> Result<Vec<Vec<Value>>, 
                 Ok(out)
             }
         }
-        _ => Err(err("#NAME?")),
+        // Functions taken from GridCraft (regression, MMULT ...) that answer a grid
+        _ => match super::gc::eval(name, &args, false) {
+            Some(super::gc::Answer::Grid(g)) => Ok(g),
+            Some(super::gc::Answer::Scalar(Value::Error(e))) => Err(Value::Error(e)),
+            Some(super::gc::Answer::Scalar(v)) => Ok(vec![vec![v]]),
+            None => Err(err("#NAME?")),
+        },
     }
 }
 

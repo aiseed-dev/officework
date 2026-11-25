@@ -30,6 +30,7 @@ hunspell が macOS・Chrome・Adobe に入れたのは、もっと緩い免許�
 | **cfb / aes / sha1**(crate) | MIT / Apache-2.0 | `ooxml` の依存。docx の暗号化(ECMA-376 Standard)に使う |
 | **encoding_rs**(crate) | MIT / Apache-2.0 | `writer` の依存。CP932 の HTML を読むのに使う |
 | **Material Icons**(Google。Flutter の `MaterialIcons-Regular.otf`) | CC BY 4.0(`fletview/fonts/MaterialIcons_LICENSE.txt`) | `fletview/fonts/`。Flet のプログラムのアイコンを描くのに使う |
+| **GridCraft** の関数(ArtCraft Team と GridCraft の貢献者。`storytold/gridcraft`、コミット 11a5711) | MIT または Apache-2.0(MIT で受け取る。全文は下の節) | `book/src/calc/gc/`。回帰・検定・行列・債券の関数(LINEST・T.TEST・MMULT・PRICE など)の計算のコードと、その試験 |
 
 Apache-2.0 は GPLv3 系へ一方向に両立するので、AGPL-3.0 の本体に取り込める
 (逆はできない)。
@@ -85,3 +86,37 @@ docx の `w:rFonts`、xlsx の `<font><name>` に名前が入っているので�
 
 コーパスは `lang/corpus/txt/` に落ちるが、**版管理にも配布物にも入れない**
 (`.gitignore`)。作品IDから誰でも同じものを取り直せる。
+
+## GridCraft の MIT ライセンス
+
+`book/src/calc/gc/` のファイルは、GridCraft(https://github.com/storytold/gridcraft、
+コミット 11a5711、2026-11-20)のソースを、officework に合わせて変えて取り込んだものです。
+各ファイルの先頭に、由来と著作権表示を書いてあります。GridCraft は MIT または Apache-2.0 の
+どちらかを選べる条件で配られていて、ここでは MIT を選びます。次が、その著作権表示と許諾の全文です。
+
+```
+MIT License
+
+Copyright (c) 2026 ArtCraft Team and the GridCraft contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+GridCraft の名前とロゴの権利は、このライセンスに含まれません。このソフトでは、著作権表示以外に
+その名前とロゴを使いません。

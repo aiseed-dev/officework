@@ -249,6 +249,8 @@ pub(super) const ARRAY_FNS: &[&str] = &[
     "FILTER", "SORT", "UNIQUE", "SEQUENCE", "TRANSPOSE", "TEXTSPLIT",
     "SORTBY", "RANDARRAY", "VSTACK", "HSTACK", "TAKE", "DROP", "TOCOL", "TOROW",
     "MODE.MULT",
+    // Taken from GridCraft (calc/gc)
+    "LINEST", "LOGEST", "TREND", "GROWTH", "FREQUENCY", "MMULT", "MINVERSE", "MUNIT",
 ];
 
 pub fn recalc(sheet: &mut Sheet) {
