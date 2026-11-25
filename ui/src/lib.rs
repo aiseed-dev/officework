@@ -200,15 +200,80 @@ pub struct Icons;
 
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> gpui::Result<Option<std::borrow::Cow<'static, [u8]>>> {
-        Ok(path
-            .strip_prefix("icons/")
-            .and_then(|n| n.strip_suffix(".svg"))
-            .and_then(icons::find)
-            .map(std::borrow::Cow::Borrowed))
+        let Some(rest) = path.strip_prefix("icons/") else { return Ok(None) };
+        // `icons/cl/<name>.svg` and `icons/cd/<name>.svg`: the same icon with the colour classes
+        // of Euro-Office's icon set (blue, red, ...) resolved for the light or the night theme
+        if let Some((dark, name)) = rest
+            .strip_prefix("cl/")
+            .map(|n| (false, n))
+            .or_else(|| rest.strip_prefix("cd/").map(|n| (true, n)))
+        {
+            let found = name.strip_suffix(".svg").and_then(icons::find);
+            return Ok(found.map(|b| std::borrow::Cow::Owned(colour_icon(b, dark))));
+        }
+        Ok(rest.strip_suffix(".svg").and_then(icons::find).map(std::borrow::Cow::Borrowed))
     }
 
     fn list(&self, _path: &str) -> gpui::Result<Vec<SharedString>> {
         Ok(icons::ICONS.iter().map(|(k, _)| SharedString::from(format!("icons/{k}.svg"))).collect())
+    }
+}
+
+/// True when the icon uses a colour other than the main grey (a blue or red accent), so that it
+/// has to be drawn as a picture instead of a one-colour mask.
+pub fn icon_has_colour(name: &str) -> bool {
+    icons::find(name).is_some_and(|b| {
+        let s = std::str::from_utf8(b).unwrap_or("");
+        s.contains("icon-stroke-blue")
+            || s.contains("icon-fill-blue")
+            || s.contains("icon-stroke-red")
+            || s.contains("icon-fill-red")
+            || s.contains("icon-stroke-success")
+            || s.contains("icon-fill-success")
+            || s.contains("icon-stroke-gray-secondary")
+            || s.contains("icon-fill-gray-secondary")
+            || s.contains("icon-blue-primary")
+    })
+}
+
+/// The icon's SVG with Euro-Office's colour classes turned into a style sheet (the values of
+/// `--icon-*` in colors-table-white / -night).
+fn colour_icon(svg: &[u8], dark: bool) -> Vec<u8> {
+    let (gp, bp, gs, bs, red, ok) = if dark {
+        ("#eaeaea", "#92b7f0", "#f3f3f3", "#b7cff5", "#fca5a5", "#78b588")
+    } else {
+        ("#383838", "#446eca", "#969696", "#dce7fa", "#ef4444", "#2e8b57")
+    };
+    let mut css = format!("svg{{color:{gp}}}");
+    for (n, c) in [
+        ("gray-primary", gp),
+        ("blue-primary", bp),
+        ("gray-secondary", gs),
+        ("blue-secondary", bs),
+        ("red", red),
+        ("success", ok),
+        ("blue", bp),
+    ] {
+        css += &format!(
+            ".icon-stroke-{n}{{fill:none;stroke:{c}}}.icon-fill-{n}{{fill:{c};stroke:none}}.icon-{n}{{fill:{c};stroke:{c}}}"
+        );
+    }
+    let s = String::from_utf8_lossy(svg);
+    match s.find('>') {
+        Some(i) => format!("{}><style>{}</style>{}", &s[..i], css, &s[i + 1..]).into_bytes(),
+        None => svg.to_vec(),
+    }
+}
+
+/// An icon of the ribbon's set at `size` px: a one-colour mask in the icon colour of `c`, or,
+/// when the icon has accents, a picture with the accent colours of Euro-Office's icon set.
+pub fn icon(name: &str, size: f32, c: &theme::Chrome) -> gpui::AnyElement {
+    use gpui::{prelude::*, px};
+    if icon_has_colour(name) {
+        let dir = if c.dark { "cd" } else { "cl" };
+        gpui::img(SharedString::from(format!("icons/{dir}/{name}.svg"))).size(px(size)).flex_none().into_any_element()
+    } else {
+        gpui::svg().path(SharedString::from(format!("icons/{name}.svg"))).size(px(size)).flex_none().text_color(c.icon).into_any_element()
     }
 }
 use kumihan::Editor;

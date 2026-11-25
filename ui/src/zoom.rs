@@ -76,7 +76,7 @@ fn button<V: 'static>(
         .cursor_pointer()
         .hover(move |x| x.bg(c.hover))
         .active(move |x| x.bg(c.pressed))
-        .child(gpui::svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(s * 16.0)).text_color(c.icon))
+        .child(crate::icon(icon, s * 24.0, &c))
         .on_mouse_down(MouseButton::Left, cx.listener(move |v, _, _, cx| {
             on(v, act, cx);
             cx.notify();

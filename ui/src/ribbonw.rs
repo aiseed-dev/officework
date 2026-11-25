@@ -30,6 +30,8 @@ pub const ZOOM_W: f32 = 64.0;
 /// Height of a small button, the gap between two rows of them, and the height of a group
 /// (`--x-small-btn-size`, `--toolbar-small-btn-margin-top`, `--toolbar-group-height`).
 pub const SMALL_H: f32 = 24.0;
+/// The size of an icon in a small button: Euro-Office's v2 icons are drawn on a 24 px grid.
+pub const ICON: f32 = 24.0;
 pub const ROW_GAP: f32 = 12.0;
 pub const GROUP_H: f32 = SMALL_H * 2.0 + ROW_GAP;
 /// Space left of a group and at each side of a group line (`.group`, `.separator`).
@@ -64,9 +66,9 @@ pub fn small_width(icon: bool, label: Option<&str>, menu: bool, scale: f32) -> f
     let w = match label {
         Some(l) => {
             let parts = 1 + icon as u32 + menu as u32;
-            12.0 + if icon { 16.0 } else { 0.0 } + text_width(l, TEXT) + arrow + 4.0 * (parts - 1) as f32
+            12.0 + if icon { ICON } else { 0.0 } + text_width(l, TEXT) + arrow + 4.0 * (parts - 1) as f32
         }
-        None if menu => 8.0 + if icon { 16.0 + 4.0 } else { 0.0 } + arrow,
+        None if menu => 8.0 + if icon { ICON + 4.0 } else { 0.0 } + arrow,
         None => SMALL_H,
     };
     scale * w
@@ -121,7 +123,7 @@ pub fn large_button<V: 'static>(
         .text_size(px(s * TEXT))
         .line_height(px(s * 14.0))
         .text_color(c.text)
-        .child(gpui::svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(s * 28.0)).text_color(c.icon))
+        .child(crate::icon(icon, s * 28.0, &c))
         .child(
             div()
                 .mt(px(s * 4.0))
@@ -175,7 +177,7 @@ pub fn small_button<V: 'static>(
         .text_color(c.text);
     d = if label.is_some() { d.px(px(s * 6.0)) } else if menu { d.px(px(s * 4.0)) } else { d.w(px(s * SMALL_H)) };
     if let Some(i) = icon {
-        d = d.child(gpui::svg().path(SharedString::from(format!("icons/{i}.svg"))).size(px(s * 16.0)).text_color(c.icon));
+        d = d.child(crate::icon(i, s * ICON, &c));
     }
     if let Some(l) = label {
         d = d.child(div().whitespace_nowrap().child(SharedString::from(l.to_string())));
@@ -222,7 +224,7 @@ pub fn split_button<V: 'static>(
             .rounded(px(3.0))
     };
     let m = shade(
-        part("main", SMALL_H).child(gpui::svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(s * 16.0)).text_color(c.icon)),
+        part("main", SMALL_H).child(crate::icon(icon, s * ICON, &c)),
         st,
         &c,
     );

@@ -209,12 +209,7 @@ fn rows<V: 'static>(
             if it.checked {
                 cell = cell.child(glyph(Glyph::Check, s * size::ICON, c.icon));
             } else if let Some(ic) = &it.icon {
-                cell = cell.child(
-                    gpui::svg()
-                        .path(SharedString::from(format!("icons/{ic}.svg")))
-                        .size(px(s * size::ICON))
-                        .text_color(c.icon),
-                );
+                cell = cell.child(crate::icon(ic, s * 24.0, &c));
             }
             row = row.child(cell);
         }

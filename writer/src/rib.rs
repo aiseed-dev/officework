@@ -132,6 +132,28 @@ impl Writer {
         rw::State { on: on_of || on, disabled: !cmd.ready || dlg_open || !self.can_press(cmd.id) }
     }
 
+    /// The colour bar under the font colour and highlight icons, which shows the colour the
+    /// next press applies (Euro-Office's `btn-color-value-line`): the caret's colour, or the
+    /// default (black text, yellow highlight).
+    fn colour_bar(&self, id: &str, ch: &ui::theme::Chrome) -> Option<gpui::Rgba> {
+        let named = |n: &str| match n {
+            "yellow" => Some(0xffff00),
+            "green" => Some(0x00ff00),
+            "red" => Some(0xff0000),
+            "blue" => Some(0x0000ff),
+            "cyan" => Some(0x00ffff),
+            "magenta" => Some(0xff00ff),
+            h => u32::from_str_radix(h.trim_start_matches('#'), 16).ok(),
+        };
+        let f = self.doc.char_format_at(self.ed.selection());
+        let v = match id {
+            "fontcolor" => f.color.as_deref().and_then(named).map(|v| v).unwrap_or(if ch.dark { 0xffffff } else { 0x000000 }),
+            "highlight" => f.highlight.as_deref().and_then(named).unwrap_or(0xffff00),
+            _ => return None,
+        };
+        Some(gpui::rgb(v))
+    }
+
     fn rb_menu(cmd: &ribbon::Cmd) -> bool {
         Writer::MENU_IDS.contains(&cmd.id)
     }
@@ -174,9 +196,11 @@ impl Writer {
                 let w = rw::small_width(has_icon, cap, menu, us);
                 let st = self.rb_state(&cmd, dlg_open);
                 let (cid, label) = (cmd.id, cmd.label);
+                let bar = self.colour_bar(cid, ch);
                 let b = rw::small_button(format!("rb-{cid}"), has_icon.then_some(cmd.icon), cap, menu, st, ch, us, cx, move |v: &mut Writer, cx| v.run_from_ribbon(cid, cx))
                     .relative()
                     .child(self.rb_mark(cid).absolute().size_full())
+                    .children(bar.map(|c| div().absolute().left(px(us * 4.0)).bottom(px(us * 1.0)).w(px(us * 16.0)).h(px(us * 3.0)).bg(c)))
                     .tooltip(move |_, cx| cx.new(|_| Tip(label.into(), us)).into())
                     .tooltip_show_delay(std::time::Duration::from_millis(150));
                 Some((b.into_any_element(), w))
