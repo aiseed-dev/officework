@@ -1,0 +1,121 @@
+//! The fields of the dialogs and the panels, as Euro-Office draws them (`input.less`,
+//! `combobox.less`, `spinner.less`): 22 px tall, the normal background, a 1 px line and 4 px
+//! corners; the line turns blue with a 1 px ring while the field has the focus. A combo box
+//! ends with a 16 px drop-down button with a small triangle; a spinner ends with two 10 px
+//! half-height buttons with a small chevron. All three are drawn here from the text the view
+//! passes, so the dialogs share one look.
+//!
+//! The widgets keep no state: the view owns the text, the focus and what a press does.
+//!
+//! ```text
+//! ui::controls::combo("cb", "Arial", focused, enabled, &chrome, scale, cx, |v, cx| v.open_fonts(cx))
+//! ui::controls::spinner("sp", "1.15", focused, &chrome, scale, cx,
+//!     |v, up, cx| v.nudge(up, cx))
+//! ui::controls::field("name", "text", focused, enabled, &chrome, scale)
+//! ```
+
+use crate::glyph::{glyph, Glyph};
+use crate::theme::{size, Chrome};
+use gpui::{div, prelude::*, px, Context, Div, ElementId, MouseButton, SharedString};
+
+/// The frame of a field: `focused` gives the blue line and ring.
+pub fn frame(focused: bool, enabled: bool, c: &Chrome, scale: f32) -> Div {
+    let d = div()
+        .h(px(scale * size::CONTROL_H))
+        .flex()
+        .flex_row()
+        .items_center()
+        .rounded(px(4.0))
+        .bg(c.toolbar)
+        .border_1()
+        .border_color(if focused { c.input_focus } else { c.control_border })
+        .text_size(px(scale * 11.0))
+        .text_color(c.text)
+        .overflow_hidden();
+    // The 1 px ring of a focused field is drawn as a second line just inside the first
+    let d = if focused { d.shadow_sm() } else { d };
+    if enabled { d } else { d.opacity(c.disabled_opacity) }
+}
+
+/// A text field showing `text` (the view draws the caret where it keeps the input).
+pub fn field(text: impl Into<SharedString>, focused: bool, enabled: bool, c: &Chrome, scale: f32) -> Div {
+    frame(focused, enabled, c, scale).px(px(scale * 3.0)).child(div().flex_1().min_w(px(0.0)).whitespace_nowrap().overflow_hidden().child(text.into()))
+}
+
+/// A combo box: the text and the drop-down button. A press anywhere on it calls `on_open`.
+#[allow(clippy::too_many_arguments)]
+pub fn combo<V: 'static>(
+    id: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    focused: bool,
+    enabled: bool,
+    c: &Chrome,
+    scale: f32,
+    cx: &mut Context<V>,
+    on_open: impl Fn(&mut V, &mut Context<V>) + 'static,
+) -> gpui::Stateful<Div> {
+    let (c, s) = (*c, scale);
+    let id: SharedString = id.into();
+    let hover = c.hover;
+    frame(focused, enabled, &c, s)
+        .id(ElementId::Name(id))
+        .pl(px(s * 3.0))
+        .when(enabled, |d| d.cursor_pointer())
+        .child(div().flex_1().min_w(px(0.0)).whitespace_nowrap().overflow_hidden().child(text.into()))
+        .child(
+            div()
+                .w(px(s * 16.0))
+                .h_full()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(enabled, |d| d.hover(move |x| x.bg(hover)))
+                .child(glyph(Glyph::Down, s * 10.0, c.icon)),
+        )
+        .on_mouse_down(MouseButton::Left, cx.listener(move |v, _, _, cx| {
+            if enabled {
+                cx.stop_propagation();
+                on_open(v, cx);
+                cx.notify();
+            }
+        }))
+}
+
+/// A spinner: the value as text and the two small buttons. `on_step(v, true)` is up.
+pub fn spinner<V: 'static>(
+    id: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    focused: bool,
+    c: &Chrome,
+    scale: f32,
+    cx: &mut Context<V>,
+    on_step: impl Fn(&mut V, bool, &mut Context<V>) + Clone + 'static,
+) -> Div {
+    let (c, s) = (*c, scale);
+    let id: SharedString = id.into();
+    let half = s * (size::CONTROL_H / 2.0 - 1.0);
+    let button = |up: bool, cx: &mut Context<V>| {
+        let on = on_step.clone();
+        let hover = c.hover;
+        div()
+            .id(ElementId::Name(format!("{id}-{}", if up { "up" } else { "down" }).into()))
+            .w(px(s * 16.0))
+            .h(px(half))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(move |x| x.bg(hover))
+            .child(glyph(if up { Glyph::Up } else { Glyph::Down }, s * 8.0, c.icon))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |v, _, _, cx| {
+                cx.stop_propagation();
+                on(v, up, cx);
+                cx.notify();
+            }))
+    };
+    frame(focused, true, &c, s)
+        .pl(px(s * 3.0))
+        .child(div().flex_1().min_w(px(0.0)).whitespace_nowrap().overflow_hidden().child(text.into()))
+        .child(div().flex_none().flex().flex_col().justify_center().pr(px(s)).child(button(true, cx)).child(button(false, cx)))
+}

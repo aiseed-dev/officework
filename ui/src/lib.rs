@@ -33,6 +33,10 @@ pub mod ruler;
 pub mod glyph;
 /// The context menu and drop-down menu
 pub mod menu;
+/// The zoom control of the status bar
+pub mod zoom;
+/// Fields, combo boxes and spinners of the dialogs
+pub mod controls;
 pub use lang::ai;
 pub use lang::i18n::{language, language_label, languages, tr, tr_dyn, trf};
 
