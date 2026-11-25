@@ -904,10 +904,6 @@
     "kind": "msg"
   },
   {
-    "key": "writer_implemented",
-    "kind": "msg"
-  },
-  {
     "key": "page",
     "kind": "msg"
   },
@@ -933,26 +929,6 @@
   },
   {
     "key": "submit",
-    "kind": "msg"
-  },
-  {
-    "key": "type_term_search_dialog",
-    "kind": "msg"
-  },
-  {
-    "key": "size_pt_font",
-    "kind": "msg"
-  },
-  {
-    "key": "ruby",
-    "kind": "msg"
-  },
-  {
-    "key": "line_spacing_indent",
-    "kind": "msg"
-  },
-  {
-    "key": "mm_margins_mm_columns",
     "kind": "msg"
   },
   {
@@ -1812,10 +1788,6 @@
     "kind": "msg"
   },
   {
-    "key": "calc_implemented",
-    "kind": "msg"
-  },
-  {
     "key": "detail_shown_any_time",
     "kind": "msg"
   },
@@ -1953,10 +1925,6 @@
   },
   {
     "key": "spell",
-    "kind": "msg"
-  },
-  {
-    "key": "plus_char",
     "kind": "msg"
   },
   {
@@ -2324,23 +2292,11 @@
     "kind": "msg"
   },
   {
-    "key": "no_headings_set_them",
-    "kind": "msg"
-  },
-  {
     "key": "no_comments",
     "kind": "msg"
   },
   {
-    "key": "not_found_2",
-    "kind": "msg"
-  },
-  {
     "key": "settings_adjust_where_cursor",
-    "kind": "msg"
-  },
-  {
-    "key": "cross_reference_update_via",
     "kind": "msg"
   },
   {
@@ -4968,10 +4924,6 @@
     "kind": "msg"
   },
   {
-    "key": "protect_sheet",
-    "kind": "msg"
-  },
-  {
     "key": "insert",
     "kind": "msg"
   },
@@ -4989,10 +4941,6 @@
   },
   {
     "key": "move_right",
-    "kind": "msg"
-  },
-  {
-    "key": "tab_colour",
     "kind": "msg"
   },
   {
@@ -5380,10 +5328,6 @@
     "kind": "msg"
   },
   {
-    "key": "heading",
-    "kind": "msg"
-  },
-  {
     "key": "title_style",
     "kind": "msg"
   },
@@ -5445,10 +5389,6 @@
   },
   {
     "key": "password_document_encrypted",
-    "kind": "msg"
-  },
-  {
-    "key": "vertical",
     "kind": "msg"
   },
   {
@@ -5716,19 +5656,7 @@
     "kind": "msg"
   },
   {
-    "key": "colour_3",
-    "kind": "msg"
-  },
-  {
-    "key": "clear_formatting",
-    "kind": "msg"
-  },
-  {
     "key": "justify",
-    "kind": "msg"
-  },
-  {
-    "key": "distribute",
     "kind": "msg"
   },
   {
@@ -5736,43 +5664,11 @@
     "kind": "msg"
   },
   {
-    "key": "indent",
-    "kind": "msg"
-  },
-  {
-    "key": "indent_2",
-    "kind": "msg"
-  },
-  {
     "key": "bullets",
     "kind": "msg"
   },
   {
-    "key": "numbering",
-    "kind": "msg"
-  },
-  {
-    "key": "shading",
-    "kind": "msg"
-  },
-  {
-    "key": "borders",
-    "kind": "msg"
-  },
-  {
     "key": "orientation",
-    "kind": "msg"
-  },
-  {
-    "key": "paper",
-    "kind": "msg"
-  },
-  {
-    "key": "margins",
-    "kind": "msg"
-  },
-  {
-    "key": "columns",
     "kind": "msg"
   },
   {
@@ -5817,34 +5713,6 @@
   },
   {
     "key": "paste",
-    "kind": "msg"
-  },
-  {
-    "key": "select_word",
-    "kind": "msg"
-  },
-  {
-    "key": "select_line",
-    "kind": "msg"
-  },
-  {
-    "key": "select_all_2",
-    "kind": "msg"
-  },
-  {
-    "key": "align_left",
-    "kind": "msg"
-  },
-  {
-    "key": "align_right",
-    "kind": "msg"
-  },
-  {
-    "key": "find_replace",
-    "kind": "msg"
-  },
-  {
-    "key": "word_count",
     "kind": "msg"
   },
   {
@@ -6948,34 +6816,6 @@
     "kind": "msg"
   },
   {
-    "key": "rows_columns_now_row",
-    "kind": "msg"
-  },
-  {
-    "key": "row_above",
-    "kind": "msg"
-  },
-  {
-    "key": "row_below",
-    "kind": "msg"
-  },
-  {
-    "key": "delete_row",
-    "kind": "msg"
-  },
-  {
-    "key": "column_left",
-    "kind": "msg"
-  },
-  {
-    "key": "column_right",
-    "kind": "msg"
-  },
-  {
-    "key": "delete_column",
-    "kind": "msg"
-  },
-  {
     "key": "added_row_above",
     "kind": "msg"
   },
@@ -7032,10 +6872,6 @@
     "kind": "msg"
   },
   {
-    "key": "mm",
-    "kind": "msg"
-  },
-  {
     "key": "stacking",
     "kind": "msg"
   },
@@ -7080,23 +6916,7 @@
     "kind": "msg"
   },
   {
-    "key": "page_settings_whole_document",
-    "kind": "msg"
-  },
-  {
-    "key": "header_footer",
-    "kind": "msg"
-  },
-  {
     "key": "edit",
-    "kind": "msg"
-  },
-  {
-    "key": "watermark",
-    "kind": "msg"
-  },
-  {
-    "key": "page_colour_2",
     "kind": "msg"
   },
   {
@@ -8222,18 +8042,6 @@
   {
     "key": "recommended_chart",
     "kind": "ribbon"
-  },
-  {
-    "key": "co_editing_mode",
-    "kind": "msg"
-  },
-  {
-    "key": "version_history",
-    "kind": "msg"
-  },
-  {
-    "key": "chat",
-    "kind": "msg"
   },
   {
     "key": "encrypt",
@@ -10769,6 +10577,18 @@
   },
   {
     "key": "af_text_filter",
+    "kind": "msg"
+  },
+  {
+    "key": "co_editing_mode",
+    "kind": "msg"
+  },
+  {
+    "key": "version_history",
+    "kind": "msg"
+  },
+  {
+    "key": "chat",
     "kind": "msg"
   }
 ]

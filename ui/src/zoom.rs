@@ -121,7 +121,7 @@ pub fn control<V: 'static>(
             .text_size(px(s * 11.0))
             .text_color(c.text)
             .whitespace_nowrap()
-            .child(SharedString::from(crate::tf!("ズーム{}%", percent)))
+            .child(SharedString::from(crate::tf!("sb_zoom", percent)))
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, _, _, cx| {
                 cx.stop_propagation();
                 m2(v, !menu_open, cx);
