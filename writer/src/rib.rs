@@ -590,19 +590,13 @@ const VIEW: &[LItem] = &[
     ("‖", None), ("macros", Some("マクロ")), ("[", None), ("+macros-record", None), ("+macros-pause", None), ("]", None),
 ];
 
-/// A word of the Header & Footer tab: Euro-Office's Japanese or English wording (the other
-/// languages show the English)
-fn hf_word(ja: &'static str, en: &'static str) -> &'static str {
-    if ui::settings::language() == "ja" { ja } else { en }
-}
-
 const CM_PT: f32 = 72.0 / 2.54;
 const CM_TW: f32 = 1440.0 / 2.54;
 
 impl Writer {
     /// The name of the contextual tab
     pub(crate) fn hf_tab_name() -> &'static str {
-        hf_word("ヘッダー/フッター", "Header & Footer")
+        ui::t!("hf_tab_name")
     }
 
     /// One control of the Header & Footer tab with the width it takes
@@ -611,9 +605,9 @@ impl Writer {
         match kind {
             "first" | "oddeven" => {
                 let (label, on) = if kind == "first" {
-                    (hf_word("先頭ページのみ別指定", "Different first page"), self.doc.title_pg)
+                    (ui::t!("hf_diff_first"), self.doc.title_pg)
                 } else {
-                    (hf_word("奇数/偶数ページ別指定", "Different odd and even pages"), self.doc.even_odd)
+                    (ui::t!("hf_diff_odd_even"), self.doc.even_odd)
                 };
                 let w = us * (24.0 + rw::text_width(label, rw::TEXT)) + 16.0;
                 let el = rw::check_box(format!("rb-hf-{kind}"), label, on, dlg_open, ch, us, cx, move |v: &mut Writer, _on, _cx| v.hf_flag(kind)).pr(px(us * 8.0));
@@ -621,9 +615,9 @@ impl Writer {
             }
             "top" | "bottom" => {
                 let (label, mm) = if kind == "top" {
-                    (hf_word("上からのヘッダー位置", "Header from top"), self.pg.header_mm)
+                    (ui::t!("hf_header_top"), self.pg.header_mm)
                 } else {
-                    (hf_word("下からのフッター位置", "Footer from bottom"), self.pg.footer_mm)
+                    (ui::t!("hf_footer_bottom"), self.pg.footer_mm)
                 };
                 let spin = ui::controls::spinner(format!("rb-hf-{kind}"), format!("{:.2} cm", mm / 10.0), false, ch, us, cx, move |v: &mut Writer, up, _cx| v.hf_distance(kind == "top", if up { 1.0 } else { -1.0 }));
                 let w = us * (rw::text_width(label, rw::TEXT) + 8.0 + 84.0);
@@ -634,14 +628,14 @@ impl Writer {
             }
             "remove" => {
                 // Empties the header or footer being edited
-                let label = hf_word("削除", "Remove");
+                let label = if self.hf_edit == Some(true) { ui::t!("hf_remove_footer") } else { ui::t!("hf_remove_header") };
                 let w = rw::large_width(label, us);
                 let el = rw::large_button("rb-hf-remove", "clear", label, false, rw::State { on: false, disabled: dlg_open }, w, ch, us, cx, |v: &mut Writer, _cx| v.hf_remove());
                 (el.into_any_element(), w)
             }
             _ => {
                 // Close
-                let label = hf_word("閉じる", "Close");
+                let label = ui::t!("hf_close");
                 let w = rw::large_width(label, us);
                 let el = rw::large_button("rb-hf-close", "review-reject", label, false, rw::State { on: false, disabled: dlg_open }, w, ch, us, cx, |v: &mut Writer, _cx| v.hf_close());
                 (el.into_any_element(), w)
@@ -737,7 +731,6 @@ impl Writer {
         self.checkpoint(false);
         self.hf_ed = Editor::new("");
         self.on_edited();
-        self.status = hf_word("ヘッダー/フッターを空にしました", "The header or footer was emptied").into();
     }
 
     /// Ends the editing of the header or the footer

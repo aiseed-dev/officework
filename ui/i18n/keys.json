@@ -2740,10 +2740,6 @@
     "kind": "msg"
   },
   {
-    "key": "criteria_strongest_first_e",
-    "kind": "msg"
-  },
-  {
     "key": "sort_cancelled",
     "kind": "msg"
   },
@@ -3100,10 +3096,6 @@
     "kind": "msg"
   },
   {
-    "key": "name_manager_pick_name",
-    "kind": "msg"
-  },
-  {
     "key": "moved_table_rename_delete",
     "kind": "msg"
   },
@@ -3408,14 +3400,6 @@
     "kind": "msg"
   },
   {
-    "key": "sheet_no_conditional_formatting",
-    "kind": "msg"
-  },
-  {
-    "key": "manage_rules_click_rule",
-    "kind": "msg"
-  },
-  {
     "key": "compare_value",
     "kind": "msg"
   },
@@ -3705,10 +3689,6 @@
   },
   {
     "key": "no_names_yet_formulas",
-    "kind": "msg"
-  },
-  {
-    "key": "name_put_formula_goes",
     "kind": "msg"
   },
   {
@@ -4676,10 +4656,6 @@
     "kind": "msg"
   },
   {
-    "key": "table",
-    "kind": "msg"
-  },
-  {
     "key": "off",
     "kind": "msg"
   },
@@ -4769,10 +4745,6 @@
   },
   {
     "key": "straight_line",
-    "kind": "msg"
-  },
-  {
-    "key": "new_name_current_selection",
     "kind": "msg"
   },
   {
@@ -4929,18 +4901,6 @@
   },
   {
     "key": "rename",
-    "kind": "msg"
-  },
-  {
-    "key": "duplicate",
-    "kind": "msg"
-  },
-  {
-    "key": "move_left",
-    "kind": "msg"
-  },
-  {
-    "key": "move_right",
     "kind": "msg"
   },
   {
@@ -6857,18 +6817,6 @@
   },
   {
     "key": "editing_equation_enter_re",
-    "kind": "msg"
-  },
-  {
-    "key": "there_no_picture_paragraph",
-    "kind": "msg"
-  },
-  {
-    "key": "made_picture_smaller",
-    "kind": "msg"
-  },
-  {
-    "key": "made_picture_bigger",
     "kind": "msg"
   },
   {
@@ -10664,14 +10612,6 @@
     "kind": "msg"
   },
   {
-    "key": "sd_up",
-    "kind": "msg"
-  },
-  {
-    "key": "sd_down",
-    "kind": "msg"
-  },
-  {
     "key": "sd_sort_by",
     "kind": "msg"
   },
@@ -11421,6 +11361,42 @@
   },
   {
     "key": "mc_copy",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_tab_name",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_diff_first",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_diff_odd_even",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_header_top",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_footer_bottom",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_close",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_remove_header",
+    "kind": "msg"
+  },
+  {
+    "key": "hf_remove_footer",
+    "kind": "msg"
+  },
+  {
+    "key": "quote",
     "kind": "msg"
   }
 ]
