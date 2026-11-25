@@ -17,6 +17,10 @@
 //! contributors; commit 11a5711, licence text in NOTICE.md), checked against the
 //! list of [MS-XLSX] 2.2.2 and extended by the names that only [MS-XLSX] has.
 //! `_xlws.` marks the two functions that exist only in worksheets (FILTER, SORT).
+//!
+//! Checked against Excel 16.0 build 20625 on 2026-11-25: Excel writes exactly these prefixes for every
+//! name of this list that it was asked for (about 510 names tried, `tools/winvm_xlfn.py`), and none for
+//! NETWORKDAYS.INTL, WORKDAY.INTL, ECMA.CEILING, ISO.CEILING and EUROCONVERT.
 
 /// Functions that a file stores as `_xlfn.NAME`
 const FUTURE_FUNCTIONS: &[&str] = &[

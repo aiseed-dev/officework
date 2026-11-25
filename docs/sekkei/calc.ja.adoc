@@ -1296,26 +1296,58 @@ officework に無かった関数を取り込みました。
 * GridCraft の試験のうち、取り込んだ関数に当たるものを `gc/stat/tests.rs`・`gc/financial/tests.rs`・`gc/matrix_tests.rs` に写しました。
   取り込まなかった関数を呼ぶ文は削っています。核の部分の試験(`core/`)もそのまま動いています。
 * `gc/engine_tests.rs` は officework で書いた試験です。Microsoft の説明にある例、セル範囲の渡し方、配列のあふれ、1900 と 1904 のブック、エラーの種類を、数式を通して確かめます。
-* 関数の答えの表 `test/kansu_cases.tsv` に 355 件を足しました(通常、端、エラー、1900 年 2 月 28 日 前後の日付)。
+* 関数の答えの表 `test/kansu_cases.tsv` に 355 件を足しました(通常、端、エラー、1900 年 2 月 28 日前後の日付)。Excel と突き合わせた後で、さらに 85 件を足しました。
 
 === Excel との突き合わせ
 
-* **Excel の答えは、まだ取れていません。** Windows 11 の仮想マシンは動いていましたが、誰もサインインしておらず、
-  道具が待つ 15 分のうちにサインインがありませんでした。
-* そのため、`test/kansu_kotae.tsv` の追加分(「# --- 追加(LibreOffice」の行以降)は、LibreOffice の答えです。仮の答えです。
-  Excel の答えは、元からある行(Mac の Excel)だけです。
-* Excel の答えを取る道を足しました。`python3 test/kansu_oracle.py --winvm` は、`tools/winvm/kansu_excel.ps1` を仮想マシンで動かします。
-  Excel に式を打たせて(`Range.Formula`)、値を読み、追加分を Excel の答えで置き替えます。サインインのあとで、もう一度動かす必要があります。
-* LibreOffice との違いは 128 件でした(`cargo run -p sheet --example kansu_check`)。
-** 98 件は、エラーの種類だけの違いです。LibreOffice は `#VALUE!` を返し、こちらは `#NUM!`・`#N/A`・`#REF!` などを返します。
-   Microsoft の説明に書かれているのはこちらの種類です。
-** 30 件は、値の違いです。どれも、LibreOffice が別の計算をしているか、こちらが Microsoft の式や例の値に合っているものです。
-   DURATION と MDURATION は、Microsoft の例(5.993775、5.73567)にこちらが合っています。
-   ACCRINT の基準 1 は、Microsoft の式(経過日数 ÷ 利払い期間の日数)に合わせた値です。
-   PRICE・PRICEDISC・RECEIVED・INTRATE の基準 0 は、30/360 で数えた値で、LibreOffice は実際の日数で数えていました。
-   TBILLEQ と TBILLPRICE の 1 年近い満期、1900 年 2 月の日付(ACCRINT・COUPDAYBS・PRICE)、PROB の下限が上限より大きい場合、
-   T.TEST の分散が 0 の場合は、Excel で確かめるまで決められません。
-* GridCraft のコードは、Excel の答えが出るまで直していません。
+* Excel の答えは、Windows 11 の仮想マシンの Microsoft 365 の Excel(`Application.Version` は 16.0、`Build` は 20625)で取りました(2026-11-25)。
+  `python3 test/kansu_oracle.py --winvm` が、`tools/winvm/kansu_excel.ps1` を仮想マシンで動かし、Excel に式を打たせて(`Range.Formula`)値を読みます。
+  Excel が式を受け付けなかった行(引数が足りない `ACCRINTM` など)は、答えを空にして記録します。
+* `test/kansu_kotae.tsv` の「# --- 追加(Excel」の行以降が、この Excel の答えです(438 件)。元からある行(Mac の Excel、2026-09-08)は書き換えていません。
+  先頭の注記に Excel の版と日付を書きました。
+* 道具の直しは次のとおりです。式が通らなかった行が、後の読み取りで空の答えに上書きされていたので、空のまま残すようにしました。
+  Excel の終了に 30 秒近くかかることがあるので、待つ時間を 30 秒から 90 秒にしました。
+  `-Date1904` を付けると、1904 年方式のブックで計算します(`winvm_rows(…, date1904=True)`)。
+* `kansu_check` は、`test/kansu_chigai.tsv` に書いた式を「既知の違い」として別に数えます。1904 年方式のブックの答えとの突き合わせは、第 2 引数に `1904` を付けます。
+* 突き合わせの結果:最初は 353 件のうち 17 件が Excel と違いました。直した後は、答えのある 608 件のうち 3 件を除いて一致します。
+  残りは次の 3 件で、`test/kansu_chigai.tsv` に理由を書きました。
+** XIRR(元からある行):Excel は反復を 1e-8 ほどで止めるので、1e-9 台の差が出ます。こちらは正確な解です。
+** ACCRINT の周期 4・基準 0 または 4:最初の利払日が 8 月 30 日か 31 日のとき、Excel は 2 月 29 日にあたる擬似利払日の数え方が違う値を返します(基準 0 で 61/90、基準 4 では割り切れない値)。
+   16 通りの日付で試しましたが、規則を決められなかったので、写していません。
+
+==== Excel に合わせて直したこと
+
+GridCraft のコードの該当箇所に、Excel で確かめた版と日付を英語のコメントで書き、由来の表示は残しました。
+
+* PRICE・YIELD・DURATION・MDURATION:基準 0・2・3・4 では、次の利払日までの日数を「期間の日数 − 経過日数」で数えます(基準 1 だけが実際の日数)。
+  COUPDAYSNC 自体は、基準 2 と 3 で実際の日数を返すので、そのままです。
+* ODDFPRICE・ODDFYIELD:基準 2 と 3 の擬似利払期間は固定の長さ(360/周期、365/周期)で数えます。
+  奇数期間にすっぽり入る期間は 1 として数え、経過日数は同じ固定の長さで割ります。
+* ODDLPRICE・ODDLYIELD:基準 1 から 3 の擬似利払期間は、実際の日数で数えます。
+* PRICEMAT・YIELDMAT:基準 1 では、発行日から受渡日までの YEARFRAC が使う 1 年の日数(365・366・年をまたぐときは平均)を、3 つの期間すべてに使います。
+* TBILLEQ・TBILLPRICE・TBILLYIELD:満期の上限は `DATE(年+1, 月, 日)` です。2 月 29 日は、翌年の 3 月 1 日になります(366 日先まで受け付けます)。
+  TBILLEQ は、366 日先のとき 366 で割ります。
+* AMORDEGRC:耐用年数 2 年以下(率が 0.5 以上)は `#NUM!` です。係数 1.5 は耐用年数 5 年未満(以前は 3 年以上)に使います。
+  耐用年数の最後の 2 期(`ceil(耐用年数) − 2` 期とその次)は、帳簿価額の半分と残りです。
+  最初の期だけ丸め、その後の帳簿価額は丸めずに持ちます。帳簿価額が残存価額より小さくなったら、その後は 0 です。
+* 1900 年 1 月・2 月の日付:`DATE(1900,2,28)` は 59、`DATE(1900,2,29)` は 60、`DATE(1900,1,1)` は 1 です(以前は 60・61・2)。
+  `YEAR`・`MONTH`・`DAY` も、通し番号 60 を 1900 年 2 月 29 日と読みます。曜日と書式の表示は、まだ以前のままです。
+
+==== 前の回に決められなかった点の答え
+
+* TBILLEQ・TBILLPRICE の 1 年近い満期:上のとおりです。
+* 1900 年 2 月の日付:ACCRINTM・DISC・COUPDAYBS は、日付の通し番号を直したことで Excel と一致しました。
+* PROB の下限が上限より大きい場合は 0、T.TEST の分散が 0 の場合は `#DIV/0!` で、こちらの答えは Excel と同じでした。
+* エラーの種類(`#VALUE!` と `#NUM!` など):こちらの答えは、すべて Excel と同じでした。
+* PRICE・PRICEDISC・RECEIVED・INTRATE の基準 0:こちらの 30/360 の数え方で、Excel と一致しました。
+
+==== 1904 年方式のブック
+
+* 1904 年方式のブックで、日付を含む 314 件を試しました。309 件は 1900 年方式と同じ答えで、Excel と一致します。
+* 違う 4 件のうち 2 件は、上の ACCRINT です。残りの 2 件(AMORDEGRC の基準 0、DISC の基準 0)は、Excel の YEARFRAC と DAYS360 に原因があります。
+  1904 年方式のブックでは、Excel の YEARFRAC(基準 0)が 1900 年方式と違う日数を返します。
+  たとえば 2008 年 8 月 19 日から 12 月 31 日は、1900 年方式で 132/360、1904 年方式で 131/360 です(`DAYS360` は両方 132)。
+  Excel の癖で、1904 年方式の古いブックだけに出るので、写していません。
 
 === 取り込まなかったもの
 
@@ -1359,10 +1391,25 @@ ECMA-376 Part 1 の 18.17.7 は、知らない名前を将来の関数として�
 * `PYO3_PYTHON=$PWD/.venv/bin/python cargo test -q -p book -p sheet` が通ります(接頭辞の試験は `book/src/xlfn.rs` と `sheet/src/xlsx/tests.rs` の `xlfn_prefix`)。
 * 接頭辞付きの xlsx を開き、再計算し、保存すると、接頭辞が戻ります。
 * 保存した xlsx を LibreOffice で開くと、値の無い状態からでも全部計算され、`#NAME?` になりません(別の設定フォルダーで確認)。
+* Excel(Windows 11 の仮想マシン、16.0 build 20625、2026-11-25)で確かめました。道具は `tools/winvm_xlfn.py` と `sheet/examples/xlfn_probe.rs` です。
+** officework が書いた xlsx(XLOOKUP・CONCAT・IFS・TEXTJOIN・STDEV.S・T.TEST・FILTER・SORT・UNIQUE・LET・XMATCH・SWITCH・MAXIFS・MINIFS・NETWORKDAYS.INTL・
+   FORECAST.ETS の 4 つなど 32 個の式と、条件付き書式 1 つ、データの入力規則 1 つ)は、修復の表示なしで開き、32 個すべてが計算されました(`#NAME?` は 0 個)。
+** Excel が保存した xlsx には、書いた接頭辞がそのまま入っていました。officework でそれを開くと、式の文字に `_xlfn.` は出ず、実装のある関数の値は Excel と同じです。
+** 接頭辞を取った同じ式の xlsx は、`#NAME?` になります(FILTER と SORT は、ファイルが開けません)。接頭辞を付ける理由は、Excel で確かめられました。
+** 決めきれていなかった FORECAST.ETS・FORECAST.ETS.CONFINT・FORECAST.ETS.SEASONALITY・FORECAST.ETS.STAT と、CONCAT・IFS・MAXIFS・MINIFS・SWITCH・TEXTJOIN・XMATCH は、
+   Excel も `_xlfn.` を付けて書きます。`book/src/xlfn.rs` の一覧は変えていません。
+** 関数の名前約 510 個を Excel に打たせ、保存した XML を調べました(`calc/funcs_*.json` の英語名と、新しい関数の名前)。
+   一覧の名前はすべて Excel が接頭辞を付けて書き、一覧に無い名前で Excel が接頭辞を付けたものはありませんでした。
+   FILTER と SORT だけが `_xlfn._xlws.` で、LET と LAMBDA の変数名は `_xlpm.` です。NETWORKDAYS.INTL・WORKDAY.INTL・ECMA.CEILING・ISO.CEILING・EUROCONVERT は付きません。
+** 一覧に無い名前までは調べきれません。Excel の新しい版が関数を足したときは、同じ手順で確かめます。
+** データの入力規則と条件付き書式の式も、同じ接頭辞です(Excel は `<formula1>` と `<formula>` に `_xlfn.` を付けて保存します)。
+   Excel は、引数の数が合わない式(`IFS(a,b,c)` のような)を含むファイルを開けません。これは接頭辞とは関係ありません。
 
 === 残っていること
 
-* Excel での確認は、まだしていません。
+* 動的配列の式(`SEQUENCE(2,2)` など)は、officework が書くと、Excel では古い形の式(暗黙の積集合)として計算されます。
+  Excel は左上の 1 つだけを返しますが、officework は隣のセルにあふれさせます。ファイルに動的配列の印(`cm` 属性とメタデータ)を付ける仕事が残っています。
+* FORECAST.ETS と、その仲間 3 つは、officework に実装がありません(読み込んで保存すると式は残ります)。
 * `names_raw`(式を含む名前の定義)は、原文のまま持ち越すので接頭辞も残ります。画面に出る場合は `_xlfn.` が見えます。
 * テーブルの `calculatedColumnFormula`、グラフ・ピボットの式、`_xlfn.ANCHORARRAY`(`A1#`)・`_xlfn.SINGLE`(`@`)・`_xleta.` は扱っていません。
 * 式の中の関数名の一覧は、Excel の新しい版が関数を足すたびに足します。
