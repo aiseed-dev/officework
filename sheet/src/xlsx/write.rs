@@ -2049,10 +2049,9 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                     if let Some((h, wd)) = sh.cse.get(p) {
                         let end = Pos::new(p.row + h - 1, p.col + wd - 1);
                         fe.push_attribute(("t", "array"));
-                        fe.push_attribute((
-                            "ref",
-                            format!("{}:{}", p.a1(), end.a1()).as_str(),
-                        ));
+                        // Excel writes a one-cell range as `M1`, not `M1:M1`
+                        let r = if end == *p { p.a1() } else { format!("{}:{}", p.a1(), end.a1()) };
+                        fe.push_attribute(("ref", r.as_str()));
                     }
                     if let Some(r) = &dyn_ref {
                         fe.push_attribute(("t", "array"));

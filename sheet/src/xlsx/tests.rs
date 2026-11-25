@@ -2490,7 +2490,7 @@ mod print_extras_roundtrip_tests {
             out
         };
         assert!(x.contains(r#"t="array""#), "t=\"array\" が書かれていない");
-        assert!(x.contains(r#"ref="D1:D1""#), "覆う範囲が書かれていない");
+        assert!(x.contains(r#"ref="D1""#), "覆う範囲が書かれていない");
         let (back, _) = read(Cursor::new(bytes)).expect("読めない");
         assert_eq!(back.sheets[0].cse.get(&at), Some(&(1, 1)), "配列数式の印が往復しない");
         let mut b2 = back;
@@ -4655,7 +4655,7 @@ mod dynamic_array_marks {
         // A spilling function inside another call, a plain formula and a CSE formula carry no mark
         assert!(xml.contains("<c r=\"H1\"><f>SUM(_xlfn._xlws.FILTER(A1:A3,A1:A3&gt;2))</f>"), "{xml}");
         assert!(xml.contains("<c r=\"H2\"><f>A1*2</f>"), "{xml}");
-        assert!(xml.contains(r#"<c r="J1"><f t="array" ref="J1:J1">"#), "{xml}");
+        assert!(xml.contains(r#"<c r="J1"><f t="array" ref="J1">"#), "{xml}");
         let meta = part(&bytes, "xl/metadata.xml").unwrap();
         assert!(meta.contains(r#"metadataType name="XLDAPR""#) && meta.contains(r#"fDynamic="1""#), "{meta}");
         assert!(part(&bytes, "xl/_rels/workbook.xml.rels").unwrap().contains("/relationships/sheetMetadata\" Target=\"metadata.xml\""));

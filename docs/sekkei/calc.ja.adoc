@@ -1428,10 +1428,15 @@ ECMA-376 Part 1 の 18.17.7 は、知らない名前を将来の関数として�
 * この処理は `sheet/src/xlsx.rs` の `read_with` の最後に行います。`xl/metadata.xml` を読み、シートの XML を調べます。
 * 他のメタデータ(データ型の `vm` など)は、書き出すときに捨てます。`xl/metadata.xml` は書くたびに作り直します。
 
-=== まだ確かめていないこと
+=== Excel との突き合わせ(Excel 16.0 build 20625、2026-11-26)
 
-* `xl/metadata.xml` の中身と `cm` の付け方は、MS-XLSX の説明と記憶から書きました。Excel が保存したファイルとの突き合わせは、Windows の仮想マシンにサインインした利用者がいなかったため、まだできていません。
-* 突き合わせは `sheet/examples/xlfn_probe.rs` の `dyn` で作ったファイルを `tools/winvm_xlfn.py` に通して行います。
+`sheet/examples/xlfn_probe.rs` の `dyn` で作ったファイルを Excel で開いて保存させ、書き出された XML と比べました。
+
+* ファイルは修復の確認なしで開きました。SEQUENCE、FILTER、SORT のあふれた先のセルにも、正しい値が入っていました。
+* `xl/metadata.xml` の中身は、こちらが書く物と同じでした(違いは XML 宣言の後の改行が CRLF であることだけです)。ブックの rels と `[Content_Types].xml` の宣言も同じでした。
+* `cm="1"` は、あふれる関数 1 回の呼び出しのセルだけに付きます。`UNIQUE(A1:A1)` と `SEQUENCE(1,1)` のように答えが 1 つのときも、`t="array"` と `ref="H1"` が付きます。`SUM(FILTER(...))`、普通の式、昔ながらの配列数式(CSE)には `cm` が付きません。
+* 違ったのは、1 セルの配列数式の `ref` です。Excel は `M1` と書き、こちらは `M1:M1` と書いていたので、`M1` に直しました。
+* Excel が保存したファイルは `sheet/tests/data/excel_dynamic_arrays.xlsx` に入れ、`sheet/tests/dyn_excel.rs` で読み戻しを確かめています。あふれる式は `spills` に、CSE の式は `cse` に入ります。
 
 == FORECAST.ETS の 4 関数(2026-11-25)
 

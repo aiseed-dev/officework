@@ -86,7 +86,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 s.set(Pos::new(i as u32, 0), Cell::input(&n.to_string()));
             }
             for (at, f) in [("C1", "SEQUENCE(2,2)"), ("F1", "FILTER(A1:A5,A1:A5>2)"), ("H1", "UNIQUE(A1:A1)"),
-                            ("I1", "SORT(A1:A5)"), ("K1", "SUM(A1:A5)"), ("K2", "A1*2")] {
+                            ("I1", "SORT(A1:A5)"), ("K1", "SUM(A1:A5)"), ("K2", "A1*2"),
+                            ("O1", "SUM(FILTER(A1:A5,A1:A5>2))"), ("P1", "SEQUENCE(1,1)")] {
                 s.set(Pos::parse(at).unwrap(), Cell { formula: Some(f.to_string()), value: Value::Empty, ..Default::default() });
             }
             s.set(Pos::parse("M1").unwrap(), Cell { formula: Some("SUM(A1:A5*A1:A5)".into()), value: Value::Empty, ..Default::default() });
