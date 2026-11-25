@@ -181,6 +181,8 @@ impl Writer {
         self.rp_field = None;
         self.rp_combo = None;
         self.dlg = None;
+        self.dlg_pos = None;
+        self.dlg_grab = None;
     }
 
     /// The paragraph's advanced settings: the values of the paragraph at the cursor
@@ -258,6 +260,7 @@ impl Writer {
         self.rp_field = None;
         self.rp_combo = None;
         self.menu_at = None;
+        self.dlg_pos = None;
         self.dlg = Some(d);
     }
 
@@ -275,6 +278,7 @@ impl Writer {
         self.rp_field = None;
         self.rp_combo = None;
         self.menu_at = None;
+        self.dlg_pos = None;
         self.dlg = Some(d);
     }
 
@@ -303,6 +307,7 @@ impl Writer {
         self.rp_field = None;
         self.rp_combo = None;
         self.menu_at = None;
+        self.dlg_pos = None;
         self.dlg = Some(d);
     }
 
@@ -317,6 +322,7 @@ impl Writer {
         self.rp_field = None;
         self.rp_combo = None;
         self.menu_at = None;
+        self.dlg_pos = None;
         self.dlg = Some(d);
     }
 
@@ -564,7 +570,16 @@ impl Writer {
                     t.dlg_close();
                     cx.notify()
                 })));
-        let titlebar = div().flex_none().h(px(us * 34.0)).flex().flex_row().items_center().justify_center().relative()
+        let (dw, dh) = (us * w, us * h);
+        let titlebar = div().id("dlg-title").flex_none().h(px(us * 34.0)).flex().flex_row().items_center().justify_center().relative()
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |t, e: &gpui::MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                let (vw, vh) = t.win_wh.get();
+                let (x0, y0) = t.dlg_pos.unwrap_or(((vw - dw) / 2.0, (vh - dh) / 2.0));
+                t.dlg_pos = Some((x0, y0));
+                t.dlg_grab = Some((f32::from(e.position.x), f32::from(e.position.y), x0, y0, dw, dh));
+                cx.notify();
+            }))
             .child(div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text).child(SharedString::from(title.to_string())))
             .child(div().id("dlg-x").absolute().right(px(us * 8.0)).top(px(us * 6.0)).w(px(us * 22.0)).h(px(us * 22.0)).flex().items_center().justify_center()
                 .rounded(px(us * 3.0)).text_size(px(us * 13.0)).text_color(c.text2).cursor_pointer().hover(move |s| s.bg(c.hover))
@@ -602,9 +617,23 @@ impl Writer {
             DlgKind::ImageAdv => self.dlg_image_window(cx, &look, dlg),
         };
         let _ = us;
-        Some(div().absolute().inset_0().flex().items_center().justify_center()
+        let base = div().absolute().inset_0()
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(win))
+            // The title bar holds the dialog; it follows the pointer and stays inside the window
+            .on_mouse_move(cx.listener(|t, e: &gpui::MouseMoveEvent, _, cx| {
+                if let Some((mx, my, x0, y0, w, h)) = t.dlg_grab {
+                    let (vw, vh) = t.win_wh.get();
+                    let x = (x0 + f32::from(e.position.x) - mx).clamp(0.0, (vw - w).max(0.0));
+                    let y = (y0 + f32::from(e.position.y) - my).clamp(0.0, (vh - h).max(0.0));
+                    t.dlg_pos = Some((x, y));
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(gpui::MouseButton::Left, cx.listener(|t, _, _, _| t.dlg_grab = None));
+        Some(match self.dlg_pos {
+            None => base.flex().items_center().justify_center().child(win),
+            Some((x, y)) => base.child(div().absolute().left(px(x)).top(px(y)).child(win)),
+        })
     }
 
     fn dlg_para_window(&self, cx: &mut Context<Self>, look: &Look, dlg: &Dlg) -> gpui::Div {

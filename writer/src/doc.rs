@@ -154,6 +154,8 @@ impl Writer {
             scroll_mm: 0.0,
             scroll_x_px: 0.0,
             gallery_open: false,
+            dlg_pos: None,
+            dlg_grab: None,
             hf_ribbon: false,
             hf_seen: false,
             painter: None,

@@ -508,6 +508,10 @@ pub struct Writer {
     find_whole: bool,
     /// The dialog that is open (advanced settings, hyperlink)
     dlg: Option<dialogs::Dlg>,
+    /// Where the dialog's top left corner is once its title bar has moved it (window px), and
+    /// the grab while the title bar is held: pointer and corner at the press, window size
+    dlg_pos: Option<(f32, f32)>,
+    dlg_grab: Option<(f32, f32, f32, f32, f32, f32)>,
     /// 表示の入切(本家の表示タブ)。リボンのボタン・ステータスバー・右のパネル
     show_toolbar: bool,
     show_statusbar: bool,
