@@ -23,6 +23,8 @@
 pub mod macros;
 /// 式の計算。表に求める面は [`grid::Grid`] の5つだけ
 pub mod calc;
+/// The prefixes `_xlfn.` `_xlws.` `_xlpm.` of newer functions in xlsx files
+pub mod xlfn;
 /// 暦の名前(月・曜日)を言語ごとに引く
 pub mod datetime_names;
 /// Filling a form (a workbook with {marks}) from data

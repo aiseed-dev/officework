@@ -4509,3 +4509,105 @@ pub(crate) mod picture_formats {
         assert!(rep.notes.is_empty(), "{:?}", rep.notes);
     }
 }
+
+/// The prefixes `_xlfn.`, `_xlws.` and `_xlpm.` of newer functions in a file
+/// ([MS-XLSX] 2.2.2, ECMA-376 Part 1 18.17.7: unknown names are future functions).
+#[cfg(test)]
+mod xlfn_prefix {
+    use super::super::{read, write};
+    use book::{Book, Cell, Pos, Value};
+    use std::io::{Cursor, Read};
+
+    /// What Excel stores for these cells: the prefixed text
+    fn excel_book() -> Book {
+        let mut b = Book::new();
+        b.sheets[0].name = "Sheet1".into();
+        let set = |b: &mut Book, at: &str, v: Value, f: Option<&str>| {
+            b.sheets[0].set(
+                Pos::parse(at).unwrap(),
+                Cell { formula: f.map(str::to_string), value: v, ..Default::default() },
+            );
+        };
+        set(&mut b, "A1", Value::Number(1.0), None);
+        set(&mut b, "A2", Value::Number(2.0), None);
+        set(&mut b, "B1", Value::Text("one".into()), None);
+        set(&mut b, "B2", Value::Text("two".into()), None);
+        set(&mut b, "C1", Value::Empty, Some("_xlfn.XLOOKUP(2,A1:A2,B1:B2)"));
+        set(&mut b, "C2", Value::Empty, Some("_xlfn.CONCAT(B1,B2)"));
+        set(&mut b, "C3", Value::Empty, Some("_xlfn.STDEV.S(A1:A2)"));
+        set(&mut b, "C4", Value::Empty, Some("_xlfn.LET(_xlpm.x,5,_xlpm.x*2)"));
+        set(&mut b, "C5", Value::Empty, Some("SUM(_xlfn._xlws.SORT(A1:A2,1,-1))"));
+        b
+    }
+
+    fn saved(b: &Book) -> Vec<u8> {
+        let mut buf = Cursor::new(Vec::new());
+        write(b, &mut buf).unwrap();
+        buf.into_inner()
+    }
+
+    fn sheet_xml(bytes: &[u8]) -> String {
+        let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut s = String::new();
+        z.by_name("xl/worksheets/sheet1.xml").unwrap().read_to_string(&mut s).unwrap();
+        s
+    }
+
+    fn val(b: &Book, at: &str) -> Value {
+        b.sheets[0].value(Pos::parse(at).unwrap())
+    }
+
+    #[test]
+    fn prefixed_functions_are_computed_after_reading() {
+        let (mut b, _) = read(Cursor::new(saved(&excel_book()))).unwrap();
+        book::calc::recalc_all(&mut b);
+        assert_eq!(val(&b, "C1"), Value::Text("two".into()));
+        assert_eq!(val(&b, "C2"), Value::Text("onetwo".into()));
+        assert!(matches!(val(&b, "C3"), Value::Number(n) if (n - 0.70710678).abs() < 1e-6), "{:?}", val(&b, "C3"));
+        assert_eq!(val(&b, "C4"), Value::Number(10.0));
+        assert_eq!(val(&b, "C5"), Value::Number(3.0));
+    }
+
+    #[test]
+    fn the_plain_name_is_shown_and_the_prefix_comes_back_on_save() {
+        let (b, _) = read(Cursor::new(saved(&excel_book()))).unwrap();
+        let f = |at: &str| b.sheets[0].get(Pos::parse(at).unwrap()).and_then(|c| c.formula.clone());
+        assert_eq!(f("C1").as_deref(), Some("XLOOKUP(2,A1:A2,B1:B2)"));
+        assert_eq!(f("C4").as_deref(), Some("LET(x,5,x*2)"));
+        let xml = sheet_xml(&saved(&b));
+        assert!(xml.contains("<f>_xlfn.XLOOKUP(2,A1:A2,B1:B2)</f>"), "{xml}");
+        assert!(xml.contains("<f>_xlfn.CONCAT(B1,B2)</f>"), "{xml}");
+        assert!(xml.contains("<f>_xlfn.STDEV.S(A1:A2)</f>"), "{xml}");
+        assert!(xml.contains("<f>_xlfn.LET(_xlpm.x,5,_xlpm.x*2)</f>"), "{xml}");
+        assert!(xml.contains("<f>SUM(_xlfn._xlws.SORT(A1:A2,1,-1))</f>"), "{xml}");
+    }
+
+    #[test]
+    fn a_formula_typed_with_a_new_function_is_saved_with_the_prefix() {
+        let mut b = Book::new();
+        b.sheets[0].set(
+            Pos::parse("A1").unwrap(),
+            Cell { formula: Some("XLOOKUP(1,B1:B2,C1:C2)+IFERROR(1,2)+SUM(\"XLOOKUP(\")".into()), ..Default::default() },
+        );
+        let xml = sheet_xml(&saved(&b));
+        assert!(xml.contains("_xlfn.XLOOKUP(1,B1:B2,C1:C2)+IFERROR(1,2)+SUM(&quot;XLOOKUP(&quot;)"), "{xml}");
+    }
+
+    #[test]
+    fn data_validation_and_conditional_formats_follow_the_same_rule() {
+        let mut b = Book::new();
+        let p = Pos::parse("A1").unwrap();
+        b.sheets[0].validations.push(book::Validation {
+            kind: "custom".into(),
+            formula: "XLOOKUP(A1,B1:B2,C1:C2)>0".into(),
+            ..book::Validation::list((p, p), String::new())
+        });
+        let bytes = saved(&b);
+        let mut z = zip::ZipArchive::new(Cursor::new(&bytes)).unwrap();
+        let mut xml = String::new();
+        z.by_name("xl/worksheets/sheet1.xml").unwrap().read_to_string(&mut xml).unwrap();
+        assert!(xml.contains("<formula1>_xlfn.XLOOKUP(A1,B1:B2,C1:C2)>0</formula1>"), "{xml}");
+        let (back, _) = read(Cursor::new(bytes)).unwrap();
+        assert_eq!(back.sheets[0].validations[0].formula, "XLOOKUP(A1,B1:B2,C1:C2)>0");
+    }
+}

@@ -1327,5 +1327,42 @@ officework に無かった関数を取り込みました。
 
 * 引数の省略(`ACCRINT(…,0.1,,2)` のような、カンマを続けて書く形)と、空の配列定数 `{}` は、式の読み取りの段階で `#ERROR!` になります。
   取り込んだ関数に限らず、エンジン全体の制限です。
-* xlsx に書き出すとき、2010 年以降の関数(T.TEST・F.TEST・CHISQ.TEST・Z.TEST など)の頭に `_xlfn.` を付ける処理は、コードの中に見つかりませんでした。
-  元からある関数にも同じことが言えるので、別の件として扱います。
+* xlsx に書き出すとき、2010 年以降の関数の頭に `_xlfn.` を付ける処理は無く、そのことは次の節で直しました。
+
+== 新しい関数の接頭辞 _xlfn. と _xlws.(2026-11-25)
+
+=== 壊れていたこと
+
+xlsx は、Excel 2007 に無かった関数を、接頭辞を付けた名前で保存します(`_xlfn.XLOOKUP`、`_xlfn._xlws.SORT`)。
+LET と LAMBDA の変数名には `_xlpm.` が付きます。決めは [MS-XLSX] 2.2.2「Formulas」の future-function です。
+ECMA-376 Part 1 の 18.17.7 は、知らない名前を将来の関数として読むと書いています。
+
+リポジトリには `xlfn` を扱うコードがありませんでした。次の2つを試験で確かめ、どちらも実際に壊れていました。
+
+* 読み込み:Excel と同じ形の xlsx(`_xlfn.XLOOKUP`・`_xlfn.CONCAT`・`_xlfn.STDEV.S`・`_xlfn.LET`・`_xlfn._xlws.SORT`)を開いて再計算すると、すべて `#NAME?` になりました。
+  数式バーと Python にも `_xlfn.` が見えていました。
+* 書き込み:`XLOOKUP(...)` と入力して保存すると、接頭辞が付かずに保存されました。Excel は接頭辞の無い新しい関数を `#NAME?` にします。
+
+=== 決めたこと
+
+* 模型(Cell.formula と、条件付き書式・データの入力規則の数式)には、利用者に見える名前だけを持ちます(`XLOOKUP`、`LET(x,5,x*2)`)。
+* 読み込みの直後に、`book::xlfn::strip` で `_xlfn.`・`_xlws.`・`_xlpm.` を取ります(`sheet/src/xlsx.rs`)。
+  式の読み取り(`book/src/calc/parse.rs`)も、同じ接頭辞を取って名前を読みます。Python で接頭辞付きの式を代入しても計算できます。
+* 書き込みのときに、`book::xlfn::add` で付け直します(`sheet/src/xlsx/write.rs` のセルの式・条件付き書式・データの入力規則)。
+  FILTER と SORT は `_xlfn._xlws.`、LET と LAMBDA の変数名は `_xlpm.` です。
+  文字列の中、引用符で囲んだシート名、テーブル参照の中は触りません。2回通しても同じ結果です。
+* 名前の一覧は `book/src/xlfn.rs` にあります。GridCraft の一覧(MIT または Apache-2.0。NOTICE.md に記載)を元にして、[MS-XLSX] の一覧と突き合わせ、
+  [MS-XLSX] にだけある名前(COPILOT など 7 個)を足しました。NETWORKDAYS.INTL・WORKDAY.INTL・ECMA.CEILING・ISO.CEILING は一覧に無く、接頭辞を付けません。
+
+=== 確かめたこと
+
+* `PYO3_PYTHON=$PWD/.venv/bin/python cargo test -q -p book -p sheet` が通ります(接頭辞の試験は `book/src/xlfn.rs` と `sheet/src/xlsx/tests.rs` の `xlfn_prefix`)。
+* 接頭辞付きの xlsx を開き、再計算し、保存すると、接頭辞が戻ります。
+* 保存した xlsx を LibreOffice で開くと、値の無い状態からでも全部計算され、`#NAME?` になりません(別の設定フォルダーで確認)。
+
+=== 残っていること
+
+* Excel での確認は、まだしていません。
+* `names_raw`(式を含む名前の定義)は、原文のまま持ち越すので接頭辞も残ります。画面に出る場合は `_xlfn.` が見えます。
+* テーブルの `calculatedColumnFormula`、グラフ・ピボットの式、`_xlfn.ANCHORARRAY`(`A1#`)・`_xlfn.SINGLE`(`@`)・`_xleta.` は扱っていません。
+* 式の中の関数名の一覧は、Excel の新しい版が関数を足すたびに足します。

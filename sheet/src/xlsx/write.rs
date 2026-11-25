@@ -2000,7 +2000,7 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                         ));
                     }
                     w.write_event(Event::Start(fe)).unwrap();
-                    w.write_event(Event::Text(BytesText::new(f))).unwrap();
+                    w.write_event(Event::Text(BytesText::new(&book::xlfn::add(f)))).unwrap();
                     w.write_event(Event::End(BytesEnd::new("f"))).unwrap();
                 }
                 if !text.is_empty() {
@@ -2187,7 +2187,7 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                     CondKind::Formula(f) => format!(
                         r#"<cfRule type="expression" dxfId="{dxf}" priority="{}"><formula>{}</formula></cfRule>"#,
                         n + 1,
-                        f.replace('&', "&amp;").replace('<', "&lt;")
+                        book::xlfn::add(f).replace('&', "&amp;").replace('<', "&lt;")
                     ),
                 };
                 cf.push_str(&format!(
@@ -2231,10 +2231,10 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                 }
                 let mut fs = String::new();
                 if !v.formula.is_empty() {
-                    fs.push_str(&format!("<formula1>{}</formula1>", et(&v.formula)));
+                    fs.push_str(&format!("<formula1>{}</formula1>", et(&book::xlfn::add(&v.formula))));
                 }
                 if !v.formula2.is_empty() {
-                    fs.push_str(&format!("<formula2>{}</formula2>", et(&v.formula2)));
+                    fs.push_str(&format!("<formula2>{}</formula2>", et(&book::xlfn::add(&v.formula2))));
                 }
                 dv.push_str(&format!(
                     r#"<dataValidation{attrs} allowBlank="{}" showInputMessage="1" showErrorMessage="1" sqref="{sq}">{fs}</dataValidation>"#,

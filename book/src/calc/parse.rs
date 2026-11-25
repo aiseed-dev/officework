@@ -319,7 +319,8 @@ pub(super) fn lex(src: &str) -> Result<Vec<Tok>, String> {
             let called = b.get(i).copied() == Some('(');
             match Pos::parse(&word) {
                 Some(p) if !called => out.push(Tok::Ref(p)),
-                _ => out.push(Tok::Name(word.to_ascii_uppercase())),
+                // `_xlfn.XLOOKUP` and `_xlpm.x` of a file are read as `XLOOKUP` and `x`
+                _ => out.push(Tok::Name(crate::xlfn::strip_name(&word).to_ascii_uppercase())),
             }
             continue;
         }
