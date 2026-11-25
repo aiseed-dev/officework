@@ -1297,6 +1297,8 @@ pub(crate) struct AutoFilter {
     pub(crate) range: (Pos, Pos),
     /// 列(絶対の列番号)→ 隠す値。空の集合は持たない(=素通し)
     pub(crate) hide: std::collections::BTreeMap<u32, std::collections::BTreeSet<String>>,
+    /// The kinds of filter besides the values (number and text filters, Top 10, colours)
+    pub(crate) conds: std::collections::BTreeMap<u32, crate::filt::Cond>,
 }
 
 /// 大文字小文字の変え方(本家の5択)。**鍵は日本語のまま** —

@@ -10818,5 +10818,181 @@
   {
     "key": "nf_custom_warning",
     "kind": "msg"
+  },
+  {
+    "key": "fc_title",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_show_rows",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_no_filter",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_and",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_or",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_equals",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_not_equals",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_greater",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_greater_equals",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_less",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_less_equals",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_begins",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_not_begins",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_ends",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_not_ends",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_contains",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_not_contains",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_top10_title",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_show",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_top",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_bottom",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_items",
+    "kind": "msg"
+  },
+  {
+    "key": "fc_percent",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_equals",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_not_equals",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_greater",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_greater_equals",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_less",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_less_equals",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_between",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_top10",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_above_avg",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_below_avg",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_begins",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_not_begins",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_ends",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_not_ends",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_contains",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_not_contains",
+    "kind": "msg"
+  },
+  {
+    "key": "fk_custom",
+    "kind": "msg"
+  },
+  {
+    "key": "af_sort_cell_color",
+    "kind": "msg"
+  },
+  {
+    "key": "af_sort_font_color",
+    "kind": "msg"
+  },
+  {
+    "key": "af_filter_cell_color",
+    "kind": "msg"
+  },
+  {
+    "key": "af_filter_font_color",
+    "kind": "msg"
   }
 ]

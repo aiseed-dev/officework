@@ -414,7 +414,7 @@ mod numfmt_tests {
             this.apply_pick("other_type_format_code", cx);
             {
                 let f = this.form.as_mut().expect("the Number Format dialog does not open");
-                let crate::form::FormData::NumFmt(d) = &mut f.data;
+                let crate::form::FormData::NumFmt(d) = &mut f.data else { panic!() };
                 assert_eq!(crate::numfmt::CATS[d.cat], crate::numfmt::Cat::Percent);
                 assert_eq!(d.opts.decimals, 2);
                 // Custom keeps the code; typing a code takes it
@@ -433,7 +433,7 @@ mod numfmt_tests {
             this.open_numfmt();
             {
                 let f = this.form.as_mut().unwrap();
-                let crate::form::FormData::NumFmt(d) = &mut f.data;
+                let crate::form::FormData::NumFmt(d) = &mut f.data else { panic!() };
                 assert_eq!(crate::numfmt::CATS[d.cat], crate::numfmt::Cat::Number);
                 d.set_cat(1, &mut f.eds);
                 d.opts.separator = true;
@@ -9848,6 +9848,37 @@ mod binder_macro_tests {
             this.run_cmd("macros-record", cx); // stops: nowhere to put the macro
             assert_eq!(this.status.to_string(), want);
             assert!(pyrun::entry::discover_here().entries.iter().all(|e| !e.binder));
+        });
+    }
+}
+
+mod filter_kind_tests {
+    use crate::filt::{Cond, Op};
+    use crate::*;
+
+    #[gpui::test]
+    fn a_kind_hides_rows_and_clear_brings_them_back(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, _cx| {
+            for (i, v) in [120.0, 340.0, 95.0, 410.0].iter().enumerate() {
+                this.book.sheets[this.active].set(Pos::new(i as u32, 0), Cell::input(if i == 0 { "Sales" } else { "" }));
+                if i > 0 {
+                    this.book.sheets[this.active].set(Pos::new(i as u32, 0), Cell::input(&v.to_string()));
+                }
+            }
+            this.auto_filter = Some(AutoFilter { range: (Pos::new(0, 0), Pos::new(3, 0)), hide: Default::default(), conds: Default::default() });
+            this.filter_set_cond(0, Cond::Custom { a: (Op::Gt, "100".into()), b: None, and: true });
+            assert!(this.filter_active());
+            assert_eq!(this.filter_counts(), Some((3, 2)));
+            assert!(!this.filter_keeps(2) && this.filter_keeps(1) && this.filter_keeps(3));
+            this.filter_set_cond(0, Cond::Top10 { top: true, count: 1, percent: false, edge: None });
+            assert_eq!(this.filter_counts(), Some((3, 1)));
+            // Reapply works the numbers out again after a value changed
+            this.book.sheets[this.active].set(Pos::new(1, 0), Cell::input("900"));
+            this.filter_reapply();
+            assert!(this.filter_keeps(1) && !this.filter_keeps(3));
+            this.filter_clear_col(0);
+            assert!(!this.filter_active());
         });
     }
 }

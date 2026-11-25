@@ -216,6 +216,7 @@ impl Calc {
         let f = self.form.as_mut()?;
         match &mut f.data {
             crate::form::FormData::NumFmt(d) => Some((d, &mut f.eds, &mut f.focus)),
+            _ => None,
         }
     }
 
@@ -514,29 +515,6 @@ impl Calc {
             _ => None,
         };
 
-        let close = |this: &mut Calc| this.form = None;
-        let close_x = div().id("nf-x").on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-            cx.stop_propagation();
-            close(this);
-            cx.notify();
-        }));
-        let ok = crate::dlg::primary(&ch, us, "nf-ok", ui::t!("ok")).on_mouse_down(gpui::MouseButton::Left,
-            cx.listener(|this, _, _, cx| {
-                cx.stop_propagation();
-                this.form_ok(cx);
-                cx.notify();
-            }));
-        let cancel = crate::dlg::plain(&ch, us, "nf-cancel", ui::t!("cancel")).on_mouse_down(gpui::MouseButton::Left,
-            cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                close(this);
-                cx.notify();
-            }));
-        div().absolute().inset_0().flex().items_center().justify_center()
-            .child(crate::dlg::frame(&ch, us, 298.0, ui::t!("nf_title"), close_x).relative()
-                .child(body)
-                .child(crate::dlg::footer(us, ok, cancel))
-                .children(overlay))
-            .into_any_element()
+        crate::form::dialog(&ch, us, 298.0, ui::t!("nf_title"), cx, body, overlay)
     }
 }

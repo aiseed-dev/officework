@@ -1901,7 +1901,9 @@ impl Calc {
             "filter-clear" => self.run_cmd("clear-filter", cx),
             "numfmt-more" => self.open_numfmt(),
             "reapply" => {
-                // 値は動的に見ているので掛け直しは常に済んでいる — 数を言い直す
+                // Values are looked at as they are, so only the numbers of Top 10 and the
+                // average need working out again; then the rows that show are counted
+                self.filter_reapply();
                 if let Some((total, shown)) = self.filter_counts() {
                     self.status = ui::tf!("filter_reapplied_rows_shown", total, shown).into();
                 }
@@ -3423,6 +3425,7 @@ impl Calc {
     /// ▼のパネル: 値ひとつの入切。空になったらその列は素通しに戻す
     pub(crate) fn filter_toggle_value(&mut self, col: u32, v: &str) {
         let Some(f) = &mut self.auto_filter else { return };
+        f.conds.remove(&col);
         let set = f.hide.entry(col).or_default();
         if !set.remove(v) {
             set.insert(v.to_string());
@@ -3436,8 +3439,11 @@ impl Calc {
     /// ▼のパネル: (すべて選択)。全部見えていれば全部隠し、そうでなければ全部見せる
     pub(crate) fn filter_toggle_all(&mut self, col: u32, all: Vec<String>) {
         let Some(f) = &mut self.auto_filter else { return };
-        if f.hide.remove(&col).is_none() {
-            f.hide.insert(col, all.into_iter().collect());
+        let had_cond = f.conds.remove(&col).is_some();
+        if f.hide.remove(&col).is_none() || had_cond {
+            if !had_cond {
+                f.hide.insert(col, all.into_iter().collect());
+            }
         }
         self.filter_note();
     }
@@ -3446,12 +3452,13 @@ impl Calc {
     pub(crate) fn filter_clear_col(&mut self, col: u32) {
         if let Some(f) = &mut self.auto_filter {
             f.hide.remove(&col);
+            f.conds.remove(&col);
         }
         self.filter_note();
     }
 
     /// After every filtering operation, says in the status bar how many rows are now visible
-    fn filter_note(&mut self) {
+    pub(crate) fn filter_note(&mut self) {
         self.sync_filter_hidden();
         self.status = match self.filter_counts() {
             Some((total, shown)) => {

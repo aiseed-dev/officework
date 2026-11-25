@@ -733,6 +733,11 @@ impl Calc {
                 return false;
             }
         }
+        for (col, cond) in &f.conds {
+            if !cond.keeps(self.sheet().get(Pos::new(r, *col))) {
+                return false;
+            }
+        }
         true
     }
 
@@ -746,7 +751,7 @@ impl Calc {
     pub(crate) fn sync_filter_hidden(&mut self) {
         let mut set = std::collections::BTreeSet::new();
         if let Some(f) = &self.auto_filter {
-            if !f.hide.is_empty() {
+            if !f.hide.is_empty() || !f.conds.is_empty() {
                 for r in (f.range.0.row + 1)..=f.range.1.row {
                     if !self.filter_keeps(r) {
                         set.insert(r);
@@ -769,7 +774,7 @@ impl Calc {
 
     /// 絞り込みが実際に効いているか(どれかの列で値を隠している)
     pub(crate) fn filter_active(&self) -> bool {
-        self.auto_filter.as_ref().is_some_and(|f| !f.hide.is_empty())
+        self.auto_filter.as_ref().is_some_and(|f| !f.hide.is_empty() || !f.conds.is_empty())
     }
 
     /// 絞り込みの「n 行中 m 行を表示」(範囲のデータ行で数える)
@@ -804,6 +809,12 @@ impl Calc {
                     .map(|c| c.value.display())
                     .unwrap_or_default();
                 if hide.contains(&v) {
+                    ok = false;
+                    break;
+                }
+            }
+            for (c2, cond) in &f.conds {
+                if *c2 != col && !cond.keeps(self.sheet().get(Pos::new(r, *c2))) {
                     ok = false;
                     break;
                 }
@@ -1115,6 +1126,7 @@ impl Calc {
             self.auto_filter = Some(AutoFilter {
                 range: (a, Pos::new(last, b.col)),
                 hide: Default::default(),
+                conds: Default::default(),
             });
         } else if self.auto_filter.as_ref().is_some_and(|f| f.range.0 == a) {
             self.auto_filter = None;

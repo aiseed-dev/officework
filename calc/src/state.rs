@@ -353,6 +353,7 @@ impl Calc {
             gallery_open: false,
             sort_dlg: None,
             form: None,
+            filter_sub: 0,
             vbar: ui::scrollbar::BarState::new(),
             hbar: ui::scrollbar::BarState::new(),
             zoom_open: false,

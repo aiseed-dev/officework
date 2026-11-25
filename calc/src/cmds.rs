@@ -1382,7 +1382,7 @@ impl Calc {
                         self.status = ui::t!("no_table_filter_needs").into();
                         return;
                     }
-                    self.auto_filter = Some(AutoFilter { range: (a, b), hide: Default::default() });
+                    self.auto_filter = Some(AutoFilter { range: (a, b), hide: Default::default(), conds: Default::default() });
                     self.status = ui::tf!(
                         "filter_range_set_use",
                         a.a1(), b.a1()

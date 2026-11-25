@@ -10,6 +10,8 @@ use ui::theme::Chrome;
 /// What kind of dialog is open and its state.
 pub(crate) enum FormData {
     NumFmt(crate::numdlg::NumFmtDlg),
+    Custom(crate::filt::CustomFilterDlg),
+    Top10(crate::filt::Top10Dlg),
 }
 
 /// An open dialog.
@@ -28,6 +30,17 @@ impl Form {
     pub(crate) fn focused_ed(&self) -> usize {
         match &self.data {
             FormData::NumFmt(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
+            FormData::Custom(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
+            FormData::Top10(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
+        }
+    }
+
+    /// The open drop-down list of the dialog (0 when none).
+    pub(crate) fn menu_mut(&mut self) -> &mut u8 {
+        match &mut self.data {
+            FormData::NumFmt(d) => &mut d.menu,
+            FormData::Custom(d) => &mut d.menu,
+            FormData::Top10(d) => &mut d.menu,
         }
     }
 }
@@ -67,15 +80,17 @@ impl Calc {
         let i = f.focused_ed();
         match &mut f.data {
             FormData::NumFmt(d) => d.edited(&mut f.eds, i),
+            FormData::Top10(d) => d.edited(&mut f.eds, i),
+            FormData::Custom(_) => {}
         }
     }
 
-    /// Enter: OK.
+    /// Enter: closes the list that is open, else OK.
     pub(crate) fn form_enter(&mut self, cx: &mut Context<Self>) {
-        // An open list takes the Enter: it picks what is highlighted and closes
-        if let Some(Form { data: FormData::NumFmt(d), .. }) = self.form.as_mut() {
-            if d.menu != 0 {
-                d.menu = 0;
+        if let Some(f) = self.form.as_mut() {
+            let m = f.menu_mut();
+            if *m != 0 {
+                *m = 0;
                 return;
             }
         }
@@ -84,13 +99,11 @@ impl Calc {
 
     /// Esc: closes the list that is open, else the dialog.
     pub(crate) fn form_esc(&mut self) {
-        let Some(f) = self.form.as_mut() else { return };
-        match &mut f.data {
-            FormData::NumFmt(d) => {
-                if d.menu != 0 {
-                    d.menu = 0;
-                    return;
-                }
+        if let Some(f) = self.form.as_mut() {
+            let m = f.menu_mut();
+            if *m != 0 {
+                *m = 0;
+                return;
             }
         }
         self.form = None;
@@ -103,6 +116,14 @@ impl Calc {
                 d.menu = 0;
                 f.focus = d.next_slot(f.focus, back);
             }
+            FormData::Custom(d) => {
+                d.menu = 0;
+                f.focus = d.next_slot(f.focus, back);
+            }
+            FormData::Top10(d) => {
+                d.menu = 0;
+                f.focus = d.next_slot(f.focus, back);
+            }
         }
     }
 
@@ -111,6 +132,8 @@ impl Calc {
         let Some(f) = self.form.as_mut() else { return };
         match &mut f.data {
             FormData::NumFmt(d) => d.step(f.focus, down, &mut f.eds),
+            FormData::Custom(d) => d.step(f.focus, down),
+            FormData::Top10(d) => d.step(f.focus, down, &mut f.eds),
         }
     }
 
@@ -118,6 +141,8 @@ impl Calc {
         let Some(f) = self.form.take() else { return };
         match f.data {
             FormData::NumFmt(d) => self.numfmt_ok(d, f.eds, cx),
+            FormData::Custom(d) => self.custom_filter_ok(d, f.eds),
+            FormData::Top10(d) => self.top10_ok(d, f.eds),
         }
     }
 
@@ -125,6 +150,8 @@ impl Calc {
         let f = self.form.as_ref()?;
         match &f.data {
             FormData::NumFmt(d) => Some(self.numfmt_view(d, f, ch, us, cx)),
+            FormData::Custom(d) => Some(self.custom_filter_view(d, f, ch, us, cx)),
+            FormData::Top10(d) => Some(self.top10_view(d, f, ch, us, cx)),
         }
     }
 }
@@ -185,4 +212,41 @@ pub(crate) fn keep_in_view(top: &mut usize, sel: usize, rows: usize) {
     } else if sel >= *top + rows {
         *top = sel + 1 - rows;
     }
+}
+
+/// The window of a dialog: the header with the title and the close mark, the body, OK and
+/// Cancel, and the open list over it. The body is built by the dialog.
+pub(crate) fn dialog(
+    ch: &Chrome,
+    us: f32,
+    width: f32,
+    title: &'static str,
+    cx: &mut Context<Calc>,
+    body: gpui::Div,
+    overlay: Option<AnyElement>,
+) -> AnyElement {
+    let ch = *ch;
+    let close_x = div().id("frm-x").on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+        cx.stop_propagation();
+        this.form = None;
+        cx.notify();
+    }));
+    let ok = crate::dlg::primary(&ch, us, "frm-ok", ui::t!("ok")).on_mouse_down(gpui::MouseButton::Left,
+        cx.listener(|this, _, _, cx| {
+            cx.stop_propagation();
+            this.form_ok(cx);
+            cx.notify();
+        }));
+    let cancel = crate::dlg::plain(&ch, us, "frm-cancel", ui::t!("cancel")).on_mouse_down(gpui::MouseButton::Left,
+        cx.listener(|this, _, _, cx| {
+            cx.stop_propagation();
+            this.form = None;
+            cx.notify();
+        }));
+    div().absolute().inset_0().flex().items_center().justify_center()
+        .child(crate::dlg::frame(&ch, us, width, title, close_x).relative()
+            .child(body)
+            .child(crate::dlg::footer(us, ok, cancel))
+            .children(overlay))
+        .into_any_element()
 }

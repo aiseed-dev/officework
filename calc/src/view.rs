@@ -2108,7 +2108,7 @@ impl Render for Calc {
                 // Euro-Office's filter window: at the left the search field, the list of
                 // values with their counts and OK and Cancel; at the right its menu
                 // (sort, filter by kind, clear, reapply)
-                let width = us * 450.0;
+                let width = us * 475.0;
                 let px_x = anchor.0.min((self.view_w_px - width - 8.0).max(8.0));
                 let numeric = vals.iter().all(|(v, _)| v.is_empty() || v.replace(',', "").parse::<f64>().is_ok());
                 let mut panel = div().id("filter-panel")
@@ -2219,11 +2219,27 @@ impl Render for Calc {
                         .child(div().w(px(us * 20.0)).h(px(us * 20.0)).flex().items_center().justify_center()
                             .children(icon.map(|n| gpui::svg().path(SharedString::from(format!("icons/{n}.svg")))
                                 .size(px(us * 16.0)).text_color(fg))))
-                        .child(div().flex_1().text_color(fg).whitespace_nowrap().child(label))
+                                .child(div().flex_1().min_w(px(0.0)).overflow_hidden().text_color(fg).whitespace_nowrap().child(label))
                         .children(sub.then(|| div().text_size(px(us * 9.0)).text_color(fg).child("▸")))
                 };
-                let filtered = f.hide.contains_key(&col);
-                let mut right = div().w(px(us * 175.0)).flex_none().p(px(us * 4.0)).flex().flex_col()
+                let filtered = f.hide.contains_key(&col) || f.conds.contains_key(&col);
+                let (fills, fonts) = self.filter_colors(col);
+                let sub = self.filter_sub;
+                let sep = || div().h(px(1.0)).mx(px(4.0)).my(px(4.0)).bg(chrome.divider);
+                // A row that opens a submenu: a press opens it, a second press closes it
+                let opener = |id: &'static str, label: SharedString, k: u8, cx: &mut Context<Self>| {
+                    item(id, None, label, true, true)
+                        .when(sub == k, |d| d.bg(chrome.hover))
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.filter_sub = if this.filter_sub == k { 0 } else { k };
+                            cx.notify();
+                        }))
+                };
+                // Where the submenu goes: beside the row (4 px padding, 26 px rows, 9 px lines)
+                let mut at_y = 4.0 + 26.0 * 2.0;
+                let mut sub_y = [0.0f32; 6];
+                let mut right = div().w(px(us * 200.0)).flex_none().p(px(us * 4.0)).flex().flex_col()
                     .border_l_1().border_color(chrome.divider);
                 right = right
                     .child(item("flt-asc", Some("sortasc"), ui::t!("af_sort_low").into(), true, false)
@@ -2239,23 +2255,56 @@ impl Render for Calc {
                                 cx.stop_propagation();
                                 this.sort_col(col, false);
                                 cx.notify();
-                            })))
-                    .child(div().h(px(1.0)).mx(px(4.0)).my(px(4.0)).bg(chrome.divider))
-                    // Euro-Office's number and text filters are not made yet
-                    .child(item("flt-kind", None,
+                            })));
+                if !fills.is_empty() {
+                    sub_y[4] = at_y;
+                    at_y += 26.0;
+                    right = right.child(opener("flt-sortfill", ui::t!("af_sort_cell_color").into(), 4, cx));
+                }
+                if !fonts.is_empty() {
+                    sub_y[5] = at_y;
+                    at_y += 26.0;
+                    right = right.child(opener("flt-sortfont", ui::t!("af_sort_font_color").into(), 5, cx));
+                }
+                at_y += 9.0;
+                right = right.child(sep());
+                if !fills.is_empty() {
+                    sub_y[2] = at_y;
+                    at_y += 26.0;
+                    right = right.child(opener("flt-fillf", ui::t!("af_filter_cell_color").into(), 2, cx));
+                }
+                if !fonts.is_empty() {
+                    sub_y[3] = at_y;
+                    at_y += 26.0;
+                    right = right.child(opener("flt-fontf", ui::t!("af_filter_font_color").into(), 3, cx));
+                }
+                sub_y[1] = at_y;
+                right = right
+                    .child(opener("flt-kind",
                         if numeric { ui::t!("af_num_filter").into() } else { ui::t!("af_text_filter").into() },
-                        false, true))
+                        1, cx))
                     .child(item("flt-reset", Some("clear-filter"), ui::t!("af_clear").into(), filtered, false)
                         .when(filtered, |d| d.on_mouse_down(gpui::MouseButton::Left, cx.listener(
                             move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.filter_clear_col(col);
+                                this.filter_sub = 0;
                                 cx.notify();
                             }))))
-                    .child(div().h(px(1.0)).mx(px(4.0)).my(px(4.0)).bg(chrome.divider))
-                    .child(item("flt-reapply", None, ui::t!("reapply").into(), false, false));
+                    .child(sep())
+                    .child(item("flt-reapply", None, ui::t!("reapply").into(), self.filter_active(), false)
+                        .when(self.filter_active(), |d| d.on_mouse_down(gpui::MouseButton::Left, cx.listener(
+                            |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.apply_pick("reapply", cx);
+                                cx.notify();
+                            }))));
                 panel = panel.child(right);
                 grid = grid.child(panel);
+                if sub != 0 && sub_y[sub as usize] > 0.0 {
+                    let (pxl, pyt) = (px_x + width - us * 8.0, anchor.1 + us * sub_y[sub as usize]);
+                    grid = grid.child(self.filter_submenu(sub, col, numeric, (pxl, pyt), &fills, &fonts, &chrome, us, cx));
+                }
             }
         }
 
