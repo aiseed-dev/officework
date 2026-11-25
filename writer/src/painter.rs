@@ -1,5 +1,7 @@
-//! The format painter: the button copies the character format at the caret, and the next
-//! selection made with the mouse takes it. Esc or pressing the button again drops it.
+//! The format painter: the button copies the character format at the caret (and, when a whole
+//! paragraph is selected, the paragraph's format too), and the next selection made with the
+//! mouse or the keyboard takes it. Pressing the button twice quickly keeps the painter on for
+//! several uses. Esc or pressing the button again drops it.
 
 use crate::*;
 
@@ -9,16 +11,36 @@ pub(crate) struct Painter {
     fmt: kumihan::CharFormat,
     size: Option<f32>,
     font: Option<String>,
+    /// The paragraph the format was copied from, when a whole paragraph was the source
+    para: Option<kumihan::Paragraph>,
+    /// Where the copy was taken: that selection itself is not a target
+    from: std::ops::Range<usize>,
+    /// Kept on for several uses (the button pressed twice quickly)
+    sticky: bool,
+    at: std::time::Instant,
 }
 
 impl Writer {
     /// The format painter button: copy the format at the caret, or drop the copy
     pub(crate) fn painter_toggle(&mut self) {
-        if self.painter.take().is_some() {
+        if let Some(p) = self.painter.as_mut() {
+            // A second press within the double click time keeps the painter on
+            if !p.sticky && p.at.elapsed() < std::time::Duration::from_millis(400) {
+                p.sticky = true;
+                return;
+            }
+            self.painter = None;
             self.status = ui::t!("back_text_editing").into();
             return;
         }
         let sel = self.ed.selection();
+        let text = self.ed.text();
+        // A whole paragraph is selected: its start and end are at line breaks of the text
+        let whole = self.target == Target::Body
+            && sel.start < sel.end
+            && (sel.start == 0 || text.as_bytes().get(sel.start - 1) == Some(&b'\n'))
+            && (sel.end >= text.len() || text.as_bytes().get(sel.end) == Some(&b'\n'));
+        let para = if whole { self.rp_para() } else { None };
         let mut fmt = self.doc.char_format_at(sel.clone());
         // What belongs to the place and not to the look stays where it is
         fmt.field = None;
@@ -27,7 +49,15 @@ impl Writer {
         fmt.footnote = None;
         fmt.sdt = None;
         fmt.link = None;
-        self.painter = Some(Painter { fmt, size: self.doc.size_at(sel.clone()), font: self.doc.font_at(sel) });
+        self.painter = Some(Painter {
+            fmt,
+            size: self.doc.size_at(sel.clone()),
+            font: self.doc.font_at(sel.clone()),
+            para,
+            from: sel,
+            sticky: false,
+            at: std::time::Instant::now(),
+        });
     }
 
     /// Gives the copied format to the selection and puts the painter away
@@ -35,7 +65,15 @@ impl Writer {
         if !self.ed.has_selection() || self.target != Target::Body {
             return;
         }
-        let Some(p) = self.painter.take() else { return };
+        let Some(p) = self.painter.clone() else { return };
+        // The selection the copy was taken from is not a target
+        if self.ed.selection() == p.from {
+            return;
+        }
+        if !p.sticky {
+            self.painter = None;
+        }
+        self.acted = false;
         self.checkpoint(false);
         let sel = self.ed.selection();
         self.doc.set_body_text(self.ed.text());
@@ -55,7 +93,38 @@ impl Writer {
             None => self.doc.set_size(sel.clone(), None),
         }
         if let Some(font) = p.font {
-            self.doc.apply_font(sel, Some(font));
+            self.doc.apply_font(sel.clone(), Some(font));
+        }
+        if let Some(src) = p.para {
+            self.doc.apply_para(sel, move |q| {
+                q.align = src.align;
+                q.align_itta = src.align_itta;
+                q.indent = src.indent;
+                q.left_twips = src.left_twips;
+                q.right_twips = src.right_twips;
+                q.first_line_chars = src.first_line_chars;
+                q.first_line_twips = src.first_line_twips;
+                q.ind_itta = src.ind_itta;
+                q.line_spacing = src.line_spacing;
+                q.line_itta = src.line_itta;
+                q.line_pt = src.line_pt;
+                q.space_before_pt = src.space_before_pt;
+                q.space_after_pt = src.space_after_pt;
+                q.before_itta = src.before_itta;
+                q.after_itta = src.after_itta;
+                q.auto_before = src.auto_before;
+                q.auto_after = src.auto_after;
+                q.tab_stops = src.tab_stops.clone();
+                q.tabs_itta = src.tabs_itta;
+                q.keep_next = src.keep_next;
+                q.keep_lines = src.keep_lines;
+                q.shade = src.shade.clone();
+                q.border = src.border;
+                q.border_itta = src.border_itta;
+                q.boxed = src.boxed;
+                q.style = src.style;
+                q.style_id = src.style_id.clone();
+            });
         }
         self.dirty = true;
         self.relayout_keep();
@@ -92,6 +161,37 @@ mod tests {
             this.run_cmd("copystyle", cx);
             this.cancel_now(cx);
             assert!(this.painter.is_none());
+        });
+    }
+
+    /// A whole paragraph as the source brings its paragraph format too; the second press
+    /// keeps the painter on; a selection made with the keyboard is a target as well
+    #[gpui::test]
+    fn the_painter_copies_paragraph_format_and_can_stay_on(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            this.ed = Editor::new("one\ntwo\nthree");
+            this.relayout();
+            // the first paragraph: centred
+            this.ed.move_to(0, false);
+            this.run_cmd("align-center", cx);
+            // select the whole paragraph and copy
+            this.ed.move_to(0, false);
+            this.ed.move_to(3, true);
+            this.run_cmd("copystyle", cx);
+            assert!(this.painter.as_ref().unwrap().para.is_some());
+            // a quick second press keeps it on
+            this.run_cmd("copystyle", cx);
+            assert!(this.painter.as_ref().unwrap().sticky);
+            // two uses
+            for (a, b) in [(4, 7), (8, 13)] {
+                this.ed.move_to(a, false);
+                this.ed.move_to(b, true);
+                this.painter_apply();
+                assert!(this.painter.is_some(), "stays on");
+            }
+            assert_eq!(this.doc.paragraphs().nth(1).unwrap().align, kumihan::Align::Center);
+            assert_eq!(this.doc.paragraphs().nth(2).unwrap().align, kumihan::Align::Center);
         });
     }
 }

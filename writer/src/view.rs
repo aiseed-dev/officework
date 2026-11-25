@@ -1430,6 +1430,17 @@ impl Render for Writer {
                 }
                 cx.notify();
             }))
+            // The format painter takes a selection made with the keyboard when the key that
+            // extended it (or Shift) is let go
+            .on_key_up(cx.listener(|this: &mut Writer, e: &gpui::KeyUpEvent, _, cx| {
+                if this.painter.is_some() && this.ed.has_selection() && !this.drag_select {
+                    let k = e.keystroke.key.as_str();
+                    if matches!(k, "shift" | "left" | "right" | "up" | "down" | "home" | "end" | "pageup" | "pagedown") {
+                        this.painter_apply();
+                        cx.notify();
+                    }
+                }
+            }))
             .on_action(cx.listener(Writer::backspace))
             .on_action(cx.listener(Writer::delete))
             .on_action(cx.listener(Writer::left))
