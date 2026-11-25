@@ -77,6 +77,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sheet::xlsx::write(&b, BufWriter::new(File::create(&path)?))?;
             println!("written {path}");
         }
+        "dyn" => {
+            // Dynamic-array formulas (spills), a one-value UNIQUE, a legacy CSE formula and plain formulas
+            let mut b = Book::new();
+            b.sheets[0].name = "Sheet1".into();
+            let s = &mut b.sheets[0];
+            for (i, n) in [3.0, 1.0, 4.0, 1.0, 5.0].iter().enumerate() {
+                s.set(Pos::new(i as u32, 0), Cell::input(&n.to_string()));
+            }
+            for (at, f) in [("C1", "SEQUENCE(2,2)"), ("F1", "FILTER(A1:A5,A1:A5>2)"), ("H1", "UNIQUE(A1:A1)"),
+                            ("I1", "SORT(A1:A5)"), ("K1", "SUM(A1:A5)"), ("K2", "A1*2")] {
+                s.set(Pos::parse(at).unwrap(), Cell { formula: Some(f.to_string()), value: Value::Empty, ..Default::default() });
+            }
+            s.set(Pos::parse("M1").unwrap(), Cell { formula: Some("SUM(A1:A5*A1:A5)".into()), value: Value::Empty, ..Default::default() });
+            s.cse.insert(Pos::parse("M1").unwrap(), (1, 1));
+            book::calc::recalc_all(&mut b);
+            println!("spills: {:?}", b.sheets[0].spills);
+            sheet::xlsx::write(&b, BufWriter::new(File::create(&path)?))?;
+            println!("written {path}");
+        }
         "dump" => {
             let (mut b, _) = sheet::xlsx::read(File::open(&path)?)?;
             book::calc::recalc_all(&mut b);
@@ -86,6 +105,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 for (p, c) in cells {
                     println!("{}\t{}\t{}", p.a1(), c.formula.clone().unwrap_or_default(), c.value.display());
                 }
+                println!("spills\t{:?}\tcse\t{:?}", s.spills, s.cse);
                 for r in &s.cond {
                     println!("cond\t{:?}", r.kind);
                 }

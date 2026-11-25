@@ -710,6 +710,30 @@ pub(super) const CUSTOM_CT: &str = r#"<Override PartName="/docProps/custom.xml" 
 
 /// `.rels` から、その先を指す `<Relationship …/>` を取り除く。
 /// 部品を消したのに関係が残ると、包みが「無い先」を指して壊れる。
+/// The `ref` of a dynamic-array formula (Excel 365): the spill range of a spill origin, or the cell
+/// itself when the whole formula is one call of a spilling function whose answer is a single value
+/// (Excel marks those as dynamic arrays too). Legacy CSE formulas are not dynamic.
+fn dynamic_ref(sh: &Sheet, p: &Pos, c: &Cell) -> Option<String> {
+    let f = c.formula.as_ref()?;
+    if sh.cse.contains_key(p) {
+        return None;
+    }
+    if let Some((h, wd)) = sh.spills.get(p) {
+        if *h > 1 || *wd > 1 {
+            let end = Pos::new(p.row + h - 1, p.col + wd - 1);
+            return Some(format!("{}:{}", p.a1(), end.a1()));
+        }
+        return Some(p.a1());
+    }
+    book::calc::is_dynamic_array_formula(f).then(|| p.a1())
+}
+
+/// `xl/metadata.xml` with the one record that marks a dynamic array (XLDAPR)
+const DYNAMIC_METADATA: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xda="http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray"><metadataTypes count="1"><metadataType name="XLDAPR" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1" cellMeta="1"/></metadataTypes><futureMetadata name="XLDAPR" count="1"><bk><extLst><ext uri="{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"><xda:dynamicArrayProperties fDynamic="1" fCollapsed="0"/></ext></extLst></bk></futureMetadata><cellMetadata count="1"><bk><rc t="1" v="0"/></bk></cellMetadata></metadata>"#;
+const METADATA_REL: &str = r#"<Relationship Id="rIdMD" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata" Target="metadata.xml"/>"#;
+const METADATA_CT: &str = r#"<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/>"#;
+
 pub(super) fn drop_rel_to(rels: &str, target: &str) -> String {
     let mut s = rels.to_string();
     loop {
@@ -1364,7 +1388,19 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
     carried.retain(|(name, _)| {
         name != "xl/joPython.xml" && name != "xl/joPivot.xml" && name != "xl/joSpill.xml"
         && name != "xl/joChanges.xml"
+        // The metadata part is written again below when a dynamic array needs it
+        && name != "xl/metadata.xml"
     });
+    let dyn_any = book.sheets.iter().any(|sh| sh.cells.iter().any(|(p, c)| dynamic_ref(sh, p, c).is_some()));
+    if let Some((_, buf)) = carried.iter_mut().find(|(n, _)| n == "xl/_rels/workbook.xml.rels") {
+        let mut r = drop_rel_to(&String::from_utf8_lossy(buf), "metadata.xml");
+        if dyn_any {
+            if let Some(i) = r.rfind("</Relationships>") {
+                r.insert_str(i, METADATA_REL);
+            }
+        }
+        *buf = r.into_bytes();
+    }
     let carry = !carried.is_empty();
     // ブックの情報。原本に core.xml が無い・新規ブックでも、書いた情報は残す
     let pr = &book.props;
@@ -1478,6 +1514,12 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                 ct.insert_str(p, &overrides);
             }
         }
+        while let Some(i) = ct.find(r#"<Override PartName="/xl/metadata.xml""#) {
+            match ct[i..].find("/>") {
+                Some(j) => ct.replace_range(i..i + j + 2, ""),
+                None => break,
+            }
+        }
         let n_tables: usize = book.sheets.iter().map(|s| s.tables.len()).sum();
         let has_comments = book.sheets.iter().any(|s| !s.comments.is_empty());
         let mut add = String::new();
@@ -1486,6 +1528,9 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
         // (関係の側と対。2026-08-13)
         if !ct.contains("/xl/sharedStrings.xml") {
             add.push_str(r#"<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>"#);
+        }
+        if dyn_any {
+            add.push_str(METADATA_CT);
         }
         for n in 1..=n_tables {
             add.push_str(&format!(
@@ -1680,7 +1725,7 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
         .collect();
     put("xl/_rels/workbook.xml.rels", &format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{wrels}<Relationship Id="rIdSS" Type="{RNS}/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="rIdST" Type="{RNS}/styles" Target="styles.xml"/>{}{}</Relationships>"#,
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{wrels}<Relationship Id="rIdSS" Type="{RNS}/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="rIdST" Type="{RNS}/styles" Target="styles.xml"/>{}{}{}</Relationships>"#,
         // **テーマの部品を書く時だけ、テーマへの関係を書く。** 部品が無いのに
         // 関係だけがあると、Excel はファイルが壊れていると見て開かない
         // (2026-09-08、Mac の Excel で確かめた。警告を止めた状態では黙って
@@ -1688,7 +1733,8 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
         // 見過ごすので、Excel を相手にするまで気付かなかった
         r#"<Relationship Id="rIdTH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>"#,
         // 人の一覧の部品を書くなら、その関係も(上の PERSON_REL の説明)
-        if has_persons(book) { PERSON_REL } else { "" }))?;
+        if has_persons(book) { PERSON_REL } else { "" },
+        if dyn_any { METADATA_REL } else { "" }))?;
     }
 
     // The theme's colours: the ones read, a new set after a change of
@@ -1697,6 +1743,9 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
     // officework draws, whatever an Excel would take for a book without a
     // theme (Excel 16.0.20430 takes its 2023 theme, older ones the 2013 one)
     put("xl/theme/theme1.xml", &super::theme::to_xml(&book.theme))?;
+    if dyn_any {
+        put("xl/metadata.xml", DYNAMIC_METADATA)?;
+    }
     put("xl/styles.xml", &styles_xml)?;
 
     // **飾りの付いた字は原本のまま返します。** 字が変わっていないセルは
@@ -1986,6 +2035,12 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                 } else if let Some(s) = style_idx.get(&c.fmt).filter(|i| **i > 0) {
                     ce.push_attribute(("s", s.to_string().as_str()));
                 }
+                // A dynamic array carries the cell metadata record 1 (`cm`), the XLDAPR mark in
+                // xl/metadata.xml; without it Excel 365 treats the formula as a legacy one
+                let dyn_ref = dynamic_ref(sh, p, c);
+                if dyn_ref.is_some() {
+                    ce.push_attribute(("cm", "1"));
+                }
                 w.write_event(Event::Start(ce)).unwrap();
                 if let Some(f) = &c.formula {
                     let mut fe = BytesStart::new("f");
@@ -1998,6 +2053,10 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                             "ref",
                             format!("{}:{}", p.a1(), end.a1()).as_str(),
                         ));
+                    }
+                    if let Some(r) = &dyn_ref {
+                        fe.push_attribute(("t", "array"));
+                        fe.push_attribute(("ref", r.as_str()));
                     }
                     w.write_event(Event::Start(fe)).unwrap();
                     w.write_event(Event::Text(BytesText::new(&book::xlfn::add(f)))).unwrap();

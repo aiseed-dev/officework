@@ -761,6 +761,33 @@ pub(super) fn is_array_formula(f: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether the formula is one call of a spilling function as a whole, such as `UNIQUE(A1:A1)`.
+/// Excel marks such a formula as a dynamic array even when its answer is a single value.
+/// A spilling function inside another call (`SUM(FILTER(..))`) is not that.
+pub fn is_dynamic_array_formula(f: &str) -> bool {
+    let Ok(toks) = lex(f) else { return false };
+    if !matches!(toks.first(), Some(Tok::Name(n)) if ARRAY_FNS.contains(&n.as_str())) {
+        return false;
+    }
+    if !matches!(toks.get(1), Some(Tok::LParen)) {
+        return false;
+    }
+    let mut depth = 0i32;
+    for (i, t) in toks.iter().enumerate().skip(1) {
+        match t {
+            Tok::LParen => depth += 1,
+            Tok::RParen => {
+                depth -= 1;
+                if depth == 0 {
+                    return i + 1 == toks.len();
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// 配列数式を評価して、行ごとの値にする。
 /// =SEQUENCE(3)+1 のように演算子と組み合わせた式も、要素ごとに計算される
 pub(super) fn eval_array(

@@ -4611,3 +4611,98 @@ mod xlfn_prefix {
         assert_eq!(back.sheets[0].validations[0].formula, "XLOOKUP(A1,B1:B2,C1:C2)>0");
     }
 }
+
+#[cfg(test)]
+mod dynamic_array_marks {
+    use super::super::{read, write};
+    use book::{Book, Cell, Pos};
+    use std::io::{Cursor, Read};
+
+    fn part(bytes: &[u8], name: &str) -> Option<String> {
+        let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut s = String::new();
+        z.by_name(name).ok()?.read_to_string(&mut s).ok()?;
+        Some(s)
+    }
+
+    fn book() -> Book {
+        let mut b = Book::new();
+        b.sheets[0].name = "Sheet1".into();
+        let s = &mut b.sheets[0];
+        for (i, n) in [3.0, 1.0, 4.0].iter().enumerate() {
+            s.set(Pos::new(i as u32, 0), Cell::input(&n.to_string()));
+        }
+        for (at, f) in [("C1", "SEQUENCE(2,2)"), ("F1", "UNIQUE(A1:A1)"), ("H1", "SUM(FILTER(A1:A3,A1:A3>2))"), ("H2", "A1*2")] {
+            s.set(Pos::parse(at).unwrap(), Cell { formula: Some(f.into()), ..Default::default() });
+        }
+        s.set(Pos::parse("J1").unwrap(), Cell { formula: Some("SUM(A1:A3*A1:A3)".into()), ..Default::default() });
+        s.cse.insert(Pos::parse("J1").unwrap(), (1, 1));
+        book::calc::recalc_all(&mut b);
+        b
+    }
+
+    #[test]
+    fn a_spill_is_written_with_cm_ref_and_metadata_and_read_back_as_a_spill() {
+        let b = book();
+        assert_eq!(b.sheets[0].spills.get(&Pos::parse("C1").unwrap()), Some(&(2, 2)));
+        let mut buf = Cursor::new(Vec::new());
+        write(&b, &mut buf).unwrap();
+        let bytes = buf.into_inner();
+        let xml = part(&bytes, "xl/worksheets/sheet1.xml").unwrap();
+        assert!(xml.contains(r#"<c r="C1" cm="1"><f t="array" ref="C1:D2">_xlfn.SEQUENCE(2,2)</f>"#), "{xml}");
+        // A single value of a spilling function is a dynamic array of one cell
+        assert!(xml.contains(r#"<c r="F1" cm="1"><f t="array" ref="F1">_xlfn.UNIQUE(A1:A1)</f>"#), "{xml}");
+        // A spilling function inside another call, a plain formula and a CSE formula carry no mark
+        assert!(xml.contains("<c r=\"H1\"><f>SUM(_xlfn._xlws.FILTER(A1:A3,A1:A3&gt;2))</f>"), "{xml}");
+        assert!(xml.contains("<c r=\"H2\"><f>A1*2</f>"), "{xml}");
+        assert!(xml.contains(r#"<c r="J1"><f t="array" ref="J1:J1">"#), "{xml}");
+        let meta = part(&bytes, "xl/metadata.xml").unwrap();
+        assert!(meta.contains(r#"metadataType name="XLDAPR""#) && meta.contains(r#"fDynamic="1""#), "{meta}");
+        assert!(part(&bytes, "xl/_rels/workbook.xml.rels").unwrap().contains("/relationships/sheetMetadata\" Target=\"metadata.xml\""));
+        assert!(part(&bytes, "[Content_Types].xml").unwrap().contains("/xl/metadata.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml\""));
+        assert!(part(&bytes, "xl/joSpill.xml").is_some());
+
+        let (back, _) = read(Cursor::new(bytes)).unwrap();
+        let s = &back.sheets[0];
+        assert_eq!(s.spills.get(&Pos::parse("C1").unwrap()), Some(&(2, 2)));
+        assert!(s.spills.contains_key(&Pos::parse("F1").unwrap()));
+        assert!(!s.cse.contains_key(&Pos::parse("C1").unwrap()) && !s.cse.contains_key(&Pos::parse("F1").unwrap()));
+        assert_eq!(s.cse.get(&Pos::parse("J1").unwrap()), Some(&(1, 1)));
+    }
+
+    #[test]
+    fn excel_saved_dynamic_array_without_the_own_spill_part_lands_in_spills() {
+        // Drop officework's own part: only the Excel marks are left to read
+        let b = book();
+        let mut buf = Cursor::new(Vec::new());
+        write(&b, &mut buf).unwrap();
+        let bytes = buf.into_inner();
+        let mut z = zip::ZipArchive::new(Cursor::new(&bytes)).unwrap();
+        let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for i in 0..z.len() {
+            let mut f = z.by_index(i).unwrap();
+            if f.name() == "xl/joSpill.xml" {
+                continue;
+            }
+            let mut d = Vec::new();
+            f.read_to_end(&mut d).unwrap();
+            let o: zip::write::FileOptions<'_, ()> = zip::write::FileOptions::default();
+            std::io::Write::write_all(&mut { out.start_file(f.name(), o).unwrap(); &mut out }, &d).unwrap();
+        }
+        let bytes = out.finish().unwrap().into_inner();
+        let (back, _) = read(Cursor::new(bytes)).unwrap();
+        assert_eq!(back.sheets[0].spills.get(&Pos::parse("C1").unwrap()), Some(&(2, 2)));
+        assert!(back.sheets[0].cse.contains_key(&Pos::parse("J1").unwrap()));
+    }
+
+    #[test]
+    fn a_book_without_dynamic_arrays_has_no_metadata_part() {
+        let mut b = Book::new();
+        b.sheets[0].set(Pos::parse("A1").unwrap(), Cell { formula: Some("1+1".into()), ..Default::default() });
+        let mut buf = Cursor::new(Vec::new());
+        write(&b, &mut buf).unwrap();
+        let bytes = buf.into_inner();
+        assert!(part(&bytes, "xl/metadata.xml").is_none());
+        assert!(!part(&bytes, "[Content_Types].xml").unwrap().contains("metadata"));
+    }
+}
