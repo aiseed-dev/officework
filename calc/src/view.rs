@@ -4108,6 +4108,7 @@ impl Render for Calc {
 
         // ---- ソルバーの小窓(ONLYOFFICE の「ソルバーのパラメータ」の形) ----
         // モーダルにしないパネルたちと同じ作法。打鍵は focus の欄へ(HasEditor)
+        let sort_panel = self.sort_dlg_view(&chrome, us, cx);
         let solver_panel = self.solver.as_ref().map(|sv| {
             let show = |ed: &Editor, on: bool| -> String {
                 let mut t = ed.text().to_string();
@@ -6064,6 +6065,7 @@ impl Render for Calc {
                    .children(prompt_panel)
                    .children(dv_panel)
                    .children(solver_panel)
+                   .children(sort_panel)
                    .children(fn_panel)
                    .children(fn_args_panel)
                    .children(quit_panel)

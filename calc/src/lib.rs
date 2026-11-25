@@ -59,6 +59,7 @@ mod panels;
 mod filepage;
 mod view;
 mod rib;
+mod sortdlg;
 mod input;
 mod objects;
 mod state;
@@ -212,6 +213,8 @@ pub struct Calc {
     pub(crate) more_open: bool,
     /// The cell styles gallery's drop panel is open.
     pub(crate) gallery_open: bool,
+    /// The Sort window (levels), when open.
+    pub(crate) sort_dlg: Option<sortdlg::SortDlg>,
     /// State of the grid's scroll bars (ui::scrollbar).
     pub(crate) vbar: Rc<ui::scrollbar::BarState>,
     pub(crate) hbar: Rc<ui::scrollbar::BarState>,

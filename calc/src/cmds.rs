@@ -3980,26 +3980,7 @@ impl Calc {
             // calc は小計・ピボットと同じ聞き取りのパネルで複数基準を受ける
             "custom-sort" => {
                 self.commit();
-                let (rows, cols) = self.sheet().extent();
-                if rows < 2 {
-                    self.status = ui::t!("no_table_sort_needs").into();
-                    return;
-                }
-                let heads: Vec<String> = (0..cols)
-                    .map(|c| {
-                        self.sheet()
-                            .get(Pos::new(0, c))
-                            .map(|x| x.value.display())
-                            .unwrap_or_default()
-                    })
-                    .filter(|h| !h.is_empty())
-                    .collect();
-                self.prompt = Some(("sort-by", Editor::new("")));
-                self.status = ui::tf!(
-                    "criteria_strongest_first_e",
-                    heads.join(" / ")
-                )
-                .into();
+                self.open_sort_dlg();
             }
             "rem-duplicates" => {
                 self.commit();
