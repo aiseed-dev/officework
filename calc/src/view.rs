@@ -1624,7 +1624,7 @@ impl Render for Calc {
                                 .border_1().border_color(rgb(0x8FA3AE))
                                 .bg(gpui::white())
                                 .flex().items_center().justify_center()
-                                .text_size(px(us * 9.0)).text_color(rgb(0x1B6E3C))
+                                .text_size(px(us * 9.0)).text_color(chrome.accent)
                                 .cursor_pointer()
                                 .hover(|s| s.bg(rgb(0xEAF5EE)))
                                 .child(if hidden { "＋" } else { "−" })
@@ -1713,7 +1713,7 @@ impl Render for Calc {
                     .w(px(self.col_px(c))).h(px(rh))
                     .when(grid_r, |d| d.border_r_1())
                     .when(grid_b, |d| d.border_b_1())
-                    .border_color(if self.gridlines { rgb(0xE1E6EA) } else { rgb(0xFFFFFF) })
+                    .border_color(if self.gridlines { chrome.divider } else { rgb(0xFFFFFF) })
                     .bg(rgb(0xFFFFFF))
                     .flex().items_center()
                     .px_1p5()
@@ -1911,7 +1911,7 @@ impl Render for Calc {
                 // 辺ごとの線を重ねて描く(罫線 edge_bars と同じ作法)
                 if self.anchor.is_some() {
                     if in_range {
-                        let g = rgb(0x1B6E3C);
+                        let g = chrome.accent;
                         let mut bars: Vec<gpui::AnyElement> = Vec::new();
                         if r == ra.row {
                             bars.push(div().absolute().left(px(0.0)).top(px(0.0))
@@ -1934,7 +1934,7 @@ impl Render for Calc {
                         }
                     }
                 } else if sel {
-                    d = d.border_2().border_color(rgb(0x1B6E3C));
+                    d = d.border_2().border_color(chrome.accent);
                 }
                 // 縦の揃え(既定は下 = xlsx の既定)
                 match f.valign {
@@ -2022,7 +2022,7 @@ impl Render for Calc {
                 if sel && self.sheet().validation_at(p).is_some_and(|v| !v.hide_arrow) {
                     d = d.relative().child(div().id("dv-arrow").absolute()
                         .bottom(px(-1.0)).right(px(1.0))
-                        .text_size(px(us * 8.5)).text_color(rgb(0x1B6E3C))
+                        .text_size(px(us * 8.5)).text_color(chrome.accent)
                         .cursor_pointer()
                         .child("▾")
                         .on_mouse_down(gpui::MouseButton::Left,
@@ -2485,11 +2485,11 @@ impl Render for Calc {
         // 見張り(ウォッチウィンドウ)。控えたセルの値を下に並べる
         let watch_bar = (!self.watch.is_empty()).then(|| {
             let mut w = div().flex().flex_row().flex_wrap().gap_3()
-                .px_3().py_1().bg(rgb(0xF7F9FA))
+                .px_3().py_1().bg(chrome.toolbar)
                 .border_t_1().border_color(rgb(0xD5DBE0))
                 .text_size(px(us * 11.0)).text_color(rgb(0x1B1B1B));
             w = w.child(div().font_weight(gpui::FontWeight::BOLD)
-                .text_color(rgb(0x1B6E3C)).child(ui::t!("watch")));
+                .text_color(chrome.accent).child(ui::t!("watch")));
             for (i, (si, p)) in self.watch.iter().take(24).enumerate() {
                 let Some(sh) = self.book.sheets.get(*si) else { continue };
                 let v = sh.get(*p).map(|c| c.value.display()).unwrap_or_default();
@@ -2871,7 +2871,7 @@ impl Render for Calc {
                     .h(px(im.height_px + 4.0))
                     .border_2()
                     .border_dashed()
-                    .border_color(rgb(0x1B6E3C))
+                    .border_color(chrome.accent)
                     .child(
                         div()
                             .absolute()
@@ -2879,7 +2879,7 @@ impl Render for Calc {
                             .bottom(px(-1.0))
                             .w(px(10.0))
                             .h(px(10.0))
-                            .bg(rgb(0x1B6E3C))
+                            .bg(chrome.accent)
                             .cursor_nwse_resize(),
                     ),
             )
@@ -2896,7 +2896,7 @@ impl Render for Calc {
                 .h(px(sp.height_px + 4.0))
                 .border_2()
                 .border_dashed()
-                .border_color(rgb(0x1B6E3C))
+                .border_color(chrome.accent)
                 .child(
                     div()
                         .absolute()
@@ -2904,7 +2904,7 @@ impl Render for Calc {
                         .bottom(px(-1.0))
                         .w(px(10.0))
                         .h(px(10.0))
-                        .bg(rgb(0x1B6E3C))
+                        .bg(chrome.accent)
                         .cursor_nwse_resize(),
                 );
             // 回転の取っ手(枠の上の丸。当たり判定は mouse_down_at 側)
@@ -2918,7 +2918,7 @@ impl Render for Calc {
                             .top(px(-12.0))
                             .w(px(2.0))
                             .h(px(10.0))
-                            .bg(rgb(0x1B6E3C)),
+                            .bg(chrome.accent),
                     )
                     .child(
                         div()
@@ -2975,7 +2975,7 @@ impl Render for Calc {
                             .h(px(8.0))
                             .bg(gpui::white())
                             .border_2()
-                            .border_color(rgb(0x1B6E3C))
+                            .border_color(chrome.accent)
                             .cursor_grab(),
                         _ => div()
                             .absolute()
@@ -3245,19 +3245,19 @@ impl Render for Calc {
             let btn = |id: &'static str, label: String, primary: bool| {
                 div().id(id).px_3().py_1().rounded_sm().text_size(px(us * 12.5))
                     .border_1()
-                    .border_color(if primary { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
-                    .bg(if primary { rgb(0x1B6E3C) } else { rgb(0xFFFFFF) })
+                    .border_color(if primary { chrome.accent } else { chrome.control_border })
+                    .bg(if primary { chrome.accent } else { rgb(0xFFFFFF) })
                     .text_color(if primary { rgb(0xFFFFFF) } else { rgb(0x1B1B1B) })
                     .cursor_pointer()
                     .child(SharedString::from(label))
             };
             div().absolute().inset_0().flex().items_center().justify_center()
-                .child(div().w(px(us * 420.0)).p_3().rounded_md().bg(rgb(0xF7F9FA))
+                .child(div().w(px(us * 420.0)).p_3().rounded_md().bg(chrome.toolbar)
                     .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .flex().flex_col().gap_2()
                     .child(div().text_size(px(us * 13.0)).font_weight(gpui::FontWeight::BOLD)
-                        .text_color(rgb(0x1B6E3C))
+                        .text_color(chrome.accent)
                         .child(ui::t!("there_unsaved_changes")))
                     .child(div().text_size(px(us * 12.0))
                         .child(ui::t!("save_quit_enter_save")))
@@ -3356,7 +3356,7 @@ impl Render for Calc {
                         div().absolute()
                             .left(px(x1 - 4.0)).top(px(y1 - 4.0))
                             .w(px(7.0)).h(px(7.0))
-                            .bg(rgb(0x1B6E3C))
+                            .bg(chrome.accent)
                             .border_1().border_color(gpui::white())
                             .into_any_element(),
                     );
@@ -3454,7 +3454,7 @@ impl Render for Calc {
                 }
                 // カーソルが結合の上なら選択の枠(セルと同じ緑)
                 if self.cursor == a && self.anchor.is_none() {
-                    d = d.border_2().border_color(rgb(0x1B6E3C));
+                    d = d.border_2().border_color(chrome.accent);
                 } else {
                     // 引いてある罫線の辺を外周に(実線で。細部の線種はセル側と同じ
                     // 描き分けまではしない — 結合の見た目の要は「1つに見える」こと)。
@@ -3564,7 +3564,7 @@ impl Render for Calc {
                             .w(px(13.0)).h(px(13.0)).rounded_sm()
                             .flex().items_center().justify_center()
                             .bg(if active { rgb(0xFFFFFF) } else { rgb(0x5C86D6) })
-                            .text_color(if active { rgb(0x1B6E3C) } else { rgb(0xFFFFFF) })
+                            .text_color(if active { chrome.accent } else { rgb(0xFFFFFF) })
                             .text_size(px(9.0))
                             .cursor_pointer()
                             .child("▼")
@@ -3599,7 +3599,7 @@ impl Render for Calc {
                 div().absolute()
                     .left(px(x0)).top(px(y0))
                     .w(px((x1 - x0).max(2.0))).h(px((y1 - y0).max(2.0)))
-                    .border_2().border_dashed().border_color(rgb(0x1B6E3C))
+                    .border_2().border_dashed().border_color(chrome.accent)
             })
         });
 
@@ -3623,7 +3623,7 @@ impl Render for Calc {
                 let mut d = div().absolute().left(px(self.head_w())).top(px(y))
                     .w(px((self.view_w_px - self.head_w()).max(0.0)))
                     .h(px(2.0)).border_t_2()
-                    .border_color(if man { rgb(0x1B6E3C) } else { rgb(0x8FA3AE) });
+                    .border_color(if man { chrome.accent } else { rgb(0x8FA3AE) });
                 if !man {
                     d = d.border_dashed();
                 }
@@ -3635,7 +3635,7 @@ impl Render for Calc {
                 let mut d = div().absolute().top(px(self.head_h())).left(px(x))
                     .h(px((self.view_h_px - self.head_h()).max(0.0)))
                     .w(px(2.0)).border_l_2()
-                    .border_color(if man { rgb(0x1B6E3C) } else { rgb(0x8FA3AE) });
+                    .border_color(if man { chrome.accent } else { rgb(0x8FA3AE) });
                 if !man {
                     d = d.border_dashed();
                 }
@@ -3814,10 +3814,10 @@ impl Render for Calc {
                         let on = self.pw_show;
                         d.child(div().id("pw-eye")
                             .px_2().py_1().rounded_sm().cursor_pointer()
-                            .border_1().border_color(rgb(0xC6CDD3))
+                            .border_1().border_color(chrome.control_border)
                             .bg(if on { rgb(0xE4EFE8) } else { rgb(0xFFFFFF) })
                             .text_size(px(us * 11.0))
-                            .text_color(if on { rgb(0x1B6E3C) } else { rgb(0x66707A) })
+                            .text_color(if on { chrome.accent } else { rgb(0x66707A) })
                             .child(if on { ui::t!("hide") } else { ui::t!("show") })
                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(
                                 |this, _, _, cx| {
@@ -3834,10 +3834,10 @@ impl Render for Calc {
                         div().id(id)
                             .px_2p5().py_0p5().rounded_sm().cursor_pointer()
                             .border_1()
-                            .border_color(if on { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
+                            .border_color(if on { chrome.accent } else { chrome.control_border })
                             .bg(if on { rgb(0xCFE6D8) } else { rgb(0xFFFFFF) })
                             .text_size(px(us * 11.0))
-                            .text_color(if on { rgb(0x1B6E3C) } else { rgb(0x66707A) })
+                            .text_color(if on { chrome.accent } else { rgb(0x66707A) })
                             .child(SharedString::from(label_text.to_string()))
                     };
                     let overall = self.find_book;
@@ -4176,7 +4176,7 @@ impl Render for Calc {
             let field = |id: &'static str, f: u8, text: String, cx: &mut Context<Self>| {
                 div().id(id).flex_1().px_2().py_1().bg(rgb(0xFFFFFF))
                     .border_1().rounded_sm()
-                    .border_color(if focus == f { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
+                    .border_color(if focus == f { chrome.accent } else { chrome.control_border })
                     .text_size(px(us * 12.5)).font_family(self.font_name.clone())
                     .whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(text))
@@ -4193,7 +4193,7 @@ impl Render for Calc {
             };
             let btn = |id: &'static str, _t: &'static str, on: bool| {
                 div().id(id).px_2p5().py_1().rounded_sm().border_1()
-                    .border_color(if on { rgb(0xC6CDD3) } else { rgb(0xEDEFF1) })
+                    .border_color(if on { chrome.control_border } else { rgb(0xEDEFF1) })
                     .text_size(px(us * 11.5))
                     .text_color(if on { rgb(0x1B1B1B) } else { rgb(0xB6BDC4) })
                     .when(on, |d| d.cursor_pointer().hover(|s| s.bg(rgb(0xEAF5EE))))
@@ -4216,7 +4216,7 @@ impl Render for Calc {
             };
             // 制約の一覧
             let mut list = div().mt_1().p_1().h(px(96.0)).bg(rgb(0xFAFBFC))
-                .border_1().border_color(rgb(0xC6CDD3)).rounded_sm()
+                .border_1().border_color(chrome.control_border).rounded_sm()
                 .flex().flex_col().overflow_hidden();
             if sv.cons.is_empty() {
                 list = list.child(div().flex_1().flex().items_center().justify_center()
@@ -4248,13 +4248,13 @@ impl Render for Calc {
             // ソルバーも表の中央(prompt のパネルと同じ作法)
             div().absolute().inset_0().flex().items_center().justify_center()
                 .child(div().w(px(470.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
+                .p_3().rounded_md().bg(chrome.toolbar)
                 .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .flex().flex_col().gap_1()
                 .child(div().flex().flex_row().items_center()
                     .child(div().text_size(px(us * 13.0)).font_weight(gpui::FontWeight::BOLD)
-                        .text_color(rgb(0x1B6E3C)).child(ui::t!("solver_parameters")))
+                        .text_color(chrome.accent).child(ui::t!("solver_parameters")))
                     .child(div().flex_1())
                     .child(div().id("sv-x").px_2().cursor_pointer().text_size(px(us * 13.0))
                         .text_color(rgb(0x66707A)).hover(|s| s.text_color(rgb(0xC0392B)))
@@ -4279,7 +4279,7 @@ impl Render for Calc {
                 .child(div().flex().flex_row().items_center().gap_1()
                     .child(field("sv-conl", 3, show(&sv.con_l, focus == 3), cx))
                     .child(div().id("sv-op").relative().px_2().py_1().rounded_sm().border_1()
-                        .border_color(rgb(0xC6CDD3)).text_size(px(us * 12.0))
+                        .border_color(chrome.control_border).text_size(px(us * 12.0))
                         .cursor_pointer().hover(|s| s.bg(rgb(0xEAF5EE)))
                         // **場所を控える**(2026-08-21)。リボンのボタンと同じ形です。
                         // 控えが無いと、点検の道具は座標を当てるしかありません —
@@ -4367,7 +4367,7 @@ impl Render for Calc {
                 .child(div().mt_1().flex().flex_row().items_center().gap_2()
                     .child(div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)
                         .child(ui::t!("solving_method")))
-                    .child(div().px_2().py_0p5().border_1().border_color(rgb(0xC6CDD3))
+                    .child(div().px_2().py_0p5().border_1().border_color(chrome.control_border)
                         .rounded_sm().text_size(px(us * 11.5)).child(ui::t!("simplex_lp"))))
                 .child(div().text_size(px(us * 10.5)).text_color(rgb(0x66707A))
                     .child(ui::t!("solves_linear_problems_lp")))
@@ -4381,7 +4381,7 @@ impl Render for Calc {
                         })))
                     .child(div().flex_1())
                     .child(div().id("sv-solve").px_3().py_1().rounded_sm()
-                        .bg(rgb(0x1B6E3C)).text_color(rgb(0xFFFFFF))
+                        .bg(chrome.accent).text_color(rgb(0xFFFFFF))
                         .text_size(px(us * 12.0)).cursor_pointer()
                         .hover(|s| s.bg(rgb(0x2E8B57)))
                         .child(ui::t!("solve"))
@@ -4523,13 +4523,13 @@ impl Render for Calc {
                 p = p.child(div()
                     .id(SharedString::from(format!("cl{i}")))
                     .px_2().py_1().rounded_sm().border_1()
-                    .border_color(rgb(0xC6CDD3))
+                    .border_color(chrome.control_border)
                     .bg(if r.done { rgb(0xF2F5F3) } else { rgb(0xFFFFFF) })
                     .cursor_pointer()
                     .hover(|s| s.bg(rgb(0xEAF5EE)))
                     .flex().flex_col()
                     .child(div().flex().flex_row().items_center().gap_1()
-                        .child(div().text_size(px(us * 11.0)).text_color(rgb(0x1B6E3C))
+                        .child(div().text_size(px(us * 11.0)).text_color(chrome.accent)
                             .child(SharedString::from(format!("{}!{}", sheet_name, at.a1()))))
                         .child(div().flex_1())
                         .child(div().text_size(px(us * 11.0)).text_color(rgb(0x6B7680))
@@ -4738,7 +4738,7 @@ impl Render for Calc {
                     .id(SharedString::from(format!("sl{si}-{i}")))
                     .w(px(btn_w))
                     .px_2().py_1().rounded_sm().border_1()
-                    .border_color(rgb(0xC6CDD3))
+                    .border_color(chrome.control_border)
                     .bg(if on { rgb(sel_bg) } else { rgb(0xFFFFFF) })
                     .text_size(px(us * 12.0)).cursor_pointer()
                     .whitespace_nowrap().overflow_hidden()
@@ -4798,7 +4798,7 @@ impl Render for Calc {
                 // ± の対。step は1押しぶん
                 let bump = |id: String, t: &'static str| {
                     div().id(SharedString::from(id))
-                        .px_2().py_0p5().rounded_sm().border_1().border_color(rgb(0xC6CDD3))
+                        .px_2().py_0p5().rounded_sm().border_1().border_color(chrome.control_border)
                         .bg(rgb(0xFFFFFF)).cursor_pointer().text_size(px(us * 12.0))
                         .hover(|s| s.bg(rgb(0xEAF5EE)))
                         .child(t)
@@ -4845,7 +4845,7 @@ impl Render for Calc {
                 p = p.child(div().flex().flex_row().items_center().gap_1()
                     .child(lab(ui::t!("keep_ratio").to_string()))
                     .child(div().id("sl-ratio").px_2().py_0p5().rounded_sm().border_1()
-                        .border_color(if ratio { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
+                        .border_color(if ratio { chrome.accent } else { chrome.control_border })
                         .bg(if ratio { rgb(0xCFE6D8) } else { rgb(0xFFFFFF) })
                         .cursor_pointer().text_size(px(us * 11.5))
                         .child(if ratio { ui::t!("switch") } else { ui::t!("off_switch") })
@@ -4863,7 +4863,7 @@ impl Render for Calc {
                     let on = cols == n;
                     colrow = colrow.child(div().id(SharedString::from(format!("sl-cols{n}")))
                         .px_2().py_0p5().rounded_sm().border_1()
-                        .border_color(if on { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
+                        .border_color(if on { chrome.accent } else { chrome.control_border })
                         .bg(if on { rgb(0xCFE6D8) } else { rgb(0xFFFFFF) })
                         .cursor_pointer().text_size(px(us * 11.5))
                         .child(SharedString::from(n.to_string()))
@@ -4883,7 +4883,7 @@ impl Render for Calc {
                     let on = style == i;
                     strow = strow.child(div().id(SharedString::from(format!("sl-style{i}")))
                         .px_2().py_0p5().rounded_sm()
-                        .border_2().border_color(if on { rgb(edge) } else { rgb(0xC6CDD3) })
+                        .border_2().border_color(if on { rgb(edge) } else { chrome.control_border })
                         .bg(rgb(sbg)).cursor_pointer().text_size(px(us * 11.0))
                         .child(SharedString::from(label))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -4905,7 +4905,7 @@ impl Render for Calc {
                             format!("{ox:.0}, {oy:.0}")
                         }))));
                 p = p.child(div().id("sl-pos-auto")
-                    .px_2().py_0p5().rounded_sm().border_1().border_color(rgb(0xC6CDD3))
+                    .px_2().py_0p5().rounded_sm().border_1().border_color(chrome.control_border)
                     .bg(rgb(0xFFFFFF)).cursor_pointer().text_size(px(us * 11.5))
                     .hover(|s| s.bg(rgb(0xEAF5EE)))
                     .child(ui::t!("back_automatic_position"))
@@ -4924,7 +4924,7 @@ impl Render for Calc {
                 p = p.child(div().flex().flex_row().items_center().gap_1()
                     .child(lab(ui::t!("date_unit").to_string()))
                     .child(div().id("sl-grain")
-                        .px_2().py_0p5().rounded_sm().border_1().border_color(rgb(0xC6CDD3))
+                        .px_2().py_0p5().rounded_sm().border_1().border_color(chrome.control_border)
                         .bg(rgb(0xFFFFFF)).cursor_pointer().text_size(px(us * 12.0))
                         .hover(|s| s.bg(rgb(0xEAF5EE)))
                         .child(SharedString::from(grain_label))
@@ -4941,7 +4941,7 @@ impl Render for Calc {
                     .child(div().text_size(px(us * 10.5)).text_color(rgb(0x66707A))
                         .child(ui::t!("report_connections")))
                     .child(div().id("sl-refs")
-                        .px_2().py_0p5().rounded_sm().border_1().border_color(rgb(0xC6CDD3))
+                        .px_2().py_0p5().rounded_sm().border_1().border_color(chrome.control_border)
                         .bg(rgb(0xFFFFFF)).cursor_pointer().text_size(px(us * 12.0))
                         .hover(|s| s.bg(rgb(0xEAF5EE)))
                         .child(SharedString::from(if n_joins == 0 {
@@ -4984,7 +4984,7 @@ impl Render for Calc {
             let chip = |id: String, t: String, on: bool| {
                 div().id(SharedString::from(id))
                     .px_1p5().py_0p5().rounded_sm().border_1()
-                    .border_color(if on { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
+                    .border_color(if on { chrome.accent } else { chrome.control_border })
                     .bg(if on { rgb(0xCFE6D8) } else { rgb(0xFFFFFF) })
                     .text_size(px(us * 11.0)).text_color(rgb(0x1B1B1B))
                     .cursor_pointer().hover(|s| s.bg(rgb(0xEAF5EE)))
@@ -4993,11 +4993,11 @@ impl Render for Calc {
             let swatch = |id: String, c: Option<gpui::Rgba>| {
                 let mut s = div().id(SharedString::from(id))
                     .w(px(16.0)).h(px(16.0)).rounded_sm().flex_none()
-                    .border_1().border_color(rgb(0xC6CDD3));
+                    .border_1().border_color(chrome.control_border);
                 s = match c {
                     Some(v) => s.bg(v),
                     None => s.bg(rgb(0xFFFFFF)).child(
-                        div().text_size(px(us * 9.0)).text_color(rgb(0xC6CDD3)).child("╱"),
+                        div().text_size(px(us * 9.0)).text_color(chrome.control_border).child("╱"),
                     ),
                 };
                 s
@@ -5009,7 +5009,7 @@ impl Render for Calc {
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(div().flex().flex_row().items_center()
                     .child(div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)
-                        .text_color(rgb(0x1B6E3C))
+                        .text_color(chrome.accent)
                         .child(SharedString::from(ui::t!("shape_settings").to_string())))
                     .child(div().flex_1())
                     .child(div().id("shp-close").px_1p5().rounded_sm().cursor_pointer()
@@ -5166,7 +5166,7 @@ impl Render for Calc {
             if sp.kind == "spark" {
                 let m = sp.spark_marks;
                 p = p.child(div().h(px(2.0)));
-                p = p.child(div().text_size(px(us * 10.5)).text_color(rgb(0x1B6E3C))
+                p = p.child(div().text_size(px(us * 10.5)).text_color(chrome.accent)
                     .child(SharedString::from(ui::t!("point_markers").to_string())));
                 let mut row = div().flex().flex_row().items_center().gap_1().flex_wrap()
                     .child(lab(ui::t!("markers").to_string()));
@@ -5202,7 +5202,7 @@ impl Render for Calc {
             if sp.text.is_some() {
                 let tf = sp.text_fmt.clone();
                 p = p.child(div().h(px(2.0)));
-                p = p.child(div().text_size(px(us * 10.5)).text_color(rgb(0x1B6E3C))
+                p = p.child(div().text_size(px(us * 10.5)).text_color(chrome.accent)
                     .child(SharedString::from(ui::t!("text_inside").to_string())));
                 // 横の揃え
                 let mut row = div().flex().flex_row().items_center().gap_1().flex_wrap()
@@ -5309,7 +5309,7 @@ impl Render for Calc {
             let fy = fy.min(320.0);
             let btn = |id: &'static str, label: &'static str| {
                 div().id(id).px_2().py_1().rounded_sm()
-                    .border_1().border_color(rgb(0xC6CDD3))
+                    .border_1().border_color(chrome.control_border)
                     .text_size(px(us * 11.5)).text_color(rgb(0x1B1B1B))
                     .cursor_pointer().hover(|s| s.bg(rgb(0xEAF5EE)))
                     .child(label)
@@ -5322,7 +5322,7 @@ impl Render for Calc {
             };
             let swatch = |id: &'static str, color: Option<&'static str>| {
                 let mut s = div().id(id).w(px(20.0)).h(px(20.0)).rounded_sm()
-                    .border_1().border_color(rgb(0xC6CDD3))
+                    .border_1().border_color(chrome.control_border)
                     .cursor_pointer();
                 s = match color {
                     Some(c) => s.bg(hex(c)),
@@ -5342,16 +5342,16 @@ impl Render for Calc {
             let row = || div().flex().flex_row().flex_wrap().gap_1().items_center();
 
             div().absolute().left(px(fx)).top(px(fy)).w(px(300.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
+                .p_3().rounded_md().bg(chrome.toolbar)
                 .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(div().flex().flex_row().items_center().justify_between()
                     .child(div().text_size(px(us * 12.5)).font_weight(gpui::FontWeight::BOLD)
-                        .text_color(rgb(0x1B6E3C))
+                        .text_color(chrome.accent)
                         .child(ui::t!("cell_formatting_applies_selected")))
                     .child(div().id("fmtclose").px_2().rounded_sm().cursor_pointer()
                         .text_size(px(us * 12.0)).text_color(rgb(0x66707A))
-                        .hover(|s| s.bg(rgb(0xE1E6EA)))
+                        .hover(|s| s.bg(chrome.divider))
                         .child("✕")
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(
                             move |this, _, _, cx| {
@@ -5509,9 +5509,9 @@ impl Render for Calc {
                 .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(div().px_1().py_0p5().mb_0p5()
-                    .border_b_1().border_color(rgb(0xE1E6EA))
+                    .border_b_1().border_color(chrome.divider)
                     .text_size(px(us * 10.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x1B6E3C))
+                    .text_color(chrome.accent)
                     .whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(ui::t!("borders_keep_clicking_esc").to_string())));
             for row_kinds in kinds.chunks(4) {
@@ -5540,7 +5540,7 @@ impl Render for Calc {
             }
             // 下段: ペン(スタイル・色)。今の値を見せる
             pal = pal.child(div().mt_0p5().pt_0p5()
-                .border_t_1().border_color(rgb(0xE1E6EA))
+                .border_t_1().border_color(chrome.divider)
                 .child(div()
                     .id("bp-style")
                     .px_1().py_0p5().rounded_sm().cursor_pointer()
@@ -5562,7 +5562,7 @@ impl Render for Calc {
                     .flex().flex_row().items_center().gap_1()
                     .text_size(px(us * 11.5)).text_color(rgb(0x1B1B1B))
                     .child(div().w(px(10.0)).h(px(10.0)).rounded_xs().bg(pen)
-                        .border_1().border_color(rgb(0xC6CDD3)))
+                        .border_1().border_color(chrome.control_border))
                     .child(SharedString::from(ui::tf!("line_colour", color_name).to_string()))
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(
                         |this, _, _, cx| {
