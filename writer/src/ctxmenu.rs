@@ -425,102 +425,40 @@ impl Writer {
 
     // ---- drawing -------------------------------------------------------------------------
 
-    /// The menu of the right click, drawn as Euro-Office draws its menus: a bordered card, rows 26 px
-    /// high with a column for the icon, a check mark, the arrow of a submenu
+    /// The menu of the right click, drawn by the shared menu widget (`ui::menu`): Euro-Office's
+    /// drop-down measures, the icon column, the check marks and the submenu arrows
     pub(crate) fn ctx_menu(&self, dk: bool, win_w: f32, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let (mx, my) = self.menu_at?;
         let c: Chrome = ui::theme::chrome(dk, ui::theme::App::Doc);
         let us = self.ui_scale;
-        let items = self.menu_items();
-        let row_h = us * 26.0;
-        let width = us * 210.0;
-        let h_est: f32 = items.iter().map(|m| if m.is_sep() { us * 9.0 } else { row_h }).sum::<f32>() + us * 10.0;
-        let mx = mx.min((win_w - 28.0 - 2.0 * width).max(0.0));
-        let my = my.min((self.view_h_px - h_est).max(0.0));
-        let sub_open = self.menu_sub;
-        let draw_rows = |items: &[Mi], top_level: bool, cx: &mut Context<Self>| -> gpui::Div {
-            let mut col = div().flex().flex_col().w(px(width)).py(px(us * 4.0)).rounded(px(us * 4.0)).bg(c.popover_bg).border_1().border_color(c.popover_border).shadow_lg()
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
-            for (i, m) in items.iter().enumerate() {
-                if m.is_sep() {
-                    col = col.child(div().h(px(1.0)).my(px(us * 4.0)).bg(c.divider));
-                    continue;
-                }
-                let id = m.id;
-                let has_sub = !m.sub.is_empty();
-                let enabled = m.enabled;
-                let mut row = div().id(SharedString::from(format!("cm-{}-{}", if top_level { 0 } else { 1 }, id))).h(px(row_h)).w_full().px(px(us * 6.0)).flex().flex_row().items_center().gap(px(us * 6.0))
-                    .text_size(px(us * 11.0)).text_color(if enabled { c.text } else { c.text3 });
-                if enabled {
-                    row = row.cursor_pointer().hover(move |s| s.bg(c.hover));
-                }
-                // The column of the icon: the icon, or the check mark of an item that is on
-                row = row.child(div().flex_none().w(px(us * 18.0)).h(px(us * 18.0)).flex().items_center().justify_center().text_size(px(us * 11.0))
-                    .child(match (m.icon, m.checked) {
-                        (_, true) => div().child("\u{2713}"),
-                        (Some(ic), _) => div().child(gpui::svg().path(SharedString::from(format!("icons/{ic}.svg"))).size(px(us * 16.0))
-                            .text_color(if enabled { c.icon } else { c.text3 })),
-                        _ => div(),
-                    }));
-                row = row.child(div().flex_1().min_w(px(0.0)).child(SharedString::from(m.label.to_string())));
-                if has_sub {
-                    row = row.child(div().text_size(px(us * 8.0)).text_color(c.text2).child("\u{25B6}"));
-                }
-                let row = row.on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    if !enabled {
-                        return;
-                    }
-                    if has_sub {
-                        this.menu_sub = if this.menu_sub == Some(id) { None } else { Some(id) };
-                        cx.notify();
-                        return;
-                    }
-                    this.menu_action(id, window, cx);
-                }));
-                // A submenu opens beside its row
-                if has_sub && top_level && sub_open == Some(id) {
-                    let _ = i;
-                    col = col.child(div().relative().w_full().child(row).child(div().absolute().left(px(width - us * 4.0)).top(px(-us * 4.0)).child(
-                        // The submenu's rows are drawn by the same code one level down
-                        Self::ctx_rows_static(&m.sub, c, us, width, cx),
-                    )));
-                } else {
-                    col = col.child(row);
-                }
-            }
-            col
-        };
-        let m = draw_rows(&items, true, cx);
-        Some(div().absolute().left(px(mx)).top(px(my)).child(m))
-    }
-
-    /// The rows of a submenu
-    fn ctx_rows_static(items: &[Mi], c: Chrome, us: f32, width: f32, cx: &mut Context<Self>) -> gpui::Div {
-        let row_h = us * 26.0;
-        let mut col = div().flex().flex_col().w(px(width)).py(px(us * 4.0)).rounded(px(us * 4.0)).bg(c.popover_bg).border_1().border_color(c.popover_border).shadow_lg()
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        for m in items {
+        fn to_item(m: &Mi) -> ui::menu::Item {
             if m.is_sep() {
-                col = col.child(div().h(px(1.0)).my(px(us * 4.0)).bg(c.divider));
-                continue;
+                return ui::menu::Item::separator();
             }
-            let id = m.id;
-            let enabled = m.enabled;
-            let mut row = div().id(SharedString::from(format!("cm-1-{id}"))).h(px(row_h)).w_full().px(px(us * 6.0)).flex().flex_row().items_center().gap(px(us * 6.0))
-                .text_size(px(us * 11.0)).text_color(if enabled { c.text } else { c.text3 });
-            if enabled {
-                row = row.cursor_pointer().hover(move |s| s.bg(c.hover));
+            let mut it = ui::menu::Item::new(m.id, m.label).checked(m.checked).enabled(m.enabled);
+            if let Some(i) = m.icon {
+                it = it.icon(i);
             }
-            row = row.child(div().flex_none().w(px(us * 18.0)).h(px(us * 18.0)).flex().items_center().justify_center().child(if m.checked { "\u{2713}" } else { "" }));
-            row = row.child(div().flex_1().min_w(px(0.0)).child(SharedString::from(m.label.to_string())));
-            col = col.child(row.on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                if enabled {
-                    this.menu_action(id, window, cx);
-                }
-            })));
+            it.sub = m.sub.iter().map(to_item).collect();
+            it
         }
-        col
+        let items: Vec<ui::menu::Item> = self.menu_items().iter().map(to_item).collect();
+        let (w, h) = (ui::menu::width(&items, us), ui::menu::height(&items, us));
+        let mx = mx.min((win_w - 28.0 - 2.0 * w).max(0.0));
+        let my = my.min((self.view_h_px - h).max(0.0));
+        let m = ui::menu::menu(
+            "wctx",
+            &items,
+            self.menu_sub.as_deref(),
+            &c,
+            us,
+            cx,
+            |this: &mut Writer, id, window, cx| this.menu_action(id, window, cx),
+            |this: &mut Writer, sub, cx| {
+                this.menu_sub = sub;
+                cx.notify();
+            },
+        );
+        Some(div().absolute().left(px(mx)).top(px(my)).child(m))
     }
 }

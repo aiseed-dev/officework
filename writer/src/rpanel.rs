@@ -734,7 +734,8 @@ impl Writer {
 
     // ---- drawing of the controls ---------------------------------------------------------
 
-    /// A number field: the value (or the typed text), and the two arrows
+    /// A number field: the value (or the typed text), and the two arrows. It is the shared
+    /// spinner (`ui::controls`); a press on its text opens it for typing
     pub(crate) fn rp_spin(&self, cx: &mut Context<Self>, look: &Look, id: &'static str, w: Option<f32>) -> gpui::Div {
         let editing = self.rp_field == Some(id);
         let mut shown = if editing { self.rp_ed.text().to_string() } else { self.rp_value_text(id) };
@@ -742,31 +743,24 @@ impl Writer {
             let at = self.rp_ed.cursor().min(shown.len());
             shown.insert(at, '|');
         }
-        let c = look.c;
-        let us = look.us;
-        let arrow = |tag: &'static str, glyph: &'static str, dir: f32, cx: &mut Context<Self>| {
-            div().id(SharedString::from(format!("rps-{id}-{tag}")))
-                .h(px(us * 10.0)).w(px(us * 14.0)).flex().items_center().justify_center()
-                .text_size(px(us * 7.0)).text_color(c.text2).cursor_pointer()
-                .hover(move |s| s.text_color(c.text))
-                .child(glyph)
-                .on_click(cx.listener(move |t, _, _, cx| {
-                    t.rp_step(id, dir);
-                    cx.notify()
-                }))
-        };
-        look.frame(w, editing)
-            .child(div().id(SharedString::from(format!("rpf-{id}"))).flex_1().min_w(px(0.0)).h_full().px(px(us * 4.0))
-                .flex().items_center().text_size(px(us * 11.0)).text_color(c.text).cursor_text()
-                .overflow_hidden().whitespace_nowrap()
-                .child(SharedString::from(shown))
-                .on_click(cx.listener(move |t, _, _, cx| {
-                    t.rp_begin(id);
-                    cx.notify()
-                })))
-            .child(div().flex_none().flex().flex_col().pr(px(us * 2.0))
-                .child(arrow("up", "\u{25B2}", 1.0, cx))
-                .child(arrow("dn", "\u{25BC}", -1.0, cx)))
+        let d = ui::controls::spinner(
+            SharedString::from(format!("rps-{id}")),
+            shown,
+            editing,
+            &look.c,
+            look.us,
+            cx,
+            move |t: &mut Writer, up, _cx| t.rp_step(id, if up { 1.0 } else { -1.0 }),
+        )
+        .cursor_text()
+        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |t, _, _, cx| {
+            t.rp_begin(id);
+            cx.notify()
+        }));
+        match w {
+            Some(w) => d.w(px(look.us * w)),
+            None => d.flex_1().min_w(px(0.0)),
+        }
     }
 
     /// A drop-down: the item now, and the list below it while it is open
@@ -782,16 +776,19 @@ impl Writer {
             Some(w) => col.w(px(us * w)),
             None => col.flex_1().min_w(px(0.0)),
         };
-        col = col.child(look.frame(None, open)
-            .child(div().id(SharedString::from(format!("rpc-{id}"))).flex_1().h_full().px(px(us * 4.0)).flex().items_center()
-                .justify_between().text_size(px(us * 11.0)).text_color(c.text).cursor_pointer()
-                .child(SharedString::from(text.to_string()))
-                .child(div().text_size(px(us * 8.0)).text_color(c.text2).child("\u{25BE}"))
-                .on_click(cx.listener(move |t, _, _, cx| {
-                    t.rp_commit();
-                    t.rp_combo = if t.rp_combo == Some(id) { None } else { Some(id) };
-                    cx.notify()
-                }))));
+        col = col.child(ui::controls::combo(
+            SharedString::from(format!("rpc-{id}")),
+            text.to_string(),
+            open,
+            true,
+            &c,
+            us,
+            cx,
+            move |t: &mut Writer, _cx| {
+                t.rp_commit();
+                t.rp_combo = if t.rp_combo == Some(id) { None } else { Some(id) };
+            },
+        ));
         if open {
             let mut list = div().flex().flex_col().w_full().border_1().border_color(c.control_border).rounded(px(2.0)).bg(c.toolbar);
             for (k, label) in items {

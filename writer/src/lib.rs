@@ -249,7 +249,7 @@ pub struct Writer {
     /// 右クリックのメニュー(出ている場所。編集領域の px)
     menu_at: Option<(f32, f32)>,
     /// The item of the context menu whose submenu is open
-    menu_sub: Option<&'static str>,
+    menu_sub: Option<SharedString>,
     /// 選んでいるリボンのタブ
     tab: usize,
     /// 画面に使う書体名(文書の指定に従う)
