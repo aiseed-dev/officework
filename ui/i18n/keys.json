@@ -10590,5 +10590,57 @@
   {
     "key": "chat",
     "kind": "msg"
+  },
+  {
+    "key": "fm_sheet",
+    "kind": "msg"
+  },
+  {
+    "key": "fm_locked_cell",
+    "kind": "msg"
+  },
+  {
+    "key": "input_style",
+    "kind": "msg"
+  },
+  {
+    "key": "output_style",
+    "kind": "msg"
+  },
+  {
+    "key": "check_cell",
+    "kind": "msg"
+  },
+  {
+    "key": "linked_cell",
+    "kind": "msg"
+  },
+  {
+    "key": "explanatory_text",
+    "kind": "msg"
+  },
+  {
+    "key": "warning_text",
+    "kind": "msg"
+  },
+  {
+    "key": "total_style",
+    "kind": "msg"
+  },
+  {
+    "key": "pm_values",
+    "kind": "msg"
+  },
+  {
+    "key": "pm_formulas",
+    "kind": "msg"
+  },
+  {
+    "key": "pm_format",
+    "kind": "msg"
+  },
+  {
+    "key": "pm_transpose",
+    "kind": "msg"
   }
 ]

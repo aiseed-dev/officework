@@ -2653,5 +2653,18 @@
  "af_text_filter": "Filtro de texto",
  "chat": "Conversa",
  "co_editing_mode": "Modo de coedição",
- "version_history": "Histórico de versões"
+ "version_history": "Histórico de versões",
+ "fm_sheet": "Sheet",
+ "fm_locked_cell": "Locked cell",
+ "input_style": "Introdução",
+ "output_style": "Saída",
+ "check_cell": "Verifique a célula",
+ "linked_cell": "Célula vinculada",
+ "explanatory_text": "Texto explicativo",
+ "warning_text": "Texto de aviso",
+ "total_style": "Total",
+ "pm_values": "Colar apenas os valores",
+ "pm_formulas": "Colar apenas a fórmula",
+ "pm_format": "Colar apenas a formatação",
+ "pm_transpose": "Transpor"
 }

@@ -2653,5 +2653,18 @@
  "af_text_filter": "文字過濾器",
  "chat": "聊天",
  "co_editing_mode": "共同編輯模式",
- "version_history": "版本歷程"
+ "version_history": "版本歷程",
+ "fm_sheet": "Sheet",
+ "fm_locked_cell": "Locked cell",
+ "input_style": "輸入",
+ "output_style": "輸出",
+ "check_cell": "檢查儲存格",
+ "linked_cell": "鏈接儲存格",
+ "explanatory_text": "解釋性文字",
+ "warning_text": "警告文字",
+ "total_style": "總計",
+ "pm_values": "僅粘貼值",
+ "pm_formulas": "僅粘貼公式",
+ "pm_format": "僅貼上格式",
+ "pm_transpose": "轉置"
 }
