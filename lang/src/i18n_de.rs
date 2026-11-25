@@ -2701,4 +2701,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("dd_headers", "Meine Daten haben Kopfzeilen"),
     ("dd_columns", "Spalten"),
     ("dd_select_all", "Alles auswählen"),
+    ("sd_headers", "Meine Daten enthalten Kopfzeilen"),
+    ("sd_cell_color", "Zellenfarbe"),
+    ("sd_font_color", "Schriftfarbe"),
+    ("sd_on_top", "Oben"),
 ];

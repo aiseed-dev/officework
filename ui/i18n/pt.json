@@ -2854,5 +2854,9 @@
  "dd_description": "Para eliminar valores duplicados, selecione uma ou mais colunas que contenham duplicados.",
  "dd_headers": "Os meus dados têm cabeçalhos",
  "dd_columns": "Colunas",
- "dd_select_all": "Selecionar todos"
+ "dd_select_all": "Selecionar todos",
+ "sd_headers": "Os meus dados têm cabeçalhos",
+ "sd_cell_color": "Cor da célula",
+ "sd_font_color": "Cor do tipo de letra",
+ "sd_on_top": "Parte superior"
 }

@@ -2854,5 +2854,9 @@
  "dd_description": "重複する値を削除するには、1つ以上の列を選んでください。選んだ列の値がすべて同じ行は、先頭の1行を残して削除されます。",
  "dd_headers": "先頭行を見出しとして使用する",
  "dd_columns": "列",
- "dd_select_all": "すべて選択"
+ "dd_select_all": "すべて選択",
+ "sd_headers": "先頭行を見出しとして使用する",
+ "sd_cell_color": "セルの色",
+ "sd_font_color": "フォントの色",
+ "sd_on_top": "上"
 }

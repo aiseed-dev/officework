@@ -1281,6 +1281,11 @@ impl Calc {
     }
 
     pub(crate) fn a_enter(&mut self, _: &ui::Enter, _: &mut Window, cx: &mut Context<Self>) {
+        if self.sort_dlg.is_some() {
+            self.sort_dlg_ok();
+            cx.notify();
+            return;
+        }
         if self.form.is_some() {
             self.form_enter(cx);
             cx.notify();

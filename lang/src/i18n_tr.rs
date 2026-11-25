@@ -2701,4 +2701,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("dd_headers", "Verilerimin başlıkları var"),
     ("dd_columns", "Sütunlar"),
     ("dd_select_all", "Tümünü seç"),
+    ("sd_headers", "Verilerimin başlıkları var"),
+    ("sd_cell_color", "hücre rengi"),
+    ("sd_font_color", "Yazı Tipi Rengi"),
+    ("sd_on_top", "Üst"),
 ];

@@ -11394,5 +11394,21 @@
   {
     "key": "dd_select_all",
     "kind": "msg"
+  },
+  {
+    "key": "sd_headers",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_cell_color",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_font_color",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_on_top",
+    "kind": "msg"
   }
 ]

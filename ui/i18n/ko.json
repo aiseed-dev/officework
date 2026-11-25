@@ -2854,5 +2854,9 @@
  "dd_description": "중복 값을 제거하려면 중복이 포함된 열을 하나 이상 선택하십시오.",
  "dd_headers": "내 데이터에 제목이 있습니다.",
  "dd_columns": "열",
- "dd_select_all": "모두 선택"
+ "dd_select_all": "모두 선택",
+ "sd_headers": "내 데이터에 제목이 있습니다.",
+ "sd_cell_color": "셀 색상",
+ "sd_font_color": "글꼴 색",
+ "sd_on_top": "위"
 }

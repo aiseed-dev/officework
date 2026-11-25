@@ -2701,4 +2701,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("dd_headers", "I miei dati hanno intestazioni"),
     ("dd_columns", "Colonne"),
     ("dd_select_all", "Seleziona tutto"),
+    ("sd_headers", "I miei dati hanno intestazioni"),
+    ("sd_cell_color", "colore Cella"),
+    ("sd_font_color", "Colore del carattere"),
+    ("sd_on_top", "In alto"),
 ];

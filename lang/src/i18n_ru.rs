@@ -2701,4 +2701,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("dd_headers", "Мои данные содержат заголовки"),
     ("dd_columns", "Столбцы"),
     ("dd_select_all", "Выделить всё"),
+    ("sd_headers", "Мои данные содержат заголовки"),
+    ("sd_cell_color", "Цвет ячейки"),
+    ("sd_font_color", "Цвет шрифта"),
+    ("sd_on_top", "Сверху"),
 ];

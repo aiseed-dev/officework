@@ -10013,3 +10013,44 @@ mod link_dialog_tests {
         });
     }
 }
+
+mod sort_window_tests {
+    use crate::sortdlg::{Level, On};
+    use crate::*;
+
+    #[gpui::test]
+    fn levels_sort_by_values_and_by_colour_and_the_header_option_works(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, _cx| {
+            let rows = [("name", "n"), ("c", "3"), ("a", "1"), ("b", "2"), ("d", "4")];
+            for (r, (a, b)) in rows.iter().enumerate() {
+                this.book.sheets[0].set(Pos::new(r as u32, 0), Cell::input(a));
+                this.book.sheets[0].set(Pos::new(r as u32, 1), Cell::input(b));
+            }
+            // "b" and "d" have a yellow fill
+            for r in [3u32, 4] {
+                let mut cell = this.book.sheets[0].get(Pos::new(r, 0)).cloned().unwrap();
+                cell.fmt.fill = Some("FFFF00".into());
+                this.book.sheets[0].set(Pos::new(r, 0), cell);
+            }
+            this.open_sort_dlg();
+            {
+                let d = this.sort_dlg.as_mut().unwrap();
+                // First the yellow cells of column A on top, then by column B descending
+                d.levels = vec![
+                    Level { col: 0, asc: true, on: On::CellColor, color: Some("FFFF00".into()) },
+                    Level { col: 1, asc: false, on: On::Values, color: None },
+                ];
+            }
+            this.sort_dlg_ok();
+            let names: Vec<String> = (1..5).map(|r| this.sheet().get(Pos::new(r, 0)).unwrap().value.display()).collect();
+            assert_eq!(names, vec!["d", "b", "c", "a"]);
+            // Without headers the first row sorts too
+            this.open_sort_dlg();
+            this.sort_dlg.as_mut().unwrap().header = false;
+            this.sort_dlg.as_mut().unwrap().levels = vec![Level { col: 1, asc: true, on: On::Values, color: None }];
+            this.sort_dlg_ok();
+            assert_ne!(this.sheet().get(Pos::new(0, 0)).unwrap().value.display(), "name");
+        });
+    }
+}

@@ -2701,4 +2701,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("dd_headers", "My data has headers"),
     ("dd_columns", "Columns"),
     ("dd_select_all", "Select all"),
+    ("sd_headers", "My data has headers"),
+    ("sd_cell_color", "Cell color"),
+    ("sd_font_color", "Font color"),
+    ("sd_on_top", "On top"),
 ];

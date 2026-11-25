@@ -2701,4 +2701,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("dd_headers", "我的数据有标题"),
     ("dd_columns", "列"),
     ("dd_select_all", "全选"),
+    ("sd_headers", "我的数据有标题"),
+    ("sd_cell_color", "单元格颜色"),
+    ("sd_font_color", "字体颜色"),
+    ("sd_on_top", "顶部"),
 ];

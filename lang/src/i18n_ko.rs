@@ -2701,4 +2701,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("dd_headers", "내 데이터에 제목이 있습니다."),
     ("dd_columns", "열"),
     ("dd_select_all", "모두 선택"),
+    ("sd_headers", "내 데이터에 제목이 있습니다."),
+    ("sd_cell_color", "셀 색상"),
+    ("sd_font_color", "글꼴 색"),
+    ("sd_on_top", "위"),
 ];

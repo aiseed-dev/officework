@@ -2701,4 +2701,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("dd_headers", "先頭行を見出しとして使用する"),
     ("dd_columns", "列"),
     ("dd_select_all", "すべて選択"),
+    ("sd_headers", "先頭行を見出しとして使用する"),
+    ("sd_cell_color", "セルの色"),
+    ("sd_font_color", "フォントの色"),
+    ("sd_on_top", "上"),
 ];

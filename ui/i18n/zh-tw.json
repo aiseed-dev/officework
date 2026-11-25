@@ -2854,5 +2854,9 @@
  "dd_description": "要刪除重複的值，請選擇包含重複值的一個或多個欄位。",
  "dd_headers": "我的資料有標題",
  "dd_columns": "欄",
- "dd_select_all": "全選"
+ "dd_select_all": "全選",
+ "sd_headers": "我的資料有標題",
+ "sd_cell_color": "儲存格顏色",
+ "sd_font_color": "字型顏色",
+ "sd_on_top": "頂部"
 }

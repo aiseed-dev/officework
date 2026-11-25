@@ -3449,6 +3449,11 @@ impl Calc {
     }
 
     pub(crate) fn a_cancel(&mut self, _: &ui::Cancel, _: &mut Window, cx: &mut Context<Self>) {
+        if self.sort_dlg.is_some() {
+            self.sort_dlg_esc();
+            cx.notify();
+            return;
+        }
         if self.form.is_some() {
             self.form_esc();
             cx.notify();

@@ -2701,4 +2701,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("dd_headers", "Os meus dados têm cabeçalhos"),
     ("dd_columns", "Colunas"),
     ("dd_select_all", "Selecionar todos"),
+    ("sd_headers", "Os meus dados têm cabeçalhos"),
+    ("sd_cell_color", "Cor da célula"),
+    ("sd_font_color", "Cor do tipo de letra"),
+    ("sd_on_top", "Parte superior"),
 ];

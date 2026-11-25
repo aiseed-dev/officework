@@ -1,18 +1,47 @@
 //! Euro-Office's Sort window (SortDialog.js): the levels of a sort, each with a column, what
-//! to sort on and the order; New, Copy, Delete and the arrows work on the selected level.
-//! The engine sorts by several columns (`Sheet::sort_by_columns`).
+//! to sort on (values, cell colour or font colour) and the order; New, Copy, Delete and the
+//! arrows work on the selected level, and "My data has headers" says whether the first row
+//! stays where it is. The levels sort the rows one after the other, the last level first: each
+//! sort keeps the order of rows that are equal, so the first level ends up the strongest.
 
 use crate::*;
 use gpui::{div, prelude::*, px, AnyElement, Context, SharedString};
+
+/// What a level sorts on
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum On {
+    Values,
+    CellColor,
+    FontColor,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Level {
+    pub(crate) col: u32,
+    pub(crate) asc: bool,
+    pub(crate) on: On,
+    /// The colour that goes to the top, when the level sorts on a colour
+    pub(crate) color: Option<String>,
+}
+
+impl Level {
+    fn new(col: u32) -> Level {
+        Level { col, asc: true, on: On::Values, color: None }
+    }
+}
 
 /// The open Sort window.
 pub(crate) struct SortDlg {
     /// Heading of every column of the table (its first row), or the column's letter
     pub(crate) heads: Vec<String>,
-    /// The levels: column and whether ascending. The first is the strongest.
-    pub(crate) levels: Vec<(u32, bool)>,
+    /// The levels. The first is the strongest.
+    pub(crate) levels: Vec<Level>,
     /// The selected level
     pub(crate) sel: usize,
+    /// The first row is a heading that stays
+    pub(crate) header: bool,
+    /// The open list: the level and what it picks (0 column, 1 sort on, 2 order)
+    pub(crate) menu: Option<(usize, u8)>,
 }
 
 impl Calc {
@@ -24,32 +53,68 @@ impl Calc {
             self.status = ui::t!("no_table_sort_needs").into();
             return;
         }
-        let heads: Vec<String> = (0..cols)
+        let first = self.cursor.col.min(cols.saturating_sub(1));
+        let heads = self.sort_heads(true);
+        self.sort_dlg = Some(SortDlg { heads, levels: vec![Level::new(first)], sel: 0, header: true, menu: None });
+    }
+
+    fn sort_heads(&self, header: bool) -> Vec<String> {
+        let (_, cols) = self.sheet().extent();
+        (0..cols)
             .map(|c| {
-                let h = self.sheet().get(Pos::new(0, c)).map(|x| x.value.display()).unwrap_or_default();
+                let h = if header { self.sheet().get(Pos::new(0, c)).map(|x| x.value.display()).unwrap_or_default() } else { String::new() };
                 if h.is_empty() { crate::col_name(c) } else { h }
             })
-            .collect();
-        let first = self.cursor.col.min(cols.saturating_sub(1));
-        self.sort_dlg = Some(SortDlg { heads, levels: vec![(first, true)], sel: 0 });
+            .collect()
+    }
+
+    /// The colours the cells of a column have (without the heading when there is one).
+    fn sort_colors(&self, col: u32, on: On, header: bool) -> Vec<String> {
+        let (rows, _) = self.sheet().extent();
+        let mut out: Vec<String> = Vec::new();
+        for r in (header as u32)..rows {
+            let c = self.sheet().get(Pos::new(r, col));
+            let v = c.and_then(|c| if on == On::CellColor { c.fmt.fill.clone() } else { c.fmt.color.clone() });
+            if let Some(v) = v.map(|v| v.to_uppercase()) {
+                if !out.contains(&v) {
+                    out.push(v);
+                }
+            }
+        }
+        out
     }
 
     /// OK: sorts by the levels, the heading row staying where it is.
     pub(crate) fn sort_dlg_ok(&mut self) {
         let Some(d) = self.sort_dlg.take() else { return };
         self.checkpoint();
-        self.book.sheets[self.active].sort_by_columns(&d.levels, true);
+        for l in d.levels.iter().rev() {
+            let sheet = &mut self.book.sheets[self.active];
+            match (l.on, &l.color) {
+                (On::Values, _) => sheet.sort_by_columns(&[(l.col, l.asc)], d.header),
+                (on, Some(c)) => sheet.sort_color_top(l.col, on == On::CellColor, c, d.header),
+                (_, None) => {}
+            }
+        }
         recalc_book(&mut self.book, self.active);
         self.dirty = true;
         self.sync_input();
         let names: Vec<String> = d
             .levels
             .iter()
-            .map(|(c, asc)| {
-                format!("{} {}", d.heads[*c as usize], if *asc { ui::t!("ascending") } else { ui::t!("descending") })
+            .map(|l| {
+                format!("{} {}", d.heads[l.col as usize], if l.asc { ui::t!("ascending") } else { ui::t!("descending") })
             })
             .collect();
         self.status = ui::tf!("sorted_header_row_kept", names.join(" → ")).into();
+    }
+
+    /// Esc: closes the open list, else the window.
+    pub(crate) fn sort_dlg_esc(&mut self) {
+        match self.sort_dlg.as_mut() {
+            Some(d) if d.menu.is_some() => d.menu = None,
+            _ => self.sort_dlg = None,
+        }
     }
 
     pub(crate) fn sort_dlg_view(
@@ -87,19 +152,20 @@ impl Calc {
                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     if let Some(d) = this.sort_dlg.as_mut() {
+                        d.menu = None;
                         act(d);
                     }
                     cx.notify();
                 }))
         };
-        let tools = div().flex().flex_row().gap(px(us * 6.0))
+        let tools = div().flex().flex_row().gap(px(us * 6.0)).items_center()
             .child(tool("sd-new", ui::t!("sd_new"), |d| {
-                let next = d.levels.last().map(|l| (l.0 + 1) % d.heads.len() as u32).unwrap_or(0);
-                d.levels.push((next, true));
+                let next = d.levels.last().map(|l| (l.col + 1) % d.heads.len() as u32).unwrap_or(0);
+                d.levels.push(Level::new(next));
                 d.sel = d.levels.len() - 1;
             }, cx))
             .child(tool("sd-copy", ui::t!("sd_copy"), |d| {
-                let l = d.levels[d.sel];
+                let l = d.levels[d.sel].clone();
                 d.levels.insert(d.sel + 1, l);
                 d.sel += 1;
             }, cx))
@@ -115,13 +181,22 @@ impl Calc {
                     d.sel += 1;
                 }
             }, cx))
-            .child(div().flex_1())
             .child(tool("sd-del", ui::t!("sd_delete"), |d| {
                 if d.levels.len() > 1 {
                     d.levels.remove(d.sel);
                     d.sel = d.sel.min(d.levels.len() - 1);
                 }
-            }, cx));
+            }, cx))
+            .child(div().flex_1())
+            .child(ui::ribbonw::check_box("sd-head", ui::t!("sd_headers"), d.header, false, &chrome, us, cx, |this, on, _| {
+                if let Some(d) = this.sort_dlg.as_mut() {
+                    d.header = on;
+                }
+                let heads = this.sort_heads(on);
+                if let Some(d) = this.sort_dlg.as_mut() {
+                    d.heads = heads;
+                }
+            }));
         let head = |t: &'static str, w: f32| {
             div().w(px(us * w)).text_size(px(us * 12.0)).text_color(chrome.text2).child(t)
         };
@@ -132,45 +207,110 @@ impl Calc {
                 .child(head(ui::t!("sd_column"), 150.0))
                 .child(head(ui::t!("sd_sort_on"), 110.0))
                 .child(head(ui::t!("sd_order"), 110.0)));
-        for (i, (col, asc)) in d.levels.iter().enumerate() {
-            let on = i == d.sel;
-            let (col, asc) = (*col, *asc);
-            let cell = |id: String, text: String, w: f32, act: Option<fn(&mut SortDlg, usize)>, cx: &mut Context<Self>| {
-                let el = crate::dlg::field(&chrome, us, on).id(SharedString::from(id)).w(px(us * w)).cursor_pointer()
+        for (i, l) in d.levels.iter().enumerate() {
+            let on_row = i == d.sel;
+            let open = d.menu;
+            let cell = |id: String, text: String, swatch: Option<String>, w: f32, which: u8, cx: &mut Context<Self>| {
+                let focused = on_row || open == Some((i, which));
+                let el = crate::dlg::field(&chrome, us, focused).id(SharedString::from(id)).w(px(us * w)).cursor_pointer()
+                    .gap(px(us * 4.0))
+                    .children(swatch.map(|h| div().w(px(us * 12.0)).h(px(us * 12.0)).border_1().border_color(chrome.control_border)
+                        .bg(gpui::rgb(u32::from_str_radix(&h, 16).unwrap_or(0)))))
                     .child(SharedString::from(text));
                 el.on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     if let Some(d) = this.sort_dlg.as_mut() {
                         d.sel = i;
-                        if let Some(f) = act {
-                            f(d, i);
-                        }
+                        d.menu = if d.menu == Some((i, which)) { None } else { Some((i, which)) };
                     }
                     cx.notify();
                 }))
+            };
+            let on_text = match l.on {
+                On::Values => ui::t!("sd_values"),
+                On::CellColor => ui::t!("sd_cell_color"),
+                On::FontColor => ui::t!("sd_font_color"),
+            };
+            let (order_text, order_swatch) = match (l.on, &l.color) {
+                (On::Values, _) => (if l.asc { ui::t!("sd_az") } else { ui::t!("sd_za") }.to_string(), None),
+                (_, Some(c)) => (ui::t!("sd_on_top").to_string(), Some(c.clone())),
+                (_, None) => (String::new(), None),
             };
             list = list.child(
                 div().flex().flex_row().gap(px(us * 6.0)).items_center()
                     .child(div().w(px(us * 70.0)).text_size(px(us * 12.0)).text_color(chrome.text)
                         .child(if i == 0 { ui::t!("sd_sort_by") } else { ui::t!("sd_then_by") }))
-                    // A press on the column goes to the next column of the table
-                    .child(cell(format!("sd-c{i}"), d.heads[col as usize].clone(), 150.0, Some(|d, i| {
-                        d.levels[i].0 = (d.levels[i].0 + 1) % d.heads.len() as u32;
-                    }), cx))
-                    .child(cell(format!("sd-s{i}"), ui::t!("sd_values").to_string(), 110.0, None, cx))
-                    .child(cell(format!("sd-o{i}"),
-                        if asc { ui::t!("sd_az") } else { ui::t!("sd_za") }.to_string(), 110.0,
-                        Some(|d, i| d.levels[i].1 = !d.levels[i].1), cx)),
+                    .child(cell(format!("sd-c{i}"), d.heads[l.col as usize].clone(), None, 150.0, 0, cx))
+                    .child(cell(format!("sd-s{i}"), on_text.to_string(), None, 110.0, 1, cx))
+                    .child(cell(format!("sd-o{i}"), order_text, order_swatch, 110.0, 2, cx)),
             );
         }
+        // The open list, under the cell that was pressed (36 header, 15 padding, 16 label,
+        // 8 gap, 22 tools, 8 gap, 6 + 16 + 4 of the list head; each level is 26 tall)
+        let look = ui::picklist::Look {
+            bg: chrome.toolbar, border: chrome.border, fg: chrome.text, dim: chrome.text2, ghost: chrome.text3,
+            hover: chrome.hover, accent: chrome.accent, scale: us,
+        };
+        let overlay: Option<AnyElement> = d.menu.map(|(i, which)| {
+            let l = &d.levels[i];
+            let (items, sel, x, w): (Vec<(String, String)>, usize, f32, f32) = match which {
+                0 => (d.heads.iter().enumerate().map(|(k, h)| (k.to_string(), h.clone())).collect(), l.col as usize, 97.0, 150.0),
+                1 => (vec![
+                    ("0".into(), ui::t!("sd_values").to_string()),
+                    ("1".into(), ui::t!("sd_cell_color").to_string()),
+                    ("2".into(), ui::t!("sd_font_color").to_string()),
+                ], l.on as usize, 253.0, 110.0),
+                _ => match l.on {
+                    On::Values => (vec![("0".into(), ui::t!("sd_az").to_string()), ("1".into(), ui::t!("sd_za").to_string())], (!l.asc) as usize, 369.0, 110.0),
+                    on => {
+                        let cols = self.sort_colors(l.col, on, d.header);
+                        (cols.iter().map(|c| (c.clone(), format!("#{c}"))).collect(), usize::MAX, 369.0, 110.0)
+                    }
+                },
+            };
+            let at = 36.0 + 15.0 + 16.0 + 8.0 + 22.0 + 8.0 + 6.0 + 16.0 + 4.0 + 26.0 * i as f32 + 22.0;
+            ui::picklist::panel(&look,
+                Some(&ui::picklist::Place { x: us * x, at: us * at, up: false, max_h: 200.0 * us,
+                    width: ui::picklist::Width::Fixed(us * w), grid: None }),
+                None, None, &items, sel,
+                move |k| if which == 2 && k.len() == 6 && k.chars().all(|c| c.is_ascii_hexdigit()) {
+                    ui::picklist::Deco { swatch: Some(Some(k.to_string())), font: None }
+                } else {
+                    ui::picklist::Deco::default()
+                }, cx,
+                move |this: &mut Calc, key, _| {
+                    let colors = this.sort_dlg.as_ref().map(|d| this.sort_colors(d.levels[i].col, d.levels[i].on, d.header)).unwrap_or_default();
+                    let Some(d) = this.sort_dlg.as_mut() else { return };
+                    d.menu = None;
+                    let l = &mut d.levels[i];
+                    match which {
+                        0 => {
+                            l.col = key.parse().unwrap_or(0);
+                            l.color = None;
+                        }
+                        1 => {
+                            l.on = match key { "1" => On::CellColor, "2" => On::FontColor, _ => On::Values };
+                            l.color = None;
+                            if l.on != On::Values {
+                                l.color = colors.first().cloned();
+                            }
+                        }
+                        _ => match l.on {
+                            On::Values => l.asc = key == "0",
+                            _ => l.color = Some(key.to_string()),
+                        },
+                    }
+                }).into_any_element()
+        });
         Some(
             div().absolute().inset_0().flex().items_center().justify_center()
-                .child(crate::dlg::frame(&chrome, us, 480.0, ui::t!("sd_title"), close_x)
+                .child(crate::dlg::frame(&chrome, us, 480.0, ui::t!("sd_title"), close_x).relative()
                     .child(crate::dlg::body(us)
                         .child(div().text_size(px(us * 12.0)).text_color(chrome.text).child(ui::t!("sd_levels")))
                         .child(tools)
                         .child(list))
-                    .child(crate::dlg::footer(us, ok, cancel)))
+                    .child(crate::dlg::footer(us, ok, cancel))
+                    .children(overlay))
                 .into_any_element(),
         )
     }
