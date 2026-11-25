@@ -38,7 +38,7 @@ impl RpKind {
         match self {
             RpKind::Paragraph => "format",
             RpKind::Table => "instable",
-            RpKind::Image => "insimage",
+            RpKind::Image => "insimage-c",
             RpKind::Shape => "insshape",
             RpKind::Chart => "inschart",
             RpKind::TextArt => "instextart",

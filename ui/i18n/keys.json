@@ -10150,5 +10150,561 @@
   {
     "key": "rp_add_comment",
     "kind": "msg"
+  },
+  {
+    "key": "rp_after",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_before",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_align_bottom",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_align_middle",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_align_top",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_alignment",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_all_caps",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_alt_desc",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_alt_title",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_at_least",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_autofit",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_back_colour",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_border_hint",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_border_size",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_borders",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_bottom",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_top",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_break_before",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_cell_alignment",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_cell_size",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_char_spacing",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_chart_settings",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_cm",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_pt",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_columns",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_continue_numbering",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_default_margins",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_delete",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_insert",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_delete_col",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_delete_row",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_delete_table",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_dir_horizontal",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_dir_rotate90",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_dir_rotate270",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_direction",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_display",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_distribute_cols",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_distribute_rows",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_edit_footer",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_edit_header",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_effects",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_exactly",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_first_line",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_fit_margins",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_format_as_style",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_hanging",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_height",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_width",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_image_advanced",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_shape_advanced",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_image_settings",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_paragraph_settings",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_shape_settings",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_table_settings",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_textart_settings",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_indent_left",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_indents",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_insert_caption",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_insert_col_left",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_insert_col_right",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_insert_row_above",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_insert_row_below",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_keep_lines",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_keep_next",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_keep_ratio",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_leader",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_left",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_right",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_line_spacing",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_link",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_link_place",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_link_web",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_link_settings",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_link_to",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_link_to_url",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_ltr",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_rtl",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_merge_cells",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_split_cells",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_multiple",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_no_border",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_no_fill",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_no_tabs",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_none",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_none_paren",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_para_advanced",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_paragraph_spacing",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_pref_width_pct",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_remove",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_remove_all",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_specify",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_repeat_row",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_rows",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_rows_columns",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_same_style",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_save_as_style",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_screen_tip",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_select_borders",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_show_advanced",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_size",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_spacing",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_special",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_start_new_list",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_strikethrough",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_superscript",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_subscript",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_t_banded",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_t_first",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_t_header",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_t_last",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_t_total",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tab_alt",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tab_borders",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tab_breaks",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tab_font",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tab_indents",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tab_position",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tab_tbl_position",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tab_size",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tab_table",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tab_tabs",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_table_advanced",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_table_size",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_text_direction",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tip_all",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tip_none",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tip_outer",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tip_left",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tip_right",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tip_top",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_tip_bottom",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_widow",
+    "kind": "msg"
+  },
+  {
+    "key": "bookmarks",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_decimal",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_para_settings_set",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_link_set",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_table_settings_set",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_image_settings_set",
+    "kind": "msg"
   }
 ]

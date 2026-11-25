@@ -206,7 +206,7 @@ impl Writer {
                 v.push(Mi::new("link", ui::t!("rp_link")).icon("inshyperlink"));
                 v.push(Mi::sep());
                 v.push(Mi::new("img-fit", ui::t!("rp_fit_margins")));
-                v.push(Mi::new("img-adv", ui::t!("rp_image_advanced")).icon("insimage"));
+                v.push(Mi::new("img-adv", ui::t!("rp_image_advanced")).icon("insimage-c"));
             }
             MenuKind::Shape => {
                 v.extend(self.menu_clip().into_iter().map(|m| if matches!(m.id, "cut" | "copy") { m.on(false) } else { m }));
