@@ -2648,14 +2648,6 @@
     "kind": "msg"
   },
   {
-    "key": "insert_function",
-    "kind": "msg"
-  },
-  {
-    "key": "type_filter",
-    "kind": "msg"
-  },
-  {
     "key": "function_arguments",
     "kind": "msg"
   },
@@ -2768,10 +2760,6 @@
     "kind": "msg"
   },
   {
-    "key": "select_all",
-    "kind": "msg"
-  },
-  {
     "key": "no_matches",
     "kind": "msg"
   },
@@ -2785,14 +2773,6 @@
   },
   {
     "key": "descending",
-    "kind": "msg"
-  },
-  {
-    "key": "clear_column",
-    "kind": "msg"
-  },
-  {
-    "key": "click_toggle_takes_effect",
     "kind": "msg"
   },
   {
@@ -8744,18 +8724,6 @@
     "kind": "msg"
   },
   {
-    "key": "function_search",
-    "kind": "msg"
-  },
-  {
-    "key": "function_category",
-    "kind": "msg"
-  },
-  {
-    "key": "function_name",
-    "kind": "msg"
-  },
-  {
     "key": "new_style",
     "kind": "msg"
   },
@@ -10781,10 +10749,6 @@
   },
   {
     "key": "af_select_all",
-    "kind": "msg"
-  },
-  {
-    "key": "af_blank",
     "kind": "msg"
   },
   {

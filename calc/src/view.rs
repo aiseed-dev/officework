@@ -2166,10 +2166,10 @@ impl Render for Calc {
                         .flex().items_center().justify_center()
                         .text_size(px(us * 8.0))
                         .cursor_pointer()
-                        .bg(if on { rgb(0x1B6E3C) } else { rgb(0xEFF2F4) })
+                        .bg(if on { chrome.primary } else { chrome.toolbar })
                         .border_1()
-                        .border_color(if on { rgb(0x1B6E3C) } else { rgb(0xB6BDC4) })
-                        .text_color(if on { rgb(0xFFFFFF) } else { rgb(0x66707A) })
+                        .border_color(if on { chrome.primary } else { chrome.control_border })
+                        .text_color(if on { gpui::rgb(0xFFFFFF) } else { chrome.icon })
                         .child("▼")
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(
                             move |this, _, _, cx| {
@@ -2189,45 +2189,47 @@ impl Render for Calc {
                     .cell_origin_px(Pos::new(a.row, col))
                     .map(|(x, y)| (x, y + hrh))
                     .unwrap_or((self.head_w() + 16.0, self.head_h() + 16.0));
-                let px_x = anchor.0.min((self.view_w_px - 250.0).max(8.0));
+                // Euro-Office's filter window: at the left the search field, the list of
+                // values with their counts and OK and Cancel; at the right its menu
+                // (sort, filter by kind, clear, reapply)
+                let width = us * 450.0;
+                let px_x = anchor.0.min((self.view_w_px - width - 8.0).max(8.0));
+                let numeric = vals.iter().all(|(v, _)| v.is_empty() || v.replace(',', "").parse::<f64>().is_ok());
                 let mut panel = div().id("filter-panel")
                     .absolute().left(px(px_x)).top(px(anchor.1))
-                    .w(px(236.0))
-                    .p_1().rounded_md().bg(rgb(0xFFFFFF))
-                    .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
-                    .text_size(px(us * 12.5)).text_color(rgb(0x1B1B1B))
+                    .w(px(width)).flex().flex_row()
+                    .bg(chrome.toolbar)
+                    .border_1().border_color(chrome.border).rounded(px(8.0)).shadow_lg()
+                    .text_size(px(us * 12.0)).text_color(chrome.text)
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
-                // 検索欄(開いている間は打鍵がここへ来る)
-                panel = panel.child(
-                    div().px_2().py_1().mb_1().rounded_sm()
-                        .border_1().border_color(rgb(0x1B6E3C))
-                        .text_size(px(us * 12.0))
-                        .child(if search.is_empty() {
-                            div().text_color(rgb(0x9AA5AE))
-                                .child(SharedString::from(format!("|{}", ui::t!("type_filter"))))
-                        } else {
-                            div().child(SharedString::from(format!("{search}|")))
-                        }),
-                );
-                // (すべて選択)
-                let all_on = hide.is_none();
-                let _all_vals: Vec<String> = vals.iter().map(|(v, _)| v.clone()).collect();
                 let checkbox = |on: bool| {
-                    div().flex_none().w(px(13.0)).h(px(13.0)).rounded_sm()
+                    div().flex_none().w(px(us * 14.0)).h(px(us * 14.0)).rounded(px(2.0))
                         .border_1()
-                        .border_color(if on { rgb(0x1B6E3C) } else { rgb(0xB6BDC4) })
-                        .bg(if on { rgb(0x1B6E3C) } else { rgb(0xFFFFFF) })
+                        .border_color(if on { chrome.primary } else { chrome.control_border })
+                        .bg(if on { chrome.primary } else { chrome.toolbar })
                         .flex().items_center().justify_center()
-                        .text_size(px(us * 9.0)).text_color(rgb(0xFFFFFF))
+                        .text_size(px(us * 9.0)).text_color(gpui::white())
                         .children(on.then_some("✓"))
                 };
-                panel = panel.child(
-                    div().id("flt-all").px_1p5().py_0p5().rounded_sm().cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xEAF5EE)))
-                        .flex().flex_row().items_center().gap_2()
-                        .border_b_1().border_color(rgb(0xE1E6EA))
+                let mut left = div().flex_1().p(px(us * 15.0)).flex().flex_col().gap(px(us * 8.0));
+                // The search field (what is typed goes here while the window is open)
+                left = left.child(crate::dlg::field(&chrome, us, true)
+                    .child(if search.is_empty() {
+                        div().text_color(chrome.text3)
+                            .child(SharedString::from(format!("|{}", ui::t!("af_search"))))
+                    } else {
+                        div().child(SharedString::from(format!("{search}|")))
+                    }));
+                // The list: Select all, then the values; checks as in Euro-Office
+                let all_on = hide.is_none();
+                let mut list = div().flex().flex_col()
+                    .border_1().border_color(chrome.control_border).rounded(px(2.0));
+                list = list.child(
+                    div().id("flt-all").px(px(us * 6.0)).h(px(us * 24.0)).cursor_pointer()
+                        .hover(move |s| s.bg(chrome.hover))
+                        .flex().flex_row().items_center().gap(px(us * 8.0))
                         .child(checkbox(all_on))
-                        .child(ui::t!("select_all"))
+                        .child(ui::t!("af_select_all"))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(
                             move |this, _, _, cx| {
                                 cx.stop_propagation();
@@ -2237,8 +2239,7 @@ impl Render for Calc {
                                 cx.notify();
                             })),
                 );
-                // 値の一覧(検索で絞る。長ければパネルの中でスクロール)
-                let mut list = div().id("flt-list").max_h(px(240.0)).overflow_y_scroll();
+                let mut values = div().id("flt-list").h(px(us * 168.0)).overflow_y_scroll();
                 let mut shown_any = false;
                 for (i, (v, n)) in vals.iter().enumerate() {
                     let label = if v.is_empty() { ui::t!("blank").to_string() } else { v.clone() };
@@ -2248,15 +2249,15 @@ impl Render for Calc {
                     shown_any = true;
                     let on = hide.map(|h| !h.contains(v)).unwrap_or(true);
                     let vv = v.clone();
-                    list = list.child(
+                    values = values.child(
                         div().id(SharedString::from(format!("fv{i}")))
-                            .px_1p5().py_0p5().rounded_sm().cursor_pointer()
-                            .hover(|s| s.bg(rgb(0xEAF5EE)))
-                            .flex().flex_row().items_center().gap_2()
+                            .px(px(us * 6.0)).h(px(us * 24.0)).cursor_pointer()
+                            .hover(move |s| s.bg(chrome.hover))
+                            .flex().flex_row().items_center().gap(px(us * 8.0))
                             .child(checkbox(on))
                             .child(div().flex_1().whitespace_nowrap().overflow_hidden()
                                 .child(SharedString::from(label)))
-                            .child(div().text_size(px(us * 11.0)).text_color(rgb(0x66707A))
+                            .child(div().text_size(px(us * 11.0)).text_color(chrome.text3)
                                 .child(SharedString::from(n.to_string())))
                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(
                                 move |this, _, _, cx| {
@@ -2267,52 +2268,77 @@ impl Render for Calc {
                     );
                 }
                 if !shown_any {
-                    list = list.child(div().px_1p5().py_0p5()
-                        .text_color(rgb(0x9AA5AE))
+                    values = values.child(div().px_1p5().py_0p5()
+                        .text_color(chrome.text3)
                         .child(ui::t!("no_matches")));
                 }
-                panel = panel.child(list);
+                list = list.child(values);
+                left = left.child(list);
                 if cut {
-                    panel = panel.child(div().px_1p5().text_size(px(us * 11.0))
-                        .text_color(rgb(0x8A4B00))
+                    left = left.child(div().text_size(px(us * 11.0))
+                        .text_color(chrome.text2)
                         .child(ui::t!("too_many_values_showing")));
                 }
-                // 並べ替えとこの列の解除
-                let footer_btn = |id: &'static str, label: SharedString| {
-                    div().id(id).px_1p5().py_0p5().rounded_sm().cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xEAF5EE)))
-                        .text_size(px(us * 12.0)).text_color(rgb(0x1B6E3C))
-                        .child(label)
+                let ok_btn = crate::dlg::primary(&chrome, us, "flt-ok", ui::t!("ok"))
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.filter_ok();
+                        cx.notify();
+                    }));
+                let cancel_btn = crate::dlg::plain(&chrome, us, "flt-cancel", ui::t!("cancel"))
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.filter_cancel();
+                        cx.notify();
+                    }));
+                left = left.child(div().flex().flex_row().justify_center().gap(px(us * 8.0))
+                    .child(ok_btn).child(cancel_btn));
+                panel = panel.child(left);
+                // The menu at the right
+                let item = move |id: &'static str, icon: Option<&'static str>, label: SharedString, ready: bool, sub: bool| {
+                    let fg = if ready { chrome.text } else { chrome.text3 };
+                    div().id(id).h(px(us * 26.0)).px(px(us * 8.0)).flex().flex_row().items_center()
+                        .gap(px(us * 6.0)).rounded(px(3.0))
+                        .when(ready, |d| d.cursor_pointer().hover(move |s| s.bg(chrome.hover)))
+                        .child(div().w(px(us * 20.0)).h(px(us * 20.0)).flex().items_center().justify_center()
+                            .children(icon.map(|n| gpui::svg().path(SharedString::from(format!("icons/{n}.svg")))
+                                .size(px(us * 16.0)).text_color(fg))))
+                        .child(div().flex_1().text_color(fg).whitespace_nowrap().child(label))
+                        .children(sub.then(|| div().text_size(px(us * 9.0)).text_color(fg).child("▸")))
                 };
-                panel = panel.child(
-                    div().flex().flex_row().items_center().gap_1().mt_1()
-                        .border_t_1().border_color(rgb(0xE1E6EA)).pt_1()
-                        .child(footer_btn("flt-asc", ui::t!("ascending").into())
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(
-                                move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.sort_col(col, true);
-                                    cx.notify();
-                                })))
-                        .child(footer_btn("flt-desc", ui::t!("descending").into())
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(
-                                move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.sort_col(col, false);
-                                    cx.notify();
-                                })))
-                        .child(div().flex_1())
-                        .child(footer_btn("flt-reset", ui::t!("clear_column").into())
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(
-                                move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.filter_clear_col(col);
-                                    cx.notify();
-                                }))),
-                );
-                panel = panel.child(div().px_1p5().pt_0p5().text_size(px(us * 10.5))
-                    .text_color(rgb(0x9AA5AE))
-                    .child(ui::t!("click_toggle_takes_effect")));
+                let filtered = f.hide.contains_key(&col);
+                let mut right = div().w(px(us * 175.0)).flex_none().p(px(us * 4.0)).flex().flex_col()
+                    .border_l_1().border_color(chrome.divider);
+                right = right
+                    .child(item("flt-asc", Some("sortasc"), ui::t!("af_sort_low").into(), true, false)
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(
+                            move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.sort_col(col, true);
+                                cx.notify();
+                            })))
+                    .child(item("flt-desc", Some("sortdesc"), ui::t!("af_sort_high").into(), true, false)
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(
+                            move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.sort_col(col, false);
+                                cx.notify();
+                            })))
+                    .child(div().h(px(1.0)).mx(px(4.0)).my(px(4.0)).bg(chrome.divider))
+                    // Euro-Office's number and text filters are not made yet
+                    .child(item("flt-kind", None,
+                        if numeric { ui::t!("af_num_filter").into() } else { ui::t!("af_text_filter").into() },
+                        false, true))
+                    .child(item("flt-reset", Some("clear-filter"), ui::t!("af_clear").into(), filtered, false)
+                        .when(filtered, |d| d.on_mouse_down(gpui::MouseButton::Left, cx.listener(
+                            move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.filter_clear_col(col);
+                                cx.notify();
+                            }))))
+                    .child(div().h(px(1.0)).mx(px(4.0)).my(px(4.0)).bg(chrome.divider))
+                    .child(item("flt-reapply", None, ui::t!("reapply").into(), false, false));
+                panel = panel.child(right);
                 grid = grid.child(panel);
             }
         }
@@ -3108,12 +3134,12 @@ impl Render for Calc {
             // 分類は本家と同じ引き出し。開いている間は下の一覧の箱に
             // 分類を出す(重ね描きの順に頼らない)
             let cat_head = div().id("fn-cat").flex_1().px_2().py_0p5()
-                .border_1().border_color(rgb(0xC6CDD3)).rounded_sm().bg(rgb(0xFFFFFF))
+                .border_1().border_color(chrome.control_border).rounded_sm().bg(chrome.toolbar)
                 .cursor_pointer().text_size(px(us * 12.5))
                 .flex().flex_row().items_center()
                 .child(div().flex_1().child(SharedString::from(
                     fn_group_label(FN_GROUPS[d.group.min(FN_GROUPS.len() - 1)]))))
-                .child(div().text_size(px(us * 10.0)).text_color(rgb(0x66707A))
+                .child(div().text_size(px(us * 10.0)).text_color(chrome.text2)
                     .child(if d.open { "▲" } else { "▼" }))
                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                     cx.stop_propagation();
@@ -3122,19 +3148,19 @@ impl Render for Calc {
                     }
                     cx.notify();
                 }));
-            let start = sel.saturating_sub(5);
-            let mut lst = div().flex().flex_col().h(px(252.0)).overflow_hidden()
-                .border_1().border_color(rgb(0xC6CDD3)).rounded_sm().bg(rgb(0xFFFFFF));
+            let start = sel.saturating_sub(3);
+            let mut lst = div().flex().flex_col().h(px(us * 168.0)).overflow_hidden()
+                .border_1().border_color(chrome.control_border).rounded_sm().bg(chrome.toolbar);
             if d.open {
                 for (gi, g) in FN_GROUPS.iter().enumerate() {
                     let on = gi == d.group;
                     lst = lst.child(div()
                         .id(SharedString::from(format!("fng{gi}")))
                         .px_2().py_0p5().text_size(px(us * 12.5)).flex_none()
-                        .bg(if on { rgb(0xE4EFE8) } else { rgb(0xFFFFFF) })
-                        .text_color(rgb(0x1B1B1B))
+                        .bg(if on { chrome.hover } else { chrome.toolbar })
+                        .text_color(chrome.text)
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xF0F4F1)))
+                        .hover(|s| s.bg(chrome.hover))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(
                             move |this, _, _, cx| {
                                 cx.stop_propagation();
@@ -3149,17 +3175,17 @@ impl Render for Calc {
                 }
             } else if list.is_empty() {
                 lst = lst.child(div().px_2().py_1().text_size(px(us * 12.5))
-                    .text_color(rgb(0x66707A))
+                    .text_color(chrome.text2)
                     .child(ui::t!("no_function_matches")));
             }
-            for (i, f) in list.iter().enumerate().skip(start).take(11)
+            for (i, f) in list.iter().enumerate().skip(start).take(7)
                 .filter(|_| !d.open) {
                 let on = i == sel;
                 lst = lst.child(div()
                     .id(SharedString::from(format!("fnr{i}")))
                     .px_2().py_0p5().text_size(px(us * 12.5)).flex_none()
-                    .bg(if on { rgb(0x1B6E3C) } else { rgb(0xFFFFFF) })
-                    .text_color(if on { rgb(0xFFFFFF) } else { rgb(0x1B1B1B) })
+                    .bg(if on { chrome.pressed } else { chrome.toolbar })
+                    .text_color(chrome.text)
                     .cursor_pointer()
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(
                         move |this, e: &gpui::MouseDownEvent, _, cx| {
@@ -3178,68 +3204,50 @@ impl Render for Calc {
                 .get(sel)
                 .map(|f| (format!("{}{}", f.name, f.args()), f.desc().to_string()))
                 .unwrap_or_default();
-            let btn = |id: &'static str, label: String, primary: bool| {
-                div().id(id).px_3().py_1().rounded_sm().text_size(px(us * 12.5))
-                    .border_1()
-                    .border_color(if primary { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
-                    .bg(if primary { rgb(0x1B6E3C) } else { rgb(0xFFFFFF) })
-                    .text_color(if primary { rgb(0xFFFFFF) } else { rgb(0x1B1B1B) })
-                    .cursor_pointer()
-                    .child(SharedString::from(label))
+            // Euro-Office's Insert function window: the search field first, the group, the
+            // list, then the syntax and the description; OK and Cancel at the foot
+            let close_x = div().id("fn-x")
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.fn_dlg = None;
+                    cx.notify();
+                }));
+            let ok_btn = crate::dlg::primary(&chrome, us, "fn-next", ui::t!("ok"))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.fn_next();
+                    cx.notify();
+                }));
+            let cancel_btn = crate::dlg::plain(&chrome, us, "fn-cancel", ui::t!("cancel"))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.fn_dlg = None;
+                    cx.notify();
+                }));
+            let label = move |t: &'static str| {
+                div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)
+                    .text_color(chrome.text).child(t)
             };
             div().absolute().inset_0().flex().items_center().justify_center()
-                .child(div().w(px(430.0)).p_3().rounded_md().bg(rgb(0xF7F9FA))
-                    .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
-                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .flex().flex_col().gap_1p5()
-                    .child(div().flex().flex_row().items_center()
-                        .child(div().text_size(px(us * 13.0)).font_weight(gpui::FontWeight::BOLD)
-                            .text_color(rgb(0x1B6E3C)).child(ui::t!("insert_function")))
-                        .child(div().flex_1())
-                        .child(div().id("fn-x").px_2().cursor_pointer().text_size(px(us * 13.0))
-                            .text_color(rgb(0x66707A)).hover(|s| s.text_color(rgb(0xC0392B)))
-                            .child("✕")
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.fn_dlg = None;
-                                cx.notify();
-                            }))))
-                    .child(div().flex().flex_row().items_center().gap_1()
-                        .child(div().flex_none().w(px(96.0)).text_size(px(us * 12.0))
-                            .text_color(rgb(0x4A545E)).child(ui::t!("function_search")))
-                        .child(div().flex_1().px_2().py_1().bg(rgb(0xFFFFFF))
-                            .border_1().border_color(rgb(0xC6CDD3)).rounded_sm()
-                            .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
+                .child(crate::dlg::frame(&chrome, us, 375.0, ui::t!("ctx_insert_function"), close_x)
+                    .child(crate::dlg::body(us)
+                        .child(crate::dlg::field(&chrome, us, true)
+                            .text_color(if search_t == "|" { chrome.text3 } else { chrome.text })
                             .child(SharedString::from(if search_t == "|" {
-                                format!("|{}", ui::t!("type_filter"))
+                                format!("|{}", ui::t!("fd_search"))
                             } else {
                                 search_t
-                            }))))
-                    .child(div().flex().flex_row().items_center().gap_1()
-                        .child(div().flex_none().w(px(96.0)).text_size(px(us * 12.0))
-                            .text_color(rgb(0x4A545E)).child(ui::t!("function_category")))
-                        .child(cat_head))
-                    .child(div().text_size(px(us * 12.0)).text_color(rgb(0x4A545E))
-                        .child(ui::t!("function_name")))
-                    .child(lst)
-                    .child(div().text_size(px(us * 12.5)).font_weight(gpui::FontWeight::BOLD)
-                        .child(SharedString::from(syntax)))
-                    .child(div().text_size(px(us * 11.5)).text_color(rgb(0x4A545E))
-                        .min_h(px(48.0))
-                        .child(SharedString::from(desc)))
-                    .child(div().flex().flex_row().gap_2().justify_end()
-                        .child(btn("fn-next", ui::t!("ok").to_string(), true)
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.fn_next();
-                                cx.notify();
                             })))
-                        .child(btn("fn-cancel", ui::t!("cancel").to_string(), false)
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.fn_dlg = None;
-                                cx.notify();
-                            })))))
+                        .child(label(ui::t!("fd_group")))
+                        .child(div().flex().flex_row().items_center().child(cat_head))
+                        .child(label(ui::t!("fd_list")))
+                        .child(lst)
+                        .child(div().text_size(px(us * 12.0)).text_color(chrome.text)
+                            .child(SharedString::from(syntax)))
+                        .child(div().text_size(px(us * 12.0)).text_color(chrome.text)
+                            .min_h(px(us * 40.0))
+                            .child(SharedString::from(desc))))
+                    .child(crate::dlg::footer(us, ok_btn, cancel_btn)))
         });
 
         // ---- 関数の引数の画面(本家の第2段) ----
@@ -3265,15 +3273,15 @@ impl Render for Calc {
                         cx.notify();
                     }))
                     .child(div().w(px(us * 110.0)).text_size(px(us * 12.0))
-                        .text_color(rgb(0x1B1B1B))
+                        .text_color(chrome.text)
                         .child(SharedString::from(if *opt {
                             format!("{name}(省略可)")
                         } else {
                             name.clone()
                         })))
-                    .child(div().flex_1().px_2().py_0p5().bg(rgb(0xFFFFFF))
+                    .child(div().flex_1().px_2().py_0p5().bg(chrome.toolbar)
                         .border_1()
-                        .border_color(if on { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
+                        .border_color(if on { chrome.primary } else { chrome.control_border })
                         .rounded_sm().text_size(px(us * 12.5))
                         .whitespace_nowrap().overflow_hidden()
                         .child(SharedString::from(if t.is_empty() { " ".into() } else { t }))));
@@ -3290,70 +3298,55 @@ impl Render for Calc {
                     format!("{n}: {d}")
                 })
                 .unwrap_or_default();
-            let btn = |id: &'static str, label: String, primary: bool| {
-                div().id(id).px_3().py_1().rounded_sm().text_size(px(us * 12.5))
-                    .border_1()
-                    .border_color(if primary { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
-                    .bg(if primary { rgb(0x1B6E3C) } else { rgb(0xFFFFFF) })
-                    .text_color(if primary { rgb(0xFFFFFF) } else { rgb(0x1B1B1B) })
-                    .cursor_pointer()
-                    .child(SharedString::from(label))
-            };
+            let close_x = div().id("fna-x")
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.fn_args = None;
+                    cx.notify();
+                }));
+            let ok_btn = crate::dlg::primary(&chrome, us, "fna-ok", ui::t!("ok"))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.fn_args_ok();
+                    cx.notify();
+                }));
+            let cancel_btn = crate::dlg::plain(&chrome, us, "fna-cancel", ui::t!("cancel"))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.fn_args = None;
+                    cx.notify();
+                }));
+            // Back to the list of functions is ours (Euro-Office closes the window)
+            let back_btn = crate::dlg::plain(&chrome, us, "fna-back", ui::t!("back_2"))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.fn_args = None;
+                    this.fn_dlg = Some(FnDlg {
+                        search: Editor::new(""),
+                        group: 0,
+                        sel: 0,
+                        open: false,
+                    });
+                    cx.notify();
+                }));
             div().absolute().inset_0().flex().items_center().justify_center()
-                .child(div().w(px(520.0)).p_3().rounded_md().bg(rgb(0xF7F9FA))
-                    .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
-                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .flex().flex_col().gap_1p5()
-                    .child(div().flex().flex_row().items_center()
-                        .child(div().text_size(px(us * 13.0)).font_weight(gpui::FontWeight::BOLD)
-                            .text_color(rgb(0x1B6E3C)).child(ui::t!("function_arguments")))
-                        .child(div().flex_1())
-                        .child(div().id("fna-x").px_2().cursor_pointer().text_size(px(us * 13.0))
-                            .text_color(rgb(0x66707A)).hover(|s| s.text_color(rgb(0xC0392B)))
-                            .child("✕")
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.fn_args = None;
-                                cx.notify();
-                            }))))
-                    .child(div().text_size(px(us * 12.5)).font_weight(gpui::FontWeight::BOLD)
-                        .child(SharedString::from(format!("{}{}", a.f.name, a.f.args()))))
-                    .child(div().text_size(px(us * 11.5)).text_color(rgb(0x4A545E))
-                        .child(SharedString::from(a.f.desc())))
-                    .child(rows_el)
-                    .child(div().text_size(px(us * 11.5)).text_color(rgb(0x4A545E))
-                        .min_h(px(44.0)).px_2().py_1()
-                        .bg(rgb(0xEFF2F4)).rounded_sm()
-                        .child(SharedString::from(arg_hint)))
-                    .child(div().text_size(px(us * 12.0))
-                        .child(SharedString::from(ui::tf!("function_result", a.result))))
-                    .child(div().text_size(px(us * 11.0)).text_color(rgb(0x66707A))
-                        .child(ui::t!("click_cell_insert_reference")))
-                    .child(div().flex().flex_row().gap_2().justify_center()
-                        .child(btn("fna-back", ui::t!("back_2").to_string(), false)
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.fn_args = None;
-                                this.fn_dlg = Some(FnDlg {
-                                    search: Editor::new(""),
-                                    group: 0,
-                                    sel: 0,
-                                    open: false,
-                                });
-                                cx.notify();
-                            })))
-                        .child(btn("fna-ok", ui::t!("ok").to_string(), true)
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.fn_args_ok();
-                                cx.notify();
-                            })))
-                        .child(btn("fna-cancel", ui::t!("cancel").to_string(), false)
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.fn_args = None;
-                                cx.notify();
-                            })))))
+                .child(crate::dlg::frame(&chrome, us, 520.0, ui::t!("function_arguments"), close_x)
+                    .child(crate::dlg::body(us)
+                        .child(div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)
+                            .text_color(chrome.text)
+                            .child(SharedString::from(format!("{}{}", a.f.name, a.f.args()))))
+                        .child(div().text_size(px(us * 12.0)).text_color(chrome.text2)
+                            .child(SharedString::from(a.f.desc())))
+                        .child(rows_el)
+                        .child(div().text_size(px(us * 12.0)).text_color(chrome.text2)
+                            .min_h(px(us * 44.0))
+                            .child(SharedString::from(arg_hint)))
+                        .child(div().text_size(px(us * 12.0)).text_color(chrome.text)
+                            .child(SharedString::from(ui::tf!("function_result", a.result))))
+                        .child(div().text_size(px(us * 11.0)).text_color(chrome.text3)
+                            .child(ui::t!("click_cell_insert_reference"))))
+                    .child(crate::dlg::footer(us, ok_btn, cancel_btn)
+                        .child(back_btn)))
         });
 
         // ---- 終了確認のパネル(窓の中の中央。rfd はスクリーン中央に出て遠い) ----
@@ -3887,17 +3880,43 @@ impl Render for Calc {
             text.insert(at, '|');
             // パネルは表の中央に出す(発注者 2026-08-06「表示位置を見直す」)。
             // 外側の受け皿は聞き手を持たない = 後ろのセルの操作を遮らない
+            // Euro-Office's dialog window (calc/src/dlg.rs). The header is the short name
+            // Euro-Office uses where it has one; the sentence that asks stays above the field.
+            let head_title: SharedString = match *kind {
+                "row-height" => ui::t!("ctx_custom_row").into(),
+                "col-width" => ui::t!("ctx_custom_col").into(),
+                "sheet-rename" => ui::t!("tabm_rename").into(),
+                "name" | "name-range" => ui::t!("define_name").into(),
+                "link" | "link-text" => ui::t!("hyperlink_menu").into(),
+                _ => SharedString::from(title.clone()),
+            };
+            let show_label = head_title.as_ref() != title.as_str();
+            let close_x = div().id("prompt-x")
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.cancel_now(cx);
+                    cx.notify();
+                }));
+            let ok_btn = crate::dlg::primary(&chrome, us, "prompt-ok", ui::t!("ok"))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.finish_prompt(cx);
+                    cx.notify();
+                }));
+            let cancel_btn = crate::dlg::plain(&chrome, us, "prompt-cancel", ui::t!("cancel"))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.cancel_now(cx);
+                    cx.notify();
+                }));
             div().absolute().inset_0().flex().items_center().justify_center()
-                .child(div().w(px(us * 380.0))
-                .p_3().rounded_md().bg(rgb(0xF7F9FA))
-                .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x1B6E3C)).child(SharedString::from(title)))
-                .child(div().mt_1p5().flex().flex_row().items_center().gap_1()
-                    .child(div().flex_1().px_2().py_1().bg(rgb(0xFFFFFF))
-                        .border_1().border_color(rgb(0xC6CDD3)).rounded_sm()
-                        .text_size(px(us * 13.0)).font_family(self.font_name.clone())
+                .child(crate::dlg::frame(&chrome, us, 380.0, head_title.clone(), close_x)
+                .child(crate::dlg::body(us)
+                .children(show_label.then(|| div().text_size(px(us * 12.0)).text_color(chrome.text2)
+                    .child(SharedString::from(title.clone()))))
+                .child(div().flex().flex_row().items_center().gap_1()
+                    .child(crate::dlg::field(&chrome, us, true).flex_1()
+                        .font_family(self.font_name.clone())
                         .child(SharedString::from(text)))
                     .when(is_pw, |d| {
                         // 伏せ字の入切。**押しても打鍵の行き先は小窓のまま**
@@ -3971,8 +3990,10 @@ impl Render for Calc {
                         "subtotal-vals" => "空のまま Enter = 数の列全部に入れます。畳んでも小計と総計は残ります",
                         "pivot-rows" | "pivot-cols" => "使える見出しは下の状態行に出ています。Enter で次へ / Esc で取消",
                         "pivot-val" => "例: 金額 合計。集計は 合計/平均/個数/最大/最小(省けば合計)",
-                        _ => "Enter で決定 / Esc で取消",
+                        // Euro-Office's dialogs carry no line about the keys
+                        _ => "",
                     })))
+                .child(crate::dlg::footer(us, ok_btn, cancel_btn)))
         });
 
         // ---- データの入力規則のパネル(本家の3タブのダイアログの形 —
@@ -3994,9 +4015,9 @@ impl Render for Calc {
             // 欄(クリックで打鍵の宛先に。キャレットは | で見せる)
             let field = |i: usize, cx: &mut Context<Self>| {
                 div().id(SharedString::from(format!("dv-f{i}")))
-                    .w_full().px_2().py_1().bg(rgb(0xFFFFFF))
+                    .w_full().px_2().py_1().bg(chrome.toolbar)
                     .border_1().rounded_sm()
-                    .border_color(if focus == i { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
+                    .border_color(if focus == i { chrome.primary } else { chrome.control_border })
                     .text_size(px(us * 12.5)).font_family(self.font_name.clone())
                     .whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(show(i)))
@@ -4010,19 +4031,19 @@ impl Render for Calc {
                     }))
             };
             let label = |t: String| {
-                div().text_size(px(us * 11.0)).text_color(rgb(0x66707A))
+                div().text_size(px(us * 11.0)).text_color(chrome.text2)
                     .child(SharedString::from(t))
             };
             // ドロップダウンの頭(押すと下に選択肢が伸びる)
             let drop = |mid: u8, text: String, cx: &mut Context<Self>| {
                 div().id(SharedString::from(format!("dv-m{mid}")))
-                    .w_full().px_2().py_1().bg(rgb(0xFFFFFF))
+                    .w_full().px_2().py_1().bg(chrome.toolbar)
                     .border_1().rounded_sm()
-                    .border_color(if menu == mid { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
+                    .border_color(if menu == mid { chrome.primary } else { chrome.control_border })
                     .text_size(px(us * 12.5)).cursor_pointer()
                     .flex().flex_row().items_center().justify_between()
                     .child(SharedString::from(text))
-                    .child(div().text_color(rgb(0x66707A)).child("▾"))
+                    .child(div().text_color(chrome.text2).child("▾"))
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         if let Some(d) = &mut this.dv_dlg {
@@ -4081,7 +4102,7 @@ impl Render for Calc {
                 div().id(SharedString::from(format!("dv-c{which}")))
                     .flex().flex_row().items_center().gap_1p5().cursor_pointer()
                     .text_size(px(us * 12.0))
-                    .child(div().text_color(rgb(0x1B6E3C))
+                    .child(div().text_color(chrome.primary)
                         .child(if on { "☑" } else { "☐" }))
                     .child(SharedString::from(text))
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -4110,7 +4131,7 @@ impl Render for Calc {
             };
             // 中身(右側)。タブごとに組む
             let mut pane = div().flex_1().flex().flex_col().gap_2().p_3()
-                .text_color(rgb(0x1B1B1B));
+                .text_color(chrome.text);
             match tab {
                 0 => {
                     let mut row = div().flex().flex_row().gap_3()
@@ -4193,8 +4214,7 @@ impl Render for Calc {
                 }
             }
             // 左のタブ(設定 / メッセージを入力 / エラー警告)
-            let mut tabs = div().w(px(us * 150.0)).flex().flex_col().p_1().gap_0p5()
-                .bg(rgb(0xF0F3F5)).rounded_sm();
+            let mut tabs = div().w(px(us * 150.0)).flex().flex_col().p_1().gap_0p5();
             for (i, name) in [ui::t!("settings"), ui::t!("input_message"), ui::t!("error_alert")]
                 .into_iter().enumerate()
             {
@@ -4203,10 +4223,8 @@ impl Render for Calc {
                     div().id(SharedString::from(format!("dv-t{i}")))
                         .px_2().py_1p5().rounded_sm().cursor_pointer()
                         .text_size(px(us * 12.0))
-                        .bg(if on { rgb(0xFFFFFF) } else { rgb(0xF0F3F5) })
-                        .when(on, |s| s.font_weight(gpui::FontWeight::BOLD)
-                            .text_color(rgb(0x1B6E3C)))
-                        .hover(|s| s.bg(rgb(0xFFFFFF)))
+                        .when(on, |s| s.bg(gpui::rgba(0x3494fb22)).font_weight(gpui::FontWeight::BOLD))
+                        .hover(move |s| s.bg(chrome.hover))
                         .child(SharedString::from(name))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -4219,55 +4237,36 @@ impl Render for Calc {
                         })),
                 );
             }
-            let btn = |id: &'static str, text: String, primary: bool| {
-                div().id(id).px_4().py_1().rounded_sm().text_size(px(us * 12.5))
-                    .border_1()
-                    .border_color(if primary { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
-                    .bg(if primary { rgb(0x1B6E3C) } else { rgb(0xFFFFFF) })
-                    .text_color(if primary { rgb(0xFFFFFF) } else { rgb(0x1B1B1B) })
-                    .cursor_pointer()
-                    .child(SharedString::from(text))
-            };
+            let close_x = div().id("dv-x")
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.dv_dlg = None;
+                    this.status = ui::t!("validation_cancelled").into();
+                    cx.notify();
+                }));
+            let ok_btn = crate::dlg::primary(&chrome, us, "dv-ok", ui::t!("ok"))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.dv_ok(cx);
+                }));
+            let cancel_btn = crate::dlg::plain(&chrome, us, "dv-cancel", ui::t!("cancel"))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.dv_dlg = None;
+                    this.status = ui::t!("validation_cancelled").into();
+                    cx.notify();
+                }));
             div().absolute().inset_0().flex().items_center().justify_center()
-                .child(div().w(px(us * 540.0)).rounded_md().bg(rgb(0xF7F9FA))
-                    .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
-                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .flex().flex_col()
-                    // 題の行と ×
-                    .child(div().flex().flex_row().items_center().px_3().py_2()
-                        .border_b_1().border_color(rgb(0xE1E6EA))
-                        .child(div().flex_1().text_size(px(us * 13.0))
-                            .font_weight(gpui::FontWeight::BOLD).text_color(rgb(0x1B6E3C))
-                            .child(ui::t!("data_validation")))
-                        .child(div().id("dv-x").px_1p5().rounded_sm().cursor_pointer()
-                            .text_size(px(us * 13.0)).text_color(rgb(0x66707A))
-                            .hover(|s| s.bg(rgb(0xE1E6EA)))
-                            .child("×")
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.dv_dlg = None;
-                                this.status = ui::t!("validation_cancelled").into();
-                                cx.notify();
-                            }))))
-                    // 本体: 左のタブ + 右の中身
+                .child(crate::dlg::frame(&chrome, us, 540.0, ui::t!("data_validation"), close_x)
+                    // The body: the tabs at the left, the settings at the right
                     .child(div().flex().flex_row().items_stretch().p_2().gap_2()
                         .min_h(px(us * 260.0))
                         .child(tabs)
+                        .child(div().w(px(1.0)).bg(chrome.divider))
                         .child(pane))
-                    // OK / キャンセル
-                    .child(div().flex().flex_row().gap_2().justify_center().pb_3()
-                        .child(btn("dv-ok", ui::t!("ok").to_string(), true)
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.dv_ok(cx);
-                            })))
-                        .child(btn("dv-cancel", ui::t!("cancel").to_string(), false)
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.dv_dlg = None;
-                                this.status = ui::t!("validation_cancelled").into();
-                                cx.notify();
-                            })))))
+                    // A line above the buttons, as Euro-Office has it
+                    .child(div().h(px(1.0)).bg(chrome.divider))
+                    .child(div().pt(px(us * 12.0)).child(crate::dlg::footer(us, ok_btn, cancel_btn))))
         });
 
         // ---- ソルバーの小窓(ONLYOFFICE の「ソルバーのパラメータ」の形) ----

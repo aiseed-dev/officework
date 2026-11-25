@@ -348,6 +348,7 @@ impl Calc {
             ime_told: std::cell::Cell::new(None),
             pop_at: None,
             tab_first: 0,
+            filter_backup: None,
             fbar_expand: false,
             sb_show: [true; 6],
             menu_direct: false,

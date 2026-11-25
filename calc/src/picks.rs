@@ -3371,9 +3371,28 @@ impl Calc {
     /// ▼のパネルの開閉(見出しのボタンから。同じ列ならしまう)
     pub(crate) fn toggle_filter_panel(&mut self, col: u32) {
         match &self.filter_panel {
-            Some((c, _)) if *c == col => self.filter_panel = None,
-            _ => self.filter_panel = Some((col, Editor::new(""))),
+            Some((c, _)) if *c == col => self.filter_ok(),
+            _ => {
+                // Put away what is hidden now, so that Cancel can bring it back
+                self.filter_backup = self.auto_filter.as_ref().map(|f| f.hide.clone());
+                self.filter_panel = Some((col, Editor::new("")));
+            }
         }
+    }
+
+    /// OK of the filter list: keep what the checks hide.
+    pub(crate) fn filter_ok(&mut self) {
+        self.filter_panel = None;
+        self.filter_backup = None;
+    }
+
+    /// Cancel of the filter list (and Esc): put back what was hidden before it was opened.
+    pub(crate) fn filter_cancel(&mut self) {
+        if let (Some(f), Some(b)) = (self.auto_filter.as_mut(), self.filter_backup.take()) {
+            f.hide = b;
+            self.filter_note();
+        }
+        self.filter_panel = None;
     }
 
     /// ▼のパネル: 値ひとつの入切。空になったらその列は素通しに戻す
@@ -3519,8 +3538,15 @@ impl Calc {
             self.status = ui::t!("back_cell_operations").into();
         }
         self.shape_multi.clear();
-        if self.filter_panel.take().is_some()
-            || self.solver.take().is_some()
+        if self.filter_panel.is_some() {
+            self.filter_cancel();
+            self.pick_kind = "value";
+            self.pick_note = None;
+            self.sheet_menu_at = None;
+            cx.notify();
+            return;
+        }
+        if self.solver.take().is_some()
             // Esc は**設定の板 → スライサーの板を1枚**の順で閉じる。
             // 何枚でも開ける造りなので、まとめて畳むと押し間違いで全部消える
             || std::mem::take(&mut self.slicer_cfg)

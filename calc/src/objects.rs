@@ -819,7 +819,17 @@ impl Calc {
             *counts.entry(v).or_default() += 1;
         }
         let cut = counts.len() > 1000;
-        (counts.into_iter().take(1000).collect(), cut)
+        let mut v: Vec<(String, usize)> = counts.into_iter().take(1000).collect();
+        // Euro-Office lists numbers by value, not as text (4, 7, 9, 10, 12, ...)
+        let nums: Option<Vec<f64>> = v.iter()
+            .map(|(k, _)| if k.is_empty() { Some(f64::NEG_INFINITY) } else { k.replace(',', "").parse().ok() })
+            .collect();
+        if let Some(n) = nums {
+            let mut idx: Vec<usize> = (0..v.len()).collect();
+            idx.sort_by(|a, b| n[*a].total_cmp(&n[*b]));
+            v = idx.into_iter().map(|i| v[i].clone()).collect();
+        }
+        (v, cut)
     }
 }
 

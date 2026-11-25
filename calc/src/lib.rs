@@ -54,6 +54,7 @@ mod picks;
 /// 受け口(JSON 1行)。捌き手の本体は ops::handle
 pub mod rpc;
 mod cmds;
+mod dlg;
 mod panels;
 mod filepage;
 mod view;
@@ -206,6 +207,9 @@ pub struct Calc {
     /// The first sheet tab drawn in the tab bar; the arrows beside the tabs move it
     /// (Euro-Office's "scroll sheet list left/right").
     pub(crate) tab_first: usize,
+    /// The columns' hidden values when the filter list was opened, so that Cancel and Esc can
+    /// put them back (the list takes effect at once, as a preview, and OK keeps it).
+    pub(crate) filter_backup: Option<std::collections::BTreeMap<u32, std::collections::BTreeSet<String>>>,
     /// The formula bar is grown to several lines (the arrow at its right end).
     pub(crate) fbar_expand: bool,
     /// Which items of the status bar are shown, as in Euro-Office's status bar menu:
