@@ -422,6 +422,25 @@ mod fn_ext_tests {
         assert_eq!(value_of(&mut s, "=MONTH(60)"), Value::Number(2.0));
         assert_eq!(value_of(&mut s, "=DAY(60)"), Value::Number(29.0));
         assert_eq!(value_of(&mut s, "=DAY(59)"), Value::Number(28.0));
+        // The number-format display and the weekday follow the same count (Excel shows serial 0 as 1900-01-00)
+        let text = |s: &mut Sheet, f: &str| match value_of(s, f) {
+            Value::Text(t) => t,
+            v => panic!("not text: {v:?}"),
+        };
+        for (serial, date, wd) in [
+            (0, "1900-01-00", "土"),
+            (1, "1900-01-01", "日"),
+            (2, "1900-01-02", "月"),
+            (59, "1900-02-28", "火"),
+            (60, "1900-02-29", "水"),
+            (61, "1900-03-01", "木"),
+            (62, "1900-03-02", "金"),
+        ] {
+            assert_eq!(text(&mut s, &format!("=TEXT({serial},\"yyyy-mm-dd\")")), date, "{serial}");
+            assert_eq!(text(&mut s, &format!("=TEXT({serial},\"ddd\")")), wd, "{serial}");
+        }
+        assert_eq!(value_of(&mut s, "=WEEKDAY(1)"), Value::Number(1.0));
+        assert_eq!(value_of(&mut s, "=WEEKDAY(61)"), Value::Number(5.0));
     }
 
     #[test]

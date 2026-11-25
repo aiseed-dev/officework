@@ -653,13 +653,18 @@ pub fn date_serial_at(y: i64, m: i64, d: i64, ep: i64) -> i64 {
 
 /// Serial number → (year, month, day), the inverse of [`date_serial_at`], with the fictitious 1900-02-29.
 pub(crate) fn civil_from_serial(serial: i64, ep: i64) -> (i64, i64, i64) {
+    // Excel shows serial 0 as 1900-01-00
+    if ep == EXCEL_EPOCH_DAYS && serial == 0 {
+        return (1900, 1, 0);
+    }
     if ep == EXCEL_EPOCH_DAYS && (1..=60).contains(&serial) {
         return if serial == 60 { (1900, 2, 29) } else { civil_from_days(serial + 1 - ep) };
     }
     civil_from_days(serial - ep)
 }
 
-/// 通し番号 → 曜日(0=日曜)。通し番号 1(1900-01-01)は月曜。
+/// Serial number -> weekday (0 = Sunday). Serial 1 is a Sunday, as in Excel (the fictitious 1900-02-29
+/// shifts the weekdays before 1900-03-01 by one day from the real calendar, so the plain count is right).
 pub(crate) fn weekday0(serial: i64, ep: i64) -> i64 {
     // 1970-01-01(木)起点に直して数える
     ((serial - ep).rem_euclid(7) + 4).rem_euclid(7)
@@ -1000,7 +1005,7 @@ pub(super) fn jis_zenkaku(s: &str) -> String {
 /// 元号。通し番号 → (名前, ローマ字の頭文字, 和暦の年)。明治より前は None。
 /// DATESTRING と表示形式(g・e)が**同じ表**を使う
 pub(crate) fn era_of(serial: i64, ep: i64) -> Option<(&'static str, &'static str, i64)> {
-    let (y, _, _) = civil_from_days(serial - ep);
+    let (y, _, _) = civil_from_serial(serial, ep);
     let eras: [(i64, &'static str, &'static str, i64); 5] = [
         (date_serial_at(2019, 5, 1, ep), "令和", "R", 2019),
         (date_serial_at(1989, 1, 8, ep), "平成", "H", 1989),
@@ -1018,7 +1023,7 @@ pub(crate) fn era_of(serial: i64, ep: i64) -> Option<(&'static str, &'static str
 
 /// 通し番号 → 和暦の文字(DATESTRING)。明治より前は西暦のまま
 pub(super) fn wareki(serial: i64, ep: i64) -> String {
-    let (y, m, d) = civil_from_days(serial - ep);
+    let (y, m, d) = civil_from_serial(serial, ep);
     match era_of(serial, ep) {
         Some((name, _, ey)) => format!("{name}{ey:02}年{m:02}月{d:02}日"),
         None => format!("{y}年{m:02}月{d:02}日"),
@@ -1042,8 +1047,8 @@ fn is_feb_end(y: i64, m: i64, d: i64) -> bool {
 /// 30 日のときは 30 日にします。ヨーロッパ方式: 31 日はどちらも 30 日に
 /// します(Excel と同じ)
 pub(super) fn days360(s: i64, e: i64, ep: i64, european: bool) -> i64 {
-    let (sy, sm, mut sd) = civil_from_days(s - ep);
-    let (ey, mut em, mut ed) = civil_from_days(e - ep);
+    let (sy, sm, mut sd) = civil_from_serial(s, ep);
+    let (ey, mut em, mut ed) = civil_from_serial(e, ep);
     if sd == 31 || (!european && is_feb_end(sy, sm, sd)) {
         sd = 30;
     }
@@ -1064,7 +1069,7 @@ pub(super) fn iso_weeknum(serial: i64, ep: i64) -> i64 {
     // その週の木曜へ動かして年内通算で数える
     let dow = (weekday0(serial, ep) + 6) % 7; // 0=月曜
     let thu = serial - dow + 3;
-    let (y, _, _) = civil_from_days(thu - ep);
+    let (y, _, _) = civil_from_serial(thu, ep);
     (thu - date_serial_at(y, 1, 1, ep)) / 7 + 1
 }
 
@@ -2501,7 +2506,7 @@ pub(super) fn call(name: &str, args: Vec<Arg>, date1904: bool) -> Result<Value, 
             // n ヶ月あと(前)。EDATE は同じ日(無ければ月末)、EOMONTH はその月末
             let serial = a.first().map(|v| v.as_number()).unwrap_or(0.0) as i64;
             let months = a.get(1).map(|v| v.as_number()).unwrap_or(0.0) as i64;
-            let (y, m, d) = civil_from_days(serial - ep);
+            let (y, m, d) = civil_from_serial(serial, ep);
             let total = y * 12 + (m - 1) + months;
             let (ny, nm) = (total.div_euclid(12), total.rem_euclid(12) + 1);
             let month_end = date_serial_at(ny, nm + 1, 1, ep) - 1; // 13月は翌年1月に正しく繰り上がる
@@ -2518,8 +2523,8 @@ pub(super) fn call(name: &str, args: Vec<Arg>, date1904: bool) -> Result<Value, 
             if e < s {
                 return Ok(Value::Error("#NUM!".into()));
             }
-            let (sy, sm, sd) = civil_from_days(s - ep);
-            let (ey, em, ed) = civil_from_days(e - ep);
+            let (sy, sm, sd) = civil_from_serial(s, ep);
+            let (ey, em, ed) = civil_from_serial(e, ep);
             let borrow = (em, ed) < (sm, sd);
             let months = ey * 12 + em - (sy * 12 + sm) - i64::from(ed < sd);
             Value::Number(match unit.as_str() {
@@ -4628,8 +4633,8 @@ pub(super) fn call(name: &str, args: Vec<Arg>, date1904: bool) -> Result<Value, 
             let (s, e) = (s0.min(e0), s0.max(e0));
             let basis = a.get(2).map(|v| v.as_number()).unwrap_or(0.0) as i64;
             let days = (e - s) as f64;
-            let (sy, sm, sd) = civil_from_days(s - ep);
-            let (ey, em, ed) = civil_from_days(e - ep);
+            let (sy, sm, sd) = civil_from_serial(s, ep);
+            let (ey, em, ed) = civil_from_serial(e, ep);
             let year_len = |y: i64| if is_leap(y) { 366.0 } else { 365.0 };
             Value::Number(match basis {
                 1 => {
@@ -4685,7 +4690,7 @@ pub(super) fn call(name: &str, args: Vec<Arg>, date1904: bool) -> Result<Value, 
             let Some(start) = week_start(kind).filter(|_| kind != 3) else {
                 return Ok(Value::Error("#NUM!".into()));
             };
-            let (y, _, _) = civil_from_days(serial - ep);
+            let (y, _, _) = civil_from_serial(serial, ep);
             let jan1 = date_serial_at(y, 1, 1, ep);
             let head = (weekday0(jan1, ep) - start).rem_euclid(7);
             Value::Number(((serial - jan1 + head) / 7 + 1) as f64)

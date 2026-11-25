@@ -434,7 +434,7 @@ pub(super) fn format_date(n: f64, code: &str, elapsed: Option<char>, lcid: Optio
     }
 
     let days = n.floor() as i64;
-    let (y, mo, d) = crate::calc::civil_from_days(days - ep);
+    let (y, mo, d) = crate::calc::funcs::civil_from_serial(days, ep);
     let total = ((n - days as f64) * 86400.0).round() as i64;
     let (hh, mi, ss) = (total / 3600 % 24, total / 60 % 60, total % 60);
     let wd = crate::calc::weekday0(days, ep) as usize; // 0=日曜
