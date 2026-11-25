@@ -762,8 +762,7 @@ EXTRA_CMDS = {
         ("View", 'macros-record', "macros-pause", "Pause recording", "macros-pause", "c"),
     ],
     "calc": [
-        # Added by hand earlier and never written here (ribbon_gen_check drift)
-        ("Insert", 'inssmartart', "inscheckbox", "Checkbox", "inscheckbox", "c"),
+        # (The checkbox button was added here by hand; the template has its slot now.)
         # コピー・切り取り・貼り付けは、本家ではタブの外(全タブ共通の場所)。
         # Excel と同じくホームの先頭に置く
         ("Home", None, "copy", "Copy", "copy", "c"),
