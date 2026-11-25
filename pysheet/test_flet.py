@@ -177,5 +177,93 @@ async def main():
     check(seen[7][0] == "save" and os.path.isabs(seen[7][1]["path"]), f"doc save: {seen[7]}")
 
 
+    # numpy: write_array turns the buffer into rows for `set`; read_array turns `get` back
+    sh2 = Sheet()
+    seen2 = []
+
+    async def spy2(name, args=None, timeout=None):
+        seen2.append((name, args))
+        if name == "get":
+            return [[1, 2], [3, 4]] if args["range"] == "A1:B2" else [[1.5, True], [None, "x"]]
+        return 1
+
+    sh2._invoke_method = spy2
+    check(await sh2.write_array([[1, 2], [3, 4]], "B2") == (2, 2), "write_array of a list of lists")
+    check(seen2[0] == ("set", {"range": "B2", "values": [[1, 2], [3, 4]]}), f"write_array: {seen2[0]}")
+    import array
+    check(await sh2.write_array(array.array("d", [1.5, 2.5, 3.5]), "D1") == (3, 1), "a one-dimensional buffer is a column")
+    check(seen2[1][1]["values"] == [[1.5], [2.5], [3.5]], f"column: {seen2[1]}")
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+        print("NOTE: numpy is not installed: write_array/read_array are checked without it", file=sys.stderr)
+    if np is not None:
+        a = np.arange(6, dtype="int64").reshape(2, 3)
+        check(await sh2.write_array(a, "A1") == (2, 3) and seen2[-1][1]["values"] == [[0, 1, 2], [3, 4, 5]], "write_array of an int64 matrix")
+        check(await sh2.write_array(np.array([True, False]), "A1") == (2, 1) and seen2[-1][1]["values"] == [[True], [False]], "bool column")
+        check(await sh2.write_array(np.array(["a", "b"], dtype=object), "A1") == (2, 1) and seen2[-1][1]["values"] == [["a"], ["b"]], "text column")
+        got = await sh2.read_array("A1:B2")
+        check(got.dtype == np.int64 and got.tolist() == [[1, 2], [3, 4]], f"read_array int64: {got!r}")
+        got = await sh2.read_array("A9:B10")
+        check(got.dtype == object and got.tolist() == [[1.5, True], [None, "x"]], f"read_array mixed: {got!r}")
+    else:
+        check(await sh2.read_array("A1:B2") == [[1, 2], [3, 4]], "read_array without numpy is the rows")
+
+    # the block API of the document: the answers are the writer's, parsed
+    import json as _json
+    doc2 = Doc()
+    lines = []
+
+    async def window_rpc(name, args=None, timeout=None):
+        check(name == "rpc", f"the block API goes through one method, not {name}")
+        req = _json.loads(args["line"])
+        lines.append(req)
+        answers = {
+            "status": {"ok": True, "blocks": 3},
+            "outline": {"ok": True, "outline": [{"index": 0, "level": 0, "text": "題"}, {"index": 2, "level": 1, "text": "見出し"}]},
+            "read_blocks": {"ok": True, "blocks": [{"index": 1, "stamp": "ab12cd34", "adoc": "本文\n"}]},
+            "find": {"ok": True, "hits": [{"index": 1, "around": "…本文…"}]},
+            "replace_blocks": {"ok": True, "replaced": 2},
+            "insert_blocks": {"ok": True, "inserted": 1},
+            "delete_blocks": {"ok": True, "deleted": 1},
+            "fields": {"ok": True, "values": [{"name": "氏名", "value": "山田"}]},
+        }
+        if req["cmd"] == "fill_fields":
+            return _json.dumps({"ok": True, "filled": 1 if req["values"][0][0] == "氏名" else 0})
+        return _json.dumps(answers[req["cmd"]], ensure_ascii=False)
+
+    doc2._invoke_method = window_rpc
+    check(await doc2.block_count() == 3, "block_count")
+    check(await doc2.outline() == [(0, 0, "題"), (2, 1, "見出し")], "outline")
+    check(await doc2.blocks(1) == [(1, "ab12cd34", "本文\n")], "blocks")
+    check(lines[-1] == {"cmd": "read_blocks", "from": 1, "to": 1}, f"blocks line: {lines[-1]}")
+    check(await doc2.find_blocks("本文") == [(1, "…本文…")], "find_blocks")
+    check(await doc2.replace_blocks(1, 1, "新\n", stamps=["ab12cd34"]) == 2, "replace_blocks")
+    check(lines[-1] == {"cmd": "replace_blocks", "from": 1, "to": 1, "adoc": "新\n", "stamps": "ab12cd34"}, f"replace line: {lines[-1]}")
+    check(await doc2.insert_blocks(3, "終\n") == 1 and lines[-1] == {"cmd": "insert_blocks", "at": 3, "adoc": "終\n"}, "insert_blocks")
+    check(await doc2.delete_blocks(2) == 1 and lines[-1] == {"cmd": "delete_blocks", "from": 2, "to": 2}, "delete_blocks")
+    check(await doc2.fields() == [("氏名", "山田")], "fields")
+    check(await doc2.fill("氏名", "田中") == 1, "fill")
+    try:
+        await doc2.fill("無い", "x")
+    except KeyError:
+        pass
+    else:
+        check(False, "fill of a name no field has did not stop with KeyError")
+
+    # an error the window answers is raised, not returned
+    async def failing(name, args=None, timeout=None):
+        return _json.dumps({"err": "to=9 は範囲の外です"})
+
+    doc2._invoke_method = failing
+    try:
+        await doc2.delete_blocks(9)
+    except RuntimeError as e:
+        check("範囲の外" in str(e), f"the window's reason: {e}")
+    else:
+        check(False, "an error answer was returned")
+
+
 asyncio.run(main())
 print("OK")

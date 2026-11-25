@@ -32,6 +32,7 @@ installed (the Arrow-exporting `Frame` otherwise), as `Sheet.read_df` of
 
 import asyncio
 import contextlib
+import json
 import os
 import shutil
 import socket
@@ -74,6 +75,43 @@ def _cell(v) -> Any:
     if v is None or isinstance(v, (bool, int, float, str)):
         return v
     return str(v)
+
+
+def _rows_of_array(arr) -> list:
+    """The rows of a numpy array (or anything with the buffer protocol, or a list of
+    lists) for `set`: a one-dimensional array is one column (the rule of cell functions
+    that spill), a two-dimensional one its rows. numpy is not imported: the buffer is
+    read with `memoryview`; an array of text, objects or dates goes through `tolist()`."""
+    data = None
+    try:
+        data = memoryview(arr).tolist()
+    except (TypeError, ValueError, NotImplementedError):
+        tl = getattr(arr, "tolist", None)
+        data = tl() if callable(tl) else arr
+    if not isinstance(data, (list, tuple)):
+        return [[_cell(data)]]
+    if all(isinstance(v, (list, tuple)) for v in data):
+        return [[_cell(c) for c in row] for row in data]
+    if any(isinstance(v, (list, tuple)) for v in data):
+        raise ValueError("an array has to be one-dimensional or two-dimensional")
+    return [[_cell(c)] for c in data]
+
+
+def _array_of_rows(rows: list):
+    """What `read_array` returns: a float64 `ndarray` for numbers only (int64 when all of
+    them are whole), bool for booleans only, otherwise the values as they are. Without numpy
+    it is the list of rows."""
+    flat = [v for r in rows for v in r]
+    try:
+        import numpy as np
+    except ImportError:
+        return rows
+    if flat and all(isinstance(v, bool) for v in flat):
+        return np.array(rows, dtype=bool)
+    if flat and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in flat):
+        whole = all(float(v).is_integer() for v in flat)
+        return np.array(rows, dtype=np.int64 if whole else np.float64)
+    return np.array(rows, dtype=object)
 
 
 class _ArrowChannel:
@@ -242,6 +280,24 @@ class Sheet(ft.LayoutControl):
             )
         return (res["rows"], res["cols"])
 
+    # -- numpy ----------------------------------------------------------------
+
+    async def write_array(self, arr, at: str = "A1") -> tuple:
+        """Writes a numpy array (one- or two-dimensional; a one-dimensional array is one
+        column) from `at`. numpy is not imported here. Formatting stays, one undo step.
+        Returns (rows, columns) written."""
+        rows = _rows_of_array(arr)
+        if not rows:
+            return (0, 0)
+        await self.set(at, rows)
+        return (len(rows), len(rows[0]))
+
+    async def read_array(self, range: str):
+        """The range as a numpy array: float64 for numbers only (int64 when all of them are
+        whole), bool for booleans only, object otherwise. The list of rows when numpy is not
+        installed. An empty cell is None (nan in a float array is not made up)."""
+        return _array_of_rows(await self.get(range))
+
     # -- files --------------------------------------------------------------
 
     async def save(self, path: Optional[str] = None) -> str:
@@ -287,6 +343,69 @@ class Doc(ft.LayoutControl):
     def before_update(self):
         super().before_update()
         self.src = _absolute(self.src)
+
+    # -- the blocks (the names and the answers of officework.writer) ----------
+
+    async def _rpc(self, cmd: str, **kw) -> dict:
+        req = {"cmd": cmd}
+        req.update(kw)
+        raw = await self._invoke_method("rpc", {"line": json.dumps(req, ensure_ascii=False)})
+        resp = json.loads(raw)
+        if "err" in resp:
+            raise RuntimeError(resp["err"])
+        return resp
+
+    async def block_count(self) -> int:
+        """The number of blocks (the numbers are 0 to block_count-1)."""
+        return int((await self._rpc("status"))["blocks"])
+
+    async def outline(self) -> list:
+        """The map of the document: ``[(number, level, text), ...]``. The title is level 0."""
+        r = await self._rpc("outline")
+        return [(h["index"], h["level"], h["text"]) for h in r["outline"]]
+
+    async def blocks(self, start: int, end: Optional[int] = None) -> list:
+        """Blocks ``start`` to ``end`` (both included) as ``[(number, stamp, AsciiDoc), ...]``.
+        Pass the stamps to ``replace_blocks`` or ``delete_blocks`` to be refused when the
+        block changed since it was read."""
+        r = await self._rpc("read_blocks", **{"from": int(start), "to": int(start if end is None else end)})
+        return [(b["index"], b["stamp"], b["adoc"]) for b in r["blocks"]]
+
+    async def find_blocks(self, text: str) -> list:
+        """The blocks that contain ``text``: ``[(number, the text around it), ...]``."""
+        return [(h["index"], h["around"]) for h in (await self._rpc("find", text=text))["hits"]]
+
+    async def replace_blocks(self, start: int, end: int, adoc: str, stamps=None) -> int:
+        """Replaces blocks ``start`` to ``end`` by a piece of AsciiDoc. One undo step.
+        Returns the number of blocks put in."""
+        kw = {"from": int(start), "to": int(end), "adoc": adoc}
+        if stamps:
+            kw["stamps"] = ",".join(stamps)
+        return int((await self._rpc("replace_blocks", **kw))["replaced"])
+
+    async def insert_blocks(self, at: int, adoc: str) -> int:
+        """Inserts a piece of AsciiDoc before block ``at`` (at the end when ``at`` is the
+        number of blocks). Returns the number put in."""
+        return int((await self._rpc("insert_blocks", at=int(at), adoc=adoc))["inserted"])
+
+    async def delete_blocks(self, start: int, end: Optional[int] = None, stamps=None) -> int:
+        """Deletes blocks ``start`` to ``end``. Returns the number deleted."""
+        kw = {"from": int(start), "to": int(start if end is None else end)}
+        if stamps:
+            kw["stamps"] = ",".join(stamps)
+        return int((await self._rpc("delete_blocks", **kw))["deleted"])
+
+    async def fields(self) -> list:
+        """The named fill-in fields as ``[(name, value), ...]``."""
+        return [(f["name"], f["value"]) for f in (await self._rpc("fields")).get("values", [])]
+
+    async def fill(self, name: str, value) -> int:
+        """Writes ``value`` into every field named ``name``. Returns the number of fields
+        written; a name that no field has stops with ``KeyError``."""
+        n = int((await self._rpc("fill_fields", values=[[name, str(value)]])).get("filled", 0))
+        if n == 0:
+            raise KeyError("no fill-in field named {!r} (fields() lists the names)".format(name))
+        return n
 
     async def get_adoc(self) -> str:
         """The text of the document as AsciiDoc."""

@@ -516,6 +516,27 @@ fn doc_method(writer: &Entity<Writer>, req: &InvokeRequest, cx: &mut Context<Fle
             Ok(Value::Str(p.display().to_string()))
         }
         "get_warnings" => Ok(Value::Array(writer.read(cx).part_warnings().into_iter().map(Value::Str).collect())),
+        // The block API of officework.writer (outline, blocks, find_blocks, replace_blocks,
+        // insert_blocks, delete_blocks, format_blocks, fields, fill): the program sends the
+        // line the writer's socket takes and gets its answer. Only these commands go through;
+        // saving and the rest have methods of their own
+        "rpc" => {
+            let line = arg_str(args, "line").ok_or("line がありません")?.to_string();
+            let cmd = ops::Jobj::parse(&line).and_then(|o| o.str("cmd")).ok_or("cmd がありません")?;
+            const ALLOWED: [&str; 12] = [
+                "outline", "read_blocks", "find", "replace_blocks", "insert_blocks", "delete_blocks", "format_blocks",
+                "fields", "fill_fields", "adoc", "status", "text",
+            ];
+            if !ALLOWED.contains(&cmd.as_str()) {
+                return Err(format!("{cmd} は文書の部品から呼べません"));
+            }
+            let answer = writer.update(cx, |w, cx| {
+                let a = writer::rpc::handle(w, &line);
+                cx.notify();
+                a
+            });
+            Ok(Value::Str(answer))
+        }
         other => Err(format!("{other} は文書の部品にありません")),
     }
 }
