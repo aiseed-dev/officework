@@ -10702,5 +10702,9 @@
   {
     "key": "sd_za",
     "kind": "msg"
+  },
+  {
+    "key": "table_settings",
+    "kind": "msg"
   }
 ]

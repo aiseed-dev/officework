@@ -2528,4 +2528,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sd_order", "순서"),
     ("sd_az", "오름차순 A > Z"),
     ("sd_za", "내림차순 Z > A"),
+    ("table_settings", "Table settings"),
 ];

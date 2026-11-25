@@ -2528,4 +2528,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sd_order", "排序"),
     ("sd_az", "A 到 Z"),
     ("sd_za", "从 Z 到 A"),
+    ("table_settings", "Table settings"),
 ];

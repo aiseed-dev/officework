@@ -2681,5 +2681,6 @@
  "sd_sort_on": "排序",
  "sd_order": "排序",
  "sd_az": "A 到 Z",
- "sd_za": "從Z到A"
+ "sd_za": "從Z到A",
+ "table_settings": "Table settings"
 }

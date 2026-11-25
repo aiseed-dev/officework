@@ -2528,4 +2528,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sd_order", "Порядок"),
     ("sd_az", "От А до Я"),
     ("sd_za", "От Я до А"),
+    ("table_settings", "Table settings"),
 ];

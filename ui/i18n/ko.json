@@ -2681,5 +2681,6 @@
  "sd_sort_on": "정렬",
  "sd_order": "순서",
  "sd_az": "오름차순 A > Z",
- "sd_za": "내림차순 Z > A"
+ "sd_za": "내림차순 Z > A",
+ "table_settings": "Table settings"
 }

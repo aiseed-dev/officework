@@ -2681,5 +2681,6 @@
  "sd_sort_on": "Ordenar según",
  "sd_order": "Ordenar",
  "sd_az": "De A a Z",
- "sd_za": "De Z a A"
+ "sd_za": "De Z a A",
+ "table_settings": "Table settings"
 }

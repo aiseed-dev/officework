@@ -2528,4 +2528,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sd_order", "順"),
     ("sd_az", "昇順"),
     ("sd_za", "降順"),
+    ("table_settings", "表の設定"),
 ];
