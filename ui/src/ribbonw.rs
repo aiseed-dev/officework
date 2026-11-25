@@ -46,7 +46,7 @@ pub fn text_width(text: &str, size: f32) -> f32 {
 pub fn large_width(label: &str, scale: f32) -> f32 {
     let one = text_width(label, TEXT) + 8.0;
     let chars: Vec<char> = label.chars().collect();
-    let w = if one <= 60.0 || chars.len() < 4 {
+    let w = if one <= 72.0 || chars.len() < 4 {
         one
     } else {
         let half: String = chars[..chars.len().div_ceil(2)].iter().collect();

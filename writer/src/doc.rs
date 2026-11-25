@@ -153,6 +153,8 @@ impl Writer {
             zoom: 1.0,
             scroll_mm: 0.0,
             scroll_x_px: 0.0,
+            gallery_open: false,
+            more_open: false,
             bars_on: Default::default(),
             vbar_state: ui::scrollbar::BarState::new(),
             hbar_state: ui::scrollbar::BarState::new(),

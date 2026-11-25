@@ -1,0 +1,478 @@
+//! The ribbon of the writer, built from `ui::ribbonw` like Euro-Office's: groups in a card,
+//! large buttons with captions that wrap onto two lines, small buttons in stacks, check boxes,
+//! the font combo boxes and the paragraph styles gallery. A group that does not fit the window
+//! goes to the "more" panel.
+//!
+//! The tabs are tables of tokens (see [`from_table`]); the Home tab is built in
+//! [`Writer::home_groups`] because the gallery and the combo boxes need the document's state.
+
+use crate::*;
+use gpui::{div, prelude::*, AnyElement, Context};
+use crate::view::Tip;
+use ui::ribbonw as rw;
+
+/// A small cell inside a stack
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Sm {
+    /// A button: id, with its caption or not
+    Btn(&'static str, bool),
+    /// A check box
+    Chk(&'static str),
+    Font,
+    Size,
+}
+
+/// One element of a group
+#[derive(Clone, Debug)]
+pub(crate) enum Cell {
+    /// A large button: id and the caption in Japanese (looked up in the translation table)
+    Large(&'static str, &'static str),
+    /// Rows of small cells that stand over each other
+    Rows(Vec<Vec<Sm>>),
+    /// The paragraph styles gallery
+    Gallery,
+}
+
+pub(crate) type Grp = Vec<Cell>;
+
+/// Turns a row table of the tabs into groups. `"‖"` ends a group, `"["` and `"]"` hold small
+/// buttons that stand over each other, `"+id"` is a small button with its caption, `"?id"` a
+/// check box, and an item with a caption is a large button. Small buttons without a caption
+/// that stand together make one row.
+pub(crate) fn from_table(items: &[(&'static str, Option<&'static str>)]) -> Vec<Grp> {
+    let mut groups: Vec<Grp> = vec![Vec::new()];
+    let mut stack: Option<Vec<Vec<Sm>>> = None;
+    let mut run: Vec<Sm> = Vec::new();
+    fn flush(g: &mut Grp, run: &mut Vec<Sm>) {
+        if !run.is_empty() {
+            g.push(Cell::Rows(vec![std::mem::take(run)]));
+        }
+    }
+    for &(id, big) in items {
+        let g = groups.last_mut().unwrap();
+        match id {
+            "‖" => {
+                flush(g, &mut run);
+                groups.push(Vec::new());
+            }
+            "[" => {
+                flush(g, &mut run);
+                stack = Some(Vec::new());
+            }
+            "]" => {
+                if let Some(rows) = stack.take() {
+                    g.push(Cell::Rows(rows));
+                }
+            }
+            _ => {
+                let sm = if let Some(r) = id.strip_prefix('+') {
+                    Sm::Btn(r, true)
+                } else if let Some(r) = id.strip_prefix('?') {
+                    Sm::Chk(r)
+                } else if let Some(cap) = big {
+                    flush(g, &mut run);
+                    g.push(Cell::Large(id, cap));
+                    continue;
+                } else {
+                    Sm::Btn(id, false)
+                };
+                match stack.as_mut() {
+                    Some(rows) => rows.push(vec![sm]),
+                    None => run.push(sm),
+                }
+            }
+        }
+    }
+    let g = groups.last_mut().unwrap();
+    flush(g, &mut run);
+    groups.retain(|g| !g.is_empty());
+    groups
+}
+
+impl Writer {
+    /// The command `id` as the ribbon shows it: the entry of the tab's table, ready only when it
+    /// can be used here, with the recording buttons changing with the recording state.
+    fn rb_cmd(&self, id: &str) -> Option<ribbon::Cmd> {
+        let cmd = ribbon::writer_tabs()[self.tab]
+            .cmds
+            .iter()
+            .find(|c| c.id == id || (!c.ready && c.icon == id))
+            .copied()
+            .or_else(|| {
+                // The Home tab keeps buttons of other tabs' tables (the commands are shared)
+                ribbon::writer_tabs().iter().flat_map(|t| t.cmds.iter()).find(|c| c.id == id).copied()
+            })?;
+        let cmd = ribbon::Cmd { ready: self.usable_here(&cmd), ..cmd };
+        Some(match cmd.id {
+            "macros-record" if self.rec.is_some() => ribbon::Cmd { label: ui::t!("macro_view_stop"), icon: "macros-stop", ..cmd },
+            "macros-record" => ribbon::Cmd { label: ui::t!("macro_view_record"), ..cmd },
+            "macros-pause" if self.rec.as_ref().is_some_and(|r| r.paused) => {
+                ribbon::Cmd { label: ui::t!("macro_view_resume"), ..cmd }
+            }
+            _ => cmd,
+        })
+    }
+
+    /// A mark that records where the button is, so that its drop-down list opens under it
+    fn rb_mark(&self, id: &'static str) -> gpui::Canvas<()> {
+        let rec = self.btn_box.clone();
+        gpui::canvas(
+            move |b: gpui::Bounds<gpui::Pixels>, _, _| {
+                rec.borrow_mut().insert(id, (f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)));
+            },
+            |_, _: (), _, _| {},
+        )
+    }
+
+    fn rb_state(&self, cmd: &ribbon::Cmd, dlg_open: bool) -> rw::State {
+        let on_of = cmd.kind == ribbon::Kind::Toggle && self.is_on(cmd.id);
+        let on = cmd.ready && self.toggled(cmd.id);
+        rw::State { on: on_of || on, disabled: !cmd.ready || dlg_open || !self.can_press(cmd.id) }
+    }
+
+    fn rb_menu(cmd: &ribbon::Cmd) -> bool {
+        Writer::MENU_IDS.contains(&cmd.id)
+    }
+
+    /// The caption of a large button: the table's word in Japanese (Euro-Office's own), the
+    /// command's label in the other languages
+    fn rb_caption(cmd: &ribbon::Cmd, ja: &'static str) -> String {
+        if ui::settings::language() == "ja" {
+            let v = ui::tr(ja);
+            if v == ja { ja.to_string() } else { v.to_string() }
+        } else {
+            cmd.label.to_string()
+        }
+    }
+
+    fn rb_large(&self, id: &'static str, ja: &'static str, dlg_open: bool, ch: &ui::theme::Chrome, cx: &mut Context<Self>) -> Option<(AnyElement, f32)> {
+        let us = self.ui_scale;
+        let cmd = self.rb_cmd(id)?;
+        let cap = Self::rb_caption(&cmd, ja);
+        let w = rw::large_width(&cap, us);
+        let st = self.rb_state(&cmd, dlg_open);
+        let cid = cmd.id;
+        let label = cmd.label;
+        let b = rw::large_button(format!("rb-{cid}"), cmd.icon, &cap, Self::rb_menu(&cmd), st, w, ch, us, cx, move |v: &mut Writer, cx| v.run_from_ribbon(cid, cx))
+            .relative()
+            .child(self.rb_mark(cid).absolute().size_full())
+            .tooltip(move |_, cx| cx.new(|_| Tip(label.into(), us)).into())
+            .tooltip_show_delay(std::time::Duration::from_millis(150));
+        Some((b.into_any_element(), w))
+    }
+
+    fn rb_small(&self, sm: Sm, dlg_open: bool, ch: &ui::theme::Chrome, cx: &mut Context<Self>) -> Option<(AnyElement, f32)> {
+        let us = self.ui_scale;
+        match sm {
+            Sm::Btn(id, with_caption) => {
+                let cmd = self.rb_cmd(id)?;
+                let has_icon = ui::icons::find(cmd.icon).is_some();
+                let cap = (with_caption || !has_icon).then_some(cmd.label);
+                let menu = Self::rb_menu(&cmd);
+                let w = rw::small_width(has_icon, cap, menu, us);
+                let st = self.rb_state(&cmd, dlg_open);
+                let (cid, label) = (cmd.id, cmd.label);
+                let b = rw::small_button(format!("rb-{cid}"), has_icon.then_some(cmd.icon), cap, menu, st, ch, us, cx, move |v: &mut Writer, cx| v.run_from_ribbon(cid, cx))
+                    .relative()
+                    .child(self.rb_mark(cid).absolute().size_full())
+                    .tooltip(move |_, cx| cx.new(|_| Tip(label.into(), us)).into())
+                    .tooltip_show_delay(std::time::Duration::from_millis(150));
+                Some((b.into_any_element(), w))
+            }
+            Sm::Chk(id) => {
+                let cmd = self.rb_cmd(id)?;
+                let w = us * (16.0 + 8.0 + rw::text_width(cmd.label, rw::TEXT)) + 16.0;
+                let cid = cmd.id;
+                let el = rw::check_box(format!("rb-{cid}"), cmd.label, self.toggled(cid), !cmd.ready || dlg_open, ch, us, cx, move |v: &mut Writer, _on, cx| v.run_from_ribbon(cid, cx)).pr(px(us * 8.0));
+                Some((el.into_any_element(), w))
+            }
+            Sm::Font | Sm::Size => {
+                let font = matches!(sm, Sm::Font);
+                let id: &'static str = if font { "fontname" } else { "fontsize" };
+                let text = if font {
+                    self.font_now()
+                } else {
+                    let s = self.size_now();
+                    if s.fract() == 0.0 { format!("{}", s as i32) } else { format!("{s}") }
+                };
+                let w = us * if font { rw::FONT_NAME_W } else { rw::FONT_SIZE_W };
+                let el = div().relative().w(px(w)).child(self.rb_mark(id).absolute().size_full()).child(ui::controls::combo(
+                    format!("rb-{id}"),
+                    text,
+                    self.open_list == Some(id),
+                    !dlg_open,
+                    ch,
+                    us,
+                    cx,
+                    move |v: &mut Writer, cx| v.run_from_ribbon(id, cx),
+                ));
+                Some((el.into_any_element(), w))
+            }
+        }
+    }
+
+    /// The paragraph styles of the gallery: the normal paragraph and the headings, drawn with
+    /// the sizes of the document's template
+    fn style_samples(&self, ch: &ui::theme::Chrome) -> Vec<rw::Sample> {
+        let th = &self.tmpl;
+        (0u8..=5)
+            .map(|n| {
+                let label = match n {
+                    0 => ui::t!("normal"),
+                    1 => ui::t!("heading_1"),
+                    2 => ui::t!("heading_2"),
+                    3 => ui::t!("heading_3"),
+                    4 => ui::t!("heading_4"),
+                    _ => ui::t!("heading_5"),
+                };
+                let def = (n > 0).then(|| th.style(&format!("見出し{n}"))).flatten();
+                rw::Sample {
+                    id: n.to_string().into(),
+                    label: label.into(),
+                    bg: None,
+                    fg: ch.text,
+                    size: def.and_then(|d| d.size_pt).unwrap_or(11.0).clamp(11.0, 16.0),
+                    bold: def.map(|d| d.bold).unwrap_or(false),
+                    border: None,
+                }
+            })
+            .collect()
+    }
+
+    /// The number of the style the paragraph at the caret has
+    fn style_now(&self) -> u8 {
+        match self.rp_para().map(|p| p.style) {
+            Some(kumihan::ParaStyle::Heading(n)) if n <= 5 => n,
+            _ => 0,
+        }
+    }
+
+    /// Builds one group: the elements side by side with the group's divider after it
+    fn rb_group(&self, cells: &Grp, dlg_open: bool, gallery_cols: usize, last: bool, ch: &ui::theme::Chrome, cx: &mut Context<Self>) -> Option<rw::Group> {
+        let us = self.ui_scale;
+        let mut row = div().flex().flex_row().items_center().gap(px(us * 2.0));
+        let mut width = 0.0f32;
+        let mut any = false;
+        for cell in cells {
+            match cell {
+                Cell::Large(id, ja) => {
+                    if let Some((el, w)) = self.rb_large(id, ja, dlg_open, ch, cx) {
+                        row = row.child(el);
+                        width += w + us * 2.0;
+                        any = true;
+                    }
+                }
+                Cell::Rows(rows) => {
+                    let mut col = div().flex().flex_col().gap(px(us * rw::ROW_GAP));
+                    let mut wmax = 0.0f32;
+                    let mut n = 0;
+                    for r in rows {
+                        let mut line = div().flex().flex_row().items_center().gap(px(us * 2.0));
+                        let mut lw = 0.0;
+                        let mut k = 0;
+                        for sm in r {
+                            if let Some((el, w)) = self.rb_small(*sm, dlg_open, ch, cx) {
+                                line = line.child(el);
+                                lw += w + us * 2.0;
+                                k += 1;
+                            }
+                        }
+                        if k > 0 {
+                            col = col.child(line);
+                            wmax = wmax.max(lw);
+                            n += 1;
+                        }
+                    }
+                    if n > 0 {
+                        // A stack of one or two rows is centred in the group's height
+                        row = row.child(col.justify_center());
+                        width += wmax;
+                        any = true;
+                    }
+                }
+                Cell::Gallery => {
+                    let shape = rw::GalleryShape { cols: gallery_cols, rows: 1, item_w: 108.0, item_h: 48.0, panel_cols: 3 };
+                    let samples = self.style_samples(ch);
+                    let w = us * (shape.item_w * shape.cols as f32 + 2.0 * (shape.cols as f32 - 1.0) + 2.0 + 16.0);
+                    let sel = self.style_now().to_string();
+                    let el = rw::gallery(
+                        "rb-styles",
+                        &samples,
+                        Some(&sel),
+                        shape,
+                        self.gallery_open,
+                        ch,
+                        us,
+                        cx,
+                        |v: &mut Writer, id, _cx| {
+                            v.gallery_open = false;
+                            if let Ok(n) = id.parse::<u8>() {
+                                v.set_para_style(n);
+                            }
+                        },
+                        |v: &mut Writer, open, _cx| v.gallery_open = open,
+                    );
+                    row = row.child(el);
+                    width += w + us * 2.0;
+                    any = true;
+                }
+            }
+        }
+        if !any {
+            return None;
+        }
+        let gap_w = if last { 0.0 } else { us * (2.0 * rw::GROUP_PAD + 1.0) };
+        let el = div().flex().flex_row().items_center().flex_none().child(row).children((!last).then(|| rw::group_gap(ch, us)));
+        Some(rw::Group { el: el.into_any_element(), width: width + gap_w })
+    }
+
+    /// The groups of the Home tab, in Euro-Office's order: clipboard, font, paragraph, the styles
+    /// gallery, and Replace and Select all at the end. What this program adds follows the
+    /// paragraph group.
+    fn home_groups() -> Vec<Grp> {
+        use Sm::*;
+        let b = |id| Btn(id, false);
+        vec![
+            vec![Cell::Rows(vec![vec![b("copy"), b("cut")], vec![b("paste"), b("copystyle")]])],
+            vec![Cell::Rows(vec![
+                vec![Font, Size, b("incfont"), b("decfont"), b("changecase"), b("ruby"), b("ai-furigana")],
+                vec![b("bold"), b("italic"), b("underline"), b("strikeout"), b("superscript"), b("subscript"), b("highlight"), b("fontcolor"), b("clearstyle")],
+            ])],
+            vec![Cell::Rows(vec![
+                vec![b("markers"), b("numbering"), b("multilevels"), b("decoffset"), b("incoffset"), b("linespace"), b("direction")],
+                vec![b("align-left"), b("align-center"), b("align-right"), b("align-just"), b("align-dist"), b("hidenchars"), b("paracolor"), b("borders")],
+            ])],
+            // Cell buttons: they act inside a table and are grey outside
+            vec![Cell::Rows(vec![vec![b("top"), b("middle"), b("bottom")], vec![b("fillparag")]])],
+            vec![Cell::Gallery],
+            vec![Cell::Rows(vec![vec![b("replace")], vec![b("selectall")]])],
+        ]
+    }
+
+    /// The ribbon of the tab that is open, as the card for the ribbon row
+    pub(crate) fn ribbon_card(&mut self, groups: Vec<Grp>, user: Vec<&'static ribbon::Cmd>, available: f32, dlg_open: bool, ch: &ui::theme::Chrome, cx: &mut Context<Self>) -> gpui::Div {
+        let us = self.ui_scale;
+        // The gallery takes what the other groups leave, three to six samples wide
+        let mut cols = 3;
+        if groups.iter().any(|g| g.iter().any(|c| matches!(c, Cell::Gallery))) {
+            let others: f32 = groups
+                .iter()
+                .filter(|g| !g.iter().any(|c| matches!(c, Cell::Gallery)))
+                .filter_map(|g| self.rb_group(g, dlg_open, 3, false, ch, cx))
+                .map(|g| g.width)
+                .sum();
+            let room = available - others - us * (2.0 * rw::GROUP_PAD + 1.0) - rw::MORE_W * us;
+            cols = ((room / (us * 110.0)) as usize).clamp(3, 6);
+        }
+        let total = groups.len();
+        let mut out: Vec<rw::Group> = Vec::new();
+        for (i, g) in groups.iter().enumerate() {
+            if let Some(g) = self.rb_group(g, dlg_open, cols, i + 1 == total && user.is_empty(), ch, cx) {
+                out.push(g);
+            }
+        }
+        // Buttons the user's settings file adds follow the built-in ones
+        if !user.is_empty() {
+            {
+                let mut row = div().flex().flex_row().items_center().gap(px(us * 2.0));
+                let mut w = 0.0;
+                for cmd in &user {
+                    let id = cmd.id;
+                    w += rw::small_width(false, Some(cmd.label), false, us) + us * 2.0;
+                    row = row.child(rw::small_button(format!("rb-user-{id}"), None, Some(cmd.label), false, rw::State { on: false, disabled: dlg_open }, ch, us, cx, move |v: &mut Writer, cx| v.run_from_ribbon(id, cx)));
+                }
+                out.push(rw::Group { el: row.into_any_element(), width: w });
+            }
+        }
+        rw::card("rb-card", out, available, self.more_open, ch, us, cx, |v: &mut Writer, open, _cx| v.more_open = open)
+    }
+
+    /// The groups of the tab `name`, `None` for a tab this ribbon does not lay out
+    pub(crate) fn tab_groups(name: &str) -> Option<Vec<Grp>> {
+        let t: &[LItem] = match name {
+            "Home" => return Some(Self::home_groups()),
+            "Insert" => INSERT,
+            "Draw" => DRAW,
+            "Layout" => LAYOUT,
+            "References" => REFS,
+            "Forms" => FORMS,
+            "Collaboration" => COLLAB,
+            "Protection" => PROT,
+            "View" => VIEW,
+            _ => return None,
+        };
+        Some(from_table(t))
+    }
+}
+
+type LItem = (&'static str, Option<&'static str>);
+
+// The tabs follow Euro-Office's document editor (its Toolbar.template and the real program).
+// The captions are Euro-Office's own full ones; a large button wraps its caption onto two lines.
+const INSERT: &[LItem] = &[
+    ("blankpage", Some("空白ページ")), ("pagebreak", Some("区切り")),
+    ("‖", None), ("instable", Some("表")),
+    ("‖", None), ("insimage", Some("画像")), ("insshape", Some("図形")),
+    ("inssmartart", Some("SmartArt")), ("inschart", Some("グラフ")),
+    ("‖", None), ("co-addcomment", Some("コメント")), ("inshyperlink", Some("リンク")),
+    // Euro-Office has one Header & Footer button with a menu; here the two commands are separate
+    ("‖", None), ("[", None), ("+edit-header", None), ("+edit-footer", None), ("]", None),
+    ("[", None), ("+pagenum", None), ("+numpages", None), ("]", None),
+    ("‖", None), ("instext", Some("テキストボックス")), ("instextart", Some("テキストアート")),
+    ("dropcap", Some("ドロップキャップ")), ("datetime", Some("日付＆時刻")),
+    ("text-from-file", Some("ファイルからのテキスト")),
+    ("‖", None), ("insequation", Some("方程式")), ("inssymbol", Some("記号")),
+    ("‖", None), ("controls", Some("コンテンツコントロール")),
+];
+const DRAW: &[LItem] = &[
+    ("draw-select", Some("選択")), ("‖", None),
+    ("pen", Some("ペン")), ("highlighter", Some("蛍光ペン")), ("eraser", Some("消しゴム")),
+];
+const LAYOUT: &[LItem] = &[
+    ("pagemargins", Some("余白")), ("pageorient", Some("印刷の向き")), ("pagesize", Some("サイズ")),
+    ("columns", Some("列")), ("pagebreak", Some("区切り")), ("line-numbers", Some("行番号")),
+    ("hyphenation", Some("ハイフン")),
+    // The boxes for the indents and the spacing are not here yet
+    ("‖", None), ("img-movefrwd", Some("前面ヘ移動")), ("img-movebkwd", Some("背面ヘ移動")),
+    ("img-align", Some("整列")), ("img-group", Some("グループ")), ("shapes-merge", Some("図形を結合")),
+    ("‖", None), ("watermark", Some("透かし")), ("pagecolor", Some("ページ色")),
+    ("‖", None), ("colorschemas", Some("色")),
+];
+const REFS: &[LItem] = &[
+    ("toc", Some("目次")), ("[", None), ("+add-text", None), ("+toc-update", None), ("]", None),
+    ("‖", None), ("footnote", Some("脚注")),
+    ("‖", None), ("inshyperlink", Some("リンク")), ("bookmarks", Some("ブックマーク")),
+    ("‖", None), ("caption", Some("キャプション")), ("crossref", Some("相互参照")),
+    ("‖", None), ("[", None), ("+tof", None), ("+tof-update", None), ("]", None),
+];
+const FORMS: &[LItem] = &[
+    ("form-text", None), ("form-combo", None), ("form-dropdown", None), ("form-checkbox", None),
+    ("form-radio", None), ("form-image", None), ("form-email", None), ("form-phone", None),
+    ("form-complex", None), ("form-signature", None), ("‖", None), ("form-name", Some("name")),
+];
+const COLLAB: &[LItem] = &[
+    ("coauth-mode", Some("co_editing_mode")), ("‖", None),
+    ("co-addcomment", Some("コメントを追加")), ("co-delcomment", Some("削除")),
+    ("co-showcomment", Some("コメントを表示")), ("‖", None), ("co-chat", Some("chat")),
+    ("‖", None), ("track-changes", Some("変更履歴")), ("review-view", Some("表示モード")),
+    ("review-prev", Some("前回の")), ("review-next", Some("次へ")),
+    ("review-accept", Some("承認")), ("review-reject", Some("拒否する")),
+    ("‖", None), ("co-history", Some("version_history")),
+];
+// The button that encrypts is not here (the writer saves adoc, not a zip)
+const PROT: &[LItem] = &[("prot-sign", Some("署名")), ("‖", None), ("prot-doc", Some("文書を保護する"))];
+// Navigation, the zoom buttons, the theme, the check boxes and the macro group (ViewTab.js)
+const VIEW: &[LItem] = &[
+    ("nav", Some("ナビゲーション")), ("‖", None),
+    ("[", None), ("+fit-page", None), ("+fit-width", None), ("]", None),
+    ("[", None), ("+zoom100", None), ("+multipage", None), ("]", None),
+    ("[", None), ("zoom-in", None), ("zoom-out", None), ("]", None),
+    ("‖", None), ("darkmode", Some("インターフェイスのテーマ")),
+    ("‖", None), ("[", None), ("?show-toolbar", None), ("?show-statusbar", None), ("]", None),
+    ("[", None), ("?show-left", None), ("?show-right", None), ("]", None),
+    ("[", None), ("?ruler", None), ("]", None),
+    // Buttons of this program that Euro-Office does not have
+    ("‖", None), ("[", None), ("ui-bigger", None), ("ui-smaller", None), ("]", None),
+    ("terminal", Some("ターミナル")),
+    ("‖", None), ("macros", Some("マクロ")), ("[", None), ("+macros-record", None), ("+macros-pause", None), ("]", None),
+];

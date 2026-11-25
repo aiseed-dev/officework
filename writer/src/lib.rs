@@ -261,6 +261,9 @@ pub struct Writer {
     /// Horizontal scroll of the document area in px, used only while the
     /// page is wider than the area (see `pagebox.rs`)
     scroll_x_px: f32,
+    /// The ribbon's paragraph styles gallery and its "more" panel are open
+    gallery_open: bool,
+    more_open: bool,
     /// Which scroll bars the last frame drew (vertical, horizontal)
     bars_on: std::cell::Cell<(bool, bool)>,
     vbar_state: std::rc::Rc<ui::scrollbar::BarState>,
@@ -1641,6 +1644,7 @@ impl Writer {
 
 mod cmds;
 mod pagebox;
+mod rib;
 mod review;
 mod io;
 pub(crate) use io::*;
