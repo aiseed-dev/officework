@@ -22,6 +22,11 @@ pub(crate) enum Sm {
     Size,
     /// A control of the Header & Footer tab: first, oddeven, top, bottom or close
     Hf(&'static str),
+    /// A box with a label and up and down arrows: `il` and `ir` (the paragraph's left and
+    /// right indent) and `sb` and `sa` (the space before and after it), of the Layout tab
+    Spin(&'static str),
+    /// The zoom box of the View tab
+    Zoom,
 }
 
 /// One element of a group
@@ -67,7 +72,9 @@ pub(crate) fn from_table(items: &[(&'static str, Option<&'static str>)]) -> Vec<
                 }
             }
             _ => {
-                let sm = if let Some(r) = id.strip_prefix('+') {
+                let sm = if let Some(r) = id.strip_prefix('#') {
+                    if r == "zoom" { Sm::Zoom } else { Sm::Spin(r) }
+                } else if let Some(r) = id.strip_prefix('+') {
                     Sm::Btn(r, true)
                 } else if let Some(r) = id.strip_prefix('?') {
                     Sm::Chk(r)
@@ -213,6 +220,24 @@ impl Writer {
                 Some((el.into_any_element(), w))
             }
             Sm::Hf(kind) => Some(self.rb_hf(kind, dlg_open, ch, cx)),
+            Sm::Spin(id) => {
+                let (label, v) = self.layout_spin_value(id);
+                let spin = ui::controls::spinner(format!("rb-spin-{id}"), format!("{v:.2} cm"), false, ch, us, cx, move |view: &mut Writer, up, _cx| view.layout_spin(id, up));
+                let w = us * (rw::text_width(label, rw::TEXT) + 8.0 + 84.0);
+                let el = div().flex().flex_row().items_center().gap(px(us * 8.0)).text_size(px(us * rw::TEXT)).text_color(ch.text)
+                    .child(div().w(px(us * 36.0)).whitespace_nowrap().child(label))
+                    .child(div().w(px(us * 76.0)).child(spin));
+                Some((el.into_any_element(), w + us * 4.0))
+            }
+            Sm::Zoom => {
+                let pct = (self.zoom * 100.0).round() as u32;
+                let spin = ui::controls::spinner("rb-spin-zoom", format!("{pct}%"), false, ch, us, cx, |view: &mut Writer, up, _cx| {
+                    let now = (view.zoom * 100.0).round() as u32;
+                    view.zoom = (ui::zoom::step(now, up) as f32 / 100.0).clamp(0.25, 5.0);
+                });
+                let w = us * rw::ZOOM_W;
+                Some((div().w(px(w)).child(spin).into_any_element(), w))
+            }
             Sm::Font | Sm::Size => {
                 let font = matches!(sm, Sm::Font);
                 let id: &'static str = if font { "fontname" } else { "fontsize" };
@@ -517,7 +542,9 @@ const LAYOUT: &[LItem] = &[
     ("pagemargins", Some("余白")), ("pageorient", Some("印刷の向き")), ("pagesize", Some("サイズ")),
     ("columns", Some("列")), ("pagebreak", Some("区切り")), ("line-numbers", Some("行番号")),
     ("hyphenation", Some("ハイフン")),
-    // The boxes for the indents and the spacing are not here yet
+    // The boxes of the indents and of the spacing of the paragraph
+    ("‖", None), ("[", None), ("#il", None), ("#ir", None), ("]", None),
+    ("[", None), ("#sb", None), ("#sa", None), ("]", None),
     ("‖", None), ("img-movefrwd", Some("前面ヘ移動")), ("img-movebkwd", Some("背面ヘ移動")),
     ("img-align", Some("整列")), ("img-group", Some("グループ")), ("shapes-merge", Some("図形を結合")),
     ("‖", None), ("watermark", Some("透かし")), ("pagecolor", Some("ページ色")),
@@ -552,6 +579,7 @@ const VIEW: &[LItem] = &[
     ("[", None), ("+fit-page", None), ("+fit-width", None), ("]", None),
     ("[", None), ("+zoom100", None), ("+multipage", None), ("]", None),
     ("[", None), ("zoom-in", None), ("zoom-out", None), ("]", None),
+    ("[", None), ("#zoom", None), ("]", None),
     ("‖", None), ("darkmode", Some("インターフェイスのテーマ")),
     ("‖", None), ("[", None), ("?show-toolbar", None), ("?show-statusbar", None), ("]", None),
     ("[", None), ("?show-left", None), ("?show-right", None), ("]", None),
@@ -567,6 +595,9 @@ const VIEW: &[LItem] = &[
 fn hf_word(ja: &'static str, en: &'static str) -> &'static str {
     if ui::settings::language() == "ja" { ja } else { en }
 }
+
+const CM_PT: f32 = 72.0 / 2.54;
+const CM_TW: f32 = 1440.0 / 2.54;
 
 impl Writer {
     /// The name of the contextual tab
@@ -658,6 +689,46 @@ impl Writer {
         self.refresh_hf_boxes();
     }
 
+    /// The label and the value (cm) of a box of the Layout tab for the paragraph at the caret
+    fn layout_spin_value(&self, id: &str) -> (&'static str, f32) {
+        let p = self.rp_para().unwrap_or_default();
+        match id {
+            "il" => (ui::t!("rp_left"), crate::rpanel::left_tw(&p) / CM_TW),
+            "ir" => (ui::t!("rp_right"), p.right_twips as f32 / CM_TW),
+            "sb" => (ui::t!("rp_before"), p.space_before_pt / CM_PT),
+            _ => (ui::t!("rp_after"), p.space_after_pt / CM_PT),
+        }
+    }
+
+    /// One step (0.1 cm) of a box of the Layout tab on the paragraphs of the selection
+    fn layout_spin(&mut self, id: &str, up: bool) {
+        let (_, now) = self.layout_spin_value(id);
+        let v = (((now + if up { 0.1 } else { -0.1 }) * 10.0).round() / 10.0).max(0.0);
+        match id {
+            "il" => self.para(move |p| {
+                p.left_twips = (v * CM_TW).round() as i32;
+                p.ind_itta = true;
+                if p.list == ListKind::None {
+                    p.indent = 0;
+                }
+            }),
+            "ir" => self.para(move |p| {
+                p.right_twips = (v * CM_TW).round() as i32;
+                p.ind_itta = true;
+            }),
+            "sb" => self.para(move |p| {
+                p.space_before_pt = v * CM_PT;
+                p.before_itta = true;
+                p.auto_before = Some(false);
+            }),
+            _ => self.para(move |p| {
+                p.space_after_pt = v * CM_PT;
+                p.after_itta = true;
+                p.auto_after = Some(false);
+            }),
+        }
+    }
+
     /// Empties the header or the footer being edited
     fn hf_remove(&mut self) {
         if self.hf_edit.is_none() {
@@ -691,6 +762,16 @@ mod tests {
             this.hf_flag("oddeven");
             assert_eq!(this.doc.title_pg, !first);
             assert_eq!(this.doc.even_odd, !odd);
+            // The Layout tab's boxes step the paragraph's indent and spacing by 0.1 cm
+            this.layout_spin("il", true);
+            this.layout_spin("il", true);
+            assert!((this.layout_spin_value("il").1 - 0.2).abs() < 0.01);
+            this.layout_spin("sa", true);
+            assert!((this.layout_spin_value("sa").1 - 0.1).abs() < 0.01);
+            this.layout_spin("il", false);
+            this.layout_spin("il", false);
+            this.layout_spin("il", false);
+            assert_eq!(this.layout_spin_value("il").1, 0.0, "not below zero");
             let top = this.pg.header_mm;
             this.hf_distance(true, 1.0);
             assert!((this.pg.header_mm - (top + 1.0)).abs() < 0.01, "{} -> {}", top, this.pg.header_mm);
