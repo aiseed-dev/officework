@@ -20,6 +20,8 @@ pub(crate) enum Sm {
     Chk(&'static str),
     Font,
     Size,
+    /// A control of the Header & Footer tab: first, oddeven, top, bottom or close
+    Hf(&'static str),
 }
 
 /// One element of a group
@@ -186,6 +188,7 @@ impl Writer {
                 let el = rw::check_box(format!("rb-{cid}"), cmd.label, self.toggled(cid), !cmd.ready || dlg_open, ch, us, cx, move |v: &mut Writer, _on, cx| v.run_from_ribbon(cid, cx)).pr(px(us * 8.0));
                 Some((el.into_any_element(), w))
             }
+            Sm::Hf(kind) => Some(self.rb_hf(kind, dlg_open, ch, cx)),
             Sm::Font | Sm::Size => {
                 let font = matches!(sm, Sm::Font);
                 let id: &'static str = if font { "fontname" } else { "fontsize" };
@@ -476,3 +479,123 @@ const VIEW: &[LItem] = &[
     ("terminal", Some("ターミナル")),
     ("‖", None), ("macros", Some("マクロ")), ("[", None), ("+macros-record", None), ("+macros-pause", None), ("]", None),
 ];
+
+/// A word of the Header & Footer tab: Euro-Office's Japanese or English wording (the other
+/// languages show the English)
+fn hf_word(ja: &'static str, en: &'static str) -> &'static str {
+    if ui::settings::language() == "ja" { ja } else { en }
+}
+
+impl Writer {
+    /// The name of the contextual tab
+    pub(crate) fn hf_tab_name() -> &'static str {
+        hf_word("ヘッダー/フッター", "Header & Footer")
+    }
+
+    /// One control of the Header & Footer tab with the width it takes
+    fn rb_hf(&self, kind: &'static str, dlg_open: bool, ch: &ui::theme::Chrome, cx: &mut Context<Self>) -> (AnyElement, f32) {
+        let us = self.ui_scale;
+        match kind {
+            "first" | "oddeven" => {
+                let (label, on) = if kind == "first" {
+                    (hf_word("先頭ページのみ別指定", "Different first page"), self.doc.title_pg)
+                } else {
+                    (hf_word("奇数/偶数ページ別指定", "Different odd and even pages"), self.doc.even_odd)
+                };
+                let w = us * (24.0 + rw::text_width(label, rw::TEXT)) + 16.0;
+                let el = rw::check_box(format!("rb-hf-{kind}"), label, on, dlg_open, ch, us, cx, move |v: &mut Writer, _on, _cx| v.hf_flag(kind)).pr(px(us * 8.0));
+                (el.into_any_element(), w)
+            }
+            "top" | "bottom" => {
+                let (label, mm) = if kind == "top" {
+                    (hf_word("上からのヘッダー位置", "Header from top"), self.pg.header_mm)
+                } else {
+                    (hf_word("下からのフッター位置", "Footer from bottom"), self.pg.footer_mm)
+                };
+                let spin = ui::controls::spinner(format!("rb-hf-{kind}"), format!("{:.2} cm", mm / 10.0), false, ch, us, cx, move |v: &mut Writer, up, _cx| v.hf_distance(kind == "top", if up { 1.0 } else { -1.0 }));
+                let w = us * (rw::text_width(label, rw::TEXT) + 8.0 + 84.0);
+                let el = div().flex().flex_row().items_center().gap(px(us * 8.0)).text_size(px(us * rw::TEXT)).text_color(ch.text)
+                    .child(div().whitespace_nowrap().child(label))
+                    .child(div().w(px(us * 76.0)).child(spin));
+                (el.into_any_element(), w)
+            }
+            _ => {
+                // Close
+                let label = hf_word("閉じる", "Close");
+                let w = rw::large_width(label, us);
+                let el = rw::large_button("rb-hf-close", "review-reject", label, false, rw::State { on: false, disabled: dlg_open }, w, ch, us, cx, |v: &mut Writer, _cx| v.hf_close());
+                (el.into_any_element(), w)
+            }
+        }
+    }
+
+    /// The groups of the Header & Footer tab
+    pub(crate) fn hf_groups() -> Vec<Grp> {
+        use Sm::*;
+        let b = |id| Btn(id, true);
+        vec![
+            vec![Cell::Rows(vec![vec![b("edit-header")], vec![b("edit-footer")]])],
+            vec![Cell::Large("pagenum", "ページ番号"), Cell::Large("numpages", "ページ数"), Cell::Large("datetime", "日付＆時刻")],
+            vec![Cell::Rows(vec![vec![Hf("top")], vec![Hf("bottom")]])],
+            vec![Cell::Rows(vec![vec![Hf("first")], vec![Hf("oddeven")]])],
+            vec![Cell::Rows(vec![vec![Hf("close")]])],
+        ]
+    }
+
+    /// Different first page / different odd and even pages, on or off
+    fn hf_flag(&mut self, kind: &str) {
+        self.checkpoint(false);
+        self.flush_target();
+        if kind == "first" {
+            self.doc.title_pg = !self.doc.title_pg;
+        } else {
+            self.doc.even_odd = !self.doc.even_odd;
+        }
+        self.dirty = true;
+        self.relayout_keep();
+        self.refresh_hf_boxes();
+    }
+
+    /// Moves the distance of the header from the top, or of the footer from the bottom, by `mm`
+    fn hf_distance(&mut self, header: bool, mm: f32) {
+        self.set_page(move |p| {
+            if header {
+                p.header_mm = (p.header_mm + mm).max(0.0);
+            } else {
+                p.footer_mm = (p.footer_mm + mm).max(0.0);
+            }
+        });
+        self.refresh_hf_boxes();
+    }
+
+    /// Ends the editing of the header or the footer
+    fn hf_close(&mut self) {
+        self.hf_edit = None;
+        self.refresh_hf_boxes();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::*;
+
+    #[gpui::test]
+    fn the_header_footer_tab_controls_change_the_document(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            this.ed = Editor::new("text");
+            this.relayout();
+            let (first, odd) = (this.doc.title_pg, this.doc.even_odd);
+            this.hf_flag("first");
+            this.hf_flag("oddeven");
+            assert_eq!(this.doc.title_pg, !first);
+            assert_eq!(this.doc.even_odd, !odd);
+            let top = this.pg.header_mm;
+            this.hf_distance(true, 1.0);
+            assert!((this.pg.header_mm - (top + 1.0)).abs() < 0.01, "{} -> {}", top, this.pg.header_mm);
+            this.hf_edit = Some(false);
+            this.hf_close();
+            assert!(this.hf_edit.is_none());
+        });
+    }
+}

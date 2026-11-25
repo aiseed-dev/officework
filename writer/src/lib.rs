@@ -263,6 +263,10 @@ pub struct Writer {
     scroll_x_px: f32,
     /// The ribbon's paragraph styles gallery and its "more" panel are open
     gallery_open: bool,
+    /// The Header & Footer tab of the ribbon is the one shown (it comes with the editing of a
+    /// header or footer), and whether the last frame saw that editing
+    hf_ribbon: bool,
+    hf_seen: bool,
     /// The format painter's copy, while it waits for a selection
     painter: Option<painter::Painter>,
     more_open: bool,
