@@ -29,6 +29,10 @@ pub mod theme;
 pub mod scrollbar;
 /// The rulers of the document editor
 pub mod ruler;
+/// Small drawn glyphs of the chrome (check, arrows, window buttons, tab icons)
+pub mod glyph;
+/// The context menu and drop-down menu
+pub mod menu;
 pub use lang::ai;
 pub use lang::i18n::{language, language_label, languages, tr, tr_dyn, trf};
 
