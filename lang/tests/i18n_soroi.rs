@@ -207,8 +207,9 @@ fn app_keys() -> BTreeSet<String> {
     // ここからは見えず、**使っているのに「使っていない訳」と言われて**
     // いました(そのうえ、生成の表に無ければ画面に鍵が出ます)。
     // 走らせる側は `ui::tr` で引くので、鍵として数えるのが正しい姿です
-    {
-        let f = root().join("writer/src/view.rs");
+    // The ribbon tables are in writer/src/rib.rs (and the older ones in view.rs)
+    for file in ["writer/src/view.rs", "writer/src/rib.rs"] {
+        let f = root().join(file);
         let src = std::fs::read_to_string(&f).expect("読める").replace("\r\n", "\n");
         let mut rest = src.as_str();
         while let Some(i) = rest.find(", Some(\"") {
