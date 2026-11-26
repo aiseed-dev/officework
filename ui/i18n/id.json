@@ -2883,5 +2883,7 @@
  "hf_time": "Waktu",
  "hf_file": "Nama file",
  "hf_sheet": "Nama Sheet",
- "hf_saved": "Header and footer saved."
+ "hf_saved": "Header and footer saved.",
+ "sd_options": "Opsi",
+ "sd_left_to_right": "Urutkan dari kiri ke kanan"
 }

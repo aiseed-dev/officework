@@ -42,6 +42,11 @@ pub(crate) struct SortDlg {
     pub(crate) header: bool,
     /// The open list: the level and what it picks (0 column, 1 sort on, 2 order)
     pub(crate) menu: Option<(usize, u8)>,
+    /// The Sort Options: case counts, and the sort goes left to right
+    pub(crate) case_sensitive: bool,
+    pub(crate) by_row: bool,
+    /// The options are shown under the list
+    pub(crate) options: bool,
 }
 
 impl Calc {
@@ -55,7 +60,7 @@ impl Calc {
         }
         let first = self.cursor.col.min(cols.saturating_sub(1));
         let heads = self.sort_heads(true);
-        self.sort_dlg = Some(SortDlg { heads, levels: vec![Level::new(first)], sel: 0, header: true, menu: None });
+        self.sort_dlg = Some(SortDlg { heads, levels: vec![Level::new(first)], sel: 0, header: true, menu: None, case_sensitive: false, by_row: false, options: false });
     }
 
     fn sort_heads(&self, header: bool) -> Vec<String> {
@@ -91,7 +96,7 @@ impl Calc {
         for l in d.levels.iter().rev() {
             let sheet = &mut self.book.sheets[self.active];
             match (l.on, &l.color) {
-                (On::Values, _) => sheet.sort_by_columns(&[(l.col, l.asc)], d.header),
+                (On::Values, _) => sheet.sort_with(&[(l.col, l.asc)], d.header, d.case_sensitive, d.by_row),
                 (on, Some(c)) => sheet.sort_color_top(l.col, on == On::CellColor, c, d.header),
                 (_, None) => {}
             }
@@ -99,6 +104,13 @@ impl Calc {
         recalc_book(&mut self.book, self.active);
         self.dirty = true;
         self.sync_input();
+        let keys: Vec<book::SortKey> = d
+            .levels
+            .iter()
+            .filter(|l| l.on == On::Values)
+            .map(|l| book::SortKey { index: l.col, desc: !l.asc })
+            .collect();
+        self.note_sort(keys, d.case_sensitive, d.by_row);
         let names: Vec<String> = d
             .levels
             .iter()
@@ -187,6 +199,7 @@ impl Calc {
                     d.sel = d.sel.min(d.levels.len() - 1);
                 }
             }, cx))
+            .child(tool("sd-opt", ui::t!("sd_options"), |d| d.options = !d.options, cx))
             .child(div().flex_1())
             .child(ui::ribbonw::check_box("sd-head", ui::t!("sd_headers"), d.header, false, &chrome, us, cx, |this, on, _| {
                 if let Some(d) = this.sort_dlg.as_mut() {
@@ -308,7 +321,18 @@ impl Calc {
                     .child(crate::dlg::body(us)
                         .child(div().text_size(px(us * 12.0)).text_color(chrome.text).child(ui::t!("sd_levels")))
                         .child(tools)
-                        .child(list))
+                        .child(list)
+                        .children(d.options.then(|| div().flex().flex_row().gap(px(us * 16.0))
+                            .child(ui::ribbonw::check_box("sd-case", ui::t!("lp_case"), d.case_sensitive, false, &chrome, us, cx, |this, on, _| {
+                                if let Some(d) = this.sort_dlg.as_mut() {
+                                    d.case_sensitive = on;
+                                }
+                            }))
+                            .child(ui::ribbonw::check_box("sd-ltr", ui::t!("sd_left_to_right"), d.by_row, false, &chrome, us, cx, |this, on, _| {
+                                if let Some(d) = this.sort_dlg.as_mut() {
+                                    d.by_row = on;
+                                }
+                            })))))
                     .child(crate::dlg::footer(us, ok, cancel))
                     .children(overlay))
                 .into_any_element(),

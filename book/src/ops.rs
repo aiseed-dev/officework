@@ -348,6 +348,17 @@ impl Sheet {
     /// 複数の基準で並べ替える(基準は左から順に強い。sort_by は安定)。
     /// (列, 昇順か)の並び。見出し(header)は据え置く
     pub fn sort_by_columns(&mut self, keys: &[(u32, bool)], header: bool) {
+        self.sort_with(keys, header, false, false);
+    }
+
+    /// Sorts with the options of Euro-Office's Sort Options window: `case_sensitive` tells
+    /// "a" from "A" (off, text is compared without regard to case, as Excel does), and `by_row`
+    /// sorts left to right: the keys are rows then, and whole columns move (the first column
+    /// stays when `header`).
+    pub fn sort_with(&mut self, keys: &[(u32, bool)], header: bool, case_sensitive: bool, by_row: bool) {
+        if by_row {
+            return self.sort_left_to_right(keys, header, case_sensitive);
+        }
         let (rows, cols) = self.extent();
         if rows == 0 || keys.is_empty() { return }
         let (last_row, last_col) = (rows - 1, cols.saturating_sub(1));
@@ -368,7 +379,7 @@ impl Sheet {
                 v.iter().find(|(c, _)| *c == col).map(|(_, x)| x.value.clone())
             };
             for (col, asc) in keys {
-                let o = cmp_value(&key(&a.1, *col), &key(&b.1, *col));
+                let o = cmp_value_case(&key(&a.1, *col), &key(&b.1, *col), case_sensitive);
                 let o = if *asc { o } else { o.reverse() };
                 if o != std::cmp::Ordering::Equal {
                     return o;
@@ -385,6 +396,50 @@ impl Sheet {
         for (i, (_, cells)) in rows.into_iter().enumerate() {
             let r = first + i as u32;
             for (c, cell) in cells {
+                self.cells.insert(Pos { row: r, col: c }, cell);
+            }
+        }
+    }
+
+    /// The same sort turned on its side: the columns move, ordered by the values of the key rows.
+    fn sort_left_to_right(&mut self, keys: &[(u32, bool)], header: bool, case_sensitive: bool) {
+        let (rows, cols) = self.extent();
+        if cols == 0 || keys.is_empty() {
+            return;
+        }
+        let (last_row, last_col) = (rows.saturating_sub(1), cols - 1);
+        let first = if header { 1 } else { 0 };
+        if last_col < first {
+            return;
+        }
+        let mut cs: Vec<Vec<(u32, Cell)>> = (first..=last_col)
+            .map(|c| {
+                (0..=last_row)
+                    .filter_map(|r| self.cells.get(&Pos { row: r, col: c }).map(|x| (r, x.clone())))
+                    .collect()
+            })
+            .collect();
+        cs.sort_by(|a, b| {
+            let key = |v: &Vec<(u32, Cell)>, row: u32| {
+                v.iter().find(|(r, _)| *r == row).map(|(_, x)| x.value.clone())
+            };
+            for (row, asc) in keys {
+                let o = cmp_value_case(&key(a, *row), &key(b, *row), case_sensitive);
+                let o = if *asc { o } else { o.reverse() };
+                if o != std::cmp::Ordering::Equal {
+                    return o;
+                }
+            }
+            std::cmp::Ordering::Equal
+        });
+        for c in first..=last_col {
+            for r in 0..=last_row {
+                self.cells.remove(&Pos { row: r, col: c });
+            }
+        }
+        for (i, cells) in cs.into_iter().enumerate() {
+            let c = first + i as u32;
+            for (r, cell) in cells {
                 self.cells.insert(Pos { row: r, col: c }, cell);
             }
         }
@@ -522,6 +577,11 @@ impl Sheet {
 
 /// 並べ替えの比較。**数は数として、文字は文字として。空は最後。**
 pub(super) fn cmp_value(a: &Option<Value>, b: &Option<Value>) -> std::cmp::Ordering {
+    cmp_value_case(a, b, true)
+}
+
+/// [`cmp_value`] with the case of text counting (`case_sensitive`) or not.
+pub(super) fn cmp_value_case(a: &Option<Value>, b: &Option<Value>, case_sensitive: bool) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     let rank = |v: &Option<Value>| match v {
         None => 3,
@@ -539,7 +599,8 @@ pub(super) fn cmp_value(a: &Option<Value>, b: &Option<Value>) -> std::cmp::Order
         (Some(Value::Number(x)), Some(Value::Number(y))) => {
             x.partial_cmp(y).unwrap_or(Ordering::Equal)
         }
-        (Some(Value::Text(x)), Some(Value::Text(y))) => x.cmp(y),
+        (Some(Value::Text(x)), Some(Value::Text(y))) if case_sensitive => x.cmp(y),
+        (Some(Value::Text(x)), Some(Value::Text(y))) => x.to_lowercase().cmp(&y.to_lowercase()),
         (Some(Value::Bool(x)), Some(Value::Bool(y))) => x.cmp(y),
         _ => Ordering::Equal,
     }

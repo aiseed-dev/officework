@@ -1538,4 +1538,32 @@ mod number_locale_tests {
         assert_eq!(n(-2580.0, "[$€-407]#,##0;[Red]-[$€-407]#,##0"), "-€2,580");
         assert_eq!(n(0.0, "[$€-407]#,##0;-[$€-407]#,##0;[$€-407]\"-\""), "€-");
     }
+
+    /// The options of the Sort window: case sensitive, and left to right.
+    #[test]
+    fn sort_options_case_and_left_to_right() {
+        use crate::{Cell, Pos, Sheet};
+        let text = |s: &mut Sheet, r: u32, c: u32, t: &str| s.set(Pos::new(r, c), Cell::input(t));
+        let mut s = Sheet::default();
+        for (r, t) in ["h", "b", "A", "a", "B"].iter().enumerate() {
+            text(&mut s, r as u32, 0, t);
+        }
+        let col = |s: &Sheet| (1..5).map(|r| s.get(Pos::new(r, 0)).unwrap().value.display()).collect::<Vec<_>>();
+        let mut t = s.clone();
+        t.sort_with(&[(0, true)], true, false, false);
+        // Without regard to case the equal ones keep their order: b A a B -> A a b B
+        assert_eq!(col(&t), ["A", "a", "b", "B"]);
+        let mut t = s.clone();
+        t.sort_with(&[(0, true)], true, true, false);
+        assert_eq!(col(&t), ["A", "B", "a", "b"]);
+        // Left to right: the first column stays, the others go by row 0 ... here row 1
+        let mut w = Sheet::default();
+        for (c, (h, v)) in [("h", "x"), ("c3", "3"), ("c1", "1"), ("c2", "2")].iter().enumerate() {
+            text(&mut w, 0, c as u32, h);
+            text(&mut w, 1, c as u32, v);
+        }
+        w.sort_with(&[(1, true)], true, false, true);
+        let heads: Vec<String> = (0..4).map(|c| w.get(Pos::new(0, c)).unwrap().value.display()).collect();
+        assert_eq!(heads, ["h", "c1", "c2", "c3"]);
+    }
 }

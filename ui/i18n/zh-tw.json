@@ -2883,5 +2883,7 @@
  "hf_time": "時間",
  "hf_file": "檔案名稱",
  "hf_sheet": "工作表名稱",
- "hf_saved": "Header and footer saved."
+ "hf_saved": "Header and footer saved.",
+ "sd_options": "選項",
+ "sd_left_to_right": "由左至右排序"
 }

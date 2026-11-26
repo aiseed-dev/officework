@@ -2883,5 +2883,7 @@
  "hf_time": "Tempo",
  "hf_file": "Nome do arquivo",
  "hf_sheet": "Nome da folha",
- "hf_saved": "Header and footer saved."
+ "hf_saved": "Header and footer saved.",
+ "sd_options": "Opções",
+ "sd_left_to_right": "Ordenar da esquerda para a direita"
 }

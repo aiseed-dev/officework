@@ -2883,5 +2883,7 @@
  "hf_time": "Zaman",
  "hf_file": "Dosya adı",
  "hf_sheet": "Sayfa ismi",
- "hf_saved": "Header and footer saved."
+ "hf_saved": "Header and footer saved.",
+ "sd_options": "Seçenekler",
+ "sd_left_to_right": "Soldan sağa sırala"
 }

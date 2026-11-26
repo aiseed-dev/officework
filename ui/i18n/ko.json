@@ -2883,5 +2883,7 @@
  "hf_time": "시간",
  "hf_file": "파일 이름",
  "hf_sheet": "시트 이름",
- "hf_saved": "Header and footer saved."
+ "hf_saved": "Header and footer saved.",
+ "sd_options": "옵션",
+ "sd_left_to_right": "왼쪽에서 오른쪽으로 정렬"
 }
