@@ -181,6 +181,7 @@ impl Calc {
                 d.levels.insert(d.sel + 1, l);
                 d.sel += 1;
             }, cx))
+            .child(tool("sd-opt", ui::t!("sd_options"), |d| d.options = !d.options, cx))
             .child(tool("sd-up", "▲", |d| {
                 if d.sel > 0 {
                     d.levels.swap(d.sel, d.sel - 1);
@@ -193,23 +194,13 @@ impl Calc {
                     d.sel += 1;
                 }
             }, cx))
+            .child(div().flex_1())
             .child(tool("sd-del", ui::t!("sd_delete"), |d| {
                 if d.levels.len() > 1 {
                     d.levels.remove(d.sel);
                     d.sel = d.sel.min(d.levels.len() - 1);
                 }
-            }, cx))
-            .child(tool("sd-opt", ui::t!("sd_options"), |d| d.options = !d.options, cx))
-            .child(div().flex_1())
-            .child(ui::ribbonw::check_box("sd-head", ui::t!("sd_headers"), d.header, false, &chrome, us, cx, |this, on, _| {
-                if let Some(d) = this.sort_dlg.as_mut() {
-                    d.header = on;
-                }
-                let heads = this.sort_heads(on);
-                if let Some(d) = this.sort_dlg.as_mut() {
-                    d.heads = heads;
-                }
-            }));
+            }, cx));
         let head = |t: &'static str, w: f32| {
             div().w(px(us * w)).text_size(px(us * 12.0)).text_color(chrome.text2).child(t)
         };
@@ -323,6 +314,15 @@ impl Calc {
                         .child(tools)
                         .child(list)
                         .children(d.options.then(|| div().flex().flex_row().gap(px(us * 16.0))
+                            .child(ui::ribbonw::check_box("sd-head", ui::t!("sd_headers"), d.header, false, &chrome, us, cx, |this, on, _| {
+                                if let Some(d) = this.sort_dlg.as_mut() {
+                                    d.header = on;
+                                }
+                                let heads = this.sort_heads(on);
+                                if let Some(d) = this.sort_dlg.as_mut() {
+                                    d.heads = heads;
+                                }
+                            }))
                             .child(ui::ribbonw::check_box("sd-case", ui::t!("lp_case"), d.case_sensitive, false, &chrome, us, cx, |this, on, _| {
                                 if let Some(d) = this.sort_dlg.as_mut() {
                                     d.case_sensitive = on;

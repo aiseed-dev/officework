@@ -2725,7 +2725,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("style_subtitle", "副題"),
     ("style_intense_quote", "強調表示した引用文"),
     ("style_list_paragraph", "リストの段落"),
-    ("sd_options", "オプション"),
+    ("sd_options", "設定"),
     ("sd_left_to_right", "左から右に並べ替え"),
     ("ps_formulas", "数式"),
     ("ps_colwidths", "列の幅"),
