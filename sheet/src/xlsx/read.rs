@@ -652,6 +652,238 @@ pub(super) fn parse_table(xml: &str) -> Option<book::TableDef> {
     })
 }
 
+/// xlsx `customFilter@operator` / ECMA-376 18.18.31 ST_FilterOperator, with the `*` patterns
+/// of a text condition turned into the kinds of [`book::FilterOp`].
+fn custom_cond(op: &str, val: &str) -> (book::FilterOp, String) {
+    use book::FilterOp as O;
+    let plain = |v: &str| v.replace("~*", "*").replace("~?", "?");
+    let base = match op {
+        "notEqual" => O::Ne,
+        "greaterThan" => O::Gt,
+        "greaterThanOrEqual" => O::Ge,
+        "lessThan" => O::Lt,
+        "lessThanOrEqual" => O::Le,
+        _ => O::Eq,
+    };
+    if !matches!(base, O::Eq | O::Ne) {
+        return (base, val.to_string());
+    }
+    let (starts, ends) = (val.starts_with('*') && val.len() > 1, val.ends_with('*') && !val.ends_with("~*") && val.len() > 1);
+    let core = |a: usize, b: usize| &val[a..val.len() - b];
+    let eq = base == O::Eq;
+    // Excel writes "begins with" as `abc*`, "ends with" as `*abc`, "contains" as `*abc*`
+    // (and the negations with notEqual)
+    if starts && ends && val.len() > 2 && !core(1, 1).contains('*') {
+        return (if eq { O::Contains } else { O::NotContains }, plain(core(1, 1)));
+    }
+    if ends && !starts && !core(0, 1).contains('*') {
+        return (if eq { O::Begins } else { O::NotBegins }, plain(core(0, 1)));
+    }
+    if starts && !ends && !core(1, 0).contains('*') {
+        return (if eq { O::Ends } else { O::NotEnds }, plain(core(1, 0)));
+    }
+    (base, val.to_string())
+}
+
+/// Reads the `<autoFilter>` of a worksheet or a table (ECMA-376 18.3.1.2): its range, the
+/// filter of each column, and a `sortState` inside it. `dxfs` give the colour of a
+/// `colorFilter`. `visible_values` gives a column's values in the rows the file shows, which a
+/// column filtered by date groups keeps (as plain values). Returns `None` without an
+/// `autoFilter` with a readable range.
+pub(super) fn parse_auto_filter(
+    xml: &str,
+    dxfs: &[book::CondLook],
+    visible_values: &dyn Fn(u32) -> Vec<String>,
+    rep: &mut Report,
+) -> Option<book::SheetFilter> {
+    use book::{FilterCrit, FilterOp};
+    let start = xml.find("<autoFilter")?;
+    // The element is closed by `/>` or by `</autoFilter>` (a prefix is not used by writers)
+    let head_end = xml[start..].find('>')? + start;
+    let frag = if xml[..head_end].ends_with('/') {
+        &xml[start..=head_end]
+    } else {
+        let e = xml[head_end..].find("</autoFilter>")? + head_end + "</autoFilter>".len();
+        &xml[start..e]
+    };
+    let mut r = Reader::from_str(frag);
+    let mut buf = Vec::new();
+    let (mut a, mut b) = (None, None);
+    let mut cols: Vec<book::FilterCol> = Vec::new();
+    // The column being read
+    let mut cur: Option<u32> = None;
+    let mut shown: Vec<String> = Vec::new();
+    let mut blank = false;
+    let mut date_groups = false;
+    let mut conds: Vec<(book::FilterOp, String)> = Vec::new();
+    let mut and = false;
+    let mut crit: Option<FilterCrit> = None;
+    loop {
+        match r.read_event_into(&mut buf) {
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => match local(e.name().as_ref()) {
+                b"autoFilter" => {
+                    let rf = attr(&e, "ref")?;
+                    let (x, y) = rf.split_once(':').unwrap_or((&rf, &rf));
+                    a = Pos::parse(x);
+                    b = Pos::parse(y);
+                }
+                b"filterColumn" => {
+                    let id: u32 = attr(&e, "colId").and_then(|v| v.parse().ok()).unwrap_or(0);
+                    cur = Some(a.map(|p| p.col).unwrap_or(0) + id);
+                    shown.clear();
+                    blank = false;
+                    date_groups = false;
+                    conds.clear();
+                    and = false;
+                    crit = None;
+                }
+                b"filters" => blank = attr(&e, "blank").as_deref() == Some("1"),
+                b"filter" => {
+                    if let Some(v) = attr_un(&e, "val") {
+                        shown.push(v);
+                    }
+                }
+                b"dateGroupItem" => date_groups = true,
+                b"customFilters" => and = attr(&e, "and").as_deref() == Some("1"),
+                b"customFilter" => {
+                    let op = attr(&e, "operator").unwrap_or_else(|| "equal".into());
+                    conds.push(custom_cond(&op, &attr_un(&e, "val").unwrap_or_default()));
+                }
+                b"top10" => {
+                    crit = Some(FilterCrit::Top10 {
+                        top: attr(&e, "top").as_deref() != Some("0"),
+                        count: attr(&e, "val").and_then(|v| v.parse::<f64>().ok()).unwrap_or(10.0) as u32,
+                        percent: attr(&e, "percent").as_deref() == Some("1"),
+                    });
+                }
+                b"dynamicFilter" => {
+                    crit = match attr(&e, "type").as_deref() {
+                        Some("aboveAverage") => Some(FilterCrit::Average { above: true }),
+                        Some("belowAverage") => Some(FilterCrit::Average { above: false }),
+                        _ => {
+                            rep.note("AutoFilter by a date period (kept as the rows it hides)");
+                            None
+                        }
+                    };
+                }
+                b"colorFilter" => {
+                    let font = attr(&e, "cellColor").as_deref() == Some("0");
+                    let look = attr(&e, "dxfId").and_then(|v| v.parse::<usize>().ok()).and_then(|i| dxfs.get(i));
+                    let rgb = look.and_then(|l| if font { l.color.clone() } else { l.fill.clone() });
+                    crit = Some(FilterCrit::Color { font, rgb });
+                }
+                b"sortState" | b"sortCondition" => {}
+                _ => {}
+            },
+            Ok(Event::End(e)) => {
+                if local(e.name().as_ref()) == b"filterColumn" {
+                    if let Some(col) = cur.take() {
+                        let c = if let Some(c) = crit.take() {
+                            Some(c)
+                        } else if !conds.is_empty() {
+                            Some(FilterCrit::Custom {
+                                a: conds[0].clone(),
+                                b: conds.get(1).cloned(),
+                                and,
+                            })
+                        } else if date_groups {
+                            Some(FilterCrit::Values { shown: visible_values(col), blank: false })
+                        } else if !shown.is_empty() || blank {
+                            Some(FilterCrit::Values { shown: std::mem::take(&mut shown), blank })
+                        } else {
+                            None
+                        };
+                        if let Some(crit) = c {
+                            cols.push(book::FilterCol { col, crit });
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        buf.clear();
+    }
+    let _ = FilterOp::Eq;
+    // A self-closed `filterColumn` (no body) carries no condition
+    Some(book::SheetFilter { a: a?, b: b?, cols, sort: parse_sort_state(xml) })
+}
+
+/// The values of a column in the rows of the sheet that the file shows (not hidden).
+fn visible_filter_values(sh: &Sheet, col: u32, range: Option<(u32, u32)>) -> Vec<String> {
+    let (lo, hi) = range.unwrap_or((0, u32::MAX));
+    let mut out: Vec<String> = Vec::new();
+    for (p, c) in sh.cells.range(Pos::new(lo, 0)..=Pos::new(hi, u32::MAX)) {
+        if p.col == col && !sh.row_hidden.contains(&p.row) {
+            let v = c.value.display();
+            if !v.is_empty() && !out.contains(&v) {
+                out.push(v);
+            }
+        }
+    }
+    out
+}
+
+/// The rows a filter with conditions hides are the filter's, not manual hiding: they leave
+/// `row_hidden` (the file writes them again from the criteria).
+fn take_filter_rows(sh: &mut Sheet, f: &book::SheetFilter) {
+    if f.cols.is_empty() {
+        return;
+    }
+    let rows: Vec<u32> = sh.row_hidden.range(f.a.row + 1..=f.b.row).copied().collect();
+    for r in rows {
+        sh.row_hidden.remove(&r);
+        sh.filter_hidden.insert(r);
+    }
+}
+
+/// Reads the first `<sortState>` of a worksheet or table (ECMA-376 18.3.1.92).
+pub(super) fn parse_sort_state(xml: &str) -> Option<book::SortState> {
+    let start = xml.find("<sortState")?;
+    let end = xml[start..].find("</sortState>").map(|i| i + start + "</sortState>".len()).or_else(|| {
+        let h = xml[start..].find('>')? + start;
+        xml[..h].ends_with('/').then_some(h + 1)
+    })?;
+    let mut r = Reader::from_str(&xml[start..end]);
+    let mut buf = Vec::new();
+    let (mut a, mut b) = (None, None);
+    let (mut case_sensitive, mut by_row) = (false, false);
+    let mut keys: Vec<book::SortKey> = Vec::new();
+    loop {
+        match r.read_event_into(&mut buf) {
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => match local(e.name().as_ref()) {
+                b"sortState" => {
+                    let rf = attr(&e, "ref")?;
+                    let (x, y) = rf.split_once(':').unwrap_or((&rf, &rf));
+                    a = Pos::parse(x);
+                    b = Pos::parse(y);
+                    case_sensitive = attr(&e, "caseSensitive").as_deref() == Some("1");
+                    by_row = attr(&e, "columnSort").as_deref() == Some("1");
+                }
+                b"sortCondition" => {
+                    // Sorting by colour or icon has no key of values: not kept
+                    let by_value = attr(&e, "sortBy").as_deref().is_none_or(|v| v == "value");
+                    let rf = attr(&e, "ref").unwrap_or_default();
+                    if let (true, Some(p)) = (by_value, Pos::parse(rf.split(':').next().unwrap_or(""))) {
+                        keys.push(book::SortKey {
+                            index: if by_row { p.row } else { p.col },
+                            desc: attr(&e, "descending").as_deref() == Some("1"),
+                        });
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        buf.clear();
+    }
+    if keys.is_empty() {
+        return None;
+    }
+    Some(book::SortState { a: a?, b: b?, keys, case_sensitive, by_row })
+}
+
 /// テキストボックスの組み方を1つの要素から拾う(`bodyPr` / `pPr` / `rPr` /
 /// 箇条書きの印)。**Start と Empty の両方から呼ぶ**ので1箇所にまとめた。
 pub(super) fn text_fmt_attr(e: &BytesStart, tf: &mut book::TextFmt) {
@@ -2466,6 +2698,15 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
         let name = names.get(i).cloned().unwrap_or_else(|| format!("Sheet{}", i + 1));
         let mut sh = parse_sheet(&s, &shared, &rubies, &shared_run_list, &styles, &name, &mut rep);
         sh.hidden = hiddens.get(i).copied().unwrap_or(false);
+        // The sheet's AutoFilter: its criteria and the last sort. The rows it hides move from
+        // `row_hidden` to `filter_hidden`, which the screen works out again from the criteria
+        if s.contains("<autoFilter") {
+            let f = parse_auto_filter(&s, &dxfs, &|c| visible_filter_values(&sh, c, None), &mut rep);
+            if let Some(f) = f {
+                take_filter_rows(&mut sh, &f);
+                sh.filter = Some(f);
+            }
+        }
         // シートの中に直に書かれた飾り(openpyxl の置き方)も別表へ。
         // 番地の手がかりが無いので、飾りを外した字で引き当てる
         let inline = inline_runs(&s);
@@ -2911,6 +3152,13 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                 let _ = f.read_to_string(&mut tx);
             }
             if let Some(t) = parse_table(&tx) {
+                if tx.contains("<autoFilter") {
+                    let f = parse_auto_filter(&tx, &dxfs, &|c| visible_filter_values(&sh, c, None), &mut rep);
+                    if let Some(f) = f {
+                        take_filter_rows(&mut sh, &f);
+                        sh.table_filters.insert(t.name.clone(), f);
+                    }
+                }
                 sh.tables.push(t);
             } else {
                 rep.note("表オブジェクト(範囲が読めない)");

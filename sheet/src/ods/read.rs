@@ -750,12 +750,14 @@ fn parse_body(
                                     pending_tables.push((sheet, t));
                                 }
                             }
+                            // A sheet's own AutoFilter: read apart (`filter::parse`)
+                            _ if name.starts_with("__Anonymous_Sheet_DB__") => {}
                             _ => rep_note(rep, "table:database-range"),
                         }
                         in_db_range = !empty;
                     }
                     // Sorting and filter conditions kept with a range
-                    b"table:filter" | b"table:sort" | b"table:subtotal-rules" if in_db_range => {
+                    b"table:subtotal-rules" if in_db_range => {
                         rep_note(rep, std::str::from_utf8(name).unwrap_or("?"));
                     }
                     b"table:data-pilot-tables"
@@ -910,9 +912,33 @@ fn parse_body(
             None => rep_note(rep, "table:database-range"),
         }
     }
+    // The filter and the sort of the database ranges
+    for d in super::filter::parse(xml) {
+        let Some(sh) = book.sheets.iter_mut().find(|s| s.name == d.sheet) else { continue };
+        let rows: Vec<u32> = if d.filter.cols.is_empty() {
+            vec![]
+        } else {
+            sh.row_hidden.range(d.filter.a.row + 1..=d.filter.b.row).copied().collect()
+        };
+        // Rows a filter hides are the filter's: `table:visibility="filter"` is read as
+        // `filter_hidden` already; a file that marks them `collapse` keeps them manual
+        let _ = rows;
+        if d.name.starts_with("__Anonymous_Sheet_DB__") {
+            sh.filter = Some(d.filter);
+        } else if sh.tables.iter().any(|t| t.name == d.name) {
+            sh.table_filters.insert(d.name, d.filter);
+        }
+    }
     if null_date == Some((1904, 1, 1)) {
         book.date1904 = true;
     }
+}
+
+/// `S.A1:S.C8` of a database range → (sheet, first cell, last cell)
+pub(super) fn filter_range(addr: &str) -> Option<(String, Pos, Pos)> {
+    let (sheet, r) = named_range(addr)?;
+    let (a, b) = r.split_once(':').unwrap_or((&r, &r));
+    Some((sheet, Pos::parse(a)?, Pos::parse(b)?))
 }
 
 /// `$出納帳.$A$1:.$F$19` → (sheet, `A1:F19`). Only one cell or one block

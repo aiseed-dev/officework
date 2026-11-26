@@ -1033,6 +1033,12 @@ pub struct Sheet {
     /// 変えたときに計算の前に入れます。**保存には残りません**(絞り込みは
     /// 見え方だけ)。`SUBTOTAL` が飛ばす行を知るためだけに持ちます
     pub filter_hidden: std::collections::BTreeSet<u32>,
+    /// The sheet's own AutoFilter (xlsx `worksheet/autoFilter`, ods `__Anonymous_Sheet_DB__`
+    /// database range): range, the filter of each column and the last sort
+    pub filter: Option<SheetFilter>,
+    /// The filter state of the tables with filter buttons, by table name (xlsx
+    /// `table/autoFilter`)
+    pub table_filters: BTreeMap<String, SheetFilter>,
     /// この表にある表オブジェクト(xlsx の table)
     pub tables: Vec<TableDef>,
     /// 読み込んだ xlsx でのセルの書式索引(`<c s="…">`)。
@@ -3329,6 +3335,76 @@ impl Default for TableDef {
             filter: true,
         }
     }
+}
+
+/// What a custom filter condition compares the cell with (xlsx `customFilter@operator`,
+/// ods `table:operator`). The text kinds are `*`-patterns in xlsx.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilterOp {
+    Eq,
+    Ne,
+    Gt,
+    Ge,
+    Lt,
+    Le,
+    Begins,
+    NotBegins,
+    Ends,
+    NotEnds,
+    Contains,
+    NotContains,
+}
+
+/// One column's filter of an AutoFilter (ECMA-376 18.3.2.7 `filterColumn`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum FilterCrit {
+    /// The values the check list keeps (`filters`/`filter`); `blank` keeps the empty cells
+    Values { shown: Vec<String>, blank: bool },
+    /// One or two conditions joined by and / or (`customFilters`)
+    Custom { a: (FilterOp, String), b: Option<(FilterOp, String)>, and: bool },
+    /// The highest or lowest `count` values, or percent of the rows (`top10`)
+    Top10 { top: bool, count: u32, percent: bool },
+    /// Above or below the average (`dynamicFilter` aboveAverage / belowAverage)
+    Average { above: bool },
+    /// Cells of one fill colour, or font colour when `font`; `None` is "no colour" (`colorFilter`)
+    Color { font: bool, rgb: Option<String> },
+}
+
+/// A filter of one column.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilterCol {
+    /// Absolute column number
+    pub col: u32,
+    pub crit: FilterCrit,
+}
+
+/// One key of a sort (`sortCondition`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SortKey {
+    /// Absolute column (row, when the sort goes left to right)
+    pub index: u32,
+    pub desc: bool,
+}
+
+/// The last sort of a range (ECMA-376 18.3.1.92 `sortState`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SortState {
+    pub a: Pos,
+    pub b: Pos,
+    pub keys: Vec<SortKey>,
+    pub case_sensitive: bool,
+    /// Sorted left to right (`columnSort`)
+    pub by_row: bool,
+}
+
+/// An AutoFilter of a sheet or of a table: the range (the header row first), what each column
+/// filters by, and the last sort. The rows it hides are the sheet's `filter_hidden`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SheetFilter {
+    pub a: Pos,
+    pub b: Pos,
+    pub cols: Vec<FilterCol>,
+    pub sort: Option<SortState>,
 }
 
 impl TableDef {

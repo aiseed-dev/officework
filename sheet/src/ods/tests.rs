@@ -384,3 +384,57 @@ fn every_picture_format_is_written_into_the_ods_with_its_own_type() {
         assert_eq!(got, bytes, "{ext}");
     }
 }
+
+/// A sheet's AutoFilter and sort go to `__Anonymous_Sheet_DB__` and come back.
+#[test]
+fn the_sheet_auto_filter_and_sort_round_trip() {
+    use book::{FilterCol, FilterCrit, FilterOp, SheetFilter, SortKey, SortState};
+    let mut b = book::Book::new();
+    for r in 0..5u32 {
+        b.sheets[0].set(Pos::new(r, 0), book::Cell::input(&format!("n{r}")));
+    }
+    let f = SheetFilter {
+        a: Pos::new(0, 0),
+        b: Pos::new(4, 2),
+        cols: vec![
+            FilterCol { col: 0, crit: FilterCrit::Values { shown: vec!["n1".into(), "n2".into()], blank: false } },
+            FilterCol {
+                col: 1,
+                crit: FilterCrit::Custom { a: (FilterOp::Gt, "20".into()), b: Some((FilterOp::Contains, "x".into())), and: false },
+            },
+            FilterCol { col: 2, crit: FilterCrit::Top10 { top: false, count: 30, percent: true } },
+        ],
+        sort: Some(SortState {
+            a: Pos::new(0, 0),
+            b: Pos::new(4, 2),
+            keys: vec![SortKey { index: 1, desc: true }],
+            case_sensitive: true,
+            by_row: false,
+        }),
+    };
+    b.sheets[0].filter = Some(f.clone());
+    b.sheets[0].filter_hidden.insert(2);
+    let (bytes, _) = super::write(&b);
+    let (back, _) = read(bytes);
+    assert_eq!(back.sheets[0].filter, Some(f));
+    assert!(back.sheets[0].filter_hidden.contains(&2));
+}
+
+/// LibreOffice's own file: value list, and, begins-with (made from an xlsx by LibreOffice 25).
+#[test]
+fn a_filter_libreoffice_wrote_is_read() {
+    use book::{FilterCrit, FilterOp};
+    let (b, _) = read(include_bytes!("../../tests/data/lo_autofilter.ods").to_vec());
+    let f = b.sheets[0].filter.as_ref().expect("no filter");
+    assert_eq!((f.a, f.b), (Pos::new(0, 0), Pos::new(7, 2)));
+    let by = |c: u32| f.cols.iter().find(|x| x.col == c).map(|x| x.crit.clone());
+    assert_eq!(by(0), Some(FilterCrit::Values { shown: vec!["n1".into(), "n2".into(), "n3".into()], blank: false }));
+    assert_eq!(
+        by(1),
+        Some(FilterCrit::Custom { a: (FilterOp::Gt, "20".into()), b: Some((FilterOp::Lt, "80".into())), and: true })
+    );
+    assert_eq!(by(2), Some(FilterCrit::Custom { a: (FilterOp::Begins, "ab".into()), b: None, and: true }));
+    let (c, _) = read(include_bytes!("../../tests/data/lo_colorfilter.ods").to_vec());
+    let f = c.sheets[0].filter.as_ref().expect("no colour filter");
+    assert!(f.cols.iter().any(|x| matches!(x.crit, FilterCrit::Color { font: true, .. })));
+}

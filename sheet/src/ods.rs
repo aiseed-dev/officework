@@ -7,6 +7,7 @@
 
 mod cond;
 mod drawing;
+mod filter;
 mod formula;
 mod numfmt;
 mod numfmt_write;

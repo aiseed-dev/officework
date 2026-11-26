@@ -68,7 +68,13 @@ pub fn write(book: &Book) -> (Vec<u8>, WriteReport) {
     }
     // Excel tables as named database ranges, as LibreOffice writes them
     // (sc/source/filter/xml/XMLExportDatabaseRanges.cxx)
-    let tables: Vec<String> = book
+    let mut tables: Vec<String> = book
+        .sheets
+        .iter()
+        .enumerate()
+        .filter_map(|(i, sh)| sh.filter.as_ref().map(|f| super::filter::sheet_range_xml(i, &sh.name, f)))
+        .collect();
+    tables.extend(book
         .sheets
         .iter()
         .flat_map(|sh| sh.tables.iter().map(move |t| (sh, t)))
@@ -85,10 +91,18 @@ pub fn write(book: &Book) -> (Vec<u8>, WriteReport) {
             if !t.header {
                 x.push_str(r#" table:contains-header="false""#);
             }
-            x.push_str("/>");
+            match sh.table_filters.get(&t.name).filter(|_| t.filter) {
+                Some(f) => {
+                    let (attrs, inner) = super::filter::write_parts(f);
+                    x.push_str(&attrs);
+                    x.push('>');
+                    x.push_str(&inner);
+                    x.push_str("</table:database-range>");
+                }
+                None => x.push_str("/>"),
+            }
             x
-        })
-        .collect();
+        }));
     if !tables.is_empty() {
         let _ = write!(body, "<table:database-ranges>{}</table:database-ranges>", tables.concat());
     }
@@ -120,6 +134,9 @@ fn left_out(sh: &Sheet, rep: &mut WriteReport) {
             .count(),
     );
     rep.note("scenario", sh.scenarios.len());
+    // ODF has no filter by the average
+    let avg = |f: &book::SheetFilter| f.cols.iter().filter(|c| matches!(c.crit, book::FilterCrit::Average { .. })).count();
+    rep.note("filter", sh.filter.iter().chain(sh.table_filters.values()).map(avg).sum());
     // ODF keeps six of the things a protected sheet allows (selecting
     // locked and unlocked cells, inserting and deleting rows and columns)
     let a = &sh.protect_allow;

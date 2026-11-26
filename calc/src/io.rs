@@ -1756,6 +1756,7 @@ fn ods_part_name(what: &str) -> String {
         "scenario" => ui::t!("scenario_part"),
         "macros" => ui::t!("macros_not_run"),
         "sheet_protection" => ui::t!("protect_sheet_2"),
+        "filter" => ui::t!("filter_menu"),
         _ => return what.to_string(),
     }
     .to_string()

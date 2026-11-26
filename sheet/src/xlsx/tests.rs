@@ -4705,4 +4705,83 @@ mod dynamic_array_marks {
         assert!(part(&bytes, "xl/metadata.xml").is_none());
         assert!(!part(&bytes, "[Content_Types].xml").unwrap().contains("metadata"));
     }
+
+    /// The sheet's AutoFilter with every kind of column filter, the last sort, and the rows it
+    /// hides survive a save and a read (ECMA-376 18.3.2.1, 18.3.1.92).
+    #[test]
+    fn the_sheet_auto_filter_round_trips() {
+        use book::{FilterCol, FilterCrit, FilterOp, SheetFilter, SortKey, SortState};
+        let mut b = Book::new();
+        for r in 0..6u32 {
+            b.sheets[0].set(Pos::new(r, 0), Cell::input(&format!("n{r}")));
+            b.sheets[0].set(Pos::new(r, 1), Cell::input(&format!("{}", r * 10)));
+        }
+        let f = SheetFilter {
+            a: Pos::new(0, 0),
+            b: Pos::new(5, 1),
+            cols: vec![
+                FilterCol { col: 0, crit: FilterCrit::Values { shown: vec!["n1".into(), "n2".into()], blank: true } },
+                FilterCol {
+                    col: 1,
+                    crit: FilterCrit::Custom {
+                        a: (FilterOp::Ge, "10".into()),
+                        b: Some((FilterOp::Contains, "ab".into())),
+                        and: false,
+                    },
+                },
+            ],
+            sort: Some(SortState {
+                a: Pos::new(0, 0),
+                b: Pos::new(5, 1),
+                keys: vec![SortKey { index: 1, desc: true }],
+                case_sensitive: true,
+                by_row: false,
+            }),
+        };
+        b.sheets[0].filter = Some(f.clone());
+        b.sheets[0].filter_hidden.insert(3);
+        let mut buf = Cursor::new(Vec::new());
+        write(&b, &mut buf).unwrap();
+        let bytes = buf.into_inner();
+        let sheet = part(&bytes, "xl/worksheets/sheet1.xml").unwrap();
+        assert!(sheet.contains(r#"<autoFilter ref="A1:B6">"#), "{sheet}");
+        assert!(sheet.contains(r#"<row r="4" hidden="1">"#), "{sheet}");
+        let (back, _) = read(Cursor::new(bytes)).unwrap();
+        let g = back.sheets[0].filter.clone().expect("the filter is lost");
+        assert_eq!(g, f);
+        assert!(back.sheets[0].filter_hidden.contains(&3), "the hidden row stays the filter's");
+        assert!(!back.sheets[0].row_hidden.contains(&3));
+    }
+
+    /// Top 10, average and colour filters, and a table's filter state.
+    #[test]
+    fn top10_average_color_and_table_filters_round_trip() {
+        use book::{FilterCol, FilterCrit, SheetFilter};
+        let mut b = Book::new();
+        for r in 0..4u32 {
+            b.sheets[0].set(Pos::new(r, 0), Cell::input(&format!("{}", r)));
+        }
+        let mk = |crit| SheetFilter { a: Pos::new(0, 0), b: Pos::new(3, 2), cols: vec![FilterCol { col: 1, crit }], sort: None };
+        for crit in [
+            FilterCrit::Top10 { top: false, count: 20, percent: true },
+            FilterCrit::Average { above: false },
+            FilterCrit::Color { font: false, rgb: Some("FFC7CE".into()) },
+            FilterCrit::Color { font: true, rgb: Some("006100".into()) },
+        ] {
+            b.sheets[0].filter = Some(mk(crit.clone()));
+            let mut buf = Cursor::new(Vec::new());
+            write(&b, &mut buf).unwrap();
+            buf.set_position(0);
+            let (back, _) = read(buf).unwrap();
+            assert_eq!(back.sheets[0].filter, Some(mk(crit)));
+        }
+        b.sheets[0].filter = None;
+        b.sheets[0].tables.push(book::TableDef { name: "T".into(), a: Pos::new(0, 0), b: Pos::new(3, 2), ..Default::default() });
+        b.sheets[0].table_filters.insert("T".into(), mk(FilterCrit::Average { above: true }));
+        let mut buf = Cursor::new(Vec::new());
+        write(&b, &mut buf).unwrap();
+        buf.set_position(0);
+        let (back, _) = read(buf).unwrap();
+        assert_eq!(back.sheets[0].table_filters.get("T"), Some(&mk(FilterCrit::Average { above: true })));
+    }
 }

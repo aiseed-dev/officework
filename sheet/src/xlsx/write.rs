@@ -38,6 +38,123 @@ pub(super) fn guid(n: usize) -> String {
 }
 pub(super) const RNS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
+/// The look of the dxf a colour filter points to (a fill, or a font colour).
+fn color_filter_look(c: &book::FilterCrit) -> Option<book::CondLook> {
+    match c {
+        book::FilterCrit::Color { font, rgb: Some(rgb) } => Some(if *font {
+            book::CondLook { color: Some(rgb.clone()), ..Default::default() }
+        } else {
+            book::CondLook { fill: Some(rgb.clone()), ..Default::default() }
+        }),
+        _ => None,
+    }
+}
+
+/// `<sortState>` of a sort (ECMA-376 18.3.1.92).
+fn sort_state_xml(st: &book::SortState) -> String {
+    let rng = |a: book::Pos, b: book::Pos| format!("{}:{}", a.a1(), b.a1());
+    let mut x = format!(r#"<sortState ref="{}""#, rng(st.a, st.b));
+    if st.by_row {
+        x.push_str(r#" columnSort="1""#);
+    }
+    if st.case_sensitive {
+        x.push_str(r#" caseSensitive="1""#);
+    }
+    x.push('>');
+    for k in &st.keys {
+        let (a, b) = if st.by_row {
+            (book::Pos::new(k.index, st.a.col), book::Pos::new(k.index, st.b.col))
+        } else {
+            (book::Pos::new(st.a.row, k.index), book::Pos::new(st.b.row, k.index))
+        };
+        // The key range leaves out the header row of a column sort
+        let (a, b) = if st.by_row { (a, b) } else { (book::Pos::new(a.row + 1, a.col), b) };
+        x.push_str(&format!(
+            r#"<sortCondition{} ref="{}"/>"#,
+            if k.desc { r#" descending="1""# } else { "" },
+            rng(a, b)
+        ));
+    }
+    x.push_str("</sortState>");
+    x
+}
+
+/// `<autoFilter>` with the filter of every column (ECMA-376 18.3.2.1). `with_sort` puts the
+/// sort inside it, as a table does.
+fn auto_filter_xml(f: &book::SheetFilter, dxfs: &[book::CondLook], with_sort: bool) -> String {
+    use book::{FilterCrit, FilterOp as O};
+    let mut x = format!(r#"<autoFilter ref="{}:{}""#, f.a.a1(), f.b.a1());
+    let sort = if with_sort { f.sort.as_ref() } else { None };
+    if f.cols.is_empty() && sort.is_none() {
+        x.push_str("/>");
+        return x;
+    }
+    x.push('>');
+    let cond = |op: O, v: &str| -> (&'static str, String) {
+        match op {
+            O::Eq => ("equal", v.to_string()),
+            O::Ne => ("notEqual", v.to_string()),
+            O::Gt => ("greaterThan", v.to_string()),
+            O::Ge => ("greaterThanOrEqual", v.to_string()),
+            O::Lt => ("lessThan", v.to_string()),
+            O::Le => ("lessThanOrEqual", v.to_string()),
+            O::Begins => ("equal", format!("{v}*")),
+            O::NotBegins => ("notEqual", format!("{v}*")),
+            O::Ends => ("equal", format!("*{v}")),
+            O::NotEnds => ("notEqual", format!("*{v}")),
+            O::Contains => ("equal", format!("*{v}*")),
+            O::NotContains => ("notEqual", format!("*{v}*")),
+        }
+    };
+    for c in &f.cols {
+        x.push_str(&format!(r#"<filterColumn colId="{}">"#, c.col.saturating_sub(f.a.col)));
+        match &c.crit {
+            FilterCrit::Values { shown, blank } => {
+                x.push_str(if *blank { r#"<filters blank="1">"# } else { "<filters>" });
+                for v in shown {
+                    x.push_str(&format!(r#"<filter val="{}"/>"#, esc(v)));
+                }
+                x.push_str("</filters>");
+            }
+            FilterCrit::Custom { a, b, and } => {
+                x.push_str(if *and { r#"<customFilters and="1">"# } else { "<customFilters>" });
+                for (op, v) in std::iter::once(a).chain(b.iter()) {
+                    let (name, val) = cond(*op, v);
+                    x.push_str(&format!(r#"<customFilter operator="{name}" val="{}"/>"#, esc(&val)));
+                }
+                x.push_str("</customFilters>");
+            }
+            FilterCrit::Top10 { top, count, percent } => {
+                x.push_str(&format!(
+                    r#"<top10{}{} val="{count}"/>"#,
+                    if *top { "" } else { r#" top="0""# },
+                    if *percent { r#" percent="1""# } else { "" },
+                ));
+            }
+            FilterCrit::Average { above } => {
+                x.push_str(&format!(
+                    r#"<dynamicFilter type="{}"/>"#,
+                    if *above { "aboveAverage" } else { "belowAverage" }
+                ));
+            }
+            FilterCrit::Color { font, .. } => {
+                let id = color_filter_look(&c.crit).and_then(|l| dxfs.iter().position(|p| *p == l));
+                x.push_str(&format!(
+                    r#"<colorFilter{}{}/>"#,
+                    id.map(|i| format!(r#" dxfId="{i}""#)).unwrap_or_default(),
+                    if *font { r#" cellColor="0""# } else { "" },
+                ));
+            }
+        }
+        x.push_str("</filterColumn>");
+    }
+    if let Some(st) = sort {
+        x.push_str(&sort_state_xml(st));
+    }
+    x.push_str("</autoFilter>");
+    x
+}
+
 pub(super) fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
      .replace('"', "&quot;")
@@ -386,8 +503,20 @@ pub(super) fn abs_a1(p: Pos) -> String {
 /// 全シートの名前の定義 + 印刷範囲 + 理解しなかった原文を definedNames の塊にする。
 pub(super) fn defined_names_xml(book: &Book) -> String {
     let mut inner = String::new();
-    for raw in &book.names_raw {
+    // The hidden `_xlnm._FilterDatabase` of a file is written again below from the sheet's
+    // filter (LibreOffice finds the AutoFilter by this name)
+    for raw in book.names_raw.iter().filter(|r| !r.contains("_xlnm._FilterDatabase")) {
         inner.push_str(raw);
+    }
+    for (i, sh) in book.sheets.iter().enumerate() {
+        if let Some(f) = &sh.filter {
+            inner.push_str(&format!(
+                "<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"{i}\" hidden=\"1\">'{}'!{}:{}</definedName>",
+                esc(&sh.name.replace('\'', "''")),
+                abs_a1(f.a),
+                abs_a1(f.b)
+            ));
+        }
     }
     // タイトル行・列(モデルが正)。両方あれば **, で並べる**(Excel の形。
     // 列が先 — Excel が書く順)
@@ -1185,6 +1314,15 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
             for r in &sh.cond {
                 if !v.contains(&r.look) {
                     v.push(r.look.clone());
+                }
+            }
+            for f in sh.filter.iter().chain(sh.table_filters.values()) {
+                for c in &f.cols {
+                    if let Some(l) = color_filter_look(&c.crit) {
+                        if !v.contains(&l) {
+                            v.push(l);
+                        }
+                    }
                 }
             }
         }
@@ -1985,7 +2123,7 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
         for (p, c) in &sh.cells { rows.entry(p.row).or_default().push((p, c)); }
         // Rows with no cells still get a <row> when they are grouped, hidden
         // or have their own height (a form's empty spacer rows)
-        for r in sh.row_outline.keys().chain(sh.row_hidden.iter()).chain(sh.row_height.keys()) {
+        for r in sh.row_outline.keys().chain(sh.row_hidden.iter()).chain(sh.filter_hidden.iter()).chain(sh.row_height.keys()) {
             rows.entry(*r).or_default();
         }
         for (r, cells) in rows {
@@ -2002,7 +2140,7 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
             if let Some(l) = sh.row_outline.get(&r) {
                 row.push_attribute(("outlineLevel", l.to_string().as_str()));
             }
-            if sh.row_hidden.contains(&r) {
+            if sh.row_hidden.contains(&r) || sh.filter_hidden.contains(&r) {
                 row.push_attribute(("hidden", "1"));
             }
             w.write_event(Event::Start(row)).unwrap();
@@ -2139,6 +2277,15 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                 w.write_event(Event::End(BytesEnd::new("scenario"))).unwrap();
             }
             w.write_event(Event::End(BytesEnd::new("scenarios"))).unwrap();
+        }
+        // The sheet's AutoFilter, after the scenarios and before mergeCells (ECMA-376 18.3.1.99)
+        if let Some(f) = &sh.filter {
+            use std::io::Write;
+            let xml = auto_filter_xml(f, &dxf_list, false);
+            w.get_mut().write_all(xml.as_bytes()).unwrap();
+            if let Some(st) = &f.sort {
+                w.get_mut().write_all(sort_state_xml(st).as_bytes()).unwrap();
+            }
         }
         // 結合を返す。読めたのに書かないと、開いて保存しただけで帳票が壊れる
         if !sh.merges.is_empty() {
@@ -2479,7 +2626,10 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                     hdr = if t.header { 1 } else { 0 },
                     tot = if t.totals { 1 } else { 0 },
                     af = if t.filter {
-                        format!(r#"<autoFilter ref="{r}"/>"#)
+                        match sh.table_filters.get(&t.name) {
+                            Some(f) => auto_filter_xml(f, &dxf_list, true),
+                            None => format!(r#"<autoFilter ref="{r}"/>"#),
+                        }
                     } else {
                         String::new()
                     },
