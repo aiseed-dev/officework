@@ -353,6 +353,25 @@ pub const DEFAULT_TOML: &str = r#"# officework の既定のテンプレート
 斜体 = true
 色 = "444444"
 
+# The styles Euro-Office's new document also lists in its gallery (sdkjs default-styles.js:
+# NoSpacing, Subtitle, IntenseQuote, ListParagraph). Only what a style here can say is set:
+# the borders and the indents of Intense Quote and List Paragraph have no field.
+[スタイル.行間詰め]
+行間 = 1.0
+
+[スタイル.副題]
+大きさ = 14
+色 = "595959"
+
+[スタイル.明確な引用]
+斜体 = true
+色 = "0F4761"
+揃え = "中央"
+前の空き = 18
+後の空き = 18
+
+[スタイル.リスト段落]
+
 # **本家の AsciiDoc の書き方の見た目。** うちでは編集できませんが、
 # 開いたときに「そういう塊だ」と分かるように既定を置きます
 [スタイル.註記]

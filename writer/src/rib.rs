@@ -344,16 +344,31 @@ impl Writer {
             });
             looks.push(rw::SampleLook { italic: lk.italic.unwrap_or(false), underline: lk.underline.unwrap_or(false), font: lk.font.clone().map(Into::into) });
         }
-        let defaults: [(&str, String, &str); 8] = [
+        // Euro-Office's order: Normal, No Spacing, the headings, Title, Subtitle, Quote, Intense
+        // Quote, List Paragraph. A style of the document with the same English name stands in
+        // for the default of this program.
+        let in_doc = |en: &str| self.doc.styles.iter().chain(self.doc.styles_new.iter()).any(|s| s.kind == "paragraph" && !s.hidden && s.quick_style && s.name.eq_ignore_ascii_case(en));
+        let mut defaults: Vec<(&str, String, &str)> = vec![
             ("r0", ui::t!("normal").to_string(), "本文"),
+            ("n:行間詰め", ui::t!("style_no_spacing").to_string(), "行間詰め"),
             ("r1", ui::t!("heading_1").to_string(), "見出し1"),
             ("r2", ui::t!("heading_2").to_string(), "見出し2"),
             ("r3", ui::t!("heading_3").to_string(), "見出し3"),
             ("r4", ui::t!("heading_4").to_string(), "見出し4"),
             ("r5", ui::t!("heading_5").to_string(), "見出し5"),
             ("rt", ui::t!("title").to_string(), "表題"),
+            ("n:副題", ui::t!("style_subtitle").to_string(), "副題"),
             ("rq", ui::t!("quote").to_string(), "引用"),
+            ("n:明確な引用", ui::t!("style_intense_quote").to_string(), "明確な引用"),
+            ("n:リスト段落", ui::t!("style_list_paragraph").to_string(), "リスト段落"),
         ];
+        defaults.retain(|(id, _, _)| match *id {
+            "n:行間詰め" => !in_doc("No Spacing"),
+            "n:副題" => !in_doc("Subtitle"),
+            "n:明確な引用" => !in_doc("Intense Quote"),
+            "n:リスト段落" => !in_doc("List Paragraph"),
+            _ => true,
+        });
         for (id, label, key) in defaults {
             let def = th.style(key);
             let at = if id == "r0" { 0 } else { items.len() };

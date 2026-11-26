@@ -445,6 +445,12 @@ impl Writer {
                 ],
                 gap: false,
             },
+            // The unit of the rulers (Euro-Office: Advanced Settings, Unit of measurement)
+            OptRow::one(ui::t!("measure_unit"), "set-unit", match self.ruler_unit {
+                ui::ruler::Unit::Cm => ui::t!("unit_cm"),
+                ui::ruler::Unit::Point => ui::t!("unit_point"),
+                ui::ruler::Unit::Inch => ui::t!("unit_inch"),
+            }),
             // **コメントの名乗り。** 器は表と同じ `user_name` です。
             // **未設定なら名乗りません** — 機械のユーザー名は使いません
             OptRow::one(ui::t!("comment_signature"), "set-username", {
@@ -555,6 +561,15 @@ impl Writer {
         match id {
             "set-lang" => self.status = ui::cycle_language().into(),
             "set-theme" => self.run_cmd("darkmode", cx),
+            "set-unit" => {
+                let (next, name) = match self.ruler_unit {
+                    ui::ruler::Unit::Cm => (ui::ruler::Unit::Point, "pt"),
+                    ui::ruler::Unit::Point => (ui::ruler::Unit::Inch, "inch"),
+                    ui::ruler::Unit::Inch => (ui::ruler::Unit::Cm, "cm"),
+                };
+                self.ruler_unit = next;
+                ui::settings::set("ruler_unit", name);
+            }
             "set-ui-minus" => self.run_cmd("ui-smaller", cx),
             "set-ui-plus" => self.run_cmd("ui-bigger", cx),
             "set-username" => {
