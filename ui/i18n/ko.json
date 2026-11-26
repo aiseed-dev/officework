@@ -2885,5 +2885,22 @@
  "hf_sheet": "시트 이름",
  "hf_saved": "Header and footer saved.",
  "sd_options": "옵션",
- "sd_left_to_right": "왼쪽에서 오른쪽으로 정렬"
+ "sd_left_to_right": "왼쪽에서 오른쪽으로 정렬",
+ "style_no_spacing": "간격 없음",
+ "style_subtitle": "부제",
+ "style_intense_quote": "강한 인용",
+ "style_list_paragraph": "단락 목록",
+ "ps_formulas": "수식",
+ "ps_colwidths": "열 너비",
+ "ps_formulas_numfmt": "수식 및 숫자 서식",
+ "ps_values_numfmt": "값 및 숫자 서식",
+ "ps_no_borders": "테두리 제외 모두",
+ "ps_operation": "연산",
+ "ps_multiply": "곱하기",
+ "ps_divide": "나누기",
+ "ps_skip_blanks": "빈 셀 건너뛰기",
+ "measure_unit": "측정 단위",
+ "unit_cm": "센티미터",
+ "unit_point": "Point",
+ "unit_inch": "인치"
 }

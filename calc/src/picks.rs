@@ -1845,6 +1845,7 @@ impl Calc {
             "sh-b-sub" => self.shapes_boolean(book::BoolOp::Subtract),
             "sh-al-l" | "sh-al-c" | "sh-al-r" | "sh-al-t" | "sh-al-m" | "sh-al-b"
             | "sh-dist-h" | "sh-dist-v" => self.shape_align(id),
+            "ps-dialog" => self.open_paste_special(),
             "ps-values" => self.paste_special("values", cx),
             "ps-formulas" => self.paste_special("formulas", cx),
             "ps-formats" => self.paste_special("formats", cx),
@@ -2251,6 +2252,7 @@ impl Calc {
                 ("filter-clear", ui::t!("ctx_filter_clear"), self.auto_filter.is_some()),
             ],
             "pastesp" => vec![
+                ("ps-dialog", ui::t!("paste_special"), true),
                 ("ps-values", "値だけ(Ctrl+Shift+V)", true),
                 ("ps-formulas", "式をそのまま(ずらさない)", true),
                 ("ps-formats", "書式だけ", self.clip_cells.is_some()),

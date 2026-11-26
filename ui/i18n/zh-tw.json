@@ -2885,5 +2885,22 @@
  "hf_sheet": "工作表名稱",
  "hf_saved": "Header and footer saved.",
  "sd_options": "選項",
- "sd_left_to_right": "由左至右排序"
+ "sd_left_to_right": "由左至右排序",
+ "style_no_spacing": "無間距",
+ "style_subtitle": "副標題",
+ "style_intense_quote": "強調引用",
+ "style_list_paragraph": "段落列表",
+ "ps_formulas": "公式",
+ "ps_colwidths": "欄寬",
+ "ps_formulas_numfmt": "公式和數字格式",
+ "ps_values_numfmt": "值和數字格式",
+ "ps_no_borders": "無框線",
+ "ps_operation": "運算",
+ "ps_multiply": "乘",
+ "ps_divide": "除",
+ "ps_skip_blanks": "略過空白儲存格",
+ "measure_unit": "測量單位",
+ "unit_cm": "公分",
+ "unit_point": "點",
+ "unit_inch": "英寸"
 }

@@ -22,6 +22,7 @@ pub(crate) enum FormData {
     MoveCopy(crate::movedlg::MoveCopy),
     PageSetup(crate::printdlg::PageSetup),
     HeaderFooter(crate::printdlg::HeaderFooter),
+    PasteSpecial(crate::pastedlg::PasteDlg),
 }
 
 /// An open dialog.
@@ -47,7 +48,7 @@ impl Form {
             FormData::Link(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::PageSetup(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::HeaderFooter(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
-            FormData::Dedup(_) | FormData::MoveCopy(_) | FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) => 0,
+            FormData::Dedup(_) | FormData::MoveCopy(_) | FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) | FormData::PasteSpecial(_) => 0,
         }
     }
 
@@ -63,7 +64,7 @@ impl Form {
             FormData::Link(d) => Some(&mut d.menu),
             FormData::PageSetup(d) => Some(&mut d.menu),
             FormData::HeaderFooter(_) => None,
-            FormData::NameMgr(_) | FormData::NamePaste(_) | FormData::Dedup(_) | FormData::MoveCopy(_) => None,
+            FormData::NameMgr(_) | FormData::NamePaste(_) | FormData::Dedup(_) | FormData::MoveCopy(_) | FormData::PasteSpecial(_) => None,
         }
     }
 }
@@ -169,7 +170,7 @@ impl Calc {
                 f.focus = d.next_slot(f.focus, back);
             }
             FormData::HeaderFooter(d) => f.focus = d.next_slot(f.focus, back),
-            FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) | FormData::Dedup(_) | FormData::MoveCopy(_) => {}
+            FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) | FormData::Dedup(_) | FormData::MoveCopy(_) | FormData::PasteSpecial(_) => {}
         }
     }
 
@@ -189,6 +190,7 @@ impl Calc {
             FormData::MoveCopy(d) => d.step(down, sheets),
             FormData::PageSetup(d) => d.step(f.focus, down),
             FormData::HeaderFooter(_) => {}
+            FormData::PasteSpecial(d) => d.step(down),
             FormData::Link(d) => d.step(f.focus, down, sheets),
             FormData::NameEdit(d) => d.step(f.focus, down, sheets),
         }
@@ -210,6 +212,7 @@ impl Calc {
             FormData::MoveCopy(d) => self.move_copy_ok(d),
             FormData::PageSetup(d) => self.page_setup_ok(d, f.eds),
             FormData::HeaderFooter(d) => self.header_footer_ok(d, f.eds),
+            FormData::PasteSpecial(d) => self.paste_special_ok(d, cx),
         }
     }
 
@@ -229,6 +232,7 @@ impl Calc {
             FormData::MoveCopy(d) => Some(self.move_copy_view(d, ch, us, cx)),
             FormData::PageSetup(d) => Some(self.page_setup_view(d, f, ch, us, cx)),
             FormData::HeaderFooter(_) => Some(self.header_footer_view(f, ch, us, cx)),
+            FormData::PasteSpecial(d) => Some(self.paste_special_view(d, ch, us, cx)),
         }
     }
 }

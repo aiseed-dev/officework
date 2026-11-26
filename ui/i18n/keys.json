@@ -11510,5 +11510,81 @@
   {
     "key": "hf_saved",
     "kind": "msg"
+  },
+  {
+    "key": "style_no_spacing",
+    "kind": "msg"
+  },
+  {
+    "key": "style_subtitle",
+    "kind": "msg"
+  },
+  {
+    "key": "style_intense_quote",
+    "kind": "msg"
+  },
+  {
+    "key": "style_list_paragraph",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_options",
+    "kind": "msg"
+  },
+  {
+    "key": "sd_left_to_right",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_formulas",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_colwidths",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_formulas_numfmt",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_values_numfmt",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_no_borders",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_operation",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_multiply",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_divide",
+    "kind": "msg"
+  },
+  {
+    "key": "ps_skip_blanks",
+    "kind": "msg"
+  },
+  {
+    "key": "measure_unit",
+    "kind": "msg"
+  },
+  {
+    "key": "unit_cm",
+    "kind": "msg"
+  },
+  {
+    "key": "unit_point",
+    "kind": "msg"
+  },
+  {
+    "key": "unit_inch",
+    "kind": "msg"
   }
 ]

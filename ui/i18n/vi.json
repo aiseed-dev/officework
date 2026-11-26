@@ -2885,5 +2885,22 @@
  "hf_sheet": "Sheet name",
  "hf_saved": "Header and footer saved.",
  "sd_options": "Tùy chọn",
- "sd_left_to_right": "Sắp xếp từ trái sang phải"
+ "sd_left_to_right": "Sắp xếp từ trái sang phải",
+ "style_no_spacing": "Không khoảng cách",
+ "style_subtitle": "Phụ đề",
+ "style_intense_quote": "Trích dẫn nổi bật",
+ "style_list_paragraph": "Đoạn danh sách",
+ "ps_formulas": "Công thức",
+ "ps_colwidths": "Độ rộng cột",
+ "ps_formulas_numfmt": "Công thức và định dạng số",
+ "ps_values_numfmt": "Giá trị và định dạng số",
+ "ps_no_borders": "Tất cả trừ đường viền",
+ "ps_operation": "Phép toán",
+ "ps_multiply": "Nhân",
+ "ps_divide": "Chia",
+ "ps_skip_blanks": "Bỏ qua ô trống",
+ "measure_unit": "Đơn vị đo lường",
+ "unit_cm": "Centimet",
+ "unit_point": "Điểm",
+ "unit_inch": "Inch"
 }

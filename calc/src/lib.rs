@@ -66,6 +66,7 @@ mod filtio;
 mod form;
 mod linkdlg;
 mod movedlg;
+mod pastedlg;
 mod namedlg;
 mod numdlg;
 mod printdlg;

@@ -2885,5 +2885,22 @@
  "hf_sheet": "Nome foglio",
  "hf_saved": "Header and footer saved.",
  "sd_options": "Opzioni",
- "sd_left_to_right": "Ordina da sinistra a destra"
+ "sd_left_to_right": "Ordina da sinistra a destra",
+ "style_no_spacing": "Nessuna spaziatura",
+ "style_subtitle": "Sottotitolo",
+ "style_intense_quote": "Citazione intensa",
+ "style_list_paragraph": "Paragrafo di elenco",
+ "ps_formulas": "Formule",
+ "ps_colwidths": "Larghezza colonne",
+ "ps_formulas_numfmt": "Formule e formati numero",
+ "ps_values_numfmt": "Valori e formati numero",
+ "ps_no_borders": "Tutto tranne i bordi",
+ "ps_operation": "Operazione",
+ "ps_multiply": "Moltiplica",
+ "ps_divide": "Dividi",
+ "ps_skip_blanks": "Salta celle vuote",
+ "measure_unit": "Unità di misura",
+ "unit_cm": "Centimetro",
+ "unit_point": "Punto",
+ "unit_inch": "Pollice"
 }
