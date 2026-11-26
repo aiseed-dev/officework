@@ -1781,7 +1781,44 @@ impl Writer {
     /// **ボタンから開く一覧の中身**(揃え方・保護の種類)。
     /// 一覧の仕組みは panels.rs の `list_items` で、そこからここへ来ます
     pub(crate) fn extra_list_items(&self, kind: &str) -> Vec<(String, String)> {
+        let colours = |light: bool| -> Vec<(String, String)> {
+            let d: [(&str, &str, String); 9] = [
+                ("FF0000", "F4B6B6", ui::t!("red").to_string()),
+                ("FFC000", "FFE4A8", ui::t!("orange").to_string()),
+                ("FFFF00", "FFFFA0", ui::t!("yellow").to_string()),
+                ("00B050", "B7E4C7", ui::t!("green").to_string()),
+                ("0070C0", "B4D4F0", ui::t!("blue").to_string()),
+                ("7030A0", "D9C2EC", ui::t!("purple").to_string()),
+                ("808080", "D9D9D9", ui::t!("grey").to_string()),
+                ("000000", "F2F2F2", ui::t!("black").to_string()),
+                ("FFFFFF", "FFFFFF", ui::t!("white").to_string()),
+            ];
+            d.into_iter().map(|(a, b, n)| ((if light { b } else { a }).to_string(), n)).collect()
+        };
         match kind {
+            "sp-zoom" => ui::zoom::STEPS.iter().map(|v| (v.to_string(), format!("{v}%"))).collect(),
+            "sp-linespace" => ["1.0", "1.15", "1.5", "2.0", "2.5", "3.0"].iter().map(|v| (v.to_string(), v.to_string())).collect(),
+            "sp-markers" | "sp-multilevels" => vec![
+                ("none".into(), ui::t!("none").to_string()),
+                ("on".into(), ui::t!("bullets").to_string()),
+            ],
+            "sp-numbering" => vec![("none".into(), ui::t!("none").to_string()), ("on".into(), "1. 2. 3.".to_string())],
+            "sp-borders" => vec![("none".into(), ui::t!("none").to_string()), ("on".into(), "\u{25A1}".to_string())],
+            "sp-fontcolor" => {
+                let mut v = vec![("auto".to_string(), ui::t!("automatic").to_string())];
+                v.extend(colours(false));
+                v
+            }
+            "sp-highlight" => {
+                let mut v = vec![("none".to_string(), ui::t!("rp_no_fill").to_string())];
+                v.extend(colours(false).into_iter().take(7));
+                v
+            }
+            "sp-paracolor" => {
+                let mut v = vec![("none".to_string(), ui::t!("rp_no_fill").to_string())];
+                v.extend(colours(true).into_iter().take(8));
+                v
+            }
             "img-align" => vec![
                 ("left".into(), ui::t!("left").to_string()),
                 ("centre".into(), ui::t!("centre").to_string()),
@@ -1857,6 +1894,57 @@ impl Writer {
     }
 
     /// 上の一覧で項を選んだ
+    /// An item of the list that a split button's arrow opens.
+    pub(crate) fn choose_split_list(&mut self, kind: &str, key: &str) {
+        let key = key.to_string();
+        match kind {
+            "sp-zoom" => {
+                if let Ok(v) = key.parse::<u32>() {
+                    self.zoom = (v as f32 / 100.0).clamp(0.25, 5.0);
+                }
+            }
+            "sp-linespace" => {
+                if let Ok(v) = key.parse::<f32>() {
+                    self.para(move |p| p.line_spacing = v);
+                }
+            }
+            "sp-markers" | "sp-multilevels" => {
+                let on = key == "on";
+                self.para(move |p| p.list = if on { ListKind::Bullet } else { ListKind::None });
+            }
+            "sp-numbering" => {
+                let on = key == "on";
+                self.para(move |p| p.list = if on { ListKind::Number } else { ListKind::None });
+            }
+            "sp-borders" => {
+                let on = key == "on";
+                self.para(move |p| {
+                    if on {
+                        p.border = kumihan::ParaBorder { w_pt: 0.5, space_pt: 0.0, ..kumihan::ParaBorder::kakomi() };
+                        p.boxed = true;
+                    } else {
+                        p.border = Default::default();
+                        p.boxed = false;
+                    }
+                    p.border_itta = true;
+                });
+            }
+            "sp-fontcolor" => {
+                let v = (key != "auto").then_some(key);
+                self.toggle(move |f| f.color = v.clone());
+            }
+            "sp-highlight" => {
+                let v = (key != "none").then_some(key);
+                self.toggle(move |f| f.highlight = v.clone());
+            }
+            "sp-paracolor" => {
+                let v = (key != "none").then_some(key);
+                self.para(move |p| p.shade = v.clone());
+            }
+            _ => {}
+        }
+    }
+
     pub(crate) fn choose_extra_list(&mut self, kind: &str, key: &str) {
         match kind {
             "review-accept" | "review-reject" | "review-view" => self.review_choose(kind, key),

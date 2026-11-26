@@ -1403,7 +1403,7 @@ impl Writer {
         let user_font_panel = self
             .open_list
             .filter(|k| {
-                matches!(
+                k.starts_with("sp-") || matches!(
                     *k,
                     "user-font" | "img-align" | "prot-doc" | "pagebreak" | "pagemargins" | "pageorient"
                         | "pagesize" | "columns" | "hyphenation" | "insshape" | "insshape-2"
@@ -1477,6 +1477,7 @@ impl Writer {
             ],
             // 日付の形。**西暦と和暦**(鍵=出す字そのもの — 訳しません)
             "datetime" => crate::cmds::date_shape(),
+            k if k.starts_with("sp-") => self.extra_list_items(k),
             "img-align" | "prot-doc" | "pagebreak" | "pagemargins" | "pageorient" | "pagesize" | "columns"
             | "hyphenation" | "insshape" | "insshape-2" | "inssmartart"
             | "inssmartart-2" | "review-accept" | "review-reject" | "review-view" => self.extra_list_items(kind),
@@ -1537,6 +1538,7 @@ impl Writer {
         // いなければ左上へ逃がします — 黙って消えるよりは出すほうがよい
         // 2段目の一覧(`-2`)は、1段目と同じボタンの下に重ねます
         let btn = kind.trim_end_matches("-2");
+        let btn = btn.strip_prefix("sp-").unwrap_or(btn);
         let (bx, by, bw, bh) = self.btn_box.borrow().get(btn).copied().unwrap_or((16.0, 8.0, 0.0, 0.0));
         // 記号はマス目の並び(1行10個)なので、高さは行の数で見積もります
         let want_h = if kind == "inssymbol" {
@@ -1610,7 +1612,11 @@ impl Writer {
             &items,
             self.pick_sel,
             move |key: &str| ui::picklist::Deco {
-                swatch: None,
+                swatch: if kind == "sp-fontcolor" || kind == "sp-highlight" || kind == "sp-paracolor" {
+                    Some(u32::from_str_radix(key, 16).ok().map(|_| key.to_string()))
+                } else {
+                    None
+                },
                 font: draw_with_font.then(|| key.to_string()),
             },
             cx,
@@ -1641,6 +1647,7 @@ impl Writer {
             // **この機械の標準の書体を決める**(2026-08-26 発注者
             // 「ユーザーとしての標準設定は、HOME/~.config/ ディレクトリにおく」)
             "user-font" => self.set_user_font(key),
+            k if k.starts_with("sp-") => self.choose_split_list(k, key),
             "img-align" | "prot-doc" | "pagebreak" | "pagemargins" | "pageorient" | "pagesize" | "columns"
             | "hyphenation" | "review-accept" | "review-reject" | "review-view" => self.choose_extra_list(kind, key),
             "insshape" | "insshape-2" | "inssmartart" | "inssmartart-2" => {

@@ -27,6 +27,8 @@ pub(crate) enum Sm {
     Spin(&'static str),
     /// The zoom box of the View tab
     Zoom,
+    /// The caption under the zoom box
+    ZoomCap,
 }
 
 /// One element of a group
@@ -73,7 +75,7 @@ pub(crate) fn from_table(items: &[(&'static str, Option<&'static str>)]) -> Vec<
             }
             _ => {
                 let sm = if let Some(r) = id.strip_prefix('#') {
-                    if r == "zoom" { Sm::Zoom } else { Sm::Spin(r) }
+                    if r == "zoom" { Sm::Zoom } else if r == "zoomcap" { Sm::ZoomCap } else { Sm::Spin(r) }
                 } else if let Some(r) = id.strip_prefix('+') {
                     Sm::Btn(r, true)
                 } else if let Some(r) = id.strip_prefix('?') {
@@ -204,6 +206,35 @@ impl Writer {
                 let st = self.rb_state(&cmd, dlg_open);
                 let (cid, label) = (cmd.id, cmd.label);
                 let bar = self.colour_bar(cid, ch);
+                // The icon acts and the arrow opens a list, as Euro-Office's split buttons
+                if has_icon && cap.is_none() && Writer::SPLIT_IDS.contains(&cid) {
+                    let arrow_id: &'static str = match cid {
+                        "markers" => "sp-markers",
+                        "numbering" => "sp-numbering",
+                        "multilevels" => "sp-multilevels",
+                        "linespace" => "sp-linespace",
+                        "paracolor" => "sp-paracolor",
+                        "borders" => "sp-borders",
+                        "fontcolor" => "sp-fontcolor",
+                        _ => "sp-highlight",
+                    };
+                    let b = rw::split_button(
+                        format!("rb-{cid}"),
+                        cmd.icon,
+                        st,
+                        ch,
+                        us,
+                        cx,
+                        move |v: &mut Writer, cx| v.run_from_ribbon(cid, cx),
+                        move |v: &mut Writer, cx| v.run_from_ribbon(arrow_id, cx),
+                    )
+                    .relative()
+                    .child(self.rb_mark(cid).absolute().size_full())
+                    .children(bar.map(|c| div().absolute().left(px(us * 4.0)).bottom(px(us * 1.0)).w(px(us * 16.0)).h(px(us * 3.0)).bg(c)))
+                    .tooltip(move |_, cx| cx.new(|_| Tip(label.into(), us)).into())
+                    .tooltip_show_delay(std::time::Duration::from_millis(150));
+                    return Some((b.into_any_element(), rw::small_width(true, None, true, us)));
+                }
                 let b = rw::small_button(format!("rb-{cid}"), has_icon.then_some(cmd.icon), cap, menu, st, ch, us, cx, move |v: &mut Writer, cx| v.run_from_ribbon(cid, cx))
                     .relative()
                     .child(self.rb_mark(cid).absolute().size_full())
@@ -229,14 +260,26 @@ impl Writer {
                     .child(div().w(px(us * 76.0)).child(spin));
                 Some((el.into_any_element(), w + us * 4.0))
             }
-            Sm::Zoom => {
-                let pct = (self.zoom * 100.0).round() as u32;
-                let spin = ui::controls::spinner("rb-spin-zoom", format!("{pct}%"), false, ch, us, cx, |view: &mut Writer, up, _cx| {
-                    let now = (view.zoom * 100.0).round() as u32;
-                    view.zoom = (ui::zoom::step(now, up) as f32 / 100.0).clamp(0.25, 5.0);
-                });
+            Sm::ZoomCap => {
                 let w = us * rw::ZOOM_W;
-                Some((div().w(px(w)).child(spin).into_any_element(), w))
+                let t = ui::t!("tmpl_zoom").to_string();
+                Some((div().w(px(w)).flex().justify_center().text_size(px(us * rw::TEXT)).text_color(ch.text).child(t).into_any_element(), w))
+            }
+            Sm::Zoom => {
+                // A combo with the list of percentages, as Euro-Office's zoom box
+                let pct = (self.zoom * 100.0).round() as u32;
+                let w = us * rw::ZOOM_W;
+                let el = div().relative().w(px(w)).child(self.rb_mark("zoom").absolute().size_full()).child(ui::controls::combo(
+                    "rb-zoom",
+                    format!("{pct}%"),
+                    self.open_list == Some("sp-zoom"),
+                    !dlg_open,
+                    ch,
+                    us,
+                    cx,
+                    |v: &mut Writer, cx| v.run_from_ribbon("sp-zoom", cx),
+                ));
+                Some((el.into_any_element(), w))
             }
             Sm::Font | Sm::Size => {
                 let font = matches!(sm, Sm::Font);
@@ -578,8 +621,7 @@ const VIEW: &[LItem] = &[
     ("nav", Some("ナビゲーション")), ("‖", None),
     ("[", None), ("+fit-page", None), ("+fit-width", None), ("]", None),
     ("[", None), ("+zoom100", None), ("+multipage", None), ("]", None),
-    ("[", None), ("zoom-in", None), ("zoom-out", None), ("]", None),
-    ("[", None), ("#zoom", None), ("]", None),
+    ("[", None), ("#zoom", None), ("#zoomcap", None), ("]", None),
     ("‖", None), ("darkmode", Some("インターフェイスのテーマ")),
     ("‖", None), ("[", None), ("?show-toolbar", None), ("?show-statusbar", None), ("]", None),
     ("[", None), ("?show-left", None), ("?show-right", None), ("]", None),

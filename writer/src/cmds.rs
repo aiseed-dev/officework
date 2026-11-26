@@ -85,6 +85,12 @@ impl ui::appcmd::Screen for Writer {
 impl Writer {
     /// **一覧が開くボタン。** リボンは ▾ を添える。押すと候補の一覧
     /// (パネル)が出て、選んで終わる。腕の目印: `open_list` を立てる物だけ
+    /// Home-tab buttons that are split buttons as Euro-Office's: the icon acts and the arrow
+    /// opens the list `sp-<id>`.
+    pub(crate) const SPLIT_IDS: &'static [&'static str] = &[
+        "markers", "numbering", "multilevels", "linespace", "paracolor", "borders", "fontcolor", "highlight",
+    ];
+
     pub(crate) const MENU_IDS: &'static [&'static str] = &[
         "fontname", "fontsize", "parastyle", "inssymbol", "insshape", "inssmartart", "pagebreak",
         "pagemargins", "pageorient", "pagesize", "columns", "hyphenation",
@@ -325,7 +331,7 @@ impl Writer {
     /// What works on a docx shown only: looking at it, finding in it,
     /// copying from it and writing its PDF
     pub(crate) const VIEW_OK: &'static [&'static str] = &[
-        "open", "pdf", "replace", "selectall", "copy", "wordcount", "spell", "zoom", "zoom-in",
+        "open", "pdf", "replace", "selectall", "copy", "wordcount", "spell", "zoom", "sp-zoom", "zoom-in",
         "zoom-out", "zoom100", "fit-page", "fit-width", "multipage", "printview", "darkmode",
         "ui-bigger", "ui-smaller", "show-toolbar", "show-statusbar", "show-left", "show-right",
         "nav", "terminal", "ruler", "hidenchars", "line-numbers", "co-showcomment", "ai-where",
@@ -351,7 +357,7 @@ impl Writer {
         // 読み取り専用の保護。文書を変えるボタンはここで断る(見る・出す・
         // 保存・検索の類いは通す)。解除はいつでも「保護」のボタン1手
         const READONLY_OK: &[&str] = &[
-            "open", "save", "pdf", "zoom-in", "zoom-out", "ruler", "darkmode",
+            "open", "save", "pdf", "zoom-in", "zoom-out", "sp-zoom", "ruler", "darkmode",
             "line-numbers", "hidenchars", "selectall", "spell", "wordcount",
             "review-view", "review-prev", "review-next", "co-showcomment", "replace", "prot-doc", "coauth-mode",
             "co-history", "co-chat", "prot-sign", "copy", "macros",
@@ -560,6 +566,24 @@ impl Writer {
             // 区切り。一覧から ページ / 節(次のページから) / 節(続き) を選ぶ
             // (2026-09-02。前はページ区切りの入切だけだった)。Ctrl+Enter は
             // 一覧を出さずに `insert_break("page")` を直に呼ぶ
+            // The list of a split button's arrow
+            "sp-markers" | "sp-numbering" | "sp-multilevels" | "sp-linespace" | "sp-fontcolor" | "sp-highlight"
+            | "sp-paracolor" | "sp-borders" | "sp-zoom" => {
+                let k: &'static str = match id {
+                    "sp-markers" => "sp-markers",
+                    "sp-numbering" => "sp-numbering",
+                    "sp-multilevels" => "sp-multilevels",
+                    "sp-linespace" => "sp-linespace",
+                    "sp-fontcolor" => "sp-fontcolor",
+                    "sp-highlight" => "sp-highlight",
+                    "sp-paracolor" => "sp-paracolor",
+                    "sp-zoom" => "sp-zoom",
+                    _ => "sp-borders",
+                };
+                let opens = self.open_list != Some(k);
+                self.open_list = opens.then_some(k);
+                self.pick_sel = 0;
+            }
             "pagebreak" => {
                 let opens = self.open_list != Some("pagebreak");
                 self.open_list = opens.then_some("pagebreak");
