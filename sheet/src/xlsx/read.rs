@@ -3133,6 +3133,11 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                     {
                         let p = attr(&e, "ref").and_then(|v| Pos::parse(&v));
                         let rid = attr(&e, "id");
+                        if let (Some(p), Some(t)) = (p, attr_un(&e, "tooltip")) {
+                            if !t.is_empty() {
+                                sh.link_tips.insert(p, t);
+                            }
+                        }
                         match (p, rid) {
                             (Some(p), Some(rid)) => {
                                 if let Some((_, _, target, _)) = rels

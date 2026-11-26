@@ -2504,12 +2504,15 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
         if !sh.links.is_empty() {
             let mut hl = String::from("<hyperlinks>");
             for (n, (p, url)) in sh.links.iter().enumerate() {
+                // The attributes keep their order: ref, r:id, location, tooltip, display
+                let tip = sh.link_tips.get(p).filter(|t| !t.is_empty())
+                    .map(|t| format!(r#" tooltip="{}""#, esc(t))).unwrap_or_default();
                 if let Some(loc) = url.strip_prefix('#') {
                     hl.push_str(&format!(
-                        r#"<hyperlink ref="{}" location="{}"/>"#, p.a1(), esc(loc)));
+                        r#"<hyperlink ref="{}" location="{}"{tip}/>"#, p.a1(), esc(loc)));
                 } else {
                     hl.push_str(&format!(
-                        r#"<hyperlink ref="{}" r:id="rIdHL{}"/>"#, p.a1(), n + 1));
+                        r#"<hyperlink ref="{}" r:id="rIdHL{}"{tip}/>"#, p.a1(), n + 1));
                 }
             }
             hl.push_str("</hyperlinks>");

@@ -4817,4 +4817,20 @@ mod dynamic_array_marks {
         let got: Vec<CondKind> = back.sheets[0].cond.iter().map(|r| r.kind.clone()).collect();
         assert_eq!(got, kinds, "{:?}", rep.unsupported);
     }
+
+    #[test]
+    fn a_hyperlink_screen_tip_round_trips() {
+        let mut b = Book::new();
+        b.sheets[0].set(Pos::new(0, 0), Cell::input("a"));
+        b.sheets[0].set(Pos::new(1, 0), Cell::input("b"));
+        b.sheets[0].links.insert(Pos::new(0, 0), "https://example.com/?a=1&b=2".into());
+        b.sheets[0].link_tips.insert(Pos::new(0, 0), "Go \"there\" & see".into());
+        b.sheets[0].links.insert(Pos::new(1, 0), "#Sheet1!B2".into());
+        b.sheets[0].link_tips.insert(Pos::new(1, 0), "inside".into());
+        let mut buf = Cursor::new(Vec::new());
+        write(&b, &mut buf).unwrap();
+        buf.set_position(0);
+        let (back, _) = read(buf).unwrap();
+        assert_eq!(back.sheets[0].link_tips, b.sheets[0].link_tips);
+    }
 }

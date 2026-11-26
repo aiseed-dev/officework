@@ -1090,6 +1090,8 @@ pub struct Sheet {
     pub names: Vec<DefinedName>,
     /// セルのハイパーリンク(外部URL)。sheet.xml の hyperlinks と往復する
     pub links: BTreeMap<Pos, String>,
+    /// The ScreenTip of a link (xlsx `hyperlink@tooltip`, ods `office:title` of `text:a`)
+    pub link_tips: BTreeMap<Pos, String>,
     /// セルのコメント。**話の筋(スレッド)**で持つ。
     ///
     /// 近代の Excel はコメントを `xl/threadedComments/` に置き、

@@ -864,7 +864,10 @@ fn row_cells(
         match used.get(&c).copied().or(extra.map(|_| &empty_cell)) {
             Some(cl) => {
                 flush(&mut out, &mut blank, blank_val);
-                let link = sh.links.get(&p).map(|l| link_href(l));
+                let link = sh.links.get(&p).map(|l| match sh.link_tips.get(&p) {
+                    Some(t) if !t.is_empty() => format!("{}\u{1}{t}", link_href(l)),
+                    _ => link_href(l),
+                });
                 cell_xml(&mut out, cl, starts.get(&p).copied(), sh.rich_runs.get(&p), extra, v, link.as_deref(), st);
             }
             None => {
@@ -987,7 +990,10 @@ fn cell_xml(
     }
     // A link covers the text of each paragraph, as LibreOffice writes it
     if let Some(href) = link.filter(|_| !inner.is_empty()) {
-        let a = format!(r#"<text:p><text:a xlink:href="{}" xlink:type="simple">"#, esc(href));
+        // A ScreenTip comes after the address, split by U+0001
+        let (href, tip) = href.split_once('\u{1}').map_or((href, None), |(h, t)| (h, Some(t)));
+        let title = tip.map(|t| format!(r#" office:title="{}""#, esc(t))).unwrap_or_default();
+        let a = format!(r#"<text:p><text:a xlink:href="{}" xlink:type="simple"{title}>"#, esc(href));
         inner = inner.replace("<text:p>", &a).replace("</text:p>", "</text:a></text:p>");
     }
     let (note, objects) = extra.map(|(a, b)| (a.as_str(), b.as_str())).unwrap_or(("", ""));

@@ -231,6 +231,8 @@ struct Pending {
     runs: Option<Vec<book::RichRun>>,
     /// The target of the first link in the cell's text (`text:a`)
     link: Option<String>,
+    /// The ScreenTip of the link (`office:title`)
+    tip: Option<String>,
 }
 
 fn same_look(a: &book::RichRun, b: &book::RichRun) -> bool {
@@ -602,6 +604,7 @@ fn parse_body(
                     b"text:a" if depth_p > 0 => {
                         if let (Some(p), Some(h)) = (cell.as_mut(), attr(e, "xlink:href")) {
                             if p.link.is_none() {
+                                p.tip = attr(e, "office:title").filter(|t| !t.is_empty());
                                 p.link = Some(match h.strip_prefix('#').and_then(|l| super::write::split_place(l, '.')) {
                                     Some((sheet, at)) => format!("#{sheet}!{at}"),
                                     None => h,
@@ -1044,7 +1047,7 @@ fn start_cell(e: &BytesStart, covered: bool, null_date: Option<(i64, i64, i64)>,
     let mut cell = Cell::default();
     let mut has_content = false;
     if covered {
-        return Pending { cell, repeat, span: (1, 1), has_content, styled: false, runs: None, link: None };
+        return Pending { cell, repeat, span: (1, 1), has_content, styled: false, runs: None, link: None, tip: None };
     }
     if let Some(f) = attr(e, "table:formula") {
         match super::formula::to_a1(&f) {
@@ -1100,7 +1103,7 @@ fn start_cell(e: &BytesStart, covered: bool, null_date: Option<(i64, i64, i64)>,
         has_content = true;
     }
     cell.fmt = fmt;
-    Pending { cell, repeat, span, has_content, styled: false, runs: None, link: None }
+    Pending { cell, repeat, span, has_content, styled: false, runs: None, link: None, tip: None }
 }
 
 /// The paragraphs of a cell: the value of a string cell, or of an error
@@ -1137,6 +1140,9 @@ fn finish_cell(p: Pending, row: u32, col: &mut u32, row_cells: &mut Vec<(u32, Ce
             }
             if let Some(l) = &p.link {
                 sh.links.insert(Pos::new(row, *col + k), l.clone());
+                if let Some(t) = &p.tip {
+                    sh.link_tips.insert(Pos::new(row, *col + k), t.clone());
+                }
             }
         }
     }

@@ -14,6 +14,7 @@ const L_URL: usize = 1;
 const L_SHEET: usize = 2;
 const L_RANGE: usize = 3;
 const L_TEXT: usize = 4;
+const L_TIP: usize = 5;
 
 pub(crate) struct LinkDlg {
     pub(crate) cell: Pos,
@@ -30,12 +31,12 @@ impl LinkDlg {
             L_URL => 0,
             L_RANGE => 1,
             L_TEXT => 2,
-            _ => 3,
+            _ => 3, // L_TIP
         }
     }
 
     pub(crate) fn next_slot(&self, now: usize, back: bool) -> usize {
-        let s: &[usize] = if self.internal { &[L_TYPE, L_SHEET, L_RANGE, L_TEXT] } else { &[L_TYPE, L_URL, L_TEXT] };
+        let s: &[usize] = if self.internal { &[L_TYPE, L_SHEET, L_RANGE, L_TEXT, L_TIP] } else { &[L_TYPE, L_URL, L_TEXT, L_TIP] };
         let i = s.iter().position(|x| *x == now).unwrap_or(0);
         s[if back { (i + s.len() - 1) % s.len() } else { (i + 1) % s.len() }]
     }
@@ -73,7 +74,7 @@ impl Calc {
         let text = self.sheet().get(cell).map(|c| c.value.display()).unwrap_or_default();
         self.close_menus();
         self.form = Some(Form {
-            eds: vec![Editor::new(if internal { "" } else { &cur }), Editor::new(&range), Editor::new(&text), Editor::new("")],
+            eds: vec![Editor::new(if internal { "" } else { &cur }), Editor::new(&range), Editor::new(&text), Editor::new(&self.sheet().link_tips.get(&cell).cloned().unwrap_or_default())],
             focus: if internal { L_RANGE } else { L_URL },
             data: FormData::Link(LinkDlg { cell, internal, sheet, menu: 0, warn: None }),
         });
@@ -97,6 +98,7 @@ impl Calc {
             if url.is_empty() {
                 // Nothing to link to: an empty address takes the link away
                 self.checkpoint();
+                self.book.sheets[self.active].link_tips.remove(&d.cell);
                 if self.book.sheets[self.active].links.remove(&d.cell).is_some() {
                     self.dirty = true;
                     self.status = ui::tf!("unlinked", d.cell.a1()).into();
@@ -107,6 +109,12 @@ impl Calc {
         };
         self.checkpoint();
         self.book.sheets[self.active].links.insert(d.cell, target);
+        let tip = eds[3].text().trim().to_string();
+        if tip.is_empty() {
+            self.book.sheets[self.active].link_tips.remove(&d.cell);
+        } else {
+            self.book.sheets[self.active].link_tips.insert(d.cell, tip);
+        }
         let text = eds[2].text().to_string();
         let cur = self.sheet().get(d.cell).map(|c| c.value.display()).unwrap_or_default();
         if !text.is_empty() && text != cur {
@@ -155,7 +163,7 @@ impl Calc {
                     cx.notify();
                 }))
         };
-        let mut body = div().p(px(us * 16.0)).min_h(px(us * 250.0)).flex().flex_col().gap(px(us * 8.0))
+        let mut body = div().p(px(us * 16.0)).min_h(px(us * 290.0)).flex().flex_col().gap(px(us * 8.0))
             .child(header(&ch, us, ui::t!("lk_link_to")))
             .child(div().flex().flex_row().gap(px(us * 24.0))
                 .child(radio("lk-ext", ui::t!("lk_external"), !d.internal, false, cx))
@@ -177,7 +185,8 @@ impl Calc {
             body = body.child(header(&ch, us, ui::t!("lk_link_to")))
                 .child(field("lk-url", L_URL, 0, cx));
         }
-        body = body.child(header(&ch, us, ui::t!("lk_display"))).child(field("lk-text", L_TEXT, 2, cx));
+        body = body.child(header(&ch, us, ui::t!("lk_display"))).child(field("lk-text", L_TEXT, 2, cx))
+            .child(header(&ch, us, ui::t!("rp_screen_tip"))).child(field("lk-tip", L_TIP, 3, cx));
         if let Some(w) = &d.warn {
             body = body.child(div().text_size(px(us * 11.0)).text_color(ch.primary).child(SharedString::from(w.clone())));
         }

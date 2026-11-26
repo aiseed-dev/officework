@@ -66,6 +66,7 @@ pub const WATCHED: &[(&str, Watch)] = &[
     ("protect_ranges", Watch::Look),
     ("names", Watch::Body),
     ("links", Watch::Body),
+    ("link_tips", Watch::Skip("リンクのポップアップのヒント。xlsx と ods に書く。adoc にはまだ書かない")),
     ("comments", Watch::Body),
     ("cond", Watch::Body),
     ("validations", Watch::Body),

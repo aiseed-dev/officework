@@ -10019,8 +10019,10 @@ mod link_dialog_tests {
                 let f = this.form.as_mut().unwrap();
                 f.eds[0] = Editor::new("https://example.com");
                 f.eds[2] = Editor::new("Example");
+                f.eds[3] = Editor::new("Open the example");
             }
             this.form_ok(cx);
+            assert_eq!(this.sheet().link_tips.get(&Pos::new(0, 0)).map(|s| s.as_str()), Some("Open the example"));
             assert_eq!(this.sheet().links.get(&Pos::new(0, 0)).map(|s| s.as_str()), Some("https://example.com"));
             assert_eq!(this.sheet().get(Pos::new(0, 0)).unwrap().value.display(), "Example");
             // The same cell, now a range of the book; a bad range keeps the window
@@ -10047,6 +10049,7 @@ mod link_dialog_tests {
             }
             this.form_ok(cx);
             assert!(this.sheet().links.is_empty());
+            assert!(this.sheet().link_tips.is_empty());
         });
     }
 

@@ -438,3 +438,14 @@ fn a_filter_libreoffice_wrote_is_read() {
     let f = c.sheets[0].filter.as_ref().expect("no colour filter");
     assert!(f.cols.iter().any(|x| matches!(x.crit, FilterCrit::Color { font: true, .. })));
 }
+
+#[test]
+fn a_hyperlink_screen_tip_round_trips() {
+    let mut b = book::Book::new();
+    b.sheets[0].set(Pos::new(0, 0), book::Cell::input("a"));
+    b.sheets[0].links.insert(Pos::new(0, 0), "https://example.com/".into());
+    b.sheets[0].link_tips.insert(Pos::new(0, 0), "Go \"there\" & see".into());
+    let (bytes, _) = super::write(&b);
+    let (back, _) = read(bytes);
+    assert_eq!(back.sheets[0].link_tips, b.sheets[0].link_tips);
+}
