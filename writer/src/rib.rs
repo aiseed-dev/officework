@@ -262,7 +262,7 @@ impl Writer {
             }
             Sm::ZoomCap => {
                 let w = us * rw::ZOOM_W;
-                let t = ui::t!("tmpl_zoom").to_string();
+                let t = if ui::settings::language() == "ja" { "ズーム" } else { "Zoom" }.to_string();
                 Some((div().w(px(w)).flex().justify_center().text_size(px(us * rw::TEXT)).text_color(ch.text).child(t).into_any_element(), w))
             }
             Sm::Zoom => {
