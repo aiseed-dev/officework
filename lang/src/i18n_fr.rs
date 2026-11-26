@@ -2749,4 +2749,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("unit_cm", "Centimètre"),
     ("unit_point", "Point"),
     ("unit_inch", "Pouce"),
+    ("pp_print_range", "Plage d'impression"),
+    ("pp_active_sheet", "Feuille active"),
+    ("pp_all_sheets", "Toutes les feuilles"),
+    ("pp_selection", "Sélection"),
 ];

@@ -2902,5 +2902,9 @@
  "measure_unit": "Unità di misura",
  "unit_cm": "Centimetro",
  "unit_point": "Punto",
- "unit_inch": "Pollice"
+ "unit_inch": "Pollice",
+ "pp_print_range": "Intervallo di stampa",
+ "pp_active_sheet": "Foglio corrente",
+ "pp_all_sheets": "Tutti i fogli",
+ "pp_selection": "Selezione"
 }

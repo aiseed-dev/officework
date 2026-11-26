@@ -4337,7 +4337,7 @@ impl Calc {
             I::new("f-find", ui::t!("search_folder")).on(self.file_view == 3),
             I::new("f-save", ui::t!("save")).gap(),
             I::new("f-saveas", ui::t!("save_2")),
-            I::new("f-print", ui::t!("print")),
+            I::new("f-print", ui::t!("print")).on(self.file_view == 6),
             I::new("f-csv", ui::t!("export_csv")),
             I::new("f-html", ui::t!("export_web")),
             // **形を選んで書き出す1つの入り口**
@@ -4364,7 +4364,7 @@ impl Calc {
             return;
         }
         match id {
-            "f-print" => self.run_cmd("pdf", cx),
+            "f-print" => self.print_open(),
             "f-csv" => self.export_csv_dialog(cx),
             "f-export" => {
                 self.tab = self.prev_tab;

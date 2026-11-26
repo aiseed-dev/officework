@@ -25,7 +25,9 @@ impl Calc {
         let mut pane = div().id("file-pane").flex_1().overflow_y_scroll()
             .bg(gpui::white()).p_8()
             .flex().flex_col().gap_3().text_size(px(us * 12.5)).text_color(fg);
-        if self.file_view == 2 {
+        if self.file_view == 6 {
+            pane = pane.child(self.print_view(cx));
+        } else if self.file_view == 2 {
             // **詳細設定は行の表で持ちます**(統合の段8。2026-09-04)。
             // 描くのは [`ui::filemenu::options`] の1本で、文章の画面と共通です。
             //

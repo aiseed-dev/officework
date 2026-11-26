@@ -2749,4 +2749,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("unit_cm", "Santimetre"),
     ("unit_point", "Nokta"),
     ("unit_inch", "İnç"),
+    ("pp_print_range", "Yazdırma aralığı"),
+    ("pp_active_sheet", "Geçerli sayfa"),
+    ("pp_all_sheets", "Tüm sayfalar"),
+    ("pp_selection", "Seçim"),
 ];

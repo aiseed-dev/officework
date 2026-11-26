@@ -2902,5 +2902,9 @@
  "measure_unit": "測量單位",
  "unit_cm": "公分",
  "unit_point": "點",
- "unit_inch": "英寸"
+ "unit_inch": "英寸",
+ "pp_print_range": "列印範圍",
+ "pp_active_sheet": "目前的工作表",
+ "pp_all_sheets": "所有工作表",
+ "pp_selection": "選取範圍"
 }

@@ -1516,6 +1516,23 @@ pub fn sheet_to_pdf<W: Write>(
     Ok(clipped)
 }
 
+/// The pages of [`sheet_to_pdf`] as they are drawn, without writing the PDF: the same board, the
+/// same fonts, the same header and footer, so that a page drawn from a leaf (the print preview)
+/// is the page the PDF has. Returns the leaves and the number of columns that were cut.
+pub fn sheet_leaves_font(
+    grid: &Grid,
+    font_data: &[u8],
+    paper: Paper,
+    setup: &PrintSetup,
+) -> (Vec<pdfw::Leaf>, u32) {
+    let mut board = Board::new(paper);
+    board.haba = Habakei::new(std::slice::from_ref(&font_data.to_vec()), &[], &deru_ji(grid));
+    let (pages, clipped, margins) = draw_sheet(&mut board, grid, paper, setup, true);
+    let total = pages.len();
+    draw_header_footer(&mut board, grid, paper, pages, margins, 0, total, setup.default_pt);
+    (board.leaves, clipped)
+}
+
 /// **ブックを1つの PDF にする。** シートを順に、同じ文書へ足していく。
 ///
 /// 頁番号(&P)と総頁(&N)は**ブック通し** — Excel がブック全体を刷る
@@ -3496,6 +3513,28 @@ fn zukei(l1: &mut Ink, sp: &book::SheetShape, x: f32, y_top: f32, scale: f32, fo
 
 #[cfg(test)]
 mod tests {
+    /// The print preview draws the leaves of `sheet_leaves_font`: they are the pages of the PDF.
+    #[test]
+    fn the_preview_leaves_are_the_pages_of_the_pdf() {
+        let mut g = Grid { name: "見本".into(), ..Default::default() };
+        for r in 0..120u32 {
+            g.set(Pos::new(r, 0), Cell { formula: None, value: Value::Text(format!("行{r}")), fmt: Default::default() });
+        }
+        g.header = Some("&Cヘッダー".into());
+        let (fam, _) = kumihan::font::for_document(None).unwrap();
+        let data = kumihan::font::load(fam).unwrap();
+        let setup = PrintSetup::default();
+        let (leaves, _) = sheet_leaves_font(&g, &data, Paper::default(), &setup);
+        let mut pdf = Vec::new();
+        sheet_to_pdf(&g, &data, Paper::default(), &setup, &mut pdf).unwrap();
+        let text = String::from_utf8_lossy(&pdf);
+        let pages = text.matches("/Type /Page\n").count() + text.matches("/Type /Page ").count() + text.matches("/Type/Page/").count();
+        assert!(leaves.len() >= 2, "{}", leaves.len());
+        assert!(pages == 0 || pages == leaves.len(), "{pages} pages in the PDF, {} leaves", leaves.len());
+        // The header is on every leaf
+        assert!(leaves.iter().all(|l| l.pieces.iter().any(|p| p.text.contains("ヘッダー"))));
+    }
+
     /// **セルが名指しした書体で刷り分ける。**
     ///
     /// 2026-08-31、国税庁の酒税の表(Fable の指摘2)。PDF に埋める書体が

@@ -1224,6 +1224,11 @@ impl Calc {
 
     /// PDF に書き出す。保存先の選択は**別のスレッド**(rfd は同期)。
     pub(crate) fn save_pdf(&mut self, cx: &mut Context<Self>) {
+        self.save_pdf_range(cx, false);
+    }
+
+    /// The same, for the selection when `selection` (it is the print area while the PDF is made).
+    pub(crate) fn save_pdf_range(&mut self, cx: &mut Context<Self>, selection: bool) {
         self.commit();
         let ask = cx.background_executor().spawn(async {
             rfd::FileDialog::new()
@@ -1235,7 +1240,15 @@ impl Calc {
             let r = ask.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(p) = r {
-                    this.write_pdf(&p);
+                    if selection && this.anchor.is_some() {
+                        let old = this.book.sheets[this.active].print_areas.clone();
+                        let (a, b) = this.sel_rect();
+                        this.book.sheets[this.active].print_areas = vec![(a, b)];
+                        this.write_pdf(&p);
+                        this.book.sheets[this.active].print_areas = old;
+                    } else {
+                        this.write_pdf(&p);
+                    }
                 }
                 cx.notify();
             });

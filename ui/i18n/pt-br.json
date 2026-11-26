@@ -2902,5 +2902,9 @@
  "measure_unit": "Unidade de medida",
  "unit_cm": "Centímetro",
  "unit_point": "Ponto",
- "unit_inch": "Polegada"
+ "unit_inch": "Polegada",
+ "pp_print_range": "Intervalo de impressão",
+ "pp_active_sheet": "Planilha atual",
+ "pp_all_sheets": "Todas as planilhas",
+ "pp_selection": "Seleção"
 }

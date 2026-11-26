@@ -2749,4 +2749,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("unit_cm", "Sentimeter"),
     ("unit_point", "Titik"),
     ("unit_inch", "Inci"),
+    ("pp_print_range", "Rentang cetak"),
+    ("pp_active_sheet", "Lembar saat ini"),
+    ("pp_all_sheets", "Semua lembar"),
+    ("pp_selection", "Pilihan"),
 ];

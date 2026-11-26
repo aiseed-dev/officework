@@ -2749,4 +2749,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("unit_cm", "センチ"),
     ("unit_point", "ポイント"),
     ("unit_inch", "インチ"),
+    ("pp_print_range", "印刷範囲"),
+    ("pp_active_sheet", "現在のシート"),
+    ("pp_all_sheets", "すべてのシート"),
+    ("pp_selection", "選択範囲"),
 ];

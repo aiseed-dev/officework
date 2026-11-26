@@ -2749,4 +2749,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("unit_cm", "Centimet"),
     ("unit_point", "Điểm"),
     ("unit_inch", "Inch"),
+    ("pp_print_range", "Phạm vi in"),
+    ("pp_active_sheet", "Trang tính hiện tại"),
+    ("pp_all_sheets", "Tất cả trang tính"),
+    ("pp_selection", "Vùng chọn"),
 ];

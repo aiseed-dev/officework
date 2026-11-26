@@ -9156,6 +9156,41 @@ mod filter_model_tests {
     }
 }
 
+/// The Print page of the File menu: the preview is made by the printing path.
+#[cfg(test)]
+mod print_page_tests {
+    use crate::*;
+
+    #[gpui::test]
+    fn the_print_page_previews_the_pages_the_pdf_has(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            for r in 0..150u32 {
+                this.book.sheets[this.active].set(Pos::new(r, 0), Cell::input(&format!("row {r}")));
+            }
+            this.file_menu_click("f-print", cx);
+            let p = this.print.as_ref().expect("no print page");
+            assert_eq!(this.file_view, 6);
+            assert!(p.leaves.len() >= 2, "{} pages", p.leaves.len());
+            assert!(p.image.is_some(), "the page is not drawn");
+            let n = p.leaves.len();
+            this.print_turn(1);
+            assert_eq!(this.print.as_ref().unwrap().page, 1);
+            this.print_turn(100);
+            assert_eq!(this.print.as_ref().unwrap().page, n - 1);
+            // Landscape: the paper turns, and the pages are made again
+            let w0 = this.print.as_ref().unwrap().leaves[0].1.width_mm;
+            this.sheet_mut().landscape = true;
+            this.print_rebuild();
+            let w1 = this.print.as_ref().unwrap().leaves[0].1.width_mm;
+            assert!(w1 > w0, "{w0} {w1}");
+            // All sheets: one more sheet adds its pages
+            this.print_set_range(crate::printpage::Range::AllSheets);
+            assert!(!this.print.as_ref().unwrap().leaves.is_empty());
+        });
+    }
+}
+
 /// 2026-09-02 に直した4つ(AI の宛先の一覧・表の▼・変更履歴の始め直し・
 /// Enter でキーを渡す)の試験
 #[cfg(test)]

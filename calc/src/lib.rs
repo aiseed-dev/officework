@@ -70,6 +70,7 @@ mod pastedlg;
 mod namedlg;
 mod numdlg;
 mod printdlg;
+mod printpage;
 mod numfmt;
 mod input;
 mod objects;
@@ -505,6 +506,8 @@ pub struct Calc {
     hover_hint: Option<&'static str>,
     /// ファイルのページの右側(0=詳細情報 1=最近開いた)
     file_view: u8,
+    /// The Print page of the File menu (`file_view` 6)
+    print: Option<printpage::PrintView>,
     /// **フォルダから探す**(2026-08-17 発注者。SFIND の写真)。
     /// writer と同じ形。xlsx はセルの字を串刺しで探す
     fd_term: Editor,

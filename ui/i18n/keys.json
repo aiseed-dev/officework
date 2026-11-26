@@ -11586,5 +11586,21 @@
   {
     "key": "unit_inch",
     "kind": "msg"
+  },
+  {
+    "key": "pp_print_range",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_active_sheet",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_all_sheets",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_selection",
+    "kind": "msg"
   }
 ]

@@ -214,6 +214,10 @@ impl Calc {
             FormData::HeaderFooter(d) => self.header_footer_ok(d, f.eds),
             FormData::PasteSpecial(d) => self.paste_special_ok(d, cx),
         }
+        // The Print page shows the page setup that was just set
+        if self.file_view == 6 && self.print.is_some() && self.tab == 0 {
+            self.print_rebuild();
+        }
     }
 
     pub(crate) fn form_view(&self, ch: &Chrome, us: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
