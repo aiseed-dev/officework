@@ -9191,6 +9191,39 @@ mod print_page_tests {
     }
 }
 
+/// Tab walks the stops of the Sort window: the buttons, the boxes of every level, OK, Cancel.
+#[cfg(test)]
+mod sort_tab_tests {
+    use crate::*;
+
+    #[gpui::test]
+    fn tab_walks_the_sort_window(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, _cx| {
+            for (r, row) in [["h1", "h2"], ["b", "1"], ["a", "2"]].iter().enumerate() {
+                for (k, v) in row.iter().enumerate() {
+                    this.book.sheets[this.active].set(Pos::new(r as u32, k as u32), Cell::input(v));
+                }
+            }
+            this.open_sort_dlg();
+            // 6 buttons + 3 boxes + OK + Cancel
+            let stops = 6 + 3 + 2;
+            for i in 0..stops {
+                this.sort_dlg_tab(false);
+                assert_eq!(this.sort_dlg.as_ref().unwrap().focus, i);
+            }
+            this.sort_dlg_tab(false);
+            assert_eq!(this.sort_dlg.as_ref().unwrap().focus, 0, "wraps");
+            this.sort_dlg_tab(true);
+            assert_eq!(this.sort_dlg.as_ref().unwrap().focus, stops - 1);
+            // Enter on New adds a level
+            this.sort_dlg.as_mut().unwrap().focus = 0;
+            this.sort_dlg_enter();
+            assert_eq!(this.sort_dlg.as_ref().unwrap().levels.len(), 2);
+        });
+    }
+}
+
 /// 2026-09-02 に直した4つ(AI の宛先の一覧・表の▼・変更履歴の始め直し・
 /// Enter でキーを渡す)の試験
 #[cfg(test)]

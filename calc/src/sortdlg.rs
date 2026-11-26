@@ -47,9 +47,94 @@ pub(crate) struct SortDlg {
     pub(crate) by_row: bool,
     /// The options are shown under the list
     pub(crate) options: bool,
+    /// What Tab has reached: 0..6 the buttons above the list (New, Copy, Settings, up, down,
+    /// Delete), then three boxes for every level (column, sort on, order), then OK and Cancel.
+    /// `NO_FOCUS` before Tab was pressed (Enter is OK then)
+    pub(crate) focus: usize,
+}
+
+pub(crate) const NO_FOCUS: usize = usize::MAX;
+const TOOLS: [&str; 6] = ["sd-new", "sd-copy", "sd-opt", "sd-up", "sd-down", "sd-del"];
+
+/// What the buttons above the list do (the mouse and the keyboard both come here).
+fn tool_act(d: &mut SortDlg, k: usize) {
+    d.menu = None;
+    match k {
+        0 => {
+            let next = d.levels.last().map(|l| (l.col + 1) % d.heads.len() as u32).unwrap_or(0);
+            d.levels.push(Level::new(next));
+            d.sel = d.levels.len() - 1;
+        }
+        1 => {
+            let l = d.levels[d.sel].clone();
+            d.levels.insert(d.sel + 1, l);
+            d.sel += 1;
+        }
+        2 => d.options = !d.options,
+        3 => {
+            if d.sel > 0 {
+                d.levels.swap(d.sel, d.sel - 1);
+                d.sel -= 1;
+            }
+        }
+        4 => {
+            if d.sel + 1 < d.levels.len() {
+                d.levels.swap(d.sel, d.sel + 1);
+                d.sel += 1;
+            }
+        }
+        _ => {
+            if d.levels.len() > 1 {
+                d.levels.remove(d.sel);
+                d.sel = d.sel.min(d.levels.len() - 1);
+            }
+        }
+    }
+}
+
+impl SortDlg {
+    fn stops(&self) -> usize {
+        TOOLS.len() + 3 * self.levels.len() + 2
+    }
 }
 
 impl Calc {
+    /// Tab and Shift+Tab: the next (or previous) stop of the window.
+    pub(crate) fn sort_dlg_tab(&mut self, back: bool) {
+        let Some(d) = self.sort_dlg.as_mut() else { return };
+        let n = d.stops();
+        d.menu = None;
+        d.focus = match (d.focus, back) {
+            (NO_FOCUS, false) => 0,
+            (NO_FOCUS, true) => n - 1,
+            (f, false) => (f + 1) % n,
+            (f, true) => (f + n - 1) % n,
+        };
+        // A level box selects its level
+        if d.focus >= TOOLS.len() && d.focus < n - 2 {
+            d.sel = (d.focus - TOOLS.len()) / 3;
+        }
+    }
+
+    /// Enter: what Tab has reached does its work; without Tab it is OK.
+    pub(crate) fn sort_dlg_enter(&mut self) {
+        let Some(d) = self.sort_dlg.as_mut() else { return };
+        let n = d.stops();
+        let f = d.focus;
+        if f == NO_FOCUS || f == n - 2 {
+            return self.sort_dlg_ok();
+        }
+        if f == n - 1 {
+            self.sort_dlg = None;
+        } else if f < TOOLS.len() {
+            tool_act(d, f);
+        } else {
+            let (i, which) = ((f - TOOLS.len()) / 3, ((f - TOOLS.len()) % 3) as u8);
+            d.sel = i;
+            d.menu = if d.menu == Some((i, which)) { None } else { Some((i, which)) };
+        }
+    }
+
     /// Opens the Sort window on the table (the sheet's used range, its first row being the
     /// headings, as `sort_by_columns` takes it).
     pub(crate) fn open_sort_dlg(&mut self) {
@@ -60,7 +145,7 @@ impl Calc {
         }
         let first = self.cursor.col.min(cols.saturating_sub(1));
         let heads = self.sort_heads(true);
-        self.sort_dlg = Some(SortDlg { heads, levels: vec![Level::new(first)], sel: 0, header: true, menu: None, case_sensitive: false, by_row: false, options: false });
+        self.sort_dlg = Some(SortDlg { heads, levels: vec![Level::new(first)], sel: 0, header: true, menu: None, case_sensitive: false, by_row: false, options: false, focus: NO_FOCUS });
     }
 
     fn sort_heads(&self, header: bool) -> Vec<String> {
@@ -142,7 +227,9 @@ impl Calc {
             this.sort_dlg = None;
             cx.notify();
         }));
-        let ok = crate::dlg::primary(&chrome, us, "sd-ok", ui::t!("ok")).on_mouse_down(
+        let (focus, stops) = (d.focus, d.stops());
+        let ok = crate::dlg::primary(&chrome, us, "sd-ok", ui::t!("ok"))
+            .when(focus == stops - 2, |b| b.border_2().border_color(chrome.input_focus)).on_mouse_down(
             gpui::MouseButton::Left,
             cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
@@ -150,7 +237,8 @@ impl Calc {
                 cx.notify();
             }),
         );
-        let cancel = crate::dlg::plain(&chrome, us, "sd-cancel", ui::t!("cancel")).on_mouse_down(
+        let cancel = crate::dlg::plain(&chrome, us, "sd-cancel", ui::t!("cancel"))
+            .when(focus == stops - 1, |b| b.border_color(chrome.input_focus)).on_mouse_down(
             gpui::MouseButton::Left,
             cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
@@ -158,49 +246,26 @@ impl Calc {
                 cx.notify();
             }),
         );
-        // One button of the row above the list; `act` works on the dialog
-        let tool = |id: &'static str, label: &'static str, act: fn(&mut SortDlg), cx: &mut Context<Self>| {
-            crate::dlg::plain(&chrome, us, id, label).min_w(px(us * 28.0)).h(px(us * 22.0))
+        // One button of the row above the list; `k` is what it does (`tool_act`)
+        let tool = |k: usize, label: &'static str, cx: &mut Context<Self>| {
+            crate::dlg::plain(&chrome, us, TOOLS[k], label).min_w(px(us * 28.0)).h(px(us * 22.0))
+                .when(focus == k, |b| b.border_color(chrome.input_focus))
                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     if let Some(d) = this.sort_dlg.as_mut() {
-                        d.menu = None;
-                        act(d);
+                        tool_act(d, k);
                     }
                     cx.notify();
                 }))
         };
         let tools = div().flex().flex_row().gap(px(us * 6.0)).items_center()
-            .child(tool("sd-new", ui::t!("sd_new"), |d| {
-                let next = d.levels.last().map(|l| (l.col + 1) % d.heads.len() as u32).unwrap_or(0);
-                d.levels.push(Level::new(next));
-                d.sel = d.levels.len() - 1;
-            }, cx))
-            .child(tool("sd-copy", ui::t!("sd_copy"), |d| {
-                let l = d.levels[d.sel].clone();
-                d.levels.insert(d.sel + 1, l);
-                d.sel += 1;
-            }, cx))
-            .child(tool("sd-opt", ui::t!("sd_options"), |d| d.options = !d.options, cx))
-            .child(tool("sd-up", "▲", |d| {
-                if d.sel > 0 {
-                    d.levels.swap(d.sel, d.sel - 1);
-                    d.sel -= 1;
-                }
-            }, cx))
-            .child(tool("sd-down", "▼", |d| {
-                if d.sel + 1 < d.levels.len() {
-                    d.levels.swap(d.sel, d.sel + 1);
-                    d.sel += 1;
-                }
-            }, cx))
+            .child(tool(0, ui::t!("sd_new"), cx))
+            .child(tool(1, ui::t!("sd_copy"), cx))
+            .child(tool(2, ui::t!("sd_options"), cx))
+            .child(tool(3, "▲", cx))
+            .child(tool(4, "▼", cx))
             .child(div().flex_1())
-            .child(tool("sd-del", ui::t!("sd_delete"), |d| {
-                if d.levels.len() > 1 {
-                    d.levels.remove(d.sel);
-                    d.sel = d.sel.min(d.levels.len() - 1);
-                }
-            }, cx));
+            .child(tool(5, ui::t!("sd_delete"), cx));
         let head = |t: &'static str, w: f32| {
             div().w(px(us * w)).text_size(px(us * 12.0)).text_color(chrome.text2).child(t)
         };
@@ -215,7 +280,7 @@ impl Calc {
             let on_row = i == d.sel;
             let open = d.menu;
             let cell = |id: String, text: String, swatch: Option<String>, w: f32, which: u8, cx: &mut Context<Self>| {
-                let focused = on_row || open == Some((i, which));
+                let focused = on_row || open == Some((i, which)) || focus == TOOLS.len() + 3 * i + which as usize;
                 let el = crate::dlg::field(&chrome, us, focused).id(SharedString::from(id)).w(px(us * w)).cursor_pointer()
                     .gap(px(us * 4.0))
                     .children(swatch.map(|h| div().w(px(us * 12.0)).h(px(us * 12.0)).border_1().border_color(chrome.control_border)

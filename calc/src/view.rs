@@ -4194,7 +4194,7 @@ impl Render for Calc {
                 div().id(id).px_2p5().py_1().rounded_sm().border_1()
                     .border_color(if on { chrome.control_border } else { chrome.divider })
                     .text_size(px(us * 11.5))
-                    .text_color(if on { rgb(0x1B1B1B) } else { chrome.text3 })
+                    .text_color(if on { chrome.text } else { chrome.text3 })
                     .when(on, |d| d.cursor_pointer().hover(|s| s.bg(chrome.hover)))
             };
             let radio = |id: &'static str, m: u8, t: &'static str, cx: &mut Context<Self>| {
@@ -4244,25 +4244,16 @@ impl Render for Calc {
                         })));
                 }
             }
-            // ソルバーも表の中央(prompt のパネルと同じ作法)
+            // The solver is in the middle of the sheet, in the shape of the other windows
+            // (`dlg::frame`: the title centred in the text colour, the close mark at the right)
+            let close_x = div().id("sv-x").on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.solver = None;
+                cx.notify();
+            }));
             div().absolute().inset_0().flex().items_center().justify_center()
-                .child(div().w(px(470.0))
-                .p_3().rounded_md().bg(chrome.toolbar)
-                .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .flex().flex_col().gap_1()
-                .child(div().flex().flex_row().items_center()
-                    .child(div().text_size(px(us * 13.0)).font_weight(gpui::FontWeight::BOLD)
-                        .text_color(chrome.accent).child(ui::t!("solver_parameters")))
-                    .child(div().flex_1())
-                    .child(div().id("sv-x").px_2().cursor_pointer().text_size(px(us * 13.0))
-                        .text_color(chrome.text2).hover(|s| s.text_color(rgb(0xC0392B)))
-                        .child("✕")
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.solver = None;
-                            cx.notify();
-                        }))))
+                .child(crate::dlg::frame(&chrome, us, 470.0 / us.max(0.01), ui::t!("solver_parameters"), close_x)
+                .child(crate::dlg::body(us).gap_1()
                 .child(label("目的を設定"))
                 .child(div().flex().flex_row()
                     .child(field("sv-target", 0, show(&sv.target, focus == 0), cx)))
@@ -4379,22 +4370,18 @@ impl Render for Calc {
                             cx.notify();
                         })))
                     .child(div().flex_1())
-                    .child(div().id("sv-solve").px_3().py_1().rounded_sm()
-                        .bg(chrome.accent).text_color(rgb(0xFFFFFF))
-                        .text_size(px(us * 12.0)).cursor_pointer()
-                        .hover(|s| s.bg(chrome.primary_hover))
-                        .child(ui::t!("solve"))
+                    .child(crate::dlg::primary(&chrome, us, "sv-solve", ui::t!("solve"))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
                             this.solve_solver(cx);
                             cx.notify();
                         })))
-                    .child(btn("sv-close", "close", true).child(ui::t!("close"))
+                    .child(crate::dlg::plain(&chrome, us, "sv-close", ui::t!("close"))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
                             this.solver = None;
                             cx.notify();
-                        })))))
+                        }))))))
         });
 
         // ---- ファイルの全面ページ(本家の File メニュー。タブ0で全面) ----

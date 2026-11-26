@@ -1012,6 +1012,11 @@ impl Calc {
         self.sync_input();
     }
     pub(crate) fn a_tab(&mut self, _: &ui::Tab, _: &mut Window, cx: &mut Context<Self>) {
+        if self.sort_dlg.is_some() {
+            self.sort_dlg_tab(false);
+            cx.notify();
+            return;
+        }
         if self.form.is_some() {
             self.form_tab(false);
             cx.notify();
@@ -1038,6 +1043,11 @@ impl Calc {
     }
     /// Shift+Tab = 左へ(Tab の逆)。関数の引数の小窓では前の欄へ戻ります。
     pub(crate) fn a_shift_tab(&mut self, _: &ui::ShiftTab, _: &mut Window, cx: &mut Context<Self>) {
+        if self.sort_dlg.is_some() {
+            self.sort_dlg_tab(true);
+            cx.notify();
+            return;
+        }
         if self.form.is_some() {
             self.form_tab(true);
             cx.notify();
@@ -1282,7 +1292,7 @@ impl Calc {
 
     pub(crate) fn a_enter(&mut self, _: &ui::Enter, _: &mut Window, cx: &mut Context<Self>) {
         if self.sort_dlg.is_some() {
-            self.sort_dlg_ok();
+            self.sort_dlg_enter();
             cx.notify();
             return;
         }
