@@ -613,7 +613,7 @@ impl Writer {
 
         // 左パネル(本家のナビゲーション)。見出し / コメント / 検索 / AI
         let nav_panel = if !self.nav_open {
-            None
+            Some(self.lp_frame(cx, &self.rp_look(dk), None))
         } else {
             let look_lp = self.rp_look(dk);
             let mut d = div()
@@ -625,35 +625,9 @@ impl Writer {
             // 左は**対話する相手**(2026-08-14 の決め)— 見出し・コメント・
             // 検索・AI。照合は添字(nav_tab)
             match self.nav_tab {
-                // 見出し(押すと飛ぶ)
+                // Headings: Beginning of document, then the headings (src/leftpanel.rs)
                 0 => {
-                    let heads = self.headings();
-                    let c = look_lp.c;
-                    if heads.is_empty() {
-                        d = d.child(div().text_size(px(us * 11.0)).text_color(c.text2)
-                            .child(ui::t!("lp_no_headings")));
-                    }
-                    // The heading the caret is under is the one drawn as pressed
-                    let caret = self.ed.cursor();
-                    let current = heads.iter().rposition(|(_, _, b)| *b <= caret);
-                    for (i, (lv, text, byte)) in heads.into_iter().take(80).enumerate() {
-                        let b = byte;
-                        d = d.child(div()
-                            .id(SharedString::from(format!("nav-{i}")))
-                            .min_h(px(us * 26.0)).pl(px(us * (8.0 + 14.0 * (lv as f32 - 1.0).max(0.0)))).pr(px(us * 6.0))
-                            .flex().items_center().rounded(px(us * 3.0)).cursor_pointer()
-                            .text_size(px(us * 11.0)).text_color(c.text)
-                            .whitespace_nowrap().overflow_hidden()
-                            .bg(if current == Some(i) { c.pressed } else { gpui::transparent_black().into() })
-                            .hover(move |st| st.bg(c.hover))
-                            .child(SharedString::from(text))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.switch_target(Target::Body);
-                                this.ed.move_to(b.min(this.ed.text().len()), false);
-                                this.follow_caret();
-                                cx.notify()
-                            })));
-                    }
+                    d = d.child(self.lp_nav_body(cx, &look_lp));
                 }
                 // コメント(押すとその段落へ飛ぶ)
                 1 => {
@@ -750,7 +724,7 @@ impl Writer {
                 2 => ui::t!("lp_find_replace"),
                 _ => ui::t!("ai"),
             };
-            Some(self.lp_frame(cx, &look_lp, title, d.into_any_element()))
+            Some(self.lp_frame(cx, &look_lp, Some((title, d.into_any_element()))))
         };
 
         // 右パネル(本家の設定パネル)。**いる場所の設定を、その場で直す**

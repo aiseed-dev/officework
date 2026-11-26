@@ -2897,5 +2897,16 @@
  "pp_print_range": "Rango de impresión",
  "pp_active_sheet": "Hoja actual",
  "pp_all_sheets": "Todas las hojas",
- "pp_selection": "Selección"
+ "pp_selection": "Selección",
+ "nav_beginning": "Principio del documento",
+ "nav_settings": "Ajustes de los títulos",
+ "nav_expand_all": "Expandir todo",
+ "nav_collapse_all": "Desplegar todo",
+ "nav_font_size": "Tamaño de la fuente",
+ "nav_small": "Pequeño",
+ "nav_medium": "Medio",
+ "nav_large": "Grande",
+ "nav_wrap": "Ajustar títulos largos",
+ "nav_close": "Cerrar títulos",
+ "lp_no_results": "No hay resultados de búsqueda"
 }

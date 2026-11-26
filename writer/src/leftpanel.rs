@@ -23,35 +23,169 @@ impl Writer {
         }
     }
 
-    /// The frame: the strip of icons outside, then the card with the title and the close button
-    pub(crate) fn lp_frame(&self, cx: &mut Context<Self>, look: &Look, title: &str, body: gpui::AnyElement) -> gpui::Div {
+    /// The strip of icons at the far left, always drawn as in Euro-Office (LeftMenu.js): find,
+    /// comments, headings, and the agent as ours. A button is pressed while its panel is open and
+    /// a second press closes the panel.
+    pub(crate) fn lp_rail(&self, cx: &mut Context<Self>, look: &Look) -> gpui::Div {
         let (c, us) = (look.c, look.us);
+        let open = self.nav_open;
         let tab = self.nav_tab;
-        let rail = div().flex_none().w(px(us * 34.0)).h_full().flex().flex_col().items_center().gap(px(us * 4.0)).py(px(us * 4.0))
-            .child(self.rail_button(look, "nf-find", "replace", ui::t!("lp_find").to_string(), tab == 2, true)
-                .on_click(cx.listener(|t, _, _, cx| { t.lp_select(2); cx.notify() })))
-            .child(self.rail_button(look, "nf-cmt", "co-showcomment", ui::t!("lp_comments").to_string(), tab == 1, true)
-                .on_click(cx.listener(|t, _, _, cx| { t.lp_select(1); cx.notify() })))
-            .child(self.rail_button(look, "nf-head", "contents", ui::t!("lp_headings").to_string(), tab == 0, true)
-                .on_click(cx.listener(|t, _, _, cx| { t.lp_select(0); cx.notify() })))
+        let toggle = |t: &mut Self, which: u8| {
+            if t.nav_open && t.nav_tab == which {
+                t.nav_open = false;
+                t.find_open = false;
+            } else {
+                t.lp_select(which);
+            }
+        };
+        div().flex_none().w(px(us * 40.0)).h_full().flex().flex_col().items_center().gap(px(us * 4.0)).py(px(us * 6.0)).bg(c.toolbar)
+            .child(self.rail_button(look, "nf-find", "rail-search", ui::t!("lp_find").to_string(), open && tab == 2, true)
+                .on_click(cx.listener(move |t, _, _, cx| { toggle(t, 2); cx.notify() })))
+            .child(self.rail_button(look, "nf-cmt", "rail-comments", ui::t!("lp_comments").to_string(), open && tab == 1, true)
+                .on_click(cx.listener(move |t, _, _, cx| { toggle(t, 1); cx.notify() })))
+            .child(self.rail_button(look, "nf-head", "rail-nav", ui::t!("lp_headings").to_string(), open && tab == 0, true)
+                .on_click(cx.listener(move |t, _, _, cx| { toggle(t, 0); cx.notify() })))
             // Ours only: the agent
-            .child(self.rail_button(look, "nf-ai", "ai-ask", ui::t!("ai").to_string(), tab == 3, true)
-                .on_click(cx.listener(|t, _, _, cx| { t.lp_select(3); cx.notify() })));
-        let head = div().flex_none().h(px(us * 34.0)).flex().flex_row().items_center().justify_between().px(px(us * 10.0))
-            .child(div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text).child(SharedString::from(title.to_string())))
-            .child(div().id("lp-close").w(px(us * 22.0)).h(px(us * 22.0)).flex().items_center().justify_center().rounded(px(us * 3.0))
-                .text_size(px(us * 13.0)).text_color(c.text2).cursor_pointer().hover(move |s| s.bg(c.hover))
-                .child("\u{2715}")
-                .on_click(cx.listener(|t, _, _, cx| {
-                    t.nav_open = false;
-                    t.find_open = false;
+            .child(self.rail_button(look, "nf-ai", "ai-ask", ui::t!("ai").to_string(), open && tab == 3, true)
+                .on_click(cx.listener(move |t, _, _, cx| { toggle(t, 3); cx.notify() })))
+    }
+
+    /// The left edge: the strip of icons and, when a panel is open, the panel beside it with its
+    /// title and the close button (flat, with an edge on the right, as Euro-Office's)
+    pub(crate) fn lp_frame(&self, cx: &mut Context<Self>, look: &Look, panel: Option<(&str, gpui::AnyElement)>) -> gpui::Div {
+        let (c, us) = (look.c, look.us);
+        let rail = self.lp_rail(cx, look);
+        let Some((title, body)) = panel else {
+            return div().flex_none().h_full().flex().flex_row().bg(c.pane).child(rail).border_r_1().border_color(c.divider);
+        };
+        let nav = self.nav_tab == 0;
+        let mut head = div().flex_none().h(px(us * 40.0)).flex().flex_row().items_center().px(px(us * 12.0)).gap(px(us * 4.0))
+            .child(div().flex_1().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text).child(SharedString::from(title.to_string())));
+        let icon_btn = |id: &'static str, icon: &'static str, tip: String| {
+            div().id(id).h(px(us * 24.0)).px(px(us * 4.0)).flex().flex_row().items_center().gap(px(us * 2.0)).rounded(px(us * 3.0))
+                .cursor_pointer().hover(move |s| s.bg(c.hover))
+                .tooltip(move |_, cx| cx.new(|_| crate::view::Tip(tip.clone().into(), us)).into())
+                .child(gpui::svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(us * 18.0)).text_color(c.icon))
+        };
+        if nav {
+            head = head.child(icon_btn("lp-nav-set", "nav-settings", ui::t!("nav_settings").to_string())
+                .child(div().text_size(px(us * 8.0)).text_color(c.text2).child("\u{25BE}"))
+                .on_click(cx.listener(|t, _, _, cx| { t.nav_menu = !t.nav_menu; cx.notify() })));
+        }
+        head = head.child(icon_btn("lp-close", "nav-close", if nav { ui::t!("nav_close").to_string() } else { ui::t!("close").to_string() })
+            .on_click(cx.listener(|t, _, _, cx| {
+                t.nav_open = false;
+                t.find_open = false;
+                t.nav_menu = false;
+                cx.notify()
+            })));
+        let mut card = div().relative().flex_1().min_w(px(0.0)).h_full().flex().flex_col().bg(c.toolbar).border_l_1().border_color(c.divider)
+            .child(head)
+            .child(div().id("lp-card").flex_1().min_h(px(0.0)).overflow_y_scroll().px(px(us * 12.0)).pb(px(us * 10.0)).child(body));
+        if nav && self.nav_menu {
+            card = card.child(self.lp_nav_menu(cx, look));
+        }
+        div().flex_none().w(px(us * 290.0)).h_full().flex().flex_row().bg(c.pane).border_r_1().border_color(c.divider)
+            .child(rail)
+            .child(card)
+    }
+
+    /// The menu of the headings settings (Navigation.js): expand all, collapse all, font size,
+    /// wrap long headings
+    fn lp_nav_menu(&self, cx: &mut Context<Self>, look: &Look) -> gpui::Div {
+        let (c, us) = (look.c, look.us);
+        let item = |id: &'static str, label: &str, on: bool, cx: &mut Context<Self>| {
+            div().id(id).h(px(us * 26.0)).px(px(us * 10.0)).flex().flex_row().items_center().gap(px(us * 6.0)).cursor_pointer()
+                .hover(move |s| s.bg(c.hover)).text_size(px(us * 11.5)).text_color(c.text)
+                .child(div().w(px(us * 12.0)).child(if on { "\u{2713}" } else { "" }))
+                .child(SharedString::from(label.to_string()))
+                .on_click(cx.listener(move |t, _, _, cx| {
+                    match id {
+                        "nm-expand" => t.nav_folded.clear(),
+                        "nm-collapse" => {
+                            let h = t.headings();
+                            t.nav_folded = (0..h.len()).filter(|&i| h.get(i + 1).is_some_and(|n| n.0 > h[i].0)).map(|i| h[i].2).collect();
+                        }
+                        "nm-small" => t.nav_font = 0,
+                        "nm-medium" => t.nav_font = 1,
+                        "nm-large" => t.nav_font = 2,
+                        _ => t.nav_wrap = !t.nav_wrap,
+                    }
+                    t.nav_menu = false;
+                    cx.notify()
+                }))
+        };
+        let sep = || div().h(px(1.0)).my(px(us * 3.0)).bg(c.divider);
+        div().absolute().top(px(us * 38.0)).right(px(us * 40.0)).w(px(us * 210.0)).py(px(us * 4.0)).bg(c.toolbar)
+            .border_1().border_color(c.control_border).rounded(px(us * 4.0)).shadow_md()
+            .child(item("nm-expand", ui::t!("nav_expand_all"), false, cx))
+            .child(item("nm-collapse", ui::t!("nav_collapse_all"), false, cx))
+            .child(sep())
+            .child(div().px(px(us * 10.0)).h(px(us * 22.0)).flex().items_center().text_size(px(us * 10.5)).text_color(c.text2).child(ui::t!("nav_font_size")))
+            .child(item("nm-small", ui::t!("nav_small"), self.nav_font == 0, cx))
+            .child(item("nm-medium", ui::t!("nav_medium"), self.nav_font == 1, cx))
+            .child(item("nm-large", ui::t!("nav_large"), self.nav_font == 2, cx))
+            .child(sep())
+            .child(item("nm-wrap", ui::t!("nav_wrap"), self.nav_wrap, cx))
+    }
+
+    /// The body of the headings tab: "Beginning of document", then the headings with the arrows
+    /// that fold the sub-headings
+    pub(crate) fn lp_nav_body(&self, cx: &mut Context<Self>, look: &Look) -> gpui::Div {
+        let (c, us) = (look.c, look.us);
+        let heads = self.headings();
+        let fs = [10.0, 11.5, 13.5][self.nav_font.min(2) as usize];
+        let caret = self.ed.cursor();
+        let current = heads.iter().rposition(|(_, _, b)| *b <= caret);
+        let mut d = div().flex().flex_col().mx(px(-us * 12.0));
+        let row = |id: SharedString| {
+            div().id(id).min_h(px(us * 28.0)).pr(px(us * 6.0)).flex().flex_row().items_center().gap(px(us * 2.0)).cursor_pointer()
+                .text_size(px(us * fs)).text_color(c.text).hover(move |st| st.bg(c.hover))
+        };
+        d = d.child(row(SharedString::from("nav-begin")).pl(px(us * 28.0)).italic()
+            .child(ui::t!("nav_beginning"))
+            .on_click(cx.listener(|t, _, _, cx| {
+                t.switch_target(Target::Body);
+                t.ed.move_to(0, false);
+                t.follow_caret();
+                cx.notify()
+            })));
+        if heads.is_empty() {
+            return d.child(div().px(px(us * 12.0)).pt(px(us * 8.0)).text_size(px(us * 11.0)).text_color(c.text2).child(ui::t!("lp_no_headings")));
+        }
+        let mut skip: Option<u8> = None;
+        for (i, (lv, text, byte)) in heads.iter().enumerate().take(200) {
+            if let Some(s) = skip {
+                if *lv > s { continue }
+                skip = None;
+            }
+            let has_kids = heads.get(i + 1).is_some_and(|n| n.0 > *lv);
+            let folded = self.nav_folded.contains(byte);
+            if has_kids && folded { skip = Some(*lv) }
+            let b = *byte;
+            let arrow = div().id(SharedString::from(format!("nav-arrow-{i}"))).flex_none().w(px(us * 14.0)).h(px(us * 20.0)).flex().items_center().justify_center()
+                .text_size(px(us * 8.0)).text_color(c.text2)
+                .child(if !has_kids { "" } else if folded { "\u{25B8}" } else { "\u{25BE}" })
+                .when(has_kids, |s| s.on_click(cx.listener(move |t, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(at) = t.nav_folded.iter().position(|x| *x == b) { t.nav_folded.remove(at); } else { t.nav_folded.push(b); }
                     cx.notify()
                 })));
-        div().flex_none().w(px(us * 250.0 + 34.0 * us)).h_full().flex().flex_row().bg(c.pane).py(px(us * 4.0)).pl(px(us * 2.0))
-            .child(rail)
-            .child(div().flex_1().min_w(px(0.0)).h_full().flex().flex_col().rounded(px(us * ui::theme::size::RADIUS_TOOLBAR)).bg(c.toolbar)
-                .child(head)
-                .child(div().id("lp-card").flex_1().min_h(px(0.0)).overflow_y_scroll().px(px(us * 10.0)).pb(px(us * 10.0)).child(body)))
+            let mut r = row(SharedString::from(format!("nav-{i}")))
+                .pl(px(us * (14.0 + 16.0 * (*lv as f32 - 1.0).max(0.0))))
+                .bg(if current == Some(i) { c.pressed } else { gpui::transparent_black().into() })
+                .child(arrow)
+                .child(div().flex_1().min_w(px(0.0)).child(SharedString::from(text.clone())))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.switch_target(Target::Body);
+                    this.ed.move_to(b.min(this.ed.text().len()), false);
+                    this.follow_caret();
+                    cx.notify()
+                }));
+            r = if self.nav_wrap { r.py(px(us * 3.0)) } else { r.whitespace_nowrap().overflow_hidden() };
+            d = d.child(r);
+        }
+        d
     }
 
     /// A field of the search panel: the text of the editor with its caret, or the hint
@@ -85,10 +219,8 @@ impl Writer {
         let mut b = div().flex().flex_col().gap(px(us * 8.0));
         b = b.child(self.lp_field(cx, look, 0, ui::t!("lp_find")));
         b = b.child(self.lp_field(cx, look, 1, ui::t!("lp_replace_with")));
-        let label = if term.is_empty() {
-            String::new()
-        } else if all.is_empty() {
-            ui::t!("lp_no_matches").to_string()
+        let label = if all.is_empty() {
+            ui::t!("lp_no_results").to_string()
         } else {
             ui::tf!("lp_results", now.map(|i| i + 1).unwrap_or(0), all.len()).to_string()
         };
@@ -102,16 +234,21 @@ impl Writer {
                 }))
         };
         b = b.child(div().flex().flex_row().items_center().justify_between()
-            .child(div().text_size(px(us * 11.0)).text_color(c.text2).child(SharedString::from(label)))
+            .child(div().text_size(px(us * 11.0)).text_color(c.text).child(SharedString::from(label)))
             .child(div().flex().flex_row().child(nav("lp-prev", "\u{25B2}", ui::t!("lp_prev"), cx)).child(nav("lp-next", "\u{25BC}", ui::t!("lp_next"), cx))));
+        // Both buttons are dimmed while there is nothing to replace, as in Euro-Office
+        let can = !all.is_empty();
         let btn = |id: &'static str, label: &str, cx: &mut Context<Self>| {
-            div().id(id).h(px(us * 22.0)).px(px(us * 10.0)).flex().items_center().justify_center().border_1().border_color(c.control_border)
-                .rounded(px(2.0)).text_size(px(us * 11.0)).text_color(c.text).cursor_pointer().hover(move |s| s.bg(c.hover))
-                .child(SharedString::from(label.to_string()))
-                .on_click(cx.listener(move |t, _, _, cx| {
+            let b = div().id(id).h(px(us * 22.0)).px(px(us * 10.0)).flex().items_center().justify_center().border_1().border_color(c.control_border)
+                .rounded(px(2.0)).text_size(px(us * 11.0)).child(SharedString::from(label.to_string()));
+            if can {
+                b.text_color(c.text).cursor_pointer().hover(move |s| s.bg(c.hover)).on_click(cx.listener(move |t, _, _, cx| {
                     if id == "lp-replace" { t.replace_current() } else { t.replace_all() }
                     cx.notify()
                 }))
+            } else {
+                b.text_color(c.text3).opacity(c.disabled_opacity)
+            }
         };
         b = b.child(div().flex().flex_row().gap(px(us * 6.0))
             .child(btn("lp-replace", ui::t!("rp_replace_one"), cx))

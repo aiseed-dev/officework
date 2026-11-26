@@ -2897,5 +2897,16 @@
  "pp_print_range": "印刷範囲",
  "pp_active_sheet": "現在のシート",
  "pp_all_sheets": "すべてのシート",
- "pp_selection": "選択範囲"
+ "pp_selection": "選択範囲",
+ "nav_beginning": "文書の先頭",
+ "nav_settings": "見出しの設定",
+ "nav_expand_all": "すべてを拡張する",
+ "nav_collapse_all": "すべてを折りたたむ",
+ "nav_font_size": "フォントのサイズ",
+ "nav_small": "小",
+ "nav_medium": "中",
+ "nav_large": "大",
+ "nav_wrap": "長い見出しを折り返す",
+ "nav_close": "見出しを閉じる",
+ "lp_no_results": "検索結果は見つかりませんでした"
 }

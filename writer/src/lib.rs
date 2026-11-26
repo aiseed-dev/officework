@@ -495,6 +495,12 @@ pub struct Writer {
     /// 左パネル(ナビゲーション)。0=見出し 1=コメント 2=検索
     nav_open: bool,
     nav_tab: u8,
+    /// Navigation panel: font size (0 small, 1 medium, 2 large), wrapping of long headings, the
+    /// open settings menu, and the headings (by byte position) whose sub-headings are folded
+    nav_font: u8,
+    nav_wrap: bool,
+    nav_menu: bool,
+    nav_folded: Vec<usize>,
     /// 右パネルのいまの面(0=いる場所の設定 1=ページ)。柱のアイコンで切り替える
     rp_tab: u8,
     /// 右パネル(いる場所の設定を直す盤)

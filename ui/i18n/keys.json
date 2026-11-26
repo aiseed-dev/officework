@@ -11566,5 +11566,49 @@
   {
     "key": "pp_selection",
     "kind": "msg"
+  },
+  {
+    "key": "nav_beginning",
+    "kind": "msg"
+  },
+  {
+    "key": "nav_settings",
+    "kind": "msg"
+  },
+  {
+    "key": "nav_expand_all",
+    "kind": "msg"
+  },
+  {
+    "key": "nav_collapse_all",
+    "kind": "msg"
+  },
+  {
+    "key": "nav_font_size",
+    "kind": "msg"
+  },
+  {
+    "key": "nav_small",
+    "kind": "msg"
+  },
+  {
+    "key": "nav_medium",
+    "kind": "msg"
+  },
+  {
+    "key": "nav_large",
+    "kind": "msg"
+  },
+  {
+    "key": "nav_wrap",
+    "kind": "msg"
+  },
+  {
+    "key": "nav_close",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_no_results",
+    "kind": "msg"
   }
 ]

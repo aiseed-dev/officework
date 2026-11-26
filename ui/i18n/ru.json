@@ -2897,5 +2897,16 @@
  "pp_print_range": "Диапазон печати",
  "pp_active_sheet": "Текущий лист",
  "pp_all_sheets": "Все листы",
- "pp_selection": "Выделенный диапазон"
+ "pp_selection": "Выделенный диапазон",
+ "nav_beginning": "Начало документа",
+ "nav_settings": "Параметры заголовков",
+ "nav_expand_all": "Развернуть все",
+ "nav_collapse_all": "Свернуть все",
+ "nav_font_size": "Размер шрифта",
+ "nav_small": "Маленький",
+ "nav_medium": "Средний",
+ "nav_large": "Большой",
+ "nav_wrap": "Переносить длинные заголовки",
+ "nav_close": "Закрыть заголовки",
+ "lp_no_results": "Ничего не найдено"
 }

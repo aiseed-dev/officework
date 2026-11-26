@@ -2897,5 +2897,16 @@
  "pp_print_range": "Rentang cetak",
  "pp_active_sheet": "Lembar saat ini",
  "pp_all_sheets": "Semua lembar",
- "pp_selection": "Pilihan"
+ "pp_selection": "Pilihan",
+ "nav_beginning": "Awal dokumen",
+ "nav_settings": "Pengaturan tajuk",
+ "nav_expand_all": "Buka semua",
+ "nav_collapse_all": "Tutup semua",
+ "nav_font_size": "Ukuran huruf",
+ "nav_small": "Kecil",
+ "nav_medium": "Medium",
+ "nav_large": "Besar",
+ "nav_wrap": "Bungkus judul panjang",
+ "nav_close": "Tutup Tajuk",
+ "lp_no_results": "Tidak ada hasil pencarian"
 }

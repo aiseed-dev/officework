@@ -2897,5 +2897,16 @@
  "pp_print_range": "Intervalo de impressão",
  "pp_active_sheet": "Planilha atual",
  "pp_all_sheets": "Todas as planilhas",
- "pp_selection": "Seleção"
+ "pp_selection": "Seleção",
+ "nav_beginning": "Início do documento",
+ "nav_settings": "Configurações de títulos",
+ "nav_expand_all": "Expandir tudo",
+ "nav_collapse_all": "Recolher tudo",
+ "nav_font_size": "Tamanho da fonte",
+ "nav_small": "Pequeno",
+ "nav_medium": "Médio",
+ "nav_large": "Grande",
+ "nav_wrap": "Envolver títulos longos",
+ "nav_close": "Fechar títulos",
+ "lp_no_results": "Nenhum resultado de pesquisa"
 }
