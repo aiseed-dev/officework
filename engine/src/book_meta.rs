@@ -27,7 +27,7 @@ pub mod shape;
 
 use crate::{Block, Cellbox, Document, Table};
 use book::{
-    CondKind, CondLook, CondOp, CondRule, DefinedName, Pos, Scenario, Sheet, TableDef, Validation,
+    CondKind, CondLook, CondMore, CondPeriod, CondOp, CondRule, DefinedName, Pos, Scenario, Sheet, TableDef, Validation,
 };
 
 /// 役割の印。**足したらここに書く** — `every_role_is_handled` が
@@ -389,6 +389,16 @@ fn cond_kind(k: &CondKind) -> String {
         }
         CondKind::Icons(s) => format!("icons {s}"),
         CondKind::Formula(s) => format!("formula {s}"),
+        CondKind::More(m) => match m {
+            CondMore::Begins(t) => format!("more begins {t}"),
+            CondMore::Ends(t) => format!("more ends {t}"),
+            CondMore::NotContains(t) => format!("more notcontains {t}"),
+            CondMore::Blanks(b) => format!("more blanks {b}"),
+            CondMore::Errors(b) => format!("more errors {b}"),
+            CondMore::Period(p) => format!("more period {}", p.as_xlsx()),
+            CondMore::TopPercent(n, bottom) => format!("more toppercent {n} {bottom}"),
+            CondMore::AvgEx { below, equal, std } => format!("more avgex {below} {equal} {std}"),
+        },
     }
 }
 
@@ -415,6 +425,25 @@ fn read_cond_kind(s: &str) -> Option<CondKind> {
             w.get(2)?.to_string()),
         "icons" => CondKind::Icons(rest.to_string()),
         "formula" => CondKind::Formula(rest.to_string()),
+        "more" => {
+            let (kind, arg) = rest.split_once(' ').unwrap_or((rest, ""));
+            let a: Vec<&str> = arg.split_whitespace().collect();
+            CondKind::More(match kind {
+                "begins" => CondMore::Begins(arg.to_string()),
+                "ends" => CondMore::Ends(arg.to_string()),
+                "notcontains" => CondMore::NotContains(arg.to_string()),
+                "blanks" => CondMore::Blanks(on(arg.trim())),
+                "errors" => CondMore::Errors(on(arg.trim())),
+                "period" => CondMore::Period(CondPeriod::from_xlsx(arg.trim())?),
+                "toppercent" => CondMore::TopPercent(a.first()?.parse().ok()?, on(a.get(1).copied().unwrap_or("false"))),
+                "avgex" => CondMore::AvgEx {
+                    below: on(a.first().copied().unwrap_or("false")),
+                    equal: on(a.get(1).copied().unwrap_or("false")),
+                    std: a.get(2).and_then(|x| x.parse().ok()).unwrap_or(0),
+                },
+                _ => return None,
+            })
+        }
         _ => return None,
     })
 }

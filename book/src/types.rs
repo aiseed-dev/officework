@@ -2809,6 +2809,9 @@ pub enum CondKind {
     Scale(String, Option<String>, String),
     /// アイコンセット(xlsx の iconSet 名。例 "3Arrows")
     Icons(String),
+    /// The rules of Excel's "Highlight Cells Rules" and "Top/Bottom Rules" that have a type of
+    /// their own in a file (ECMA-376 18.18.12 ST_CfType), apart from the ones above
+    More(CondMore),
     /// 数式で指定(xlsx の `expression`)。真になったセルに書式が付く。
     /// 実物の帳票でいちばん多い条件付き書式 — `MOD(ROW(),2)=0` の縞。
     ///
@@ -2832,6 +2835,112 @@ pub enum CondKind {
 /// 超えた範囲は**当たり無し**にする(効かないのは見れば分かるが、
 /// 見当違いの縞を自信たっぷりに描かれると気付けない)
 pub(super) const COND_FORMULA_MAX: u64 = 20_000;
+
+/// The time periods of a `timePeriod` rule (ECMA-376 18.18.82 ST_TimePeriod). A week runs
+/// from Sunday to Saturday, as `WEEKDAY` counts it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CondPeriod {
+    Today,
+    Yesterday,
+    Tomorrow,
+    Last7Days,
+    ThisWeek,
+    LastWeek,
+    NextWeek,
+    ThisMonth,
+    LastMonth,
+    NextMonth,
+}
+
+impl CondPeriod {
+    pub const ALL: [CondPeriod; 10] = [
+        CondPeriod::Yesterday,
+        CondPeriod::Today,
+        CondPeriod::Tomorrow,
+        CondPeriod::Last7Days,
+        CondPeriod::LastWeek,
+        CondPeriod::ThisWeek,
+        CondPeriod::NextWeek,
+        CondPeriod::LastMonth,
+        CondPeriod::ThisMonth,
+        CondPeriod::NextMonth,
+    ];
+    pub fn as_xlsx(self) -> &'static str {
+        match self {
+            CondPeriod::Today => "today",
+            CondPeriod::Yesterday => "yesterday",
+            CondPeriod::Tomorrow => "tomorrow",
+            CondPeriod::Last7Days => "last7Days",
+            CondPeriod::ThisWeek => "thisWeek",
+            CondPeriod::LastWeek => "lastWeek",
+            CondPeriod::NextWeek => "nextWeek",
+            CondPeriod::ThisMonth => "thisMonth",
+            CondPeriod::LastMonth => "lastMonth",
+            CondPeriod::NextMonth => "nextMonth",
+        }
+    }
+    pub fn from_xlsx(s: &str) -> Option<CondPeriod> {
+        CondPeriod::ALL.into_iter().find(|p| p.as_xlsx() == s)
+    }
+    /// The formula Excel writes in the rule, for the cell `a1` at the top left of the range
+    pub fn formula(self, a1: &str) -> String {
+        match self {
+            CondPeriod::Today => format!("FLOOR({a1},1)=TODAY()"),
+            CondPeriod::Yesterday => format!("FLOOR({a1},1)=TODAY()-1"),
+            CondPeriod::Tomorrow => format!("FLOOR({a1},1)=TODAY()+1"),
+            CondPeriod::Last7Days => format!("AND(TODAY()-FLOOR({a1},1)<=6,FLOOR({a1},1)<=TODAY())"),
+            CondPeriod::ThisWeek => format!("AND(TODAY()-ROUNDDOWN({a1},0)<=WEEKDAY(TODAY())-1,ROUNDDOWN({a1},0)-TODAY()<=7-WEEKDAY(TODAY()))"),
+            CondPeriod::LastWeek => format!("AND(TODAY()-ROUNDDOWN({a1},0)>=(WEEKDAY(TODAY())),TODAY()-ROUNDDOWN({a1},0)<(WEEKDAY(TODAY())+7))"),
+            CondPeriod::NextWeek => format!("AND(ROUNDDOWN({a1},0)-TODAY()>(7-WEEKDAY(TODAY())),ROUNDDOWN({a1},0)-TODAY()<(15-WEEKDAY(TODAY())))"),
+            CondPeriod::ThisMonth => format!("AND(MONTH({a1})=MONTH(TODAY()),YEAR({a1})=YEAR(TODAY()))"),
+            CondPeriod::LastMonth => format!("AND(MONTH({a1})=MONTH(EDATE(TODAY(),0-1)),YEAR({a1})=YEAR(EDATE(TODAY(),0-1)))"),
+            CondPeriod::NextMonth => format!("AND(MONTH({a1})=MONTH(EDATE(TODAY(),0+1)),YEAR({a1})=YEAR(EDATE(TODAY(),0+1)))"),
+        }
+    }
+    /// Whether the day `d` (a serial number) is in the period of the day `today`
+    pub fn holds(self, d: i64, today: i64) -> bool {
+        // Sunday is 1: the serial number 1 is a Sunday for WEEKDAY
+        let week_start = today - (today - 1).rem_euclid(7);
+        let month = |x: i64| {
+            let (y, m, _) = crate::calc::funcs::civil_from_days(x - 25569);
+            y * 12 + m - 1
+        };
+        match self {
+            CondPeriod::Today => d == today,
+            CondPeriod::Yesterday => d == today - 1,
+            CondPeriod::Tomorrow => d == today + 1,
+            CondPeriod::Last7Days => d <= today && today - d <= 6,
+            CondPeriod::ThisWeek => d >= week_start && d <= week_start + 6,
+            CondPeriod::LastWeek => d >= week_start - 7 && d <= week_start - 1,
+            CondPeriod::NextWeek => d >= week_start + 7 && d <= week_start + 13,
+            CondPeriod::ThisMonth => month(d) == month(today),
+            CondPeriod::LastMonth => month(d) == month(today) - 1,
+            CondPeriod::NextMonth => month(d) == month(today) + 1,
+        }
+    }
+}
+
+/// The rule types that came after the first ones (see [`CondKind::More`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum CondMore {
+    /// `beginsWith`
+    Begins(String),
+    /// `endsWith`
+    Ends(String),
+    /// `notContainsText`
+    NotContains(String),
+    /// `containsBlanks` (true) or `notContainsBlanks`
+    Blanks(bool),
+    /// `containsErrors` (true) or `notContainsErrors`
+    Errors(bool),
+    /// `timePeriod`
+    Period(CondPeriod),
+    /// `top10` with `percent`: the top (or, `true`, bottom) percent of the values
+    TopPercent(u32, bool),
+    /// `aboveAverage` with `equalAverage` or `stdDev`: above (or `below`) the average, counting
+    /// the average itself when `equal`, and `std` standard deviations away from it (0 to 3)
+    AvgEx { below: bool, equal: bool, std: u8 },
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CondOp {
@@ -2872,6 +2981,10 @@ impl CondOp {
 #[derive(Debug, Clone, Default)]
 pub struct CondAux {
     pub avg: f64,
+    /// The sample standard deviation of the numbers, for `AvgEx`
+    pub std: f64,
+    /// Today as a serial number (1900 system), for the time periods
+    pub today: i64,
     pub cutoff: f64,
     pub dups: std::collections::HashSet<String>,
     /// 範囲の最小・最大(バー/スケール/アイコンの物差し)
@@ -2936,6 +3049,47 @@ impl CondRule {
                     aux.cutoff = xs.get(i).copied().unwrap_or(f64::INFINITY);
                 }
             }
+            CondKind::More(m) => match m {
+                CondMore::Period(_) => {
+                    let secs = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs() as i64)
+                        .unwrap_or(0);
+                    let off = crate::tz::offset_secs(&crate::tz::calc_zone(), secs);
+                    aux.today = (secs + off).div_euclid(86400) + 25569;
+                }
+                CondMore::AvgEx { .. } | CondMore::TopPercent(..) => {
+                    let mut xs: Vec<f64> = Vec::new();
+                    for r in a.row..=b.row {
+                        for c in a.col..=b.col {
+                            if let Value::Number(x) = s.value(Pos::new(r, c)) {
+                                xs.push(x);
+                            }
+                        }
+                    }
+                    let n = xs.len();
+                    if let CondMore::TopPercent(pct, bottom) = m {
+                        xs.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
+                        // Excel keeps floor(n * percent / 100) values, and at least one
+                        let k = ((n as f64 * *pct as f64 / 100.0).floor() as usize).clamp(1, n.max(1));
+                        aux.cutoff = if n == 0 {
+                            f64::NAN
+                        } else if *bottom {
+                            xs[k - 1]
+                        } else {
+                            xs[n - k]
+                        };
+                    } else if n > 0 {
+                        aux.avg = xs.iter().sum::<f64>() / n as f64;
+                        aux.std = if n > 1 {
+                            (xs.iter().map(|x| (x - aux.avg).powi(2)).sum::<f64>() / (n - 1) as f64).sqrt()
+                        } else {
+                            0.0
+                        };
+                    }
+                }
+                _ => {}
+            },
             CondKind::Dup(_) => {
                 let mut seen: std::collections::HashMap<String, u32> = Default::default();
                 for r in a.row..=b.row {
@@ -3020,6 +3174,38 @@ impl CondRule {
                 let Value::Number(n) = v else { return false };
                 if *below { *n < aux.avg } else { *n > aux.avg }
             }
+            CondKind::More(m) => match m {
+                CondMore::Begins(t) => !t.is_empty() && v.display().to_lowercase().starts_with(&t.to_lowercase()),
+                CondMore::Ends(t) => !t.is_empty() && v.display().to_lowercase().ends_with(&t.to_lowercase()),
+                CondMore::NotContains(t) => !t.is_empty() && !v.display().to_lowercase().contains(&t.to_lowercase()),
+                CondMore::Blanks(yes) => {
+                    let blank = match v {
+                        Value::Empty => true,
+                        Value::Text(t) => t.trim().is_empty(),
+                        _ => false,
+                    };
+                    blank == *yes
+                }
+                CondMore::Errors(yes) => matches!(v, Value::Error(_)) == *yes,
+                CondMore::Period(per) => match v {
+                    Value::Number(n) => per.holds(n.floor() as i64, aux.today),
+                    _ => false,
+                },
+                CondMore::TopPercent(_, bottom) => {
+                    let Value::Number(n) = v else { return false };
+                    !aux.cutoff.is_nan() && if *bottom { *n <= aux.cutoff } else { *n >= aux.cutoff }
+                }
+                CondMore::AvgEx { below, equal, std } => {
+                    let Value::Number(n) = v else { return false };
+                    let edge = if *below { aux.avg - aux.std * *std as f64 } else { aux.avg + aux.std * *std as f64 };
+                    match (*below, *equal) {
+                        (false, false) => *n > edge,
+                        (false, true) => *n >= edge,
+                        (true, false) => *n < edge,
+                        (true, true) => *n <= edge,
+                    }
+                }
+            },
             // 数式で指定は aux() で解き終えている(ここに表が無いため)
             CondKind::Formula(_) => aux.hit.contains(&p),
             // バー/スケール/アイコンは「当たり外れ」ではなく物差し —

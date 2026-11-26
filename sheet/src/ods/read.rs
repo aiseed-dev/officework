@@ -727,7 +727,22 @@ fn parse_body(
                             }
                         }
                     }
-                    b"calcext:date-is" => rep_note(rep, "calcext:date-is"),
+                    b"calcext:date-is" => {
+                        let per = attr(e, "calcext:date").and_then(|n| super::write::date_is_period(&n));
+                        let look = attr(e, "calcext:style").map(|n| cells.cond_look(&n)).unwrap_or_default();
+                        match (per, sheet.as_mut()) {
+                            (Some(per), Some(sh)) => {
+                                for r in &cf_ranges {
+                                    sh.cond.push(book::CondRule {
+                                        range: *r,
+                                        kind: book::CondKind::More(book::CondMore::Period(per)),
+                                        look: look.clone(),
+                                    });
+                                }
+                            }
+                            _ => rep_note(rep, "calcext:date-is"),
+                        }
+                    }
                     // A named range of data with filter buttons: an Excel
                     // table as LibreOffice writes it. `__Anonymous_Sheet_DB__`
                     // ranges hold a sheet's own autofilter, which the model

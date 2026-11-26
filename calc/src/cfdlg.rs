@@ -7,7 +7,7 @@
 
 use crate::form::{header, with_caret, Form, FormData};
 use crate::*;
-use book::{CondKind, CondLook, CondOp, CondRule};
+use book::{CondKind, CondLook, CondMore, CondOp, CondPeriod, CondRule};
 use gpui::{div, prelude::*, px, AnyElement, Context, SharedString};
 use ui::theme::Chrome;
 
@@ -58,7 +58,7 @@ impl Cat {
     }
 
     /// The rules of the category (the second combo box)
-    fn rules(self) -> Vec<&'static str> {
+    pub(crate) fn rules(self) -> Vec<&'static str> {
         match self {
             Cat::Value => vec![
                 ui::t!("cfr_greater"), ui::t!("cfr_greater_eq"), ui::t!("cfr_less"), ui::t!("cfr_less_eq"),
@@ -86,20 +86,9 @@ impl Cat {
     }
 }
 
-/// An absolute reference to the range, for formulas that look at all of it.
-fn abs_range(r: (Pos, Pos)) -> String {
-    let a = |p: Pos| format!("${}${}", col_name(p.col), p.row + 1);
-    format!("{}:{}", a(r.0), a(r.1))
-}
-
-fn quote(s: &str) -> String {
-    format!("\"{}\"", s.replace('"', "\"\""))
-}
-
 /// Works the engine's kind out from what the editor says.
 pub(crate) fn build_kind(cat: Cat, rule: usize, r1: &str, r2: &str, percent: bool, range: (Pos, Pos), colours: &[String; 3], icons: usize) -> Result<CondKind, String> {
     let tl = range.0.a1();
-    let all = abs_range(range);
     let num = |s: &str| s.trim().replace(',', "").parse::<f64>().ok();
     Ok(match cat {
         Cat::Value => {
@@ -125,11 +114,7 @@ pub(crate) fn build_kind(cat: Cat, rule: usize, r1: &str, r2: &str, percent: boo
         Cat::TopBottom => {
             let n = num(r1).filter(|n| *n >= 1.0).ok_or_else(|| ui::t!("cf_need_value").to_string())? as u32;
             if percent {
-                if rule == 0 {
-                    CondKind::Formula(format!("{tl}>=PERCENTILE({all},1-{n}/100)"))
-                } else {
-                    CondKind::Formula(format!("{tl}<=PERCENTILE({all},{n}/100)"))
-                }
+                CondKind::More(CondMore::TopPercent(n, rule == 1))
             } else {
                 CondKind::Top(n, rule == 1)
             }
@@ -137,42 +122,30 @@ pub(crate) fn build_kind(cat: Cat, rule: usize, r1: &str, r2: &str, percent: boo
         Cat::Average => match rule {
             0 => CondKind::Avg(false),
             1 => CondKind::Avg(true),
-            2 => CondKind::Formula(format!("{tl}>=AVERAGE({all})")),
-            3 => CondKind::Formula(format!("{tl}<=AVERAGE({all})")),
-            4 => CondKind::Formula(format!("{tl}>AVERAGE({all})+STDEV({all})")),
-            5 => CondKind::Formula(format!("{tl}<AVERAGE({all})-STDEV({all})")),
-            6 => CondKind::Formula(format!("{tl}>AVERAGE({all})+2*STDEV({all})")),
-            _ => CondKind::Formula(format!("{tl}<AVERAGE({all})-2*STDEV({all})")),
+            2 => CondKind::More(CondMore::AvgEx { below: false, equal: true, std: 0 }),
+            3 => CondKind::More(CondMore::AvgEx { below: true, equal: true, std: 0 }),
+            4 => CondKind::More(CondMore::AvgEx { below: false, equal: false, std: 1 }),
+            5 => CondKind::More(CondMore::AvgEx { below: true, equal: false, std: 1 }),
+            6 => CondKind::More(CondMore::AvgEx { below: false, equal: false, std: 2 }),
+            _ => CondKind::More(CondMore::AvgEx { below: true, equal: false, std: 2 }),
         },
         Cat::Text => {
             if r1.is_empty() {
                 return Err(ui::t!("cf_need_value").to_string());
             }
-            let q = quote(r1);
             match rule {
                 0 => CondKind::Text(r1.to_string()),
-                1 => CondKind::Formula(format!("ISERROR(SEARCH({q},{tl}))")),
-                2 => CondKind::Formula(format!("LEFT({tl},LEN({q}))={q}")),
-                _ => CondKind::Formula(format!("RIGHT({tl},LEN({q}))={q}")),
+                1 => CondKind::More(CondMore::NotContains(r1.to_string())),
+                2 => CondKind::More(CondMore::Begins(r1.to_string())),
+                _ => CondKind::More(CondMore::Ends(r1.to_string())),
             }
         }
-        Cat::Time => CondKind::Formula(match rule {
-            0 => format!("{tl}=TODAY()-1"),
-            1 => format!("{tl}=TODAY()"),
-            2 => format!("{tl}=TODAY()+1"),
-            3 => format!("AND({tl}>=TODAY()-6,{tl}<=TODAY())"),
-            4 => format!("AND({tl}>=TODAY()-WEEKDAY(TODAY())-6,{tl}<=TODAY()-WEEKDAY(TODAY()))"),
-            5 => format!("AND({tl}>=TODAY()-WEEKDAY(TODAY())+1,{tl}<=TODAY()-WEEKDAY(TODAY())+7)"),
-            6 => format!("AND({tl}>=TODAY()-WEEKDAY(TODAY())+8,{tl}<=TODAY()-WEEKDAY(TODAY())+14)"),
-            7 => format!("AND(YEAR({tl})=YEAR(EDATE(TODAY(),-1)),MONTH({tl})=MONTH(EDATE(TODAY(),-1)))"),
-            8 => format!("AND(YEAR({tl})=YEAR(TODAY()),MONTH({tl})=MONTH(TODAY()))"),
-            _ => format!("AND(YEAR({tl})=YEAR(EDATE(TODAY(),1)),MONTH({tl})=MONTH(EDATE(TODAY(),1)))"),
-        }),
-        Cat::Blanks => CondKind::Formula(match rule {
-            0 => format!("LEN(TRIM({tl}))=0"),
-            1 => format!("LEN(TRIM({tl}))>0"),
-            2 => format!("ISERROR({tl})"),
-            _ => format!("NOT(ISERROR({tl}))"),
+        Cat::Time => CondKind::More(CondMore::Period(CondPeriod::ALL[rule.min(CondPeriod::ALL.len() - 1)])),
+        Cat::Blanks => CondKind::More(match rule {
+            0 => CondMore::Blanks(true),
+            1 => CondMore::Blanks(false),
+            2 => CondMore::Errors(true),
+            _ => CondMore::Errors(false),
         }),
         Cat::Dup => CondKind::Dup(rule == 1),
         Cat::Scale2 => CondKind::Scale(colours[0].clone(), None, colours[2].clone()),
@@ -217,6 +190,29 @@ pub(crate) fn read_kind(k: &CondKind) -> (Cat, usize, String, String, Option<usi
         }
         CondKind::Icons(n) => (Cat::Icons, 0, String::new(), String::new(), ICON_SETS.iter().position(|s| s == n), cols),
         CondKind::Formula(s) => (Cat::Formula, 0, format!("={s}"), String::new(), None, cols),
+        CondKind::More(m) => {
+            let none = String::new;
+            match m {
+                CondMore::TopPercent(n, b) => (Cat::TopBottom, *b as usize, n.to_string(), none(), None, cols),
+                CondMore::AvgEx { below, equal, std } => {
+                    let i = match (*std, *equal, *below) {
+                        (0, _, false) => 2,
+                        (0, _, true) => 3,
+                        (1, _, false) => 4,
+                        (1, _, true) => 5,
+                        (_, _, false) => 6,
+                        (_, _, true) => 7,
+                    };
+                    (Cat::Average, i, none(), none(), None, cols)
+                }
+                CondMore::NotContains(t) => (Cat::Text, 1, t.clone(), none(), None, cols),
+                CondMore::Begins(t) => (Cat::Text, 2, t.clone(), none(), None, cols),
+                CondMore::Ends(t) => (Cat::Text, 3, t.clone(), none(), None, cols),
+                CondMore::Period(p) => (Cat::Time, CondPeriod::ALL.iter().position(|x| x == p).unwrap_or(0), none(), none(), None, cols),
+                CondMore::Blanks(y) => (Cat::Blanks, if *y { 0 } else { 1 }, none(), none(), None, cols),
+                CondMore::Errors(y) => (Cat::Blanks, if *y { 2 } else { 3 }, none(), none(), None, cols),
+            }
+        }
     }
 }
 
@@ -771,15 +767,19 @@ mod tests {
     }
 
     #[test]
-    fn other_rules_become_formulas_from_the_top_left_cell() {
-        let f = |cat, rule, r1: &str| match build_kind(cat, rule, r1, "", false, range(), &cols(), 0).unwrap() {
-            CondKind::Formula(s) => s,
-            k => panic!("{k:?}"),
-        };
-        assert_eq!(f(Cat::Text, 2, "ab"), "LEFT(B2,LEN(\"ab\"))=\"ab\"");
-        assert_eq!(f(Cat::Blanks, 2, ""), "ISERROR(B2)");
-        assert_eq!(f(Cat::Average, 4, ""), "B2>AVERAGE($B$2:$B$10)+STDEV($B$2:$B$10)");
-        assert_eq!(f(Cat::Value, 4, "=\"x\""), "B2=\"x\"");
+    fn the_rules_have_types_of_their_own() {
+        let k = |cat, rule, r1: &str, pct| build_kind(cat, rule, r1, "", pct, range(), &cols(), 0).unwrap();
+        assert_eq!(k(Cat::Text, 2, "ab", false), CondKind::More(CondMore::Begins("ab".into())));
+        assert_eq!(k(Cat::Blanks, 2, "", false), CondKind::More(CondMore::Errors(true)));
+        assert_eq!(k(Cat::Average, 4, "", false), CondKind::More(CondMore::AvgEx { below: false, equal: false, std: 1 }));
+        assert_eq!(k(Cat::TopBottom, 1, "20", true), CondKind::More(CondMore::TopPercent(20, true)));
+        assert_eq!(k(Cat::Time, 1, "", false), CondKind::More(CondMore::Period(CondPeriod::Today)));
+        // And back to the editor
+        for (cat, rule, r1, pct) in [(Cat::Text, 3, "x", false), (Cat::Average, 7, "", false), (Cat::Time, 9, "", false), (Cat::Blanks, 1, "", false)] {
+            let (c, r, a, _, _, _) = read_kind(&k(cat, rule, r1, pct));
+            assert_eq!((c, r, a.as_str()), (cat, rule, r1));
+        }
+        assert_eq!(k(Cat::Value, 4, "=\"x\"", false), CondKind::Formula("B2=\"x\"".into()));
         assert!(build_kind(Cat::Value, 0, "", "", false, range(), &cols(), 0).is_err());
     }
 }

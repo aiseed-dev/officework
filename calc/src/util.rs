@@ -1680,6 +1680,35 @@ pub(crate) fn cond_kind_name(k: &book::CondKind) -> String {
         CondKind::Icons(_) => ui::t!("icon_set").to_string(),
         // 式は左上を錨にした原文。一覧では `=` を付けて見せる(編集欄と同じ形)
         CondKind::Formula(f) => ui::tf!("formula", f).to_string(),
+        CondKind::More(m) => {
+            use book::CondMore as M;
+            match m {
+                M::Begins(t) => format!("{} {t}", ui::t!("cfr_begins")),
+                M::Ends(t) => format!("{} {t}", ui::t!("cfr_ends")),
+                M::NotContains(t) => format!("{} {t}", ui::t!("cfr_not_contains")),
+                M::Blanks(true) => ui::t!("cfr_blanks").to_string(),
+                M::Blanks(false) => ui::t!("cfr_not_blanks").to_string(),
+                M::Errors(true) => ui::t!("cfr_errors").to_string(),
+                M::Errors(false) => ui::t!("cfr_not_errors").to_string(),
+                M::Period(p) => {
+                    let i = book::CondPeriod::ALL.iter().position(|x| x == p).unwrap_or(0);
+                    crate::cfdlg::Cat::Time.rules()[i].to_string()
+                }
+                M::TopPercent(n, false) => format!("{} {n}%", ui::t!("cfr_top")),
+                M::TopPercent(n, true) => format!("{} {n}%", ui::t!("cfr_bottom")),
+                M::AvgEx { below, equal, std } => {
+                    let i = match (*std, *below) {
+                        (0, false) => if *equal { 2 } else { 0 },
+                        (0, true) => if *equal { 3 } else { 1 },
+                        (1, false) => 4,
+                        (1, true) => 5,
+                        (_, false) => 6,
+                        (_, true) => 7,
+                    };
+                    crate::cfdlg::Cat::Average.rules()[i].to_string()
+                }
+            }
+        }
     }
 }
 

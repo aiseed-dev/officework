@@ -4784,4 +4784,37 @@ mod dynamic_array_marks {
         let (back, _) = read(buf).unwrap();
         assert_eq!(back.sheets[0].table_filters.get("T"), Some(&mk(FilterCrit::Average { above: true })));
     }
+
+    /// The rule types of Excel that came after the first ones are read and written as they are.
+    #[test]
+    fn the_newer_conditional_format_types_round_trip() {
+        use book::{CondKind, CondLook, CondMore as M, CondPeriod, CondRule};
+        let kinds = vec![
+            CondKind::More(M::Begins("ab".into())),
+            CondKind::More(M::Ends("a\"b".into())),
+            CondKind::More(M::NotContains("x&y".into())),
+            CondKind::More(M::Blanks(true)),
+            CondKind::More(M::Blanks(false)),
+            CondKind::More(M::Errors(true)),
+            CondKind::More(M::Errors(false)),
+            CondKind::More(M::Period(CondPeriod::LastWeek)),
+            CondKind::More(M::TopPercent(15, true)),
+            CondKind::More(M::AvgEx { below: true, equal: true, std: 0 }),
+            CondKind::More(M::AvgEx { below: false, equal: false, std: 2 }),
+        ];
+        let mut b = Book::new();
+        for k in &kinds {
+            b.sheets[0].cond.push(CondRule {
+                range: (Pos::new(0, 0), Pos::new(5, 0)),
+                kind: k.clone(),
+                look: CondLook { fill: Some("FFC7CE".into()), ..Default::default() },
+            });
+        }
+        let mut buf = Cursor::new(Vec::new());
+        write(&b, &mut buf).unwrap();
+        buf.set_position(0);
+        let (back, rep) = read(buf).unwrap();
+        let got: Vec<CondKind> = back.sheets[0].cond.iter().map(|r| r.kind.clone()).collect();
+        assert_eq!(got, kinds, "{:?}", rep.unsupported);
+    }
 }

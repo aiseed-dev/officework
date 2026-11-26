@@ -1566,4 +1566,45 @@ mod number_locale_tests {
         let heads: Vec<String> = (0..4).map(|c| w.get(Pos::new(0, c)).unwrap().value.display()).collect();
         assert_eq!(heads, ["h", "c1", "c2", "c3"]);
     }
+
+    /// The rule types that have a type of their own are decided by the values of the range.
+    #[test]
+    fn newer_conditional_format_types_are_evaluated() {
+        use crate::{Cell, CondKind, CondLook, CondMore as M, CondPeriod, CondRule, Pos, Sheet, Value};
+        let mut s = Sheet::default();
+        for (r, x) in [1.0, 2.0, 3.0, 4.0, 100.0].iter().enumerate() {
+            s.set(Pos::new(r as u32, 0), Cell { value: Value::Number(*x), ..Default::default() });
+        }
+        s.set(Pos::new(5, 0), Cell { value: Value::Error("#N/A".into()), ..Default::default() });
+        let range = (Pos::new(0, 0), Pos::new(6, 0));
+        let hit = |m: M, r: u32| {
+            let rule = CondRule { range, kind: CondKind::More(m), look: CondLook::default() };
+            let aux = rule.aux(&s);
+            rule.hits(Pos::new(r, 0), &s.value(Pos::new(r, 0)), &aux)
+        };
+        // Top 20 percent of 5 numbers is the one highest
+        assert!(hit(M::TopPercent(20, false), 4));
+        assert!(!hit(M::TopPercent(20, false), 3));
+        assert!(hit(M::TopPercent(20, true), 0));
+        // Above the average (22) and above it by one standard deviation (about 43.7)
+        assert!(hit(M::AvgEx { below: false, equal: false, std: 0 }, 4));
+        assert!(!hit(M::AvgEx { below: false, equal: false, std: 0 }, 3));
+        assert!(hit(M::AvgEx { below: true, equal: true, std: 0 }, 3));
+        assert!(hit(M::AvgEx { below: false, equal: false, std: 1 }, 4));
+        assert!(hit(M::Errors(true), 5));
+        assert!(!hit(M::Errors(true), 0));
+        assert!(hit(M::Blanks(true), 6));
+        assert!(hit(M::Blanks(false), 0));
+        // The periods, from a fixed day: Wednesday 2026-11-25 is the serial number 46351
+        let today = 46351;
+        assert!(CondPeriod::ThisWeek.holds(today - 3, today)); // Sunday
+        assert!(CondPeriod::ThisWeek.holds(today + 3, today)); // Saturday
+        assert!(!CondPeriod::ThisWeek.holds(today + 4, today));
+        assert!(CondPeriod::LastWeek.holds(today - 4, today));
+        assert!(CondPeriod::NextWeek.holds(today + 4, today));
+        assert!(CondPeriod::Last7Days.holds(today - 6, today) && !CondPeriod::Last7Days.holds(today - 7, today));
+        assert!(CondPeriod::LastMonth.holds(today - 30, today));
+        assert!(CondPeriod::NextMonth.holds(today + 6, today));
+        assert!(!CondPeriod::ThisMonth.holds(today + 6, today));
+    }
 }

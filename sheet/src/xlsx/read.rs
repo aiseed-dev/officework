@@ -2753,21 +2753,37 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                     "duplicateValues" => Some(("dup".into(), dxf)),
                     "uniqueValues" => Some(("uniq".into(), dxf)),
                     "top10" => {
-                        if attr(e, "percent").as_deref() == Some("1") {
-                            rep.note("条件付き書式(上位/下位のパーセント。保存で失われる)");
-                            None
-                        } else {
-                            let n = attr(e, "rank")
-                                .and_then(|v| v.parse::<u32>().ok())
-                                .unwrap_or(10);
-                            let bottom = attr(e, "bottom").as_deref() == Some("1");
-                            Some((format!("top:{n}:{}", bottom as u8), dxf))
-                        }
+                        let n = attr(e, "rank")
+                            .and_then(|v| v.parse::<u32>().ok())
+                            .unwrap_or(10);
+                        let bottom = attr(e, "bottom").as_deref() == Some("1");
+                        let head = if attr(e, "percent").as_deref() == Some("1") { "toppct" } else { "top" };
+                        Some((format!("{head}:{n}:{}", bottom as u8), dxf))
                     }
                     "aboveAverage" => {
                         let below = attr(e, "aboveAverage").as_deref() == Some("0");
-                        Some((format!("avg:{}", below as u8), dxf))
+                        let equal = attr(e, "equalAverage").as_deref() == Some("1");
+                        let std: u32 = attr(e, "stdDev").and_then(|v| v.parse().ok()).unwrap_or(0);
+                        if equal || std > 0 {
+                            Some((format!("avgex:{}:{}:{}", below as u8, equal as u8, std.min(3)), dxf))
+                        } else {
+                            Some((format!("avg:{}", below as u8), dxf))
+                        }
                     }
+                    "beginsWith" => Some((format!("more:begins:{}", attr_un(e, "text").unwrap_or_default()), dxf)),
+                    "endsWith" => Some((format!("more:ends:{}", attr_un(e, "text").unwrap_or_default()), dxf)),
+                    "notContainsText" => Some((format!("more:notcontains:{}", attr_un(e, "text").unwrap_or_default()), dxf)),
+                    "containsBlanks" => Some(("more:blanks:1".into(), dxf)),
+                    "notContainsBlanks" => Some(("more:blanks:0".into(), dxf)),
+                    "containsErrors" => Some(("more:errors:1".into(), dxf)),
+                    "notContainsErrors" => Some(("more:errors:0".into(), dxf)),
+                    "timePeriod" => match attr(e, "timePeriod").and_then(|v| book::CondPeriod::from_xlsx(&v)) {
+                        Some(p) => Some((format!("more:period:{}", p.as_xlsx()), dxf)),
+                        None => {
+                            rep.note("条件付き書式(読めない期間。保存で失われる)");
+                            None
+                        }
+                    },
                     "dataBar" => Some(("bar".into(), dxf)),
                     "colorScale" => Some(("scale".into(), dxf)),
                     "iconSet" => Some(("icons".into(), dxf)),
@@ -2813,6 +2829,28 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                         let n = it.next().and_then(|v| v.parse().ok()).unwrap_or(10);
                         let bottom = it.next() == Some("1");
                         Some(CondKind::Top(n, bottom))
+                    } else if let Some(rest) = tag.strip_prefix("toppct:") {
+                        let mut it = rest.split(':');
+                        let n = it.next().and_then(|v| v.parse().ok()).unwrap_or(10);
+                        Some(CondKind::More(book::CondMore::TopPercent(n, it.next() == Some("1"))))
+                    } else if let Some(rest) = tag.strip_prefix("avgex:") {
+                        let w: Vec<&str> = rest.split(':').collect();
+                        Some(CondKind::More(book::CondMore::AvgEx {
+                            below: w.first() == Some(&"1"),
+                            equal: w.get(1) == Some(&"1"),
+                            std: w.get(2).and_then(|v| v.parse().ok()).unwrap_or(0),
+                        }))
+                    } else if let Some(rest) = tag.strip_prefix("more:") {
+                        use book::CondMore as M;
+                        let (k, arg) = rest.split_once(':').unwrap_or((rest, ""));
+                        match k {
+                            "begins" => Some(CondKind::More(M::Begins(arg.to_string()))),
+                            "ends" => Some(CondKind::More(M::Ends(arg.to_string()))),
+                            "notcontains" => Some(CondKind::More(M::NotContains(arg.to_string()))),
+                            "blanks" => Some(CondKind::More(M::Blanks(arg == "1"))),
+                            "errors" => Some(CondKind::More(M::Errors(arg == "1"))),
+                            _ => book::CondPeriod::from_xlsx(arg).map(|p| CondKind::More(M::Period(p))),
+                        }
                     } else if let Some(rest) = tag.strip_prefix("avg:") {
                         Some(CondKind::Avg(rest == "1"))
                     } else if tag == "bar" {

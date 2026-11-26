@@ -704,6 +704,10 @@ fn sheet_body(sh: &Sheet, book: &Book, st: &mut Styles, out: &mut String, rep: &
                     }
                     out.push_str("</calcext:icon-set>");
                 }
+                book::CondKind::More(book::CondMore::Period(per)) => {
+                    let style = st.cond_style(&rule.look);
+                    let _ = write!(out, r#"<calcext:date-is calcext:date="{}" calcext:style="{style}" calcext:base-cell-address="{base}"/>"#, date_is_name(*per));
+                }
                 kind => {
                     if let Some(v) = super::cond::value_of(kind) {
                         let style = st.cond_style(&rule.look);
@@ -1838,4 +1842,26 @@ fn zip_parts(
         z.finish()?;
     }
     Ok(buf.into_inner())
+}
+
+/// LibreOffice's name of a time period (`calcext:date-is`)
+fn date_is_name(p: book::CondPeriod) -> &'static str {
+    use book::CondPeriod as P;
+    match p {
+        P::Today => "today",
+        P::Yesterday => "yesterday",
+        P::Tomorrow => "tomorrow",
+        P::Last7Days => "last-7-days",
+        P::ThisWeek => "this-week",
+        P::LastWeek => "last-week",
+        P::NextWeek => "next-week",
+        P::ThisMonth => "this-month",
+        P::LastMonth => "last-month",
+        P::NextMonth => "next-month",
+    }
+}
+
+/// The period of a LibreOffice name (`this-year` and the like have no counterpart)
+pub(super) fn date_is_period(n: &str) -> Option<book::CondPeriod> {
+    book::CondPeriod::ALL.into_iter().find(|p| date_is_name(*p) == n)
 }

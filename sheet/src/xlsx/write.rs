@@ -2338,6 +2338,55 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                         r#"<cfRule type="uniqueValues" dxfId="{dxf}" priority="{}"/>"#,
                         n + 1
                     ),
+                    CondKind::More(m) => {
+                        use book::CondMore as M;
+                        let ea = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
+                        let top_left = a.a1();
+                        // A text in a formula is in quotes, with the quotes in it doubled
+                        let lit = |s: &str| ea(&format!("\"{}\"", s.replace('"', "\"\"")));
+                        let pri = n + 1;
+                        match m {
+                            M::Begins(t) => format!(
+                                r#"<cfRule type="beginsWith" dxfId="{dxf}" priority="{pri}" operator="beginsWith" text="{}"><formula>LEFT({top_left},LEN({}))={}</formula></cfRule>"#,
+                                ea(t), lit(t), lit(t)
+                            ),
+                            M::Ends(t) => format!(
+                                r#"<cfRule type="endsWith" dxfId="{dxf}" priority="{pri}" operator="endsWith" text="{}"><formula>RIGHT({top_left},LEN({}))={}</formula></cfRule>"#,
+                                ea(t), lit(t), lit(t)
+                            ),
+                            M::NotContains(t) => format!(
+                                r#"<cfRule type="notContainsText" dxfId="{dxf}" priority="{pri}" operator="notContains" text="{}"><formula>ISERROR(SEARCH({},{top_left}))</formula></cfRule>"#,
+                                ea(t), lit(t)
+                            ),
+                            M::Blanks(true) => format!(
+                                r#"<cfRule type="containsBlanks" dxfId="{dxf}" priority="{pri}"><formula>LEN(TRIM({top_left}))=0</formula></cfRule>"#
+                            ),
+                            M::Blanks(false) => format!(
+                                r#"<cfRule type="notContainsBlanks" dxfId="{dxf}" priority="{pri}"><formula>LEN(TRIM({top_left}))&gt;0</formula></cfRule>"#
+                            ),
+                            M::Errors(true) => format!(
+                                r#"<cfRule type="containsErrors" dxfId="{dxf}" priority="{pri}"><formula>ISERROR({top_left})</formula></cfRule>"#
+                            ),
+                            M::Errors(false) => format!(
+                                r#"<cfRule type="notContainsErrors" dxfId="{dxf}" priority="{pri}"><formula>NOT(ISERROR({top_left}))</formula></cfRule>"#
+                            ),
+                            M::Period(p) => format!(
+                                r#"<cfRule type="timePeriod" dxfId="{dxf}" priority="{pri}" timePeriod="{}"><formula>{}</formula></cfRule>"#,
+                                p.as_xlsx(),
+                                ea(&p.formula(&top_left))
+                            ),
+                            M::TopPercent(k, bottom) => format!(
+                                r#"<cfRule type="top10" dxfId="{dxf}" priority="{pri}" percent="1"{} rank="{k}"/>"#,
+                                if *bottom { r#" bottom="1""# } else { "" }
+                            ),
+                            M::AvgEx { below, equal, std } => format!(
+                                r#"<cfRule type="aboveAverage" dxfId="{dxf}" priority="{pri}"{}{}{}/>"#,
+                                if *below { r#" aboveAverage="0""# } else { "" },
+                                if *equal { r#" equalAverage="1""# } else { "" },
+                                if *std > 0 { format!(r#" stdDev="{std}""#) } else { String::new() }
+                            ),
+                        }
+                    }
                     CondKind::Top(k, bottom) => format!(
                         r#"<cfRule type="top10" dxfId="{dxf}" priority="{}" rank="{k}"{}/>"#,
                         n + 1,

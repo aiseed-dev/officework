@@ -12,7 +12,7 @@
 //! The model keeps comparisons with numbers; a comparison with text or with
 //! a formula becomes a formula rule anchored at the range's top-left cell.
 
-use book::{CondKind, CondOp, Pos};
+use book::{CondKind, CondMore, CondOp, Pos};
 
 /// A condition's value as the model's rule kind, None for kinds the model
 /// does not have. `anchor` is the range's top-left cell, which a comparison
@@ -23,6 +23,12 @@ pub(super) fn kind_of(value: &str, anchor: Pos) -> Option<CondKind> {
     let num = |s: &str| s.trim().parse::<f64>().ok();
     let formula = |s: &str| super::formula::to_a1(&format!("of:={s}"));
     match v {
+        "is-empty" => return Some(CondKind::More(CondMore::Blanks(true))),
+        "not-empty" => return Some(CondKind::More(CondMore::Blanks(false))),
+        "is-error" => return Some(CondKind::More(CondMore::Errors(true))),
+        "is-no-error" => return Some(CondKind::More(CondMore::Errors(false))),
+        "above-equal-average" => return Some(CondKind::More(CondMore::AvgEx { below: false, equal: true, std: 0 })),
+        "below-equal-average" => return Some(CondKind::More(CondMore::AvgEx { below: true, equal: true, std: 0 })),
         "duplicate" => return Some(CondKind::Dup(false)),
         "unique" => return Some(CondKind::Dup(true)),
         "above-average" => return Some(CondKind::Avg(false)),
@@ -34,6 +40,23 @@ pub(super) fn kind_of(value: &str, anchor: Pos) -> Option<CondKind> {
     }
     if let Some(n) = arg("bottom-elements").and_then(num) {
         return Some(CondKind::Top(n as u32, true));
+    }
+    if let Some(n) = arg("top-percent").and_then(num) {
+        return Some(CondKind::More(CondMore::TopPercent(n as u32, false)));
+    }
+    if let Some(n) = arg("bottom-percent").and_then(num) {
+        return Some(CondKind::More(CondMore::TopPercent(n as u32, true)));
+    }
+    for (name, make) in [
+        ("begins-with", CondMore::Begins as fn(String) -> CondMore),
+        ("ends-with", CondMore::Ends),
+        ("not-contains-text", CondMore::NotContains),
+    ] {
+        if let Some(t) = arg(name) {
+            let t = t.trim();
+            let t = t.strip_prefix('"').and_then(|x| x.strip_suffix('"')).unwrap_or(t).replace("\"\"", "\"");
+            return Some(CondKind::More(make(t)));
+        }
     }
     if let Some(f) = arg("formula-is") {
         return formula(f).map(CondKind::Formula);
@@ -123,6 +146,26 @@ pub(super) fn value_of(kind: &CondKind) -> Option<String> {
         CondKind::Top(k, true) => format!("bottom-elements({k})"),
         CondKind::Avg(false) => "above-average".into(),
         CondKind::Avg(true) => "below-average".into(),
+        CondKind::More(m) => {
+            let q = |t: &str| t.replace('"', "\"\"");
+            match m {
+                CondMore::Begins(t) => format!("begins-with(\"{}\")", q(t)),
+                CondMore::Ends(t) => format!("ends-with(\"{}\")", q(t)),
+                CondMore::NotContains(t) => format!("not-contains-text(\"{}\")", q(t)),
+                CondMore::Blanks(true) => "is-empty".into(),
+                CondMore::Blanks(false) => "not-empty".into(),
+                CondMore::Errors(true) => "is-error".into(),
+                CondMore::Errors(false) => "is-no-error".into(),
+                CondMore::TopPercent(k, false) => format!("top-percent({k})"),
+                CondMore::TopPercent(k, true) => format!("bottom-percent({k})"),
+                CondMore::AvgEx { below: false, equal: false, std: 0 } => "above-average".into(),
+                CondMore::AvgEx { below: true, equal: false, std: 0 } => "below-average".into(),
+                CondMore::AvgEx { below: false, equal: true, std: 0 } => "above-equal-average".into(),
+                CondMore::AvgEx { below: true, equal: true, std: 0 } => "below-equal-average".into(),
+                // No standard deviations in ODF, and a time period is `calcext:date-is`
+                CondMore::AvgEx { .. } | CondMore::Period(_) => return None,
+            }
+        }
         CondKind::Formula(f) => {
             let of = super::formula::to_of(f);
             format!("formula-is({})", of.strip_prefix("of:=").unwrap_or(&of))
@@ -144,6 +187,10 @@ mod tests {
             ("duplicate", CondKind::Dup(false)),
             ("top-elements(3)", CondKind::Top(3, false)),
             ("above-average", CondKind::Avg(false)),
+            ("begins-with(\"ab\")", CondKind::More(CondMore::Begins("ab".into()))),
+            ("is-empty", CondKind::More(CondMore::Blanks(true))),
+            ("bottom-percent(20)", CondKind::More(CondMore::TopPercent(20, true))),
+            ("above-equal-average", CondKind::More(CondMore::AvgEx { below: false, equal: true, std: 0 })),
             ("contains-text(\"品目1\")", CondKind::Text("品目1".into())),
             ("formula-is(LEN([.C2])>3)", CondKind::Formula("LEN(C2)>3".into())),
         ] {

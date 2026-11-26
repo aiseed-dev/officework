@@ -227,6 +227,21 @@ pub(crate) fn cond_value(k: &CondKind) -> (String, Vec<String>, Option<String>) 
         CondKind::Icons(_) => ("iconSet".into(), vec![], None),
         // 式は範囲の左上を錨にした原文のまま渡す(ずらすのは解く側の仕事)
         CondKind::Formula(f) => ("expression".into(), vec![f.clone()], None),
+        CondKind::More(m) => {
+            use book::CondMore as M;
+            match m {
+                M::Begins(t) => ("beginsWith".into(), vec![t.clone()], None),
+                M::Ends(t) => ("endsWith".into(), vec![t.clone()], None),
+                M::NotContains(t) => ("notContainsText".into(), vec![t.clone()], None),
+                M::Blanks(true) => ("containsBlanks".into(), vec![], None),
+                M::Blanks(false) => ("notContainsBlanks".into(), vec![], None),
+                M::Errors(true) => ("containsErrors".into(), vec![], None),
+                M::Errors(false) => ("notContainsErrors".into(), vec![], None),
+                M::Period(p) => ("timePeriod".into(), vec![p.as_xlsx().into()], None),
+                M::TopPercent(n, _) => ("top10".into(), vec![n.to_string()], None),
+                M::AvgEx { .. } => ("aboveAverage".into(), vec![], None),
+            }
+        }
     }
 }
 
