@@ -256,10 +256,6 @@
     "kind": "msg"
   },
   {
-    "key": "print_margins",
-    "kind": "msg"
-  },
-  {
     "key": "cant_import",
     "kind": "msg"
   },
@@ -3076,10 +3072,6 @@
     "kind": "msg"
   },
   {
-    "key": "header_footer_appears_print",
-    "kind": "msg"
-  },
-  {
     "key": "header_footer_removed",
     "kind": "msg"
   },
@@ -4557,34 +4549,6 @@
   },
   {
     "key": "grey",
-    "kind": "msg"
-  },
-  {
-    "key": "header_left",
-    "kind": "msg"
-  },
-  {
-    "key": "header_centre",
-    "kind": "msg"
-  },
-  {
-    "key": "header_right",
-    "kind": "msg"
-  },
-  {
-    "key": "footer_left",
-    "kind": "msg"
-  },
-  {
-    "key": "footer_centre",
-    "kind": "msg"
-  },
-  {
-    "key": "footer_right",
-    "kind": "msg"
-  },
-  {
-    "key": "clear_all",
     "kind": "msg"
   },
   {
