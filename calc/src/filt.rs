@@ -187,7 +187,7 @@ impl Cond {
 
 impl Calc {
     /// The numbers of a column of the filtered range, for Top 10 and the average.
-    fn filter_numbers(&self, col: u32) -> Vec<f64> {
+    pub(crate) fn filter_numbers(&self, col: u32) -> Vec<f64> {
         let Some(f) = &self.auto_filter else { return vec![] };
         ((f.range.0.row + 1)..=f.range.1.row)
             .filter_map(|r| number_of(self.sheet().get(Pos::new(r, col))))

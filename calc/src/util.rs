@@ -1292,6 +1292,7 @@ pub(crate) fn numfmts() -> Vec<(&'static str, &'static str, Option<&'static str>
 /// オートフィルタの控え。**隠す値**で持つ — 後から増えた値は隠れない
 /// (Excel の「新しい項目は表示」に寄せた割り切り)。値は表示文字列。
 /// 空セルは "" で持ち、画面では「(空白)」と見せる
+#[derive(Clone)]
 pub(crate) struct AutoFilter {
     /// 張った範囲(左上=見出し行の左端, 右下)
     pub(crate) range: (Pos, Pos),

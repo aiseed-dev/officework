@@ -9106,6 +9106,56 @@ mod filter_reaches_the_formulas {
     }
 }
 
+/// The AutoFilter is kept in the model: a save writes the criteria, and the criteria come back to
+/// the screen with the same rows hidden.
+#[cfg(test)]
+mod filter_model_tests {
+    use crate::*;
+
+    #[gpui::test]
+    fn the_filter_goes_through_the_model_and_the_file(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            for (a1, v) in [
+                ("A1", "kind"), ("B1", "n"),
+                ("A2", "a"), ("B2", "1"),
+                ("A3", "b"), ("B3", "2"),
+                ("A4", "a"), ("B4", "3"),
+                ("A5", "c"), ("B5", "40"),
+            ] {
+                this.cursor = Pos::parse(a1).unwrap();
+                this.sync_input();
+                this.input.select_all();
+                this.input.insert(v);
+                assert!(this.commit());
+            }
+            this.anchor = None;
+            this.cursor = Pos::parse("A1").unwrap();
+            this.run_cmd("setfilter", cx);
+            this.filter_toggle_value(0, "b");
+            this.filter_set_cond(1, crate::filt::Cond::Custom { a: (crate::filt::Op::Lt, "10".into()), b: None, and: true });
+            let rows = this.visible_rows();
+            assert_eq!(rows, vec![0, 1, 3]);
+            // The model holds the criteria
+            let f = this.sheet().filter.clone().expect("the model has no filter");
+            assert_eq!(f.cols.len(), 2, "a check list and a condition");
+            // Save and open again
+            let mut buf = std::io::Cursor::new(Vec::new());
+            sheet::xlsx::write(&this.book, &mut buf).unwrap();
+            buf.set_position(0);
+            let (back, _) = sheet::xlsx::read(buf).unwrap();
+            this.book = back;
+            this.load_filter();
+            assert_eq!(this.visible_rows(), vec![0, 1, 3], "the reopened filter hides other rows");
+            assert!(this.filter_active());
+            // Clearing it empties the model
+            this.run_cmd("clear-filter", cx);
+            assert!(this.sheet().filter.is_none());
+            assert!(this.sheet().filter_hidden.is_empty());
+        });
+    }
+}
+
 /// 2026-09-02 に直した4つ(AI の宛先の一覧・表の▼・変更履歴の始め直し・
 /// Enter でキーを渡す)の試験
 #[cfg(test)]

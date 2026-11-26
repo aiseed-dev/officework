@@ -587,6 +587,7 @@ impl Calc {
                 self.frozen = None;
                 self.auto_filter = None;
                 self.filter_panel = None;
+                self.load_filter();
                 // ファイルの固定枠を画面へ(sheet_ui もここで作り直す)
                 self.freeze_from_book();
                 self.undo_stack.clear();
@@ -663,6 +664,7 @@ impl Calc {
                 self.frozen = None;
                 self.auto_filter = None;
                 self.filter_panel = None;
+                self.load_filter();
                 // ファイルの固定枠を画面へ(sheet_ui もここで作り直す)
                 self.freeze_from_book();
                 self.undo_stack.clear();

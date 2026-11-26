@@ -1461,6 +1461,7 @@ impl Calc {
         }
         if !self.input.undo() {
             self.undo_sheet();
+            self.sync_filter_hidden();
         }
     }
     pub(crate) fn redo_now(&mut self) {
@@ -1473,6 +1474,7 @@ impl Calc {
         }
         if !self.input.redo() {
             self.redo_sheet();
+            self.sync_filter_hidden();
         }
     }
     pub(crate) fn a_undo(&mut self, _: &ui::Undo, _: &mut Window, cx: &mut Context<Self>) {

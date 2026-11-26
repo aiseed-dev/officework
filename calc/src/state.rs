@@ -820,12 +820,12 @@ impl Calc {
     pub(crate) fn show_sheet(&mut self, idx: usize) {
         if idx != self.active && idx < self.book.sheets.len() {
             self.remember_ui();
+            self.sync_filter_hidden();
             self.active = idx;
             self.restore_ui();
             self.anchor = None;
-            self.auto_filter = None;
             self.filter_panel = None;
-            self.sync_filter_hidden();
+            self.load_filter();
         }
     }
 
@@ -2585,6 +2585,7 @@ impl Calc {
         self.commit();
         self.checkpoint();
         self.book.sheets[self.active].sort_by_column(c, asc, true);
+        self.note_sort(vec![book::SortKey { index: c, desc: !asc }], false, false);
         self.dirty = true;
         recalc_book(&mut self.book, self.active);
         // 数式バーの控えを並べ替え後のセルに合わせる — 同期を怠ると、

@@ -760,16 +760,23 @@ impl Calc {
             }
         }
         let active = self.active;
+        // A sheet that is not shown keeps the rows its own filter hides (the file's, or the
+        // ones the screen stored when the sheet was left)
+        let keeps = |s: &book::Sheet| s.filter.is_some() || !s.table_filters.is_empty();
         let changed = self.book.sheets.iter().enumerate().any(|(i, s)| {
-            if i == active { s.filter_hidden != set } else { !s.filter_hidden.is_empty() }
+            if i == active { s.filter_hidden != set } else { !keeps(s) && !s.filter_hidden.is_empty() }
         });
-        if !changed {
-            return;
+        if changed {
+            for (i, s) in self.book.sheets.iter_mut().enumerate() {
+                if i == active {
+                    s.filter_hidden = set.clone()
+                } else if !keeps(s) {
+                    s.filter_hidden.clear()
+                }
+            }
+            book::calc::recalc_book(&mut self.book, active);
         }
-        for (i, s) in self.book.sheets.iter_mut().enumerate() {
-            if i == active { s.filter_hidden = set.clone() } else { s.filter_hidden.clear() }
-        }
-        book::calc::recalc_book(&mut self.book, active);
+        self.store_filter();
     }
 
     /// 絞り込みが実際に効いているか(どれかの列で値を隠している)
