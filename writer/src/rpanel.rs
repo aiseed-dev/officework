@@ -253,6 +253,44 @@ impl Writer {
         (None, self.doc.line_spacing.unwrap_or_else(|| p.spacing()))
     }
 
+    /// **The spacing before and after that is in effect for the paragraph** (pt): its own, else
+    /// its style's (with the styles it is based on), else the document's default after-spacing.
+    pub(crate) fn rp_space_eff(&self, p: &kumihan::Paragraph) -> (f32, f32) {
+        let chain = p.style_id.as_deref().and_then(|id| self.doc.style_chain(id)).map(|(_, pl)| pl);
+        let before = if p.space_before_pt > 0.0 || p.before_itta {
+            p.space_before_pt
+        } else {
+            chain.as_ref().and_then(|c| c.space_before_pt).unwrap_or(0.0)
+        };
+        let after = if p.space_after_pt > 0.0 || p.after_itta {
+            p.space_after_pt
+        } else {
+            chain.as_ref().and_then(|c| c.space_after_pt).or(self.doc.space_after_pt).unwrap_or(0.0)
+        };
+        (before, after)
+    }
+
+    /// **The indents in effect** in twips: left, right and the first line (negative: hanging).
+    /// What the paragraph does not state comes from its style.
+    pub(crate) fn rp_indent_eff(&self, p: &kumihan::Paragraph) -> (f32, f32, f32) {
+        let chain = p.style_id.as_deref().and_then(|id| self.doc.style_chain(id)).map(|(_, pl)| pl);
+        let mut left = left_tw(p);
+        let mut right = p.right_twips as f32;
+        let mut first = first_line_tw(p);
+        if let Some(c) = &chain {
+            if p.left_twips == 0 && p.indent == 0 {
+                left = c.left_twips.unwrap_or(0) as f32;
+            }
+            if p.right_twips == 0 {
+                right = c.right_twips.unwrap_or(0) as f32;
+            }
+            if p.first_line_twips == 0 && p.first_line_chars.is_none() {
+                first = c.first_line_twips.unwrap_or(0) as f32;
+            }
+        }
+        (left, right, first)
+    }
+
     pub(crate) fn rp_line_rule(p: &kumihan::Paragraph) -> u8 {
         match p.line_pt {
             Some((_, true)) => 2,
@@ -294,11 +332,11 @@ impl Writer {
                 (Some((pt, _)), _) => pt / CM_PT,
                 (None, mult) => mult,
             },
-            "p-sb" => p.space_before_pt / CM_PT,
-            "p-sa" => p.space_after_pt / CM_PT,
-            "p-il" => left_tw(&p) / CM_TW,
-            "p-ir" => p.right_twips as f32 / CM_TW,
-            "p-isp" => first_line_tw(&p).abs() / CM_TW,
+            "p-sb" => self.rp_space_eff(&p).0 / CM_PT,
+            "p-sa" => self.rp_space_eff(&p).1 / CM_PT,
+            "p-il" => self.rp_indent_eff(&p).0 / CM_TW,
+            "p-ir" => self.rp_indent_eff(&p).1 / CM_TW,
+            "p-isp" => self.rp_indent_eff(&p).2.abs() / CM_TW,
             _ => 0.0,
         }
     }
@@ -1277,7 +1315,7 @@ impl Writer {
         let (c, us) = (look.c, look.us);
         div().flex_none().w(px(crate::panels::RP_PANEL_W)).h_full().flex().flex_row().bg(c.pane).py(px(us * 4.0)).pr(px(us * 2.0))
             .child(div().id("rp-card").flex_1().min_w(px(0.0)).h_full().overflow_y_scroll().rounded(px(us * ui::theme::size::RADIUS_TOOLBAR))
-                .bg(c.toolbar).p(px(us * 10.0)).border_1().border_color(if focus { c.primary } else { c.toolbar }).child(body))
+                .bg(c.toolbar).p(px(us * 12.0)).border_1().border_color(if focus { c.primary } else { c.toolbar }).child(body))
             .child(rail)
     }
 }

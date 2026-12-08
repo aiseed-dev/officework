@@ -774,10 +774,10 @@ impl Writer {
     fn layout_spin_value(&self, id: &str) -> (&'static str, f32) {
         let p = self.rp_para().unwrap_or_default();
         match id {
-            "il" => (ui::t!("rp_left"), crate::rpanel::left_tw(&p) / CM_TW),
-            "ir" => (ui::t!("rp_right"), p.right_twips as f32 / CM_TW),
-            "sb" => (ui::t!("rp_before"), p.space_before_pt / CM_PT),
-            _ => (ui::t!("rp_after"), p.space_after_pt / CM_PT),
+            "il" => (ui::t!("rp_left"), self.rp_indent_eff(&p).0 / CM_TW),
+            "ir" => (ui::t!("rp_right"), self.rp_indent_eff(&p).1 / CM_TW),
+            "sb" => (ui::t!("rp_before"), self.rp_space_eff(&p).0 / CM_PT),
+            _ => (ui::t!("rp_after"), self.rp_space_eff(&p).1 / CM_PT),
         }
     }
 
