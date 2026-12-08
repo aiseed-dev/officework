@@ -69,6 +69,11 @@ impl Writer {
                 .tooltip(move |_, cx| cx.new(|_| crate::view::Tip(tip.clone().into(), us)).into())
                 .child(gpui::svg().path(SharedString::from(format!("icons/{icon}.svg"))).size(px(us * 18.0)).text_color(c.icon))
         };
+        if self.nav_tab == 1 {
+            // Euro-Office's comments panel has the add button in its header
+            head = head.child(icon_btn("lp-add-comment-head", "ctx-comment-add", ui::t!("lp_add_comment_doc").to_string())
+                .on_click(cx.listener(|t, _, _, cx| { t.run_cmd("comment", cx); cx.notify() })));
+        }
         if nav {
             head = head.child(icon_btn("lp-nav-set", "nav-settings", ui::t!("nav_settings").to_string())
                 .child(div().text_size(px(us * 8.0)).text_color(c.text2).child("\u{25BE}"))

@@ -130,13 +130,19 @@ impl Writer {
         vec![
             Mi::new("page-break-before", ui::t!("rp_break_before")).check(p.page_break_before),
             Mi::new("keep-lines", ui::t!("rp_keep_lines")).check(p.keep_lines == Some(true)),
-            Mi::new("para-adv", ui::t!("rp_para_advanced")).icon("format"),
+            Mi::new("para-adv", ui::t!("rp_para_advanced")).icon("rp-paragraph"),
         ]
     }
 
     /// The items from "Add comment" on: comment, link, list items, style
-    fn menu_tail(&self) -> Vec<Mi> {
-        let mut v = vec![Mi::sep(), Mi::new("comment", ui::t!("rp_add_comment")).icon("ins-comment"), Mi::new("link", ui::t!("rp_link")).icon("inshyperlink")];
+    fn menu_tail(&self, split: bool) -> Vec<Mi> {
+        // The text menu of Euro-Office has a divider between the comment and the link; the table
+        // menu has none
+        let mut v = vec![Mi::sep(), Mi::new("comment", ui::t!("rp_add_comment")).icon("ctx-comment-add")];
+        if split {
+            v.push(Mi::sep());
+        }
+        v.push(Mi::new("link", ui::t!("rp_link")).icon("inshyperlink"));
         let in_list = self.rp_para().is_some_and(|p| p.list != ListKind::None);
         if in_list {
             v.push(Mi::sep());
@@ -166,7 +172,7 @@ impl Writer {
                 }
                 v.push(Mi::sep());
                 v.extend(self.menu_para_group());
-                v.extend(self.menu_tail());
+                v.extend(self.menu_tail(true));
             }
             MenuKind::Table => {
                 v.extend(self.menu_clip());
@@ -210,10 +216,10 @@ impl Writer {
                 v.push(Mi::new("table-caption", ui::t!("rp_insert_caption")).icon("caption"));
                 v.push(Mi::sep());
                 v.push(Mi::new("table-adv", ui::t!("rp_table_advanced")).icon("instable"));
-                v.extend(self.menu_tail());
+                v.extend(self.menu_tail(false));
                 // The paragraph's advanced settings come after the link in the table menu
                 let at = v.iter().position(|m| m.id == "link").map(|i| i + 1).unwrap_or(v.len());
-                v.splice(at..at, [Mi::sep(), Mi::new("para-adv", ui::t!("rp_para_advanced")).icon("format")]);
+                v.splice(at..at, [Mi::sep(), Mi::new("para-adv", ui::t!("rp_para_advanced")).icon("rp-paragraph")]);
             }
             MenuKind::Picture => {
                 v.extend(self.menu_clip().into_iter().map(|m| if matches!(m.id, "cut" | "copy") { m.on(false) } else { m }));
