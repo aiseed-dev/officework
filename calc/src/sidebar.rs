@@ -64,7 +64,8 @@ impl Calc {
                         this.sp_close();
                     } else {
                         this.commit();
-                        this.sp_show(false);
+                        // Euro-Office's side button opens Find and replace
+                        this.sp_show(true);
                     }
                     cx.notify()
                 })))
@@ -74,6 +75,11 @@ impl Calc {
                         Some(_) => None,
                         None => Some(CommentList::default()),
                     };
+                    // The list stands in the left panel (Euro-Office: Comments)
+                    this.left_open = this.comment_list.is_some();
+                    if this.left_open {
+                        this.sp.open = false;
+                    }
                     cx.notify()
                 })))
             .child(div().flex_none().w(px(s * 20.0)).h(px(1.0)).bg(c.divider))

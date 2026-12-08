@@ -4684,121 +4684,6 @@ impl Render for Calc {
         // **ブック全体**を並べる(削除の「すべて」と範囲を揃えてある)。
         // 押すとそのシートのその場所へ跳ぶ — 一覧から現物へ行けないと、
         // 並べ替えても使い道がない
-        let comment_panel = self.comment_list.as_ref().map(|cl| {
-            let (sort, desc) = (cl.sort, cl.desc);
-            let rows = self.comment_rows();
-            let n = rows.len();
-            let mut head = div().flex().flex_row().items_center().gap_1()
-                .child(div().text_size(px(us * 12.5)).font_weight(gpui::FontWeight::BOLD)
-                    .child(SharedString::from(ui::tf!("comments", n))))
-                .child(div().flex_1());
-            // 並べ替えの鍵。**選んでいる鍵をもう一度押すと逆順**(表の見出しと同じ作法)
-            for k in [CommentSort::Place, CommentSort::When, CommentSort::Who, CommentSort::Done] {
-                let on = sort == k;
-                let (key, label) = k.label();
-                head = head.child(div()
-                    .id(SharedString::from(format!("cl-sort-{key}")))
-                    .px_1p5().py_0p5().rounded_sm().cursor_pointer()
-                    .text_size(px(us * 11.0))
-                    .bg(if on { chrome.hover } else { chrome.toolbar })
-                    .hover(|s| s.bg(chrome.hover))
-                    .child(SharedString::from(if on {
-                        format!("{}{}", label, if desc { "↓" } else { "↑" })
-                    } else {
-                        label.to_string()
-                    }))
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        if let Some(cl) = &mut this.comment_list {
-                            if cl.sort == k {
-                                cl.desc = !cl.desc;
-                            } else {
-                                cl.sort = k;
-                                cl.desc = false;
-                            }
-                            this.status = ui::tf!("sorted", label).into();
-                        }
-                        cx.notify();
-                    })));
-            }
-            let mut p = div().id("comment-list").absolute()
-                .right(px(24.0)).top(px(ROW_H + 16.0))
-                .w(px(us * 360.0)).max_h(px((self.view_h_px - ROW_H - 60.0).max(120.0)))
-                .overflow_y_scroll()
-                .p_2().rounded_md().bg(gpui::white())
-                .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
-                .flex().flex_col().gap_1()
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(head.child(div().id("cl-close")
-                    .px_1p5().rounded_sm().cursor_pointer().text_size(px(us * 12.5))
-                    .hover(|s| s.bg(chrome.hover))
-                    .child("✕")
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.comment_list = None;
-                        cx.notify();
-                    }))));
-            if rows.is_empty() {
-                p = p.child(div().px_2().py_1().text_size(px(us * 12.0))
-                    .text_color(chrome.text2)
-                    .child(ui::t!("workbook_no_comments_add")));
-            }
-            for (i, r) in rows.into_iter().enumerate() {
-                let sheet_name = self
-                    .book
-                    .sheets
-                    .get(r.sheet)
-                    .map(|s| s.name.clone())
-                    .unwrap_or_default();
-                let (si, at) = (r.sheet, r.at);
-                // 名乗りと日付は**無ければ書かない** —「不明」を作らない
-                let mut sub: Vec<String> = Vec::new();
-                if !r.who.is_empty() {
-                    sub.push(r.who.clone());
-                }
-                if !r.when.is_empty() {
-                    // 日付だけ出す(`2026-08-12T09:15:00Z` の T の前)。
-                    // **綴りを直さず、頭を切って見せるだけ** — 暦の計算は
-                    // しない決め(CommentEntry.when の註)。全部出すと
-                    // 板の幅を越えて、返信の数まで押し出される(実機で見た)
-                    sub.push(r.when.split('T').next().unwrap_or(&r.when).to_string());
-                }
-                if r.replies > 0 {
-                    sub.push(ui::tf!("replies", r.replies));
-                }
-                p = p.child(div()
-                    .id(SharedString::from(format!("cl{i}")))
-                    .px_2().py_1().rounded_sm().border_1()
-                    .border_color(chrome.control_border)
-                    .bg(if r.done { chrome.hover } else { chrome.toolbar })
-                    .cursor_pointer()
-                    .hover(|s| s.bg(chrome.hover))
-                    .flex().flex_col()
-                    .child(div().flex().flex_row().items_center().gap_1()
-                        .child(div().text_size(px(us * 11.0)).text_color(chrome.accent)
-                            .child(SharedString::from(format!("{}!{}", sheet_name, at.a1()))))
-                        .child(div().flex_1())
-                        .child(div().text_size(px(us * 11.0)).text_color(chrome.text2)
-                            .child(SharedString::from(if r.done {
-                                ui::t!("resolved").to_string()
-                            } else {
-                                sub.join(" · ")
-                            }))))
-                    .child(div().text_size(px(us * 12.0)).whitespace_nowrap().overflow_hidden()
-                        .child(SharedString::from(r.text.clone())))
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.switch_sheet(si);
-                        this.anchor = None;
-                        this.cursor = at;
-                        this.follow();
-                        this.sync_input();
-                        this.status = ui::tf!("jumped_2", at.a1()).into();
-                        cx.notify();
-                    })));
-            }
-            p
-        });
 
         // ---- スライサーの小窓(列の値のボタンで絞る) ----
         // **何枚でも並ぶ**(2026-08-13)。右から順に置き、いま触っている板は
@@ -6408,7 +6293,6 @@ impl Render for Calc {
                    .children(shape_panel)
                    .children(slicer_panels)
                    .children(slicer_cfg_panel)
-                   .children(comment_panel)
                    })))
                    .children(right_panel)
                    .children(strip_r))
@@ -6744,4 +6628,128 @@ fn menu_icon(id: &str, heading: bool) -> Option<&'static str> {
 /// edited, otherwise the formatted value (the formula bar shows the raw input).
 fn cell_text_for_selected(editing: bool, raw: &str, formatted: String) -> String {
     if editing { raw.to_string() } else { formatted }
+}
+
+impl Calc {
+    /// The comments list, as the body of the left panel (Euro-Office: Comments).
+    pub(crate) fn comment_body(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let chrome = ui::theme::chrome(self.dark, ui::theme::App::Sheet);
+        let us = self.ui_scale;
+        let cl = self.comment_list.as_ref()?;
+            let (sort, desc) = (cl.sort, cl.desc);
+            let rows = self.comment_rows();
+            let n = rows.len();
+            // Title and close button on the first line, the sort chips under them
+            let head = div().flex().flex_row().items_center().gap_1()
+                .child(div().text_size(px(us * 14.0)).font_weight(gpui::FontWeight::BOLD)
+                    .child(SharedString::from(ui::t!("lp_comments"))))
+                .child(div().flex_1());
+            let mut sorts = div().flex().flex_row().flex_wrap().gap_1().pb_1();
+            // 並べ替えの鍵。**選んでいる鍵をもう一度押すと逆順**(表の見出しと同じ作法)
+            for k in [CommentSort::Place, CommentSort::When, CommentSort::Who, CommentSort::Done] {
+                let on = sort == k;
+                let (key, label) = k.label();
+                sorts = sorts.child(div()
+                    .id(SharedString::from(format!("cl-sort-{key}")))
+                    .px_1p5().py_0p5().rounded_sm().cursor_pointer()
+                    .text_size(px(us * 11.0))
+                    .bg(if on { chrome.hover } else { chrome.toolbar })
+                    .hover(|s| s.bg(chrome.hover))
+                    .child(SharedString::from(if on {
+                        format!("{}{}", label, if desc { "↓" } else { "↑" })
+                    } else {
+                        label.to_string()
+                    }))
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(cl) = &mut this.comment_list {
+                            if cl.sort == k {
+                                cl.desc = !cl.desc;
+                            } else {
+                                cl.sort = k;
+                                cl.desc = false;
+                            }
+                            this.status = ui::tf!("sorted", label).into();
+                        }
+                        cx.notify();
+                    })));
+            }
+            let mut p = div().id("comment-list")
+                .w_full().h_full()
+                .overflow_y_scroll()
+                .p_2().bg(chrome.toolbar)
+                .flex().flex_col().gap_1()
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(head.child(div().id("cl-close")
+                    .px_1p5().rounded_sm().cursor_pointer().text_size(px(us * 12.5))
+                    .hover(|s| s.bg(chrome.hover))
+                    .child("✕")
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.comment_list = None;
+                        this.left_open = false;
+                        cx.notify();
+                    }))))
+                .child(sorts);
+            if rows.is_empty() {
+                p = p.child(div().px_2().py_1().text_size(px(us * 12.0))
+                    .text_color(chrome.text2)
+                    .child(ui::t!("workbook_no_comments_add")));
+            }
+            for (i, r) in rows.into_iter().enumerate() {
+                let sheet_name = self
+                    .book
+                    .sheets
+                    .get(r.sheet)
+                    .map(|s| s.name.clone())
+                    .unwrap_or_default();
+                let (si, at) = (r.sheet, r.at);
+                // 名乗りと日付は**無ければ書かない** —「不明」を作らない
+                let mut sub: Vec<String> = Vec::new();
+                if !r.who.is_empty() {
+                    sub.push(r.who.clone());
+                }
+                if !r.when.is_empty() {
+                    // 日付だけ出す(`2026-08-12T09:15:00Z` の T の前)。
+                    // **綴りを直さず、頭を切って見せるだけ** — 暦の計算は
+                    // しない決め(CommentEntry.when の註)。全部出すと
+                    // 板の幅を越えて、返信の数まで押し出される(実機で見た)
+                    sub.push(r.when.split('T').next().unwrap_or(&r.when).to_string());
+                }
+                if r.replies > 0 {
+                    sub.push(ui::tf!("replies", r.replies));
+                }
+                p = p.child(div()
+                    .id(SharedString::from(format!("cl{i}")))
+                    .px_2().py_1().rounded_sm().border_1()
+                    .border_color(chrome.control_border)
+                    .bg(if r.done { chrome.hover } else { chrome.toolbar })
+                    .cursor_pointer()
+                    .hover(|s| s.bg(chrome.hover))
+                    .flex().flex_col()
+                    .child(div().flex().flex_row().items_center().gap_1()
+                        .child(div().text_size(px(us * 11.0)).text_color(chrome.accent)
+                            .child(SharedString::from(format!("{}!{}", sheet_name, at.a1()))))
+                        .child(div().flex_1())
+                        .child(div().text_size(px(us * 11.0)).text_color(chrome.text2)
+                            .child(SharedString::from(if r.done {
+                                ui::t!("resolved").to_string()
+                            } else {
+                                sub.join(" · ")
+                            }))))
+                    .child(div().text_size(px(us * 12.0)).whitespace_nowrap().overflow_hidden()
+                        .child(SharedString::from(r.text.clone())))
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.switch_sheet(si);
+                        this.anchor = None;
+                        this.cursor = at;
+                        this.follow();
+                        this.sync_input();
+                        this.status = ui::tf!("jumped_2", at.a1()).into();
+                        cx.notify();
+                    })));
+            }
+            Some(p.into_any_element())
+    }
 }

@@ -469,6 +469,8 @@ impl Calc {
                         Some(_) => None,
                         None => Some(CommentList::default()),
                     };
+                    self.left_open = self.comment_list.is_some();
+                    self.sp.open = false;
                     self.status = if self.comment_list.is_some() {
                         ui::t!("comment_list_opened_whole").into()
                     } else {
@@ -2191,6 +2193,8 @@ impl Calc {
                     Some(_) => None,
                     None => Some(CommentList::default()),
                 };
+                self.left_open = self.comment_list.is_some();
+                self.sp.open = false;
                 self.status = if self.comment_list.is_some() {
                     ui::t!("comment_list_opened_whole").into()
                 } else {
