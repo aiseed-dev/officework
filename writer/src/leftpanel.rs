@@ -228,7 +228,11 @@ impl Writer {
         b = b.child(self.lp_field(cx, look, 0, ui::t!("lp_find")));
         b = b.child(self.lp_field(cx, look, 1, ui::t!("lp_replace_with")));
         let label = if all.is_empty() {
-            ui::t!("lp_no_results").to_string()
+            // After Replace All the panel says how many items were replaced, as Euro-Office's
+            match &self.find_replaced {
+                Some((t, n)) if *t == term => ui::tf!("lp_replaced", n).to_string(),
+                _ => ui::t!("lp_no_results").to_string(),
+            }
         } else {
             ui::tf!("lp_results", now.map(|i| i + 1).unwrap_or(0), all.len()).to_string()
         };
@@ -242,8 +246,8 @@ impl Writer {
                 }))
         };
         b = b.child(div().flex().flex_row().items_center().justify_between()
-            .child(div().text_size(px(us * 11.0)).text_color(c.text).child(SharedString::from(label)))
-            .child(div().flex().flex_row().child(nav("lp-prev", ui::glyph::Glyph::ChevronUp, ui::t!("lp_prev"), cx)).child(nav("lp-next", ui::glyph::Glyph::ChevronDown, ui::t!("lp_next"), cx))));
+            .child(div().flex_1().min_w(px(0.0)).text_size(px(us * 11.0)).text_color(c.text).child(SharedString::from(label)))
+            .child(div().flex().flex_row().flex_none().child(nav("lp-prev", ui::glyph::Glyph::ChevronUp, ui::t!("lp_prev"), cx)).child(nav("lp-next", ui::glyph::Glyph::ChevronDown, ui::t!("lp_next"), cx))));
         // Both buttons are dimmed while there is nothing to replace, as in Euro-Office
         let can = !all.is_empty();
         let btn = |id: &'static str, label: &str, cx: &mut Context<Self>| {
@@ -305,18 +309,28 @@ impl Writer {
             let b0 = *s;
             let s0 = text[..b0].rfind('\n').map(|x| x + 1).unwrap_or(0);
             let e0 = text[b0..].find('\n').map(|x| b0 + x).unwrap_or(text.len());
-            // The found text is bold and italic in the line, as in Euro-Office's results
-            let line: String = text[s0..e0].chars().take(40).collect();
-            let (m0, m1) = ((*s - s0).min(line.len()), (*e - s0).min(e0 - s0).min(line.len()));
-            let (m0, m1) = if line.is_char_boundary(m0) && line.is_char_boundary(m1) { (m0, m1) } else { (0, 0) };
-            let (pre, hit, post) = (line[..m0].to_string(), line[m0..m1].to_string(), line[m1..].to_string());
-            list = list.child(div().id(SharedString::from(format!("navf-{i}"))).min_h(px(us * 24.0)).px(px(us * 6.0)).flex().items_center().rounded(px(us * 3.0))
-                .text_size(px(us * 11.0)).text_color(c.text).cursor_pointer().whitespace_nowrap().overflow_hidden()
+            // The found text is bold and italic in the line, as in Euro-Office's results. A long
+            // paragraph is cut to about 100 characters around the match, and the line wraps
+            let para = &text[s0..e0];
+            let lead: usize = para[..(*s - s0)].chars().count().saturating_sub(40);
+            let from = para.char_indices().nth(lead).map(|(i, _)| i).unwrap_or(0);
+            let shown: String = para[from..].chars().take(100).collect();
+            let m0 = (*s - s0 - from).min(shown.len());
+            let m1 = (*e - s0 - from).min(shown.len());
+            let hl = if shown.is_char_boundary(m0) && shown.is_char_boundary(m1) && m0 < m1 {
+                vec![(m0..m1, gpui::HighlightStyle {
+                    font_weight: Some(gpui::FontWeight::BOLD),
+                    font_style: Some(gpui::FontStyle::Italic),
+                    ..Default::default()
+                })]
+            } else {
+                Vec::new()
+            };
+            list = list.child(div().id(SharedString::from(format!("navf-{i}"))).w_full().px(px(us * 6.0)).py(px(us * 5.0)).rounded(px(us * 3.0))
+                .text_size(px(us * 11.0)).text_color(c.text).cursor_pointer()
                 .bg(if now == Some(i) { c.pressed } else { gpui::transparent_black().into() })
                 .hover(move |s| s.bg(c.hover))
-                .child(SharedString::from(pre))
-                .child(div().font_weight(gpui::FontWeight::BOLD).italic().child(SharedString::from(hit)))
-                .child(SharedString::from(post))
+                .child(gpui::StyledText::new(shown).with_highlights(hl))
                 .on_click(cx.listener(move |t, _, _, cx| {
                     t.switch_target(Target::Body);
                     t.ed.move_to(b0, false);

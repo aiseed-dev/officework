@@ -2566,6 +2566,7 @@
  "lp_find": "Temukan",
  "lp_replace_with": "Ganti dengan",
  "lp_results": "Hasil pencarian: {}/{}",
+ "lp_replaced": "{} butir sukses diganti.",
  "rp_replace_one": "Ganti",
  "lp_replace_all": "Ganti Semua",
  "lp_case": "Peka huruf besar-kecil",
@@ -3188,5 +3189,15 @@
  "ori_portrait": "Portrait",
  "ori_landscape": "Landscape",
  "dlg_print_orient": "Orientasi",
- "nm_menu_paste": "Paste Name"
+ "nm_menu_paste": "Paste Name",
+ "cfe_icon_style": "Gaya ikon",
+ "cfe_icon_reverse": "Urutan Ikon Terbalik",
+ "cfe_icon_only": "Tampilkan hanya icon",
+ "cfe_icon_when_first": "ketika {} {}",
+ "cfe_icon_when": "ketika {} {} dan",
+ "cfe_icon_when_last": "ketika bernilai",
+ "cfm_icons_directional": "Direksional",
+ "cfm_icons_shapes": "Bentuk",
+ "cfm_icons_indicators": "Indikator",
+ "cfm_icons_rating": "Rating"
 }

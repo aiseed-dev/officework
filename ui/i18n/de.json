@@ -2566,6 +2566,7 @@
  "lp_find": "Suchen",
  "lp_replace_with": "Ersetzen durch",
  "lp_results": "Suchergebnisse: {}/{}",
+ "lp_replaced": "{} Elemente erfolgreich ersetzt.",
  "rp_replace_one": "Ersetzen",
  "lp_replace_all": "Alle ersetzen",
  "lp_case": "Groß-/Kleinschreibung beachten",
@@ -3188,5 +3189,15 @@
  "ori_portrait": "Hochformat",
  "ori_landscape": "Querformat",
  "dlg_print_orient": "Ausrichtung",
- "nm_menu_paste": "Namen einfügen"
+ "nm_menu_paste": "Namen einfügen",
+ "cfe_icon_style": "Symbolart",
+ "cfe_icon_reverse": "Reihenfolge von Symbolen umkehren",
+ "cfe_icon_only": "Nur Symbol anzeigen",
+ "cfe_icon_when_first": "wann {} {}",
+ "cfe_icon_when": "wann {} {} und",
+ "cfe_icon_when_last": "wann Wert ist",
+ "cfm_icons_directional": "Direktional",
+ "cfm_icons_shapes": "Formen",
+ "cfm_icons_indicators": "Indikatoren",
+ "cfm_icons_rating": "Bewertungen"
 }

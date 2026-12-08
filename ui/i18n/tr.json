@@ -2566,6 +2566,7 @@
  "lp_find": "Bulmak",
  "lp_replace_with": "İle değiştirin",
  "lp_results": "Arama sonuçları: {}/{}",
+ "lp_replaced": "{} öğe başarıyla değiştirildi.",
  "rp_replace_one": "Değiştir",
  "lp_replace_all": "Tümünü Değiştir",
  "lp_case": "Harfe duyarlı",
@@ -3188,5 +3189,15 @@
  "ori_portrait": "Dikey",
  "ori_landscape": "Yatay",
  "dlg_print_orient": "Oryantasyon",
- "nm_menu_paste": "Adı kopyala"
+ "nm_menu_paste": "Adı kopyala",
+ "cfe_icon_style": "Simge Stili",
+ "cfe_icon_reverse": "Simgelerin Sırasını Ters Çevir",
+ "cfe_icon_only": "Yalnızca simgeyi göster",
+ "cfe_icon_when_first": "{} {} olduğunda",
+ "cfe_icon_when": "{} {} olduğunda ve",
+ "cfe_icon_when_last": "değer olduğunda",
+ "cfm_icons_directional": "Yönlü",
+ "cfm_icons_shapes": "Şekiller",
+ "cfm_icons_indicators": "Göstergeler",
+ "cfm_icons_rating": "Derecelendirmeler"
 }

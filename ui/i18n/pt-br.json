@@ -2566,6 +2566,7 @@
  "lp_find": "Localizar",
  "lp_replace_with": "Substituir com",
  "lp_results": "Resultados da pesquisa: {}/{}",
+ "lp_replaced": "{} itens substituídos com sucesso.",
  "rp_replace_one": "Substituir",
  "lp_replace_all": "Substituir tudo",
  "lp_case": "Maiúsculas e Minúsculas",
@@ -3188,5 +3189,15 @@
  "ori_portrait": "Retrato ",
  "ori_landscape": "Paisagem",
  "dlg_print_orient": "Orientação",
- "nm_menu_paste": "Colar Nome"
+ "nm_menu_paste": "Colar Nome",
+ "cfe_icon_style": "Estilo Ícone",
+ "cfe_icon_reverse": "Ordem Reversa dos Ícones",
+ "cfe_icon_only": "Mostrar apenas ícone",
+ "cfe_icon_when_first": "quando {} {}",
+ "cfe_icon_when": "quando {} {} e",
+ "cfe_icon_when_last": "quando o valor é",
+ "cfm_icons_directional": "Direcional",
+ "cfm_icons_shapes": "Formas",
+ "cfm_icons_indicators": "Indicadores",
+ "cfm_icons_rating": "Classificações"
 }

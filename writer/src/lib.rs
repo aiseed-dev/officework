@@ -320,6 +320,8 @@ pub struct Writer {
     open_list: Option<&'static str>,
     /// **一覧の中で選んでいる位置**(↑↓ の相手)。表の画面と同じ持ち方です
     pick_sel: usize,
+    /// The note of the search panel after Replace All: the term searched and the number replaced
+    find_replaced: Option<(String, usize)>,
     /// Scroll state of the open drop-down list (arrow keys keep the selected row in view)
     list_scroll: ui::picklist::Scroll,
     /// 挿す表の大きさ(行, 列)。打った数がここに入ります

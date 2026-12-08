@@ -401,6 +401,7 @@ impl Writer {
             self.dirty = true;
             self.relayout();
         }
+        self.find_replaced = Some((term.clone(), n));
         self.status = ui::tf!("replacements_made", n).into();
     }
 

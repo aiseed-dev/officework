@@ -2566,6 +2566,7 @@
  "lp_find": "Find",
  "lp_replace_with": "Replace with",
  "lp_results": "Search results: {}/{}",
+ "lp_replaced": "{} items successfully replaced.",
  "rp_replace_one": "Replace",
  "lp_replace_all": "Replace All",
  "lp_case": "Case sensitive",
@@ -3188,5 +3189,15 @@
  "ori_portrait": "Portrait",
  "ori_landscape": "Landscape",
  "dlg_print_orient": "Orientation",
- "nm_menu_paste": "Paste name"
+ "nm_menu_paste": "Paste name",
+ "cfe_icon_style": "Icon style",
+ "cfe_icon_reverse": "Reverse icons order",
+ "cfe_icon_only": "Show icon only",
+ "cfe_icon_when_first": "when {} {}",
+ "cfe_icon_when": "when {} {} and",
+ "cfe_icon_when_last": "when value is",
+ "cfm_icons_directional": "Directional",
+ "cfm_icons_shapes": "Shapes",
+ "cfm_icons_indicators": "Indicators",
+ "cfm_icons_rating": "Ratings"
 }

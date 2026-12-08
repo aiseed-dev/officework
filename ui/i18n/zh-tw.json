@@ -2566,6 +2566,7 @@
  "lp_find": "尋找",
  "lp_replace_with": "取代為",
  "lp_results": "搜索结果：{}/{}",
+ "lp_replaced": "{} 項成功取代。",
  "rp_replace_one": "取代",
  "lp_replace_all": "全部取代",
  "lp_case": "大小寫視為相異",
@@ -3188,5 +3189,15 @@
  "ori_portrait": "直向方向",
  "ori_landscape": "橫向",
  "dlg_print_orient": "方向",
- "nm_menu_paste": "貼上名稱"
+ "nm_menu_paste": "貼上名稱",
+ "cfe_icon_style": "圖示樣式",
+ "cfe_icon_reverse": "反轉圖示順序",
+ "cfe_icon_only": "僅顯示圖示",
+ "cfe_icon_when_first": "當 {} {}時",
+ "cfe_icon_when": "當 {} {} 和",
+ "cfe_icon_when_last": "當值為",
+ "cfm_icons_directional": "方向性的",
+ "cfm_icons_shapes": "圖形",
+ "cfm_icons_indicators": "指標",
+ "cfm_icons_rating": "評分"
 }

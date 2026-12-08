@@ -2566,6 +2566,7 @@
  "lp_find": "検索する",
  "lp_replace_with": "置換後の文字列",
  "lp_results": "検索結果：{}/{}",
+ "lp_replaced": "{}個のアイテムが正常に交換されました。",
  "rp_replace_one": "置換する",
  "lp_replace_all": "全てを置換する",
  "lp_case": "大文字と小文字の区別",
@@ -3188,5 +3189,15 @@
  "ori_portrait": "縦向き",
  "ori_landscape": "横向き",
  "dlg_print_orient": "印刷の向き",
- "nm_menu_paste": "名前の貼り付け"
+ "nm_menu_paste": "名前の貼り付け",
+ "cfe_icon_style": "アイコンのスタイル",
+ "cfe_icon_reverse": "アイコンの順序を反転",
+ "cfe_icon_only": "アイコンのみ表示",
+ "cfe_icon_when_first": "値が {} {} のとき",
+ "cfe_icon_when": "値が {} {} かつ",
+ "cfe_icon_when_last": "値が",
+ "cfm_icons_directional": "方向",
+ "cfm_icons_shapes": "図形",
+ "cfm_icons_indicators": "インジケーター",
+ "cfm_icons_rating": "評価"
 }
