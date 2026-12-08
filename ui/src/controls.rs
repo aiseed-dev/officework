@@ -71,7 +71,7 @@ pub fn combo<V: 'static>(
                 .items_center()
                 .justify_center()
                 .when(enabled, |d| d.hover(move |x| x.bg(hover)))
-                .child(glyph(Glyph::Down, s * 10.0, c.icon)),
+                .child(glyph(Glyph::ChevronDown, s * 10.0, c.icon)),
         )
         .on_mouse_down(MouseButton::Left, cx.listener(move |v, _, _, cx| {
             if enabled {
@@ -107,7 +107,7 @@ pub fn spinner<V: 'static>(
             .justify_center()
             .cursor_pointer()
             .hover(move |x| x.bg(hover))
-            .child(glyph(if up { Glyph::Up } else { Glyph::Down }, s * 8.0, c.icon))
+            .child(glyph(if up { Glyph::ChevronUp } else { Glyph::ChevronDown }, s * 10.0, c.icon))
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, _, _, cx| {
                 cx.stop_propagation();
                 on(v, up, cx);
@@ -118,4 +118,24 @@ pub fn spinner<V: 'static>(
         .pl(px(s * 3.0))
         .child(div().flex_1().min_w(px(0.0)).whitespace_nowrap().overflow_hidden().child(text.into()))
         .child(div().flex_none().flex().flex_col().justify_center().pr(px(s)).child(button(true, cx)).child(button(false, cx)))
+}
+
+/// A check box as Euro-Office draws it (`checkbox.less`, `--chb-*` of the white and night
+/// themes): 14 px, 4 px corners, a 1 px line (#7f7f7f, #969696 at night) on the normal
+/// background, and a dark check mark when checked. The label is the caller's.
+pub fn check_box(checked: bool, enabled: bool, c: &Chrome, scale: f32) -> Div {
+    let s = scale;
+    let d = div()
+        .w(px(s * 14.0))
+        .h(px(s * 14.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.0))
+        .border_1()
+        .border_color(if c.dark { gpui::rgb(0x969696) } else { gpui::rgb(0x7f7f7f) })
+        .bg(c.toolbar)
+        .when(checked, |d| d.child(glyph(Glyph::Check, s * 12.0, c.text)));
+    if enabled { d } else { d.opacity(c.disabled_opacity) }
 }

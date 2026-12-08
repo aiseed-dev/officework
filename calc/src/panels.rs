@@ -361,7 +361,7 @@ impl Calc {
                     .text_size(px(us * 12.0)).text_color(ch.text)
                     .cursor_pointer().hover(move |s| s.border_color(ch.pressed_hover))
             };
-            let arrow = move || div().text_size(px(us * 10.0)).text_color(ch.icon).child("⌄");
+            let arrow = move || ui::glyph::glyph(ui::glyph::Glyph::ChevronDown, us * 10.0, ch.icon);
             // The spin box of Indent and Angle: the value, and a small button above and below
             let spin = move |id: &'static str, text: String| {
                 div().id(id).w(px(us * 70.0)).h(px(us * 22.0)).pl(px(us * 6.0))
@@ -371,18 +371,14 @@ impl Calc {
                     .child(text)
             };
             let spin_btn = move |id: &'static str, glyph: &'static str| {
+                let g = if glyph == "▲" { ui::glyph::Glyph::ChevronUp } else { ui::glyph::Glyph::ChevronDown };
                 div().id(id).w(px(us * 16.0)).h(px(us * 10.0)).flex().items_center().justify_center()
-                    .text_size(px(us * 8.0)).text_color(ch.icon)
-                    .cursor_pointer().hover(move |s| s.bg(ch.hover)).child(glyph)
+                    .cursor_pointer().hover(move |s| s.bg(ch.hover))
+                    .child(ui::glyph::glyph(g, us * 10.0, ch.icon))
             };
             let check = move |id: &'static str, on: bool, label: &str| {
-                div().id(id).flex().flex_row().items_center().gap(px(us * 6.0)).cursor_pointer()
-                    .child(div().w(px(us * 14.0)).h(px(us * 14.0)).rounded(px(2.0))
-                        .border_1().border_color(if on { ch.primary } else { ch.control_border })
-                        .bg(if on { ch.primary } else { ch.toolbar })
-                        .flex().items_center().justify_center()
-                        .text_size(px(us * 10.0)).text_color(gpui::white())
-                        .child(if on { "✓" } else { "" }))
+                div().id(id).flex().flex_row().items_center().gap(px(us * 8.0)).cursor_pointer()
+                    .child(ui::controls::check_box(on, true, &ch, us))
                     .child(div().text_size(px(us * 12.0)).text_color(ch.text).child(label.to_string()))
             };
 
@@ -456,35 +452,13 @@ impl Calc {
             // The twelve buttons, in Euro-Office's order. Diagonal borders are not in our
             // model (a cell has four edges), so those two stay grey.
             let glyph = move |kind: &'static str, ok: bool| {
-                let on = if ok { ch.text } else { ch.text3 };
-                let off = ch.divider;
-                let edge = |sel: bool| if sel { on } else { off };
-                let (l, r, t, b, iv, ih) = match kind {
-                    "all" => (true, true, true, true, true, true),
-                    "inner" => (false, false, false, false, true, true),
-                    "outer" => (true, true, true, true, false, false),
-                    "left" => (true, false, false, false, false, false),
-                    "right" => (false, true, false, false, false, false),
-                    "top" => (false, false, true, false, false, false),
-                    "bottom" => (false, false, false, true, false, false),
-                    "inner_v" => (false, false, false, false, true, false),
-                    "inner_h" => (false, false, false, false, false, true),
-                    _ => (false, false, false, false, false, false),
+                let name = match kind {
+                    "all" => "border-all", "none" => "border-no", "inner" => "border-inside",
+                    "outer" => "border-out", "diag_u" => "border-diagup", "diag_d" => "border-diagdown",
+                    "left" => "border-left", "inner_v" => "border-insidevert", "right" => "border-right",
+                    "top" => "border-top", "inner_h" => "border-insidehor", _ => "border-bottom",
                 };
-                let g = us * 16.0;
-                let mut gl = div().relative().w(px(g)).h(px(g))
-                    .child(div().absolute().left(px(0.0)).top(px(0.0)).w(px(1.0)).h(px(g)).bg(edge(l)))
-                    .child(div().absolute().right(px(0.0)).top(px(0.0)).w(px(1.0)).h(px(g)).bg(edge(r)))
-                    .child(div().absolute().left(px(0.0)).top(px(0.0)).w(px(g)).h(px(1.0)).bg(edge(t)))
-                    .child(div().absolute().left(px(0.0)).bottom(px(0.0)).w(px(g)).h(px(1.0)).bg(edge(b)))
-                    .child(div().absolute().left(px(g / 2.0)).top(px(0.0)).w(px(1.0)).h(px(g)).bg(edge(iv)))
-                    .child(div().absolute().left(px(0.0)).top(px(g / 2.0)).w(px(g)).h(px(1.0)).bg(edge(ih)));
-                if kind == "diag_u" || kind == "diag_d" {
-                    gl = gl.child(div().absolute().left(px(0.0)).top(px(0.0)).size_full()
-                        .flex().items_center().justify_center().text_size(px(g))
-                        .text_color(on).child(if kind == "diag_u" { "/" } else { "\\" }));
-                }
-                gl
+                div().when(!ok, |d| d.opacity(ch.disabled_opacity)).child(ui::icon(name, us * 24.0, &ch))
             };
             for (n, row) in [
                 [("all", "all_borders_grid", ui::t!("cs_tip_all"), true),

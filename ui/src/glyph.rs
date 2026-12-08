@@ -21,6 +21,10 @@ pub enum Glyph {
     Restore,
     Plus,
     Minus,
+    /// A thin chevron as Euro-Office's `.caret` and the spin box buttons draw it: a 4 px box with
+    /// a 1 px line on two sides, turned by 45 degrees (about 5.7 px across and 2.8 px deep)
+    ChevronDown,
+    ChevronUp,
 }
 
 /// A glyph of `size` px (logical, already scaled) in the given colour.
@@ -73,6 +77,17 @@ fn paint(window: &mut Window, b: Bounds<Pixels>, g: Glyph, color: Rgba) {
             if let Ok(path) = p.build() {
                 window.paint_path(path, color);
             }
+        }
+        Glyph::ChevronDown | Glyph::ChevronUp => {
+            // `size` is 10 px at scale 1; the strokes are 1 px
+            let u = s / 10.0;
+            let (hw, hh) = (2.83 * u, 1.41 * u);
+            let pts = if g == Glyph::ChevronDown {
+                [(m - hw, m - hh), (m, m + hh), (m + hw, m - hh)]
+            } else {
+                [(m - hw, m + hh), (m, m - hh), (m + hw, m + hh)]
+            };
+            stroke(window, &b, u.max(1.0), &pts, false, color);
         }
         Glyph::Cross => {
             let (a, z) = (s * 0.28, s * 0.72);
