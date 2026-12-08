@@ -102,6 +102,95 @@ pub fn icon_of(set: &str, t: f64) -> (&'static str, &'static str) {
     icon_level(set, icon_level_of(set, t))
 }
 
+/// Pieces of an icon, each a polygon in a unit square (x to the right, y down, 0 to 1).
+/// The screen paints them with paths and the paper puts them in the PDF, so a cell shows
+/// the same icon in both. A glyph name is one of the glyphs `icon_level` returns.
+pub fn icon_polys(glyph: &str) -> Vec<Vec<(f32, f32)>> {
+    use std::f32::consts::PI;
+    // A pie slice or disc of radius r around the centre, from angle a0 to a1 (turns, 0 at the top)
+    let arc = |r0: f32, r1: f32, a0: f32, a1: f32| -> Vec<Vec<(f32, f32)>> {
+        let n = (((a1 - a0).abs() * 48.0).ceil() as usize).max(2);
+        (0..n)
+            .map(|i| {
+                let (s, e) = (a0 + (a1 - a0) * i as f32 / n as f32, a0 + (a1 - a0) * (i + 1) as f32 / n as f32);
+                let p = |a: f32, r: f32| (0.5 + r * (2.0 * PI * a).sin(), 0.5 - r * (2.0 * PI * a).cos());
+                if r0 <= 0.0 { vec![(0.5, 0.5), p(s, r1), p(e, r1)] } else { vec![p(s, r0), p(s, r1), p(e, r1), p(e, r0)] }
+            })
+            .collect()
+    };
+    let rect = |x0: f32, y0: f32, x1: f32, y1: f32| vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+    // An arrow pointing in the direction of an angle (turns clockwise, 0 at the top)
+    let arrow = |a: f32| -> Vec<Vec<(f32, f32)>> {
+        let (s, c) = ((2.0 * PI * a).sin(), (2.0 * PI * a).cos());
+        let up = [(0.5, 0.04), (0.88, 0.5), (0.64, 0.5), (0.64, 0.96), (0.36, 0.96), (0.36, 0.5), (0.12, 0.5)];
+        vec![up.iter().map(|&(x, y)| {
+            let (u, v) = (x - 0.5, y - 0.5);
+            (0.5 + u * c - v * s, 0.5 + u * s + v * c)
+        }).collect()]
+    };
+    match glyph {
+        "↑" => arrow(0.0),
+        "↗" => arrow(0.125),
+        "→" => arrow(0.25),
+        "↘" => arrow(0.375),
+        "↓" => arrow(0.5),
+        "●" => arc(0.0, 0.45, 0.0, 1.0),
+        "○" => arc(0.33, 0.45, 0.0, 1.0),
+        "◔" => [arc(0.33, 0.45, 0.0, 1.0), arc(0.0, 0.45, 0.0, 0.25)].concat(),
+        "◑" => [arc(0.33, 0.45, 0.0, 1.0), arc(0.0, 0.45, 0.0, 0.5)].concat(),
+        "◕" => [arc(0.33, 0.45, 0.0, 1.0), arc(0.0, 0.45, 0.0, 0.75)].concat(),
+        "◆" => vec![vec![(0.5, 0.05), (0.95, 0.5), (0.5, 0.95), (0.05, 0.5)]],
+        "▲" => vec![vec![(0.5, 0.1), (0.95, 0.88), (0.05, 0.88)]],
+        "▼" => vec![vec![(0.05, 0.12), (0.95, 0.12), (0.5, 0.9)]],
+        "▬" => vec![rect(0.05, 0.38, 0.95, 0.62)],
+        "■" => vec![rect(0.1, 0.1, 0.9, 0.9)],
+        "□" => vec![rect(0.1, 0.1, 0.9, 0.2), rect(0.1, 0.8, 0.9, 0.9), rect(0.1, 0.2, 0.2, 0.8), rect(0.8, 0.2, 0.9, 0.8)],
+        "◰" => vec![rect(0.1, 0.1, 0.9, 0.2), rect(0.1, 0.8, 0.9, 0.9), rect(0.1, 0.2, 0.2, 0.8), rect(0.8, 0.2, 0.9, 0.8), rect(0.2, 0.2, 0.5, 0.5)],
+        "◧" => vec![rect(0.1, 0.1, 0.9, 0.2), rect(0.1, 0.8, 0.9, 0.9), rect(0.1, 0.2, 0.2, 0.8), rect(0.8, 0.2, 0.9, 0.8), rect(0.2, 0.2, 0.5, 0.8)],
+        "◪" => vec![rect(0.1, 0.1, 0.9, 0.2), rect(0.1, 0.8, 0.9, 0.9), rect(0.1, 0.2, 0.2, 0.8), rect(0.8, 0.2, 0.9, 0.8), rect(0.2, 0.2, 0.8, 0.5)],
+        "▁" => vec![rect(0.15, 0.85, 0.85, 0.95)],
+        "▂" => vec![rect(0.15, 0.7, 0.85, 0.95)],
+        "▃" => vec![rect(0.15, 0.62, 0.85, 0.95)],
+        "▄" => vec![rect(0.15, 0.5, 0.85, 0.95)],
+        "▅" => vec![rect(0.15, 0.4, 0.85, 0.95)],
+        "▆" => vec![rect(0.15, 0.28, 0.85, 0.95)],
+        "▇" => vec![rect(0.15, 0.16, 0.85, 0.95)],
+        "█" => vec![rect(0.15, 0.05, 0.85, 0.95)],
+        "✔" => vec![vec![(0.1, 0.55), (0.25, 0.4), (0.42, 0.6), (0.78, 0.15), (0.92, 0.3), (0.42, 0.88)]],
+        "✖" => vec![
+            vec![(0.15, 0.28), (0.28, 0.15), (0.85, 0.72), (0.72, 0.85)],
+            vec![(0.72, 0.15), (0.85, 0.28), (0.28, 0.85), (0.15, 0.72)],
+        ],
+        "!" => vec![rect(0.42, 0.1, 0.58, 0.62), rect(0.42, 0.74, 0.58, 0.9)],
+        "⚑" => vec![rect(0.2, 0.08, 0.28, 0.95), vec![(0.28, 0.1), (0.85, 0.3), (0.28, 0.55)]],
+        "★" | "☆" => {
+            let star: Vec<(f32, f32)> = (0..10)
+                .map(|i| {
+                    let r = if i % 2 == 0 { 0.48 } else { 0.2 };
+                    let a = 2.0 * PI * i as f32 / 10.0;
+                    (0.5 + r * a.sin(), 0.53 - r * a.cos())
+                })
+                .collect();
+            if glyph == "★" {
+                // a fan of triangles around the centre
+                (0..10).map(|i| vec![(0.5, 0.53), star[i], star[(i + 1) % 10]]).collect()
+            } else {
+                // the outline as thin quads along each edge
+                (0..10)
+                    .map(|i| {
+                        let (a, b) = (star[i], star[(i + 1) % 10]);
+                        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                        let l = (dx * dx + dy * dy).sqrt().max(1e-6);
+                        let (nx, ny) = (-dy / l * 0.03, dx / l * 0.03);
+                        vec![(a.0 + nx, a.1 + ny), (b.0 + nx, b.1 + ny), (b.0 - nx, b.1 - ny), (a.0 - nx, a.1 - ny)]
+                    })
+                    .collect()
+            }
+        }
+        _ => arc(0.0, 0.45, 0.0, 1.0),
+    }
+}
+
 /// **The length of a data bar, as a share of the cell's width**, from its
 /// place in the range (0 to 1). ECMA-376 Part 1, 18.3.1.28: minLength +
 /// place × (maxLength − minLength), by default 10% and 90%. The screen and

@@ -2321,10 +2321,7 @@ impl Render for Calc {
                     row = row.child(d.justify_end().child(SharedString::from(rev)));
                 } else if let Some((glyph, gc)) = cond_icon {
                     row = row.child(
-                        d.child(
-                            div().text_color(gc).mr_1().flex_none()
-                                .child(SharedString::from(glyph.to_string())),
-                        )
+                        d.child(cond_icon_element(glyph, gc, cell_font_px(f.size_c, self.zoom) * 0.95))
                         .child(SharedString::from(shown)),
                     );
                 } else if f.align == HAlign::Distribute {
@@ -6792,4 +6789,31 @@ impl Calc {
             }
             Some(p.into_any_element())
     }
+}
+
+/// The icon of an icon-set rule: the polygons of `kumihan::look::icon_polys`, painted in the
+/// colour of the level in a square as high as the text. The paper draws the same polygons.
+fn cond_icon_element(glyph: &'static str, colour: gpui::Rgba, size: f32) -> gpui::Div {
+    div().w(px(size)).h(px(size)).mr_1().flex_none().child(
+        gpui::canvas(
+            |_, _, _| {},
+            move |b: gpui::Bounds<gpui::Pixels>, _, window, _| {
+                for poly in kumihan::look::icon_polys(glyph) {
+                    let mut p = gpui::PathBuilder::fill();
+                    for (i, (x, y)) in poly.iter().enumerate() {
+                        let pt = gpui::point(
+                            b.origin.x + b.size.width * *x,
+                            b.origin.y + b.size.height * *y,
+                        );
+                        if i == 0 { p.move_to(pt); } else { p.line_to(pt); }
+                    }
+                    p.close();
+                    if let Ok(path) = p.build() {
+                        window.paint_path(path, colour);
+                    }
+                }
+            },
+        )
+        .size_full(),
+    )
 }

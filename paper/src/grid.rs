@@ -2013,9 +2013,7 @@ fn draw_sheet(
             // 紙は元から塗りを描けるので、足したのは判断だけで仕掛けは要らない
             //
             // **紙に出ないもの**(画面には出る。ここが残る差):
-            // - Icons (`ck.icon`) need their glyphs in the paper's face first
-            //   (↓→↑ and ●; a face without them prints blanks or boxes). Data
-            //   bars (`ck.bar`) are drawn, below
+            // - Icons (`ck.icon`) and data bars (`ck.bar`) are drawn, below
             // - 斜体・下線・取り消し線(`ck.italic`/`underline`/`strike`)=
             //   **セル自身のそれらも描いていない**ので、条件付き書式のぶんだけ
             //   描くと食い違いがかえって増える
@@ -2083,6 +2081,26 @@ fn draw_sheet(
                             1.0,
                             pdfw::Grad { from: (x0, yb), to: (x1, yb), stops: vec![(0.0, rgb), (1.0, if ck.bar_solid { rgb } else { (1.0, 1.0, 1.0) })], alphas: Vec::new(), shape: pdfw::GradShape::Linear },
                         );
+                    }
+                }
+            }
+
+            // **An icon of an icon set**: the polygons of `kumihan::look::icon_polys`, the
+            // same the screen paints, in a square as high as the cell's text at the left
+            // edge of the cell. The text keeps clear of it (`icon_mm`, used below).
+            let icon_mm = if ck.icon.is_some() && !ghost {
+                let d0 = if default_pt > 0.0 { default_pt } else { book::DEFAULT_CELL_PT };
+                cell.fmt.size_c.map_or(d0, |c| c as f32 / 100.0) * scale * 25.4 / 72.0 * 0.95
+            } else {
+                0.0
+            };
+            if let (false, Some((glyph, c))) = (ghost, ck.icon) {
+                if let Some(rgb) = hex_rgb(c) {
+                    let (ix, iy) = (x + MASU_PAD_MM, y_top - (rh + icon_mm) / 2.0);
+                    for poly in kumihan::look::icon_polys(glyph) {
+                        // The paper's y runs up, the polygons' y runs down
+                        let pts = poly.iter().map(|&(u, v)| (ix + u * icon_mm, iy + (1.0 - v) * icon_mm)).collect();
+                        ink.poly_a(pts, rgb, 1.0);
                     }
                 }
             }
@@ -2280,7 +2298,7 @@ fn draw_sheet(
             } else {
                 0.0
             };
-            let naka = (ma_w - 2.0 * MASU_PAD_MM - ind).max(pt * 25.4 / 72.0);
+            let naka = (ma_w - 2.0 * MASU_PAD_MM - ind - icon_mm).max(pt * 25.4 / 72.0);
             // セルの書体で、字ごとに測ります(半角は相手の書体で)
             let haba_cell = |t: &str, p: f32| -> f32 {
                 t.chars().map(|c| haba.ji_mm(ji_fno(fno_cell, c) as usize, c, p)).sum()
@@ -2524,7 +2542,7 @@ fn draw_sheet(
                 let w = gyou.first().map(|g| migi_haba(g)).unwrap_or(0.0);
                 x + ma_w - MASU_PAD_MM - ind - w
             } else {
-                x + MASU_PAD_MM + ind
+                x + MASU_PAD_MM + ind + icon_mm
             };
             // 文字は塗り色で描かれる(PDF の作法)ので、色付きの字は前後で入れ替える
             let c = colour.as_deref().and_then(hex_rgb).unwrap_or((0.0, 0.0, 0.0));
@@ -3859,6 +3877,65 @@ mod tests {
             crate::pdfw::unpack(&buf).contains(" re\n"),
             "条件に合う値の塗りが紙に出ない"
         );
+    }
+
+    /// An icon set prints its icons: one polygon group per cell, in the colour of its level,
+    /// inside the cell; with showValue="0" the number is not printed but the icon is.
+    #[test]
+    fn an_icon_set_prints_its_icons() {
+        let (fam, _) = kumihan::font::for_document(None).unwrap();
+        let data = kumihan::font::load(fam).unwrap();
+        let mut s = Grid { name: "icons".into(), ..Default::default() };
+        for r in 0..3u32 {
+            s.set(Pos::new(r, 0), Cell { formula: None, value: Value::Number((r * 50) as f64), fmt: Default::default() });
+        }
+        let rule = |hide: bool| book::CondRule {
+            range: (Pos::new(0, 0), Pos::new(2, 0)),
+            kind: book::CondKind::Icons("3Arrows".into()),
+            look: book::CondLook { opts: book::CondOpts { hide_value: hide, ..Default::default() }, ..Default::default() },
+        };
+        let polys = |s: &Grid| {
+            let (leaves, _) = sheet_leaves_font(s, &data, Paper::default(), &PrintSetup::default());
+            let l = &leaves[0];
+            (l.polys.len(), l.polys.iter().map(|g| format!("{:?}", g.rgb)).collect::<std::collections::HashSet<_>>().len(),
+             l.pieces.iter().filter(|p| p.text.trim().chars().all(|c| c.is_ascii_digit()) && !p.text.trim().is_empty()).count())
+        };
+        let (none, _, _) = polys(&s);
+        s.cond.push(rule(false));
+        if let Ok(dir) = std::env::var("ICON_PDF_DIR") {
+            // Optional: keep a PDF of every set to look at it
+            let mut t = s.clone();
+            t.cond.clear();
+            for (k, name) in ["3Arrows", "5Arrows", "3TrafficLights1", "3Symbols", "3Stars", "5Quarters", "5Boxes", "4Rating"].iter().enumerate() {
+                for r in 0..5u32 {
+                    t.set(Pos::new(r, k as u32), Cell { formula: None, value: Value::Number((r * 25) as f64), fmt: Default::default() });
+                }
+                t.cond.push(book::CondRule {
+                    range: (Pos::new(0, k as u32), Pos::new(4, k as u32)),
+                    kind: book::CondKind::Icons((*name).into()),
+                    look: Default::default(),
+                });
+            }
+            for (k, kind) in [book::CondKind::Bar("638EC6".into()), book::CondKind::Scale("F8696B".into(), Some("FFEB84".into()), "63BE7B".into())].into_iter().enumerate() {
+                let c = 9 + k as u32;
+                for r in 0..5u32 {
+                    t.set(Pos::new(r, c), Cell { formula: None, value: Value::Number((r * 25) as f64), fmt: Default::default() });
+                }
+                t.cond.push(book::CondRule { range: (Pos::new(0, c), Pos::new(4, c)), kind, look: Default::default() });
+            }
+            let mut buf = Vec::new();
+            sheet_to_pdf(&t, &data, Paper::default(), &PrintSetup::default(), &mut buf).unwrap();
+            std::fs::write(format!("{dir}/icons.pdf"), &buf).unwrap();
+        }
+        let (with, colours, numbers) = polys(&s);
+        // Each arrow is one polygon; three levels, three colours
+        assert_eq!(with - none, 3, "three icons expected");
+        assert_eq!(colours, 3);
+        assert_eq!(numbers, 3, "the numbers stay");
+        s.cond[0] = rule(true);
+        let (hidden, _, numbers) = polys(&s);
+        assert_eq!(hidden, with);
+        assert_eq!(numbers, 0, "showValue=0 prints no number");
     }
 
     #[test]
