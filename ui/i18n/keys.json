@@ -9820,10 +9820,6 @@
     "kind": "msg"
   },
   {
-    "key": "rp_border_hint",
-    "kind": "msg"
-  },
-  {
     "key": "rp_border_size",
     "kind": "msg"
   },
@@ -10365,10 +10361,6 @@
   },
   {
     "key": "lp_prev",
-    "kind": "msg"
-  },
-  {
-    "key": "lp_no_matches",
     "kind": "msg"
   },
   {
@@ -11352,10 +11344,6 @@
     "kind": "msg"
   },
   {
-    "key": "quote",
-    "kind": "msg"
-  },
-  {
     "key": "ps_title",
     "kind": "msg"
   },
@@ -11465,22 +11453,6 @@
   },
   {
     "key": "hf_saved",
-    "kind": "msg"
-  },
-  {
-    "key": "style_no_spacing",
-    "kind": "msg"
-  },
-  {
-    "key": "style_subtitle",
-    "kind": "msg"
-  },
-  {
-    "key": "style_intense_quote",
-    "kind": "msg"
-  },
-  {
-    "key": "style_list_paragraph",
     "kind": "msg"
   },
   {
@@ -11728,15 +11700,15 @@
     "kind": "msg"
   },
   {
-    "key": "fm_sec_editing",
-    "kind": "msg"
-  },
-  {
     "key": "fm_sec_other",
     "kind": "msg"
   },
   {
-    "key": "fm_more_group",
+    "key": "fm_general",
+    "kind": "msg"
+  },
+  {
+    "key": "fm_location",
     "kind": "msg"
   }
 ]

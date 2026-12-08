@@ -3528,22 +3528,12 @@ mod file_menu_tests {
             let items = this.file_menu();
             let ids: Vec<&str> = items.iter().map(|i| i.id).collect();
             assert_eq!(ids, vec![
-                "f-back", "f-new", "f-tpl", "f-open",
-                // **フォルダを開き直す**(2026-08-25)。綴りはフォルダなので、
-                // 仕事を替えるとはフォルダを替えること。前は起動時だけでした
-                "f-folder",
-                "f-url", "f-recent", "f-find",
-                // **前に落ちた跡から開き直す**(2026-08-21 の B-3)。
-                // 控えが無ければ灰色(押しても何も無い、をやめる)
-                "f-recover",
-                "f-save", "f-saveas", "f-print",
-                // **形を選んで書き出す1つの入り口**(2026-08-25)
-                "f-export",
-                "f-merge", "f-html", "f-protect",
-                "f-distill",
-                // **書式の標準**(2026-08-26)。3段のどれが効いているかを見て直す
-                "f-style",
-                "f-info", "f-place", "f-quit", "f-opts", "f-help", "f-req",
+                // Euro-Office's order first, then what this program adds in a group of its own
+                "f-back", "f-new", "f-tpl", "f-open", "f-recent",
+                "f-save", "f-saveas", "f-export", "f-print", "f-protect",
+                "f-info", "f-quit",
+                "f-folder", "f-url", "f-find", "f-recover", "f-merge", "f-html", "f-distill", "f-style", "f-place",
+                "f-opts", "f-help", "f-req",
             ]);
             let below: Vec<&str> = items.iter().filter(|i| i.tail).map(|i| i.id).collect();
             assert_eq!(below, vec!["f-opts", "f-help", "f-req"]);
@@ -3853,7 +3843,7 @@ mod docx_formula_tests {
             assert!(ids.contains(&"f-export"), "ファイルのページに口がありません");
             // **ファイルのページのボタンは `file_menu_click`** を通ります
             this.file_menu_click("f-export", cx);
-            assert_eq!(this.open_list, Some("f-export"), "形の一覧が開いていません");
+            assert_eq!(this.file_view, 7, "the tiles of Download as are not open");
             let shape: Vec<String> =
                 this.list_items("f-export").into_iter().map(|(k, _)| k).collect();
             // **文章の節から出せるのは5つ**(手引きの表)

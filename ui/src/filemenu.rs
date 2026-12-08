@@ -315,6 +315,28 @@ pub fn sidebar<V: gpui::Render>(
                 .size_full(),
             );
         }
+        // The icon of the item (Euro-Office draws one beside the main items; the others keep
+        // the column empty so that the labels line up)
+        let icon = match id {
+            "f-back" => Some("fm-back"),
+            "f-new" => Some("fm-new"),
+            "f-open" => Some("fm-open"),
+            "f-save" => Some("fm-save"),
+            "f-print" => Some("fm-print"),
+            "f-protect" => Some("fm-protect"),
+            "f-info" => Some("fm-info"),
+            "f-quit" => Some("fm-quit"),
+            "f-opts" => Some("fm-opts"),
+            "f-req" => Some("fm-req"),
+            "f-help" => Some("fm-help"),
+            _ => None,
+        };
+        let label = if id == "f-back" { it.label.trim_start_matches('\u{2039}').trim_start().to_string() } else { it.label.clone() };
+        let slot = div().flex_none().w(px(s * 24.0)).flex().items_center().child(match icon {
+            Some(name) => gpui::svg().path(SharedString::from(format!("icons/{name}.svg"))).size(px(s * 20.0))
+                .text_color(if it.ready { fg } else { gray }).into_any_element(),
+            None => div().into_any_element(),
+        });
         let d = if it.ready {
             // Hover and pressed are two shades (Euro-Office's `--highlight-button-*`); the
             // pressed one comes from the theme the screens set with `theme::set_dark`, so
@@ -324,7 +346,8 @@ pub fn sidebar<V: gpui::Render>(
         } else {
             d.text_color(gray)
         }
-        .child(SharedString::from(it.label.clone()));
+        .child(slot)
+        .child(SharedString::from(label));
         let on = on.clone();
         let d = d.on_click(cx.listener(move |v, _, _, cx| {
             on(v, id, cx);
@@ -430,6 +453,10 @@ pub enum OptCell {
     Button { id: String, text: String },
     /// 見るだけの字
     Text(String),
+    /// A check box with its label (Euro-Office's form of the advanced settings)
+    Check { id: String, on: bool },
+    /// The heading of a section of the form; the row's label is the heading
+    Head,
 }
 
 /// **詳細設定の1行**(見出しと、その右に並ぶ物)。
@@ -462,6 +489,14 @@ impl OptRow {
     pub fn gap(mut self) -> OptRow {
         self.gap = true;
         self
+    }
+    /// The heading of a section of the form (space before it)
+    pub fn head(label: impl Into<String>) -> OptRow {
+        OptRow { label: label.into(), cells: vec![OptCell::Head], gap: true }
+    }
+    /// A check box; `label` is written beside the box
+    pub fn check(label: impl Into<String>, id: impl Into<String>, on: bool) -> OptRow {
+        OptRow { label: label.into(), cells: vec![OptCell::Check { id: id.into(), on }], gap: false }
     }
 }
 
@@ -511,19 +546,38 @@ pub fn options<V: gpui::Render>(
         if r.gap {
             pane = pane.child(div().h(px(s * 10.0)));
         }
-        let mut line = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .child(
-                div()
-                    .w(px(s * 200.0))
-                    .text_color(look.dim)
-                    .child(SharedString::from(r.label.clone())),
-            );
+        // A section heading and a check box have no label column of their own
+        let own_label = !matches!(r.cells.first(), Some(OptCell::Head) | Some(OptCell::Check { .. }));
+        let mut line = div().flex().flex_row().items_center().gap_2();
+        if own_label {
+            line = line.child(div().w(px(s * 200.0)).text_color(look.dim).child(SharedString::from(r.label.clone())));
+        }
         for c in &r.cells {
             line = match c {
+                OptCell::Head => line.child(
+                    div().mt(px(s * 6.0)).text_size(px(s * 13.5)).font_weight(gpui::FontWeight::BOLD)
+                        .child(SharedString::from(r.label.clone())),
+                ),
+                OptCell::Check { id, on: checked } => {
+                    let id = id.clone();
+                    let on = on.clone();
+                    let checked = *checked;
+                    line.child(
+                        div().id(SharedString::from(id.clone())).flex().flex_row().items_center().gap(px(s * 8.0)).cursor_pointer()
+                            .child(
+                                div().flex_none().w(px(s * 14.0)).h(px(s * 14.0)).rounded(px(2.0)).border_1()
+                                    .border_color(if checked { look.dim } else { look.dim })
+                                    .bg(if checked { look.chip } else { gpui::transparent_black().into() })
+                                    .flex().items_center().justify_center().text_size(px(s * 11.0))
+                                    .child(if checked { "\u{2713}" } else { "" }),
+                            )
+                            .child(SharedString::from(r.label.clone()))
+                            .on_click(cx.listener(move |this: &mut V, _, _, cx| {
+                                on(this, id.clone(), cx);
+                                cx.notify()
+                            })),
+                    )
+                }
                 OptCell::Text(t) => line.child(div().child(SharedString::from(t.clone()))),
                 OptCell::Button { id, text } => {
                     let id = id.clone();

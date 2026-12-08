@@ -151,6 +151,25 @@ impl Writer {
                 } else {
                     self.fd_peek.clone()
                 })));
+        } else if self.file_view == 7 {
+            // "Download as": one tile for each format the document can be written in, as
+            // Euro-Office's page of tiles (the same five as the manual's table)
+            pane = pane.child(div().text_size(px(us * 16.0)).font_weight(gpui::FontWeight::BOLD).child(ui::t!("fm_download_as")));
+            let mut tiles = div().flex().flex_row().flex_wrap().gap(px(us * 16.0)).pt(px(us * 10.0));
+            for (id, ext, label) in [
+                ("dl-docx", "DOCX", ui::t!("word_document_docx")),
+                ("dl-pdf", "PDF", ui::t!("pdf_pdf")),
+                ("dl-html", "HTML", ui::t!("web_page_html")),
+                ("dl-md", "MD", ui::t!("markdown_md")),
+                ("dl-text", "TXT", ui::t!("plain_text_txt")),
+            ] {
+                tiles = tiles.child(div().id(id).w(px(us * 130.0)).h(px(us * 110.0)).flex().flex_col().items_center().justify_center().gap(px(us * 8.0))
+                    .rounded(px(us * 6.0)).border_1().border_color(th_cmd_border).cursor_pointer().hover(move |s| s.bg(item_bg))
+                    .child(div().text_size(px(us * 22.0)).font_weight(gpui::FontWeight::BOLD).text_color(th_btn).child(ext))
+                    .child(div().px(px(us * 8.0)).text_size(px(us * 11.0)).text_color(th_top_fg).child(label))
+                    .on_click(cx.listener(move |t, _, _, cx| { t.file_menu_click(id, cx); cx.notify() })));
+            }
+            pane = pane.child(tiles);
         } else if self.file_view == 2 {
             // **詳細設定は行の表で持ちます**(統合の段8。2026-09-04)。
             // 描くのは [`ui::filemenu::options`] の1本で、表の画面と共通です。
@@ -341,8 +360,16 @@ impl Writer {
             let paras = self.doc.paragraphs().count();
             pane = pane.child(div().text_size(px(us * 16.0))
                 .font_weight(gpui::FontWeight::BOLD)
-                .child(ui::t!("document_info")))
-                .child(div().text_size(px(us * 13.5))
+                .child(ui::t!("document_info")));
+            // The General section (Euro-Office also has the dates and the application, which
+            // this model does not keep)
+            if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
+                pane = pane.child(div().text_size(px(us * 13.5)).font_weight(gpui::FontWeight::BOLD).child(ui::t!("fm_general")))
+                    .child(div().flex().flex_row().gap_2()
+                        .child(div().w(px(us * 220.0)).text_color(th_status).child(ui::t!("fm_location")))
+                        .child(SharedString::from(dir.display().to_string())));
+            }
+            pane = pane.child(div().text_size(px(us * 13.5))
                     .font_weight(gpui::FontWeight::BOLD)
                     .child(ui::t!("statistics")));
             for (k, v) in [
@@ -434,12 +461,17 @@ impl Writer {
         use ui::filemenu::{OptCell, OptRow};
         let lang = ui::settings::get("language").unwrap_or_else(|| "ja".into());
         let mut rows = vec![
-            // 札ではなく**その言語自身の名前**を出します。`pt` と `pt-br` は
-            // 札のままでは見分けられません
-            OptRow::one(ui::t!("language_ribbon_messages"), "set-lang",
-                        ui::language_label(&lang).to_string()),
-            // **画面の明暗**(2026-08-20 発注者)。**紙は白いまま** —
-            // 暗くするのは周りだけです
+            // The form is in the sections of Euro-Office's advanced settings
+            OptRow::head(ui::t!("fm_sec_collab")),
+            // **コメントの名乗り。** 器は表と同じ `user_name` です。
+            // **未設定なら名乗りません** — 機械のユーザー名は使いません
+            OptRow::one(ui::t!("comment_signature"), "set-username", {
+                let a = ui::comment_author();
+                if a.is_empty() { ui::t!("anonymous").to_string() } else { a }
+            }),
+            OptRow::head(ui::t!("fm_sec_proofing")),
+            OptRow::check(ui::t!("math_autocorrect"), "set-autocorrect", self.autocorrect),
+            OptRow::head(ui::t!("fm_sec_appearance")),
             OptRow::one(ui::t!("interface_theme_light_dark"), "set-theme",
                         if self.dark { ui::t!("dark") } else { ui::t!("light") }),
             // **画面の文字の大きさ**(Ctrl+= / Ctrl+- と同じ実体)。紙は変わりません
@@ -458,12 +490,14 @@ impl Writer {
                 ui::ruler::Unit::Point => ui::t!("unit_point"),
                 ui::ruler::Unit::Inch => ui::t!("unit_inch"),
             }),
-            // **コメントの名乗り。** 器は表と同じ `user_name` です。
-            // **未設定なら名乗りません** — 機械のユーザー名は使いません
-            OptRow::one(ui::t!("comment_signature"), "set-username", {
-                let a = ui::comment_author();
-                if a.is_empty() { ui::t!("anonymous").to_string() } else { a }
-            }),
+            OptRow::head(ui::t!("fm_sec_workspace")),
+            // 札ではなく**その言語自身の名前**を出します。`pt` と `pt-br` は
+            // 札のままでは見分けられません
+            OptRow::one(ui::t!("language_ribbon_messages"), "set-lang",
+                        ui::language_label(&lang).to_string()),
+            // **画面の明暗**(2026-08-20 発注者)。**紙は白いまま** —
+            // 暗くするのは周りだけです
+            OptRow::head(ui::t!("fm_sec_other")),
             // **反復計算。** 文書の表もセル関数を持つので、循環参照を回して
             // 解く道は表計算と同じに要ります。器はアプリの設定です —
             // `.adoc` の文書には xlsx の `calcPr` に当たる置き場がありません
@@ -472,10 +506,6 @@ impl Writer {
                             Some((n, _)) => ui::tf!("up_passes", n),
                             None => ui::t!("off_switch").to_string(),
                         }),
-            // **数学オートコレクト。** 仕掛けは前から共通で、表だけが名乗って
-            // いました。器も表と同じ1つの綴りを見ます
-            OptRow::one(ui::t!("math_autocorrect"), "set-autocorrect",
-                        if self.autocorrect { ui::t!("type_alpha_get") } else { ui::t!("off_switch") }),
             // **AI の宛先**(2026-08-15 発注者)。表の画面と同じ形です
             // **使う Python は人が選べます**(2026-09-04 発注者「自由に環境が
             // 選択できるのがいい」)。同梱はやめたので、機械にある物か、

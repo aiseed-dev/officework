@@ -1656,46 +1656,42 @@ impl Writer {
     pub fn file_menu(&self) -> Vec<ui::filemenu::Item> {
         use ui::filemenu::Item as I;
         vec![
+            // Euro-Office's order: back; new, template, open, recent; save, save as, download
+            // as, print, protect; info; exit. What this program adds follows in a group of its own
             I::new("f-back", ui::t!("back")),
             I::new("f-new", ui::t!("new")).gap(),
             I::new("f-tpl", ui::t!("new_template")).grey(),
             I::new("f-open", ui::t!("open")),
-            // **フォルダを開き直す**(2026-08-25 発注者「どうしてフォルダーを
-            // 開くがないのだ」)。綴りはフォルダなので、仕事を替えるとは
-            // フォルダを替えることです。前は起動のときにしか選べませんでした
-            I::new("f-folder", ui::t!("open_folder")),
-            I::new("f-url", ui::t!("open_url")),
             I::new("f-recent", ui::t!("recent")).on(self.file_view == 1),
+            I::new("f-save", ui::t!("save")).gap(),
+            I::new("f-saveas", ui::t!("save_2")),
+            // The formats to write, as tiles (Euro-Office's "Download as"); the one entry of
+            // the manual `docs/ja/commands/ファイル/エクスポート.adoc`
+            I::new("f-export", ui::t!("fm_download_as")).on(self.file_view == 7),
+            I::new("f-print", ui::t!("print")).on(self.file_view == 6),
+            I::new("f-protect", ui::t!("protect")),
+            I::new("f-info", ui::t!("info")).gap().on(self.file_view == 0),
+            I::new("f-quit", ui::t!("quit")).gap(),
+            // What Euro-Office has no item for, together at the end
+            // **フォルダを開き直す**(2026-08-25 発注者)。綴りはフォルダなので、仕事を替えるとは
+            // フォルダを替えることです
+            I::new("f-folder", ui::t!("open_folder")).gap(),
+            I::new("f-url", ui::t!("open_url")),
             I::new("f-find", ui::t!("search_folder")).on(self.file_view == 3),
-            // **前に落ちた跡から開き直す**(2026-08-21 の B-3)。控えが
-            // 無いときは灰色にします — 押しても何も無い、をやめるためです
+            // **前に落ちた跡から開き直す**(2026-08-21 の B-3)。控えが無いときは灰色
             {
                 let i = I::new("f-recover", ui::t!("recover")).on(self.file_view == 4);
                 if ops::stale_recovers("adoc").is_empty() { i.grey() } else { i }
             },
-            I::new("f-save", ui::t!("save")).gap(),
-            I::new("f-saveas", ui::t!("save_2")),
-            I::new("f-print", ui::t!("print")).on(self.file_view == 6),
-            // **形を選んで書き出す1つの入り口**
-            // (手引き `docs/ja/commands/ファイル/エクスポート.adoc`)。
-            // 前は「印刷」「Web の形で書き出す」に分かれていて、
-            // どこから何が出せるのかが探しにくい形でした
-            I::new("f-export", ui::t!("export")),
             I::new("f-merge", ui::t!("merge_data_csv")),
             I::new("f-html", ui::t!("export_web_html")),
-            I::new("f-protect", ui::t!("protect")),
-            // **非可逆なので明示の1手**(開いただけでは何も起きない)。
-            // もう adoc なら押せない
+            // **非可逆なので明示の1手**。もう adoc なら押せない
             {
                 let i = I::new("f-distill", ui::t!("convert_adoc_split_text"));
                 if self.native { i.grey() } else { i }
             },
-            // **書式の標準**(2026-08-26 発注者「スタイルを設定変更できる
-            // 画面が必要だろう」)。3段のどれが効いているかを見て直します
             I::new("f-style", ui::t!("formatting_defaults")).on(self.file_view == 5),
-            I::new("f-info", ui::t!("info")).gap().on(self.file_view == 0),
             I::new("f-place", ui::t!("open_file_location")),
-            I::new("f-quit", ui::t!("quit")).gap(),
             I::new("f-opts", ui::t!("advanced_settings")).tail().on(self.file_view == 2),
             I::new("f-help", ui::t!("help")).grey().tail(),
             I::new("f-req", ui::t!("feature_request")).grey().tail(),
@@ -1727,10 +1723,14 @@ impl Writer {
                 self.file_view = 6;
                 self.print_page = 0;
             }
+            // The formats as tiles on the page (Euro-Office's "Download as")
             "f-export" => {
+                self.file_view = 7;
+                self.open_list = None;
+            }
+            "dl-docx" | "dl-html" | "dl-pdf" | "dl-md" | "dl-text" => {
                 self.tab = self.prev_tab;
-                self.open_list = (self.open_list != Some("f-export")).then_some("f-export");
-                self.pick_sel = 0;
+                self.choose_list("f-export", &id[3..], cx);
             }
             "f-merge" => self.merge_csv(cx),
             "f-html" => self.save_html(cx),
