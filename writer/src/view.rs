@@ -1703,7 +1703,7 @@ impl Render for Writer {
             // タブと同じ位置)。用紙が変わる文書は束のタブが先に来ます
             .children(papers_bar.filter(|_| !part))
             .children(docs_bar.filter(|_| !part))
-            .children((self.show_statusbar && !part).then_some(statusbar))
+            .children((self.show_statusbar && !part && self.tab != 0).then_some(statusbar))
             // 窓の縁のつかみ(最後に描く = 最初にマウスを受ける)。
             // GNOME の Wayland は外枠を付けないので、これが無いと
             // 大きさを変えられない(calc と共通 — ui::resize_edges)

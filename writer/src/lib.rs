@@ -533,6 +533,13 @@ pub struct Writer {
     zoom_menu_open: bool,
     /// The page the print preview shows (0 based)
     print_page: usize,
+    /// File > Print: the range chosen (0 all pages, 1 the page shown, 2 the pages typed), the typed
+    /// pages, and the list that is open
+    print_range: u8,
+    print_pages: String,
+    print_open: Option<&'static str>,
+    /// The pages (0 based) the PDF writer keeps while a print is being written; `None` is all
+    pdf_pages: Option<Vec<usize>>,
     /// The two options of the search panel: case sensitive, whole words only
     find_case: bool,
     find_whole: bool,

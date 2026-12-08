@@ -578,6 +578,11 @@ impl Writer {
     }
 
     pub(crate) fn save_pdf(&mut self, cx: &mut Context<Self>) {
+        self.save_pdf_pages(None, cx)
+    }
+
+    /// The same with only the pages given (0 based); `None` writes all of them
+    pub(crate) fn save_pdf_pages(&mut self, pages: Option<Vec<usize>>, cx: &mut Context<Self>) {
         // 見開きは画面だけの見え方。紙は1ページずつなので組み直してから写す
         if self.multipage {
             let keep = self.multipage;
@@ -595,7 +600,9 @@ impl Writer {
             let r = ask.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(p) = r {
+                    this.pdf_pages = pages;
                     this.write_pdf(&p);
+                    this.pdf_pages = None;
                 }
                 cx.notify();
             });
@@ -751,8 +758,13 @@ impl Writer {
     pub(crate) fn choose_layout(&mut self, kind: &str, key: &str) {
         match kind {
             "pagemargins" => {
-                let mm = match key { "narrow" => 12.0, "wide" => 30.0, _ => 20.0 };
-                self.set_page(move |pg| { pg.left_mm = mm; pg.right_mm = mm; pg.top_mm = mm; pg.bottom_mm = mm; });
+                let Some((_, _, [top, left, bottom, right])) = crate::printpage::margin_presets().into_iter().find(|(k, _, _)| *k == key) else { return };
+                self.set_page(move |pg| {
+                    pg.top_mm = top;
+                    pg.left_mm = left;
+                    pg.bottom_mm = bottom;
+                    pg.right_mm = right;
+                });
             }
             "pageorient" => {
                 let landscape = key == "landscape";
@@ -762,7 +774,7 @@ impl Writer {
                 });
             }
             "pagesize" => {
-                let Some((w, h)) = kumihan::theme::youshi_mm(key) else { return };
+                let Some((_, w, h)) = crate::printpage::PAPER_SIZES.iter().copied().find(|(n, _, _)| *n == key) else { return };
                 self.set_page(move |pg| {
                     let landscape = pg.w_mm > pg.h_mm;
                     (pg.w_mm, pg.h_mm) = if landscape { (h, w) } else { (w, h) };

@@ -1676,8 +1676,8 @@ mod paged_view_tests {
             this.ed.move_to(0, false);
             this.choose_list("pagesize", "B5", cx);
             let sb = this.doc.paragraphs().next().unwrap().sect.as_ref().unwrap();
-            assert_eq!(sb.page.w_mm, 182.0, "最初の節が B5 になっていない: {:?}", sb.page);
-            assert!(sb.raw.contains("w:w=\"10318\""), "節の sectPr に寸法が書けていない: {}", sb.raw);
+            assert_eq!(sb.page.w_mm, 176.0, "最初の節が B5 になっていない: {:?}", sb.page);
+            assert!(sb.raw.contains("w:w=\"9978\""), "節の sectPr に寸法が書けていない: {}", sb.raw);
             assert!(this.pg.w_mm > this.pg.h_mm && this.pg.h_mm == 210.0, "文書末の節まで変わった: {:?}", this.pg);
             // 紙が節ごとに違うので、画面の紙も2枚以上・幅が違う
             assert!(this.page_papers.len() >= 2, "節で頁が割れていない");
@@ -1708,7 +1708,7 @@ mod paged_view_tests {
     fn the_layout_buttons_open_lists_and_a_pick_applies(cx: &mut gpui::TestAppContext) {
         let w = opens(cx);
         w.update(cx, |this, cx| {
-            for (id, n) in [("pagemargins", 3), ("pageorient", 2), ("pagesize", 4), ("columns", 3), ("hyphenation", 2)] {
+            for (id, n) in [("pagemargins", 4), ("pageorient", 2), ("pagesize", 17), ("columns", 3), ("hyphenation", 2)] {
                 this.run_cmd(id, cx);
                 assert_eq!(this.open_list, Some(id), "{id} の一覧が開かない");
                 assert_eq!(this.n_items(id), n, "{id} の項目の数");
@@ -1716,8 +1716,8 @@ mod paged_view_tests {
                 assert!(this.open_list.is_none(), "{id} をもう一度押しても閉じない");
             }
             this.choose_list("pagemargins", "wide", cx);
-            assert_eq!((this.pg.left_mm, this.pg.top_mm), (30.0, 30.0), "広い余白にならない");
-            this.choose_list("pagesize", "Letter", cx);
+            assert_eq!((this.pg.left_mm, this.pg.top_mm), (50.8, 25.4), "広い余白にならない");
+            this.choose_list("pagesize", "US Letter", cx);
             assert_eq!((this.pg.w_mm, this.pg.h_mm), (215.9, 279.4), "レターにならない");
             this.choose_list("pageorient", "landscape", cx);
             assert_eq!((this.pg.w_mm, this.pg.h_mm), (279.4, 215.9), "横にならない");

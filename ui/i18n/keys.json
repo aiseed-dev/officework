@@ -8716,39 +8716,11 @@
     "kind": "msg"
   },
   {
-    "key": "margins_normal_20mm",
-    "kind": "msg"
-  },
-  {
-    "key": "margins_narrow_12mm",
-    "kind": "msg"
-  },
-  {
-    "key": "margins_wide_30mm",
-    "kind": "msg"
-  },
-  {
     "key": "orient_portrait",
     "kind": "msg"
   },
   {
     "key": "orient_landscape",
-    "kind": "msg"
-  },
-  {
-    "key": "paper_a4",
-    "kind": "msg"
-  },
-  {
-    "key": "paper_a3",
-    "kind": "msg"
-  },
-  {
-    "key": "paper_b5",
-    "kind": "msg"
-  },
-  {
-    "key": "paper_letter",
     "kind": "msg"
   },
   {
@@ -12053,6 +12025,38 @@
   },
   {
     "key": "shape_recent",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_current",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_custom_pages",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_custom",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_margins_normal",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_margins_narrow",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_margins_moderate",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_margins_wide",
+    "kind": "msg"
+  },
+  {
+    "key": "pp_range_invalid",
     "kind": "msg"
   }
 ]

@@ -287,6 +287,10 @@ impl Writer {
             dlg: None,
             find_case: false,
             print_page: 0,
+            print_range: 0,
+            print_pages: String::new(),
+            print_open: None,
+            pdf_pages: None,
             zoom_menu_open: false,
             find_whole: false,
             show_toolbar: true,
@@ -1903,6 +1907,11 @@ impl Writer {
         let text = self.prop_ed.text().to_string();
         let pr = &mut self.doc.props;
         match i {
+            // The typed pages of File > Print
+            10 => {
+                self.print_pages = text;
+                return;
+            }
             0 => pr.creator = text,
             1 => pr.title = text,
             2 => pr.keywords = text,

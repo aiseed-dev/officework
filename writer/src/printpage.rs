@@ -9,26 +9,76 @@ use crate::rpanel::Look;
 use crate::*;
 
 /// A length in mm as centimetres with at most two decimals, trailing zeros dropped
-fn cm(mm: f32) -> String {
+pub(crate) fn cm(mm: f32) -> String {
     let t = format!("{:.2}", mm / 10.0);
     t.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// The paper sizes of Euro-Office's page size list for printing (FileMenuPanels.js,
+/// `_defaultPaperSizeList`): name, width and height in mm
+pub(crate) const PAPER_SIZES: [(&str, f32, f32); 17] = [
+    ("US Letter", 215.9, 279.4),
+    ("US Legal", 215.9, 355.6),
+    ("A4", 210.0, 297.0),
+    ("A5", 148.0, 210.0),
+    ("B5", 176.0, 250.0),
+    ("Envelope #10", 104.8, 241.3),
+    ("Envelope DL", 110.0, 220.0),
+    ("Tabloid", 279.4, 431.8),
+    ("A3", 297.0, 420.0),
+    ("Tabloid Oversize", 296.9, 457.2),
+    ("ROC 16K", 196.8, 273.0),
+    ("Envelope Choukei 3", 120.0, 235.0),
+    ("Super B/A3", 305.0, 487.0),
+    ("A0", 841.0, 1189.0),
+    ("A1", 594.0, 841.0),
+    ("A2", 420.0, 594.0),
+    ("A6", 105.0, 148.0),
+];
+
+/// The margin presets of Euro-Office's list (key, label, top, left, bottom, right in mm).
+/// "Normal" is 2.54 cm all round in the US and Canada and 20, 30, 20, 15 mm elsewhere, as there.
+pub(crate) fn margin_presets() -> [(&'static str, &'static str, [f32; 4]); 4] {
+    let us = std::env::var("LANG").is_ok_and(|l| l.starts_with("en_US") || l.starts_with("en_CA"));
+    [
+        ("normal", ui::t!("pp_margins_normal"), if us { [25.4; 4] } else { [20.0, 30.0, 20.0, 15.0] }),
+        ("narrow", ui::t!("pp_margins_narrow"), [12.7; 4]),
+        ("moderate", ui::t!("pp_margins_moderate"), [25.4, 19.1, 25.4, 19.1]),
+        ("wide", ui::t!("pp_margins_wide"), [25.4, 50.8, 25.4, 50.8]),
+    ]
 }
 
 /// The name of a paper size from its width and height in mm (either way round)
 fn paper_name(w: f32, h: f32) -> Option<&'static str> {
     let (a, b) = if w <= h { (w, h) } else { (h, w) };
-    [
-        ("A3", 297.0, 420.0),
-        ("A4", 210.0, 297.0),
-        ("A5", 148.0, 210.0),
-        ("B4", 257.0, 364.0),
-        ("B5", 182.0, 257.0),
-        ("Letter", 215.9, 279.4),
-        ("Legal", 215.9, 355.6),
-    ]
-    .iter()
-    .find(|(_, pw, ph)| (a - pw).abs() < 1.5 && (b - ph).abs() < 1.5)
-    .map(|(n, _, _)| *n)
+    PAPER_SIZES.iter().find(|(_, pw, ph)| (a - pw).abs() < 0.1 && (b - ph).abs() < 0.1).map(|(n, _, _)| *n)
+}
+
+/// "A4 (21 x 29.7 cm)": a size as the list shows it
+pub(crate) fn size_label(name: &str, w: f32, h: f32) -> String {
+    format!("{} ({} x {} {})", name, cm(w.min(h)), cm(w.max(h)), ui::t!("rp_cm"))
+}
+
+/// The pages of a print range typed as "1-3, 5" (1 based), as 0 based indexes; `None` when a part
+/// is not a number or a range, or reaches outside the `total` pages
+pub(crate) fn parse_pages(text: &str, total: usize) -> Option<Vec<usize>> {
+    let mut out = Vec::new();
+    for part in text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let (a, b) = match part.split_once('-') {
+            Some((a, b)) => (a.trim().parse::<usize>().ok()?, b.trim().parse::<usize>().ok()?),
+            None => {
+                let n = part.parse::<usize>().ok()?;
+                (n, n)
+            }
+        };
+        if a == 0 || a > b || b > total {
+            return None;
+        }
+        out.extend(a - 1..b);
+    }
+    out.sort_unstable();
+    out.dedup();
+    (!out.is_empty()).then_some(out)
 }
 
 impl Writer {
@@ -37,15 +87,71 @@ impl Writer {
         self.print_page.min(self.page_offsets.len().saturating_sub(1))
     }
 
+    /// Whether the print range can be chosen: the PDF is written from the pages the screen shows
+    /// (`write_pdf_pages`), which is the only path that can write some of the pages
+    fn print_range_ok(&self) -> bool {
+        !self.native && !self.page.vertical && self.code.is_none() && self.page_src.is_some()
+    }
+
+    /// The pages (0 based) the Print buttons write, from the range box; `None` is all of them.
+    /// `Err` when the pages typed are not a range of this document (the status says so)
+    pub(crate) fn print_pages_chosen(&mut self) -> Result<Option<Vec<usize>>, ()> {
+        if self.file_field == Some(10) {
+            self.commit_prop();
+        }
+        if !self.print_range_ok() {
+            return Ok(None);
+        }
+        let total = self.page_offsets.len().max(1);
+        match self.print_range {
+            1 => Ok(Some(vec![self.preview_page()])),
+            2 => match parse_pages(&self.print_pages, total) {
+                Some(v) => Ok(Some(v)),
+                None => {
+                    self.status = ui::t!("pp_range_invalid").into();
+                    Err(())
+                }
+            },
+            _ => Ok(None),
+        }
+    }
+
     /// Writes the PDF to a temporary file and opens it with the machine's viewer
     pub(crate) fn print_system(&mut self) {
+        let Ok(pages) = self.print_pages_chosen() else { return };
         let path = std::env::temp_dir().join("officework-print.pdf");
+        self.pdf_pages = pages;
         self.write_pdf(&path);
+        self.pdf_pages = None;
         self.status = match ui::open_outside(&path.display().to_string()) {
             ui::Opened::Yes => ui::tf!("opening_application_system_chose", "PDF").into(),
             ui::Opened::JustNow => ui::t!("just_opened").into(),
             ui::Opened::Failed => ui::tf!("no_application_associated_file", path.display().to_string()).into(),
         };
+    }
+
+    /// A press on a row of one of the lists of the Print page
+    fn print_pick(&mut self, id: &str) {
+        self.print_open = None;
+        let Some((kind, key)) = id.split_once(':') else { return };
+        match kind {
+            "range" => {
+                self.print_range = match key {
+                    "current" => 1,
+                    "custom" => 2,
+                    _ => 0,
+                };
+                if self.print_range == 2 {
+                    // The box for the pages takes the keys at once
+                    self.prop_ed = Editor::new(&self.print_pages);
+                    self.file_field = Some(10);
+                }
+            }
+            "size" => self.choose_layout("pagesize", key),
+            "margins" => self.choose_layout("pagemargins", key),
+            "orient" => self.choose_layout("pageorient", key),
+            _ => {}
+        }
     }
 
     /// Prints the selected paragraphs ("Print selection"): the PDF of a copy of the document that
@@ -122,23 +228,68 @@ impl Writer {
         let pages = self.page_offsets.len().max(1);
         let page = self.preview_page();
         // The settings column of Euro-Office: 280 px wide, 12 px above and 16 px at the sides, bold
-        // labels over 248 px boxes with 16 px under each. Printer, range, size, orientation and
-        // margins are shown as boxes that cannot be opened because this program prints the PDF of
-        // the document as it is.
+        // labels over 248 px boxes with 16 px under each. The range, the page size, the
+        // orientation and the margins are lists; the size, the orientation and the margins change
+        // the page setup of the section at the caret, as in Euro-Office, and the preview follows.
+        // The printer is the PDF, so it is shown and not offered as a list.
         let label = |t: &str| div().text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text).pb(px(us * 4.0)).child(SharedString::from(t.to_string()));
-        let boxed = |id: &'static str, t: String, cx: &mut Context<Self>| {
-            div().w(px(us * 248.0)).mb(px(us * 16.0)).child(ui::controls::combo(id, t, false, false, &c, us, cx, |_: &mut Writer, _| {}))
-        };
         let size = match paper_name(self.pg.w_mm, self.pg.h_mm) {
-            Some(n) => format!("{} ({} x {} {})", n, cm(self.pg.w_mm.min(self.pg.h_mm)), cm(self.pg.w_mm.max(self.pg.h_mm)), ui::t!("rp_cm")),
-            None => format!("{} x {} {}", cm(self.pg.w_mm), cm(self.pg.h_mm), ui::t!("rp_cm")),
+            Some(n) => size_label(n, self.pg.w_mm, self.pg.h_mm),
+            None => format!("{} ({} x {} {})", ui::t!("pp_custom"), cm(self.pg.w_mm), cm(self.pg.h_mm), ui::t!("rp_cm")),
         };
         let orient = if self.pg.w_mm > self.pg.h_mm { ui::t!("pp_landscape") } else { ui::t!("pp_portrait") };
-        let margins = format!(
-            "{} {}  {} {}  {} {}  {} {}",
-            ui::t!("rp_top"), cm(self.pg.top_mm), ui::t!("rp_bottom"), cm(self.pg.bottom_mm),
-            ui::t!("rp_left"), cm(self.pg.left_mm), ui::t!("rp_right"), cm(self.pg.right_mm),
-        );
+        let margins_now = [self.pg.top_mm, self.pg.left_mm, self.pg.bottom_mm, self.pg.right_mm];
+        let margins = margin_presets()
+            .iter()
+            .find(|(_, _, m)| m.iter().zip(&margins_now).all(|(a, b)| (a - b).abs() < 0.1))
+            .map(|(_, l, _)| l.to_string())
+            .unwrap_or_else(|| ui::t!("pp_custom").to_string());
+        let range_text = match self.print_range {
+            1 => ui::t!("pp_current"),
+            2 => ui::t!("pp_custom_pages"),
+            _ => ui::t!("pp_all"),
+        };
+        // The rows of each list
+        let landscape = self.pg.w_mm > self.pg.h_mm;
+        let items = |id: &str| -> Vec<ui::menu::Item> {
+            match id {
+                "pp-range" => vec![
+                    ui::menu::Item::new("range:all", ui::t!("pp_all")).checked(self.print_range == 0),
+                    ui::menu::Item::new("range:current", ui::t!("pp_current")).checked(self.print_range == 1),
+                    ui::menu::Item::new("range:custom", ui::t!("pp_custom_pages")).checked(self.print_range == 2),
+                ],
+                "pp-size" => PAPER_SIZES
+                    .iter()
+                    .map(|(n, w, h)| ui::menu::Item::new(format!("size:{n}"), size_label(n, *w, *h)).checked(paper_name(self.pg.w_mm, self.pg.h_mm) == Some(*n)))
+                    .collect(),
+                "pp-orient" => vec![
+                    ui::menu::Item::new("orient:portrait", ui::t!("pp_portrait")).checked(!landscape),
+                    ui::menu::Item::new("orient:landscape", ui::t!("pp_landscape")).checked(landscape),
+                ],
+                _ => margin_presets()
+                    .iter()
+                    .map(|(k, l, m)| {
+                        ui::menu::Item::new(format!("margins:{k}"), *l)
+                            .shortcut(format!("{} / {} / {} / {} {}", cm(m[0]), cm(m[1]), cm(m[2]), cm(m[3]), ui::t!("rp_cm")))
+                            .checked(m.iter().zip(&margins_now).all(|(a, b)| (a - b).abs() < 0.1))
+                    })
+                    .collect(),
+            }
+        };
+        // A box that opens a list under it
+        let boxed = |this: &Writer, id: &'static str, t: String, w: f32, cx: &mut Context<Self>| {
+            let mut d = div().relative().w(px(us * w)).mb(px(us * 16.0)).child(ui::controls::combo(id, t, this.print_open == Some(id), true, &c, us, cx, move |v: &mut Writer, _| {
+                v.print_open = if v.print_open == Some(id) { None } else { Some(id) };
+            }));
+            if this.print_open == Some(id) {
+                let rows = items(id);
+                let list = ui::menu::menu(format!("{id}-list"), &rows, None, &c, us, cx, |v: &mut Writer, row, _, _| v.print_pick(row), |_, _, _| {});
+                d = d.child(gpui::deferred(div().absolute().left(px(0.0)).top(px(us * 24.0)).child(
+                    div().id(SharedString::from(format!("{id}-scroll"))).max_h(px(us * 280.0)).overflow_y_scroll().child(list),
+                )).with_priority(2));
+            }
+            d
+        };
         let btn = |id: &'static str, text: &str, primary: bool, w: Option<f32>, cx: &mut Context<Self>| {
             let d = div().id(id).h(px(us * 22.0)).px(px(us * 12.0)).flex().items_center().justify_center().rounded(px(us * 3.0)).cursor_pointer()
                 .text_size(px(us * 11.0)).child(SharedString::from(text.to_string()));
@@ -150,25 +301,46 @@ impl Writer {
             };
             d.on_click(cx.listener(move |t, _, _, cx| {
                 if id == "pp-pdf" {
-                    t.save_pdf(cx);
+                    if let Ok(pages) = t.print_pages_chosen() {
+                        t.save_pdf_pages(pages, cx);
+                    }
                 } else {
                     t.print_system();
                 }
                 cx.notify()
             }))
         };
-        let settings = div().flex_none().w(px(us * 280.0)).h_full().flex().flex_col().px(px(us * 16.0)).py(px(us * 12.0)).border_r_1().border_color(c.divider)
+        let ranged = self.print_range_ok();
+        let mut settings = div().id("pp-settings").flex_none().w(px(us * 280.0)).h_full().flex().flex_col().px(px(us * 16.0)).py(px(us * 12.0)).border_r_1().border_color(c.divider)
             .child(div().text_size(px(us * 16.0)).text_color(c.text).mt(px(us * 6.0)).mb(px(us * 20.0)).child(ui::t!("pp_title")))
             .child(label(ui::t!("pp_printer")))
-            .child(boxed("pp-printer", ui::t!("pp_pdf").to_string(), cx))
-            .child(label(ui::t!("pp_range")))
-            .child(boxed("pp-range", ui::t!("pp_all").to_string(), cx))
+            .child(div().w(px(us * 248.0)).mb(px(us * 16.0)).child(ui::controls::combo("pp-printer", ui::t!("pp_pdf").to_string(), false, false, &c, us, cx, |_: &mut Writer, _| {})));
+        if ranged {
+            settings = settings.child(label(ui::t!("pp_range"))).child(boxed(self, "pp-range", range_text.to_string(), 248.0, cx));
+            if self.print_range == 2 {
+                let editing = self.file_field == Some(10);
+                let mut t = if editing { self.prop_ed.text().to_string() } else { self.print_pages.clone() };
+                if editing {
+                    let at = self.prop_ed.cursor().min(t.len());
+                    t.insert(at, '|');
+                }
+                settings = settings.child(
+                    div().id("pp-pages").w(px(us * 248.0)).mb(px(us * 16.0)).cursor_text().child(ui::controls::field(t, editing, true, &c, us))
+                        .on_click(cx.listener(|t, _, _, cx| {
+                            t.prop_ed = Editor::new(&t.print_pages);
+                            t.file_field = Some(10);
+                            cx.notify()
+                        })),
+                );
+            }
+        }
+        let settings = settings
             .child(label(ui::t!("pp_size")))
-            .child(boxed("pp-size", size, cx))
+            .child(boxed(self, "pp-size", size, 248.0, cx))
             .child(label(ui::t!("pp_orient")))
-            .child(div().w(px(us * 150.0)).mb(px(us * 16.0)).child(ui::controls::combo("pp-orient", orient.to_string(), false, false, &c, us, cx, |_: &mut Writer, _| {})))
+            .child(boxed(self, "pp-orient", orient.to_string(), 150.0, cx))
             .child(label(ui::t!("pp_margins")))
-            .child(boxed("pp-margins", margins, cx))
+            .child(boxed(self, "pp-margins", margins, 248.0, cx))
             .child(div().id("pp-system").mb(px(us * 9.0)).text_size(px(us * 11.0)).text_color(c.primary).cursor_pointer().hover(move |s| s.underline())
                 .child(ui::t!("pp_system"))
                 .on_click(cx.listener(|t, _, _, cx| {
@@ -231,6 +403,50 @@ mod tests {
             let (pic, w, h) = this.page_picture(0, 1.0).expect("the preview picture of page 1");
             assert!(w > 1.0 && h > 1.0);
             let _ = pic;
+        });
+    }
+
+    #[test]
+    fn the_typed_pages_are_read_as_a_range() {
+        assert_eq!(super::parse_pages("1-3, 5", 6), Some(vec![0, 1, 2, 4]));
+        assert_eq!(super::parse_pages("2", 2), Some(vec![1]));
+        assert_eq!(super::parse_pages("0-1", 6), None);
+        assert_eq!(super::parse_pages("3-2", 6), None);
+        assert_eq!(super::parse_pages("7", 6), None);
+        assert_eq!(super::parse_pages("a", 6), None);
+        assert_eq!(super::parse_pages("", 6), None);
+    }
+
+    /// The page range goes through the one PDF writer: only the pages chosen are written
+    #[gpui::test]
+    fn the_pdf_is_written_with_the_pages_of_the_print_range(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            // Three paragraphs, each on a page of its own
+            this.ed = Editor::new("one\ntwo\nthree");
+            this.relayout();
+            for at in [4usize, 8] {
+                this.ed.move_to(at, false);
+                this.insert_break("page");
+            }
+            this.native = false;
+            this.relayout_keep();
+            assert!(this.page_src.is_some(), "the layout keeps its page source");
+            let pages = |t: &mut Writer, keep: Option<Vec<usize>>| -> usize {
+                let p = std::env::temp_dir().join(format!("officework-range-{}.pdf", keep.as_ref().map_or(99, |k| k.len())));
+                t.pdf_pages = keep;
+                t.write_pdf_pages(&p).expect("this path applies").expect("written");
+                t.pdf_pages = None;
+                let b = std::fs::read(&p).unwrap();
+                let _ = std::fs::remove_file(&p);
+                // "/Type /Page" not followed by "s" (that is the page tree)
+                let t = String::from_utf8_lossy(&b).to_string();
+                t.match_indices("/Type /Page").filter(|(i, m)| t.as_bytes().get(i + m.len()) != Some(&b's')).count()
+            };
+            let all = pages(this, None);
+            assert!(all >= 3, "the sample has several pages ({all})");
+            assert_eq!(pages(this, Some(vec![1])), 1);
+            assert_eq!(pages(this, Some(vec![0, 2])), 2);
         });
     }
 }

@@ -78,6 +78,14 @@ impl Writer {
         };
         let whole = paper::Paper::from_page(&src.page);
         paper::pdfw::put_ink(&mut leaves, &self.doc.ink, whole.height_mm);
+        // File > Print writes only the pages chosen; every other export writes all
+        if let Some(keep) = &self.pdf_pages {
+            let mut at = 0usize;
+            leaves.retain(|_| {
+                at += 1;
+                keep.contains(&(at - 1))
+            });
+        }
         let fonts = src.font_bytes();
         Some(kumihan::atomic::save(p, |f| {
             paper::pdfw::write_pages_fonts(
