@@ -637,11 +637,7 @@ impl Calc {
             return true;
         }
         for (col, hide) in &f.hide {
-            let v = self
-                .sheet()
-                .get(Pos::new(r, *col))
-                .map(|c| c.value.display())
-                .unwrap_or_default();
+            let v = crate::filtio::filter_text(self.sheet().get(Pos::new(r, *col)), self.book.date1904);
             if hide.contains(&v) {
                 return false;
             }
@@ -714,6 +710,8 @@ impl Calc {
         let Some(f) = &self.auto_filter else { return (Vec::new(), false) };
         let (a, b) = f.range;
         let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
+        // The number behind a text that is shown (a date is listed by its date, not as text)
+        let mut values: std::collections::BTreeMap<String, f64> = Default::default();
         for r in (a.row + 1)..=b.row {
             if self.sheet().row_hidden.contains(&r) {
                 continue;
@@ -723,11 +721,7 @@ impl Calc {
                 if *c2 == col {
                     continue;
                 }
-                let v = self
-                    .sheet()
-                    .get(Pos::new(r, *c2))
-                    .map(|c| c.value.display())
-                    .unwrap_or_default();
+                let v = crate::filtio::filter_text(self.sheet().get(Pos::new(r, *c2)), self.book.date1904);
                 if hide.contains(&v) {
                     ok = false;
                     break;
@@ -742,18 +736,18 @@ impl Calc {
             if !ok {
                 continue;
             }
-            let v = self
-                .sheet()
-                .get(Pos::new(r, col))
-                .map(|c| c.value.display())
-                .unwrap_or_default();
+            let cell = self.sheet().get(Pos::new(r, col));
+            let v = crate::filtio::filter_text(cell, self.book.date1904);
+            if let Some(Value::Number(n)) = cell.map(|c| &c.value) {
+                values.insert(v.clone(), *n);
+            }
             *counts.entry(v).or_default() += 1;
         }
         let cut = counts.len() > 1000;
         let mut v: Vec<(String, usize)> = counts.into_iter().take(1000).collect();
         // Euro-Office lists numbers by value, not as text (4, 7, 9, 10, 12, ...)
         let nums: Option<Vec<f64>> = v.iter()
-            .map(|(k, _)| if k.is_empty() { Some(f64::NEG_INFINITY) } else { k.replace(',', "").parse().ok() })
+            .map(|(k, _)| if k.is_empty() { Some(f64::NEG_INFINITY) } else { values.get(k).copied().or_else(|| k.replace(',', "").parse().ok()) })
             .collect();
         if let Some(n) = nums {
             let mut idx: Vec<usize> = (0..v.len()).collect();

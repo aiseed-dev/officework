@@ -109,7 +109,7 @@ impl Calc {
                 let mut shown: Vec<String> = Vec::new();
                 let mut blank = false;
                 for r in (a.row + 1)..=b.row {
-                    let v = self.book.sheets[active].get(Pos::new(r, col)).map(|c| c.value.display()).unwrap_or_default();
+                    let v = filter_text(self.book.sheets[active].get(Pos::new(r, col)), self.book.date1904);
                     if hide.contains(&v) {
                         continue;
                     }
@@ -184,7 +184,7 @@ impl Calc {
                 FilterCrit::Values { shown, blank } => {
                     let mut hide: std::collections::BTreeSet<String> = Default::default();
                     for r in (m.a.row + 1)..=m.b.row {
-                        let v = sh.get(Pos::new(r, c.col)).map(|x| x.value.display()).unwrap_or_default();
+                        let v = filter_text(sh.get(Pos::new(r, c.col)), self.book.date1904);
                         let keep = if v.is_empty() { *blank } else { shown.iter().any(|s| same_value(s, &v)) };
                         if !keep {
                             hide.insert(v);
@@ -210,5 +210,14 @@ impl Calc {
             }
         }
         self.sync_filter_hidden();
+    }
+}
+
+/// The text of a cell as the filter lists it and compares it: the value as shown (a date as a
+/// date, a number with its format), as Euro-Office lists the values of a column.
+pub(crate) fn filter_text(cell: Option<&book::Cell>, date1904: bool) -> String {
+    match cell {
+        Some(c) => book::format_value(&c.value, c.fmt.number_format.as_deref(), date1904),
+        None => String::new(),
     }
 }
