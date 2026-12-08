@@ -37,9 +37,9 @@ pub const ICON: f32 = 24.0;
 pub const ROW_GAP: f32 = 12.0;
 pub const GROUP_H: f32 = SMALL_H * 2.0 + ROW_GAP;
 /// Space left of a group and at each side of a group line (`.group`, `.separator`).
-pub const GROUP_PAD: f32 = 8.0;
+pub const GROUP_PAD: f32 = 10.0;
 /// The gap between two buttons of a row. Euro-Office's buttons stand 28 px apart (24 px and a
-/// 4 px margin), measured on a live window; groups are 8 px from their divider.
+/// 4 px margin), measured on a live window; groups are 10 px from their divider.
 pub const BTN_GAP: f32 = 4.0;
 
 /// A rough width of `text` at the ribbon's size: a full-width character is one em, any other
