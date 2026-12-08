@@ -709,9 +709,9 @@ const PROT: &[LItem] = &[("prot-sign", Some("署名")), ("‖", None), ("prot-do
 // Navigation, the zoom buttons, the theme, the check boxes and the macro group (ViewTab.js)
 const VIEW: &[LItem] = &[
     ("nav", Some("ナビゲーション")), ("‖", None),
+    ("[", None), ("#zoom", None), ("#zoomcap", None), ("]", None),
     ("[", None), ("+fit-page", None), ("+fit-width", None), ("]", None),
     ("[", None), ("+zoom100", None), ("+multipage", None), ("]", None),
-    ("[", None), ("#zoom", None), ("#zoomcap", None), ("]", None),
     ("‖", None), ("darkmode", Some("インターフェイスのテーマ")),
     ("‖", None), ("[", None), ("?show-toolbar", None), ("?show-statusbar", None), ("]", None),
     ("[", None), ("?show-left", None), ("?show-right", None), ("]", None),
