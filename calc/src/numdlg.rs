@@ -305,7 +305,7 @@ impl Calc {
         // The y of the bottom of the combo boxes, to put the open list under them
         let mut y = 36.0 + 16.0;
         let mut menu_at = [0.0f32; 4];
-        let mut body = div().p(px(us * 16.0)).min_h(px(us * 265.0)).flex().flex_col().gap(px(us * gap));
+        let mut body = div().p(px(us * 16.0)).min_h(px(us * 280.0)).flex().flex_col().gap(px(us * gap));
 
         // Category
         let cat_label: SharedString = CATS[d.cat].label().into();
@@ -328,13 +328,15 @@ impl Calc {
                 (Value::Number(_), _) => d.sample.clone(),
                 (Value::Empty, Cat::Date) => Value::Number(38822.0),
                 (Value::Empty, Cat::Time) => Value::Number(1.534),
+                // Euro-Office shows no sample for General on an empty cell
+                (Value::Empty, Cat::General) => Value::Empty,
                 (Value::Empty, _) => Value::Number(100.0),
                 (v, _) => v.clone(),
             };
             book::format_value(&v, d.code.as_deref(), d.date1904)
         };
         y += 18.0 + gap;
-        body = body.child(div().h(px(us * 18.0)).flex().flex_row().items_center().gap(px(us * 4.0))
+        body = body.child(div().h(px(us * 18.0)).mb(px(us * 15.0)).flex().flex_row().items_center().gap(px(us * 4.0))
             .text_size(px(us * 12.0)).text_color(ch.text)
             .child(ui::t!("nf_sample"))
             .child(SharedString::from(shown)));
@@ -342,9 +344,9 @@ impl Calc {
         // Decimals
         if cat.has_decimal() {
             y += 16.0 + 22.0 + gap;
-            body = body.child(div().flex().flex_col()
+            body = body.child(div().flex().flex_col().mb(px(us * 6.0))
                 .child(header(&ch, us, ui::t!("nf_decimal")))
-                .child(div().id("nf-dec").w(px(us * 56.0))
+                .child(div().id("nf-dec").w(px(us * 45.0))
                     .child(ui::controls::spinner("nf-dec-sp", with_caret(&f.eds[0], focus == SLOT_DEC), focus == SLOT_DEC,
                         &ch, us, cx, |this, up, _| {
                             if let Some((d, eds, focus)) = this.nf() {
@@ -365,7 +367,7 @@ impl Calc {
         // 1000 separator
         if cat.has_separator() {
             y += 18.0 + gap;
-            body = body.child(ui::ribbonw::check_box("nf-sep", ui::t!("nf_separator"), d.opts.separator, false, &ch, us, cx,
+            body = body.child(div().mb(px(us * 6.0)).child(ui::ribbonw::check_box("nf-sep", ui::t!("nf_separator"), d.opts.separator, false, &ch, us, cx,
                 |this, on, _| {
                     if let Some((d, _, focus)) = this.nf() {
                         *focus = SLOT_SEP;
@@ -373,7 +375,7 @@ impl Calc {
                         d.neg = d.neg.min(d.negs().len().saturating_sub(1));
                         d.rebuild();
                     }
-                }));
+                })));
         }
 
         // Symbols

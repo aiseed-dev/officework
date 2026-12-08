@@ -1720,9 +1720,9 @@ impl Calc {
     // ---- 定番の増強(2026-08-14 発注者「割り当てが足りない」) ----
     // どれもリボンと同じ道(run_cmd)を通す — 鍵だけの別実装を作らない
 
-    /// Ctrl+1 = セルの書式(本家と同じ)
+    /// Ctrl+1 opens the Number Format dialog, as in Euro-Office.
     pub(crate) fn a_cell_format(&mut self, _: &ui::CellFormat, _: &mut Window, cx: &mut Context<Self>) {
-        self.run_cmd("cell-format", cx);
+        self.open_numfmt();
         cx.notify();
     }
     /// Alt+= = オートSUM(ホームの Σ と同じ)
