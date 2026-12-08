@@ -2441,7 +2441,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("explanatory_text", "説明文"),
     ("warning_text", "警告テキスト"),
     ("total_style", "合計"),
-    ("table_total_label", "合計"),
+    ("table_total_label", "集計"),
     ("pm_values", "値のみを貼り付け"),
     ("pm_formulas", "数式だけを貼り付ける"),
     ("pm_format", "書式のみ貼り付け"),
