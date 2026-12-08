@@ -338,6 +338,24 @@ impl gpui::Element for InputSink {
         window.on_mouse_event(move |e: &gpui::MouseMoveEvent, phase, _w, cx| {
             // ドラッグ中は格子の外でも受ける(端で選択が止まらないように、
             // 位置は格子の中のセルに丸められる)
+            if phase == gpui::DispatchPhase::Bubble && e.pressed_button.is_none() {
+                // The pointer rests on a cell with a comment: its card shows
+                if bounds.contains(&e.position) {
+                    let rel = e.position - bounds.origin;
+                    view.update(cx, |c, cx| {
+                        if c.hover_comment_at(f32::from(rel.x), f32::from(rel.y)) {
+                            cx.notify();
+                        }
+                    });
+                } else {
+                    view.update(cx, |c, cx| {
+                        if c.cm_hover.take().is_some() {
+                            cx.notify();
+                        }
+                    });
+                }
+                return;
+            }
             if phase != gpui::DispatchPhase::Bubble
                 || e.pressed_button != Some(gpui::MouseButton::Left)
             {
@@ -6494,6 +6512,14 @@ fn cond_icon_element(glyph: &'static str, colour: gpui::Rgba, size: f32) -> gpui
     )
 }
 
+/// The colour of the round initial of a comment author: the same name always gets the same
+/// colour, chosen from a fixed list (Euro-Office colours users by name in the same way).
+fn avatar_colour(name: &str) -> gpui::Rgba {
+    const LIST: [u32; 8] = [0x7D8CC4, 0x59A08C, 0xC47D7D, 0xB08A3E, 0x8C6EB0, 0x4E9AB5, 0xA66A9A, 0x6E9A4E];
+    let h = name.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+    gpui::rgb(LIST[(h % 8) as usize])
+}
+
 /// The colour of the gridlines of the sheet. The sheet keeps its white cells and its light grey
 /// lines in the dark theme, as Euro-Office does (measured in its theme-night: CACACA); only the
 /// chrome and the headings turn dark.
@@ -6509,13 +6535,22 @@ impl Calc {
     fn comment_popup(&self, chrome: &ui::theme::Chrome, us: f32, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let chrome = *chrome;
         let typing = self.prompt.as_ref().filter(|(k, _)| matches!(*k, "comment" | "comment-reply"));
-        let thread = if self.show_comments { self.sheet().comments.get(&self.cursor) } else { None };
+        // The card of a comment shows while the pointer rests on its cell, or while the
+        // comment opened from the menu stays on the cursor cell
+        let at = if typing.is_some() {
+            self.cursor
+        } else {
+            self.cm_hover.or(self.cm_pin.filter(|p| *p == self.cursor)).unwrap_or(self.cursor)
+        };
+        let shown = typing.is_some() || self.cm_hover.is_some() || self.cm_pin == Some(self.cursor);
+        let thread = if shown { self.sheet().comments.get(&at) } else { None };
         if typing.is_none() && thread.is_none() {
+            self.cm_card_rect.set(None);
             return None;
         }
-        let (x, y) = self.cell_origin_px(self.cursor)?;
+        let (x, y) = self.cell_origin_px(at)?;
         let card_w = us * 264.0;
-        let mut left = x + self.col_px(self.cursor.col) + us * 6.0;
+        let mut left = x + self.col_px(at.col) + us * 6.0;
         let mut top = y;
         let (_, _, area_w, area_h) = self.pane_box.get();
         // Kept inside the grid area
@@ -6527,13 +6562,18 @@ impl Calc {
             }
             top = top.min(area_h - card_h - us * 8.0).max(us * 8.0);
         }
-        let author = ui::comment_author();
+        let at_cell = at;
+        let author = {
+            let a = ui::comment_author();
+            if a.is_empty() { std::env::var("USER").unwrap_or_default() } else { a }
+        };
+        self.cm_card_rect.set(Some((left - us * 4.0, top, card_w + us * 4.0, card_h)));
         let initial = |name: &str| -> SharedString {
             name.chars().next().map(|ch| ch.to_uppercase().collect::<String>()).unwrap_or_default().into()
         };
-        let head = |name: &str, when: &str| {
+        let head = |name: &str, when: &str, tools: Option<gpui::AnyElement>| {
             div().flex().flex_row().items_center().gap(px(us * 8.0))
-                .child(div().w(px(us * 24.0)).h(px(us * 24.0)).rounded_full().bg(chrome.primary).flex_none()
+                .child(div().w(px(us * 24.0)).h(px(us * 24.0)).rounded_full().bg(avatar_colour(name)).flex_none()
                     .flex().items_center().justify_center().text_size(px(us * 11.0)).text_color(gpui::white())
                     .child(initial(name)))
                 .child(div().flex().flex_col()
@@ -6541,6 +6581,7 @@ impl Calc {
                         .child(SharedString::from(name.to_string())))
                     .children((!when.is_empty()).then(|| div().text_size(px(us * 10.0)).text_color(chrome.text3)
                         .child(SharedString::from(when.replace('T', " ").trim_end_matches('Z').to_string())))))
+                .children(tools.map(|t| div().flex_1().flex().flex_row().justify_end().child(t)))
         };
         let mut card = div().id("cmt-popup").absolute().left(px(left)).top(px(top)).w(px(card_w))
             .p(px(us * 12.0)).rounded_md().bg(chrome.toolbar)
@@ -6556,7 +6597,7 @@ impl Calc {
             text.insert(at, '|');
             if !author.is_empty() {
                 // The date and time stay with the comment when it is added
-                card = card.child(head(&author, &ui::now_stamp()));
+                card = card.child(head(&author, &ui::now_stamp(), None));
             }
             let field = crate::dlg::field(&chrome, us, true).w_full().min_h(px(us * 60.0)).items_start()
                 .font_family(self.font_name.clone())
@@ -6587,44 +6628,51 @@ impl Calc {
                 }));
             card = card.child(field).child(div().flex().flex_row().gap(px(us * 8.0)).child(add).child(cancel));
         } else if let Some(t) = thread {
-            for e in &t.entries {
-                let who = if e.who.is_empty() { author.clone() } else { e.who.clone() };
-                if !who.is_empty() || !e.when.is_empty() {
-                    card = card.child(head(&who, &e.when));
-                }
-                card = card
-                    .child(div().text_size(px(us * 11.0)).text_color(chrome.text).child(SharedString::from(e.text.clone())));
-            }
-            let act = |id: &'static str, label: SharedString| {
-                div().id(id).text_size(px(us * 10.5)).text_color(chrome.accent).cursor_pointer()
-                    .hover(|s| s.underline()).child(label)
-            };
             let done = t.done;
-            card = card.child(div().flex().flex_row().flex_wrap().gap(px(us * 10.0))
-                .child(act("cmt-edit", ui::t!("edit").into())
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+            let tool = |id: &'static str, icon: &'static str, tip: SharedString| {
+                div().id(id).w(px(us * 20.0)).h(px(us * 20.0)).flex().items_center().justify_center()
+                    .rounded_sm().cursor_pointer()
+                    .hover(|s| s.bg(chrome.hover))
+                    .tooltip(move |_, cx| { let t = tip.clone(); cx.new(|_| Tip(t, us)).into() })
+                    .child(ui::icon(icon, us * 16.0, &chrome))
+            };
+            let first_tools = div().flex().flex_row().items_center().gap(px(us * 4.0))
+                .child(tool("cmt-edit", "cmt-edit", ui::t!("edit").into())
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
+                        this.cursor = at_cell;
                         this.run_cmd("co-addcomment", cx);
                         cx.notify();
                     })))
-                .child(act("cmt-del", ui::t!("delete").into())
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .child(tool("cmt-del", "cmt-delete", ui::t!("delete").into())
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
+                        this.cursor = at_cell;
                         this.delete_comments("here");
+                        this.cm_hover = None;
+                        this.cm_pin = None;
                         cx.notify();
                     })))
-                .child(act("cmt-resolve", if done { ui::t!("unmark_resolved").into() } else { ui::t!("mark_resolved").into() })
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
+                .child(tool("cmt-resolve", "cmt-resolve", if done { ui::t!("unmark_resolved").into() } else { ui::t!("mark_resolved").into() })
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
+                        this.cursor = at_cell;
                         this.menu_action("comment-done", window, cx);
                         cx.notify();
-                    })))
-                .child(act("cmt-reply", ui::t!("add_reply").into())
+                    })));
+            let mut first_tools = Some(first_tools.into_any_element());
+            for e in &t.entries {
+                let who = if e.who.is_empty() { author.clone() } else { e.who.clone() };
+                card = card.child(head(&who, &e.when, first_tools.take()));
+                card = card
+                    .child(div().text_size(px(us * 11.0)).text_color(chrome.text).child(SharedString::from(e.text.clone())));
+            }
+            card = card.child(ui::controls::link("cmt-reply", ui::t!("add_reply"), &chrome).text_size(px(us * 11.0))
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
                         cx.stop_propagation();
                         this.menu_action("comment-reply", window, cx);
                         cx.notify();
-                    }))));
+                    })));
         }
         Some(card.into_any_element())
     }

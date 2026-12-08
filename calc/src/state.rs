@@ -402,6 +402,9 @@ impl Calc {
             slicer_cfg: false,
             slicer_drag: None,
             show_comments: true,
+            cm_hover: None,
+            cm_pin: None,
+            cm_card_rect: std::cell::Cell::new(None),
             // 器は settings.toml。書いていなければ入(綴りは "0" で切)
             autocorrect: ui::settings::get("math_autocorrect")
                 .map(|v| v != "0")
@@ -1512,6 +1515,31 @@ impl Calc {
     }
 
     /// この x はどの列の上か(見出し・セルのどちらでも)。
+    /// The pointer moved over the grid without a button: finds the cell it rests on and keeps
+    /// it when that cell has a comment (the card shows), also while the pointer is on the card.
+    /// Returns true when the card to show changed.
+    pub(crate) fn hover_comment_at(&mut self, x: f32, y: f32) -> bool {
+        if let Some((cx0, cy0, w, h)) = self.cm_card_rect.get() {
+            if self.cm_hover.is_some() && x >= cx0 && x <= cx0 + w && y >= cy0 && y <= cy0 + h {
+                return false;
+            }
+        }
+        let cell = if x >= self.head_w() && y >= self.head_h() {
+            match (self.col_at(x), self.row_at(y)) {
+                (Some(c), Some(r)) => Some(Pos::new(r, c)),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let new = cell.filter(|p| self.sheet().comments.contains_key(p));
+        if self.cm_hover != new {
+            self.cm_hover = new;
+            return true;
+        }
+        false
+    }
+
     pub(crate) fn col_at(&self, x: f32) -> Option<u32> {
         let cols: Vec<(u32, f32)> = self.visible_cols()
             .into_iter()

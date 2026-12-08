@@ -467,6 +467,8 @@ impl Calc {
                 }
                 _ => {
                     self.show_comments = !self.show_comments;
+                    // The comment of the cursor cell opens as a card and stays there
+                    self.cm_pin = (self.show_comments && self.sheet().comments.contains_key(&self.cursor)).then_some(self.cursor);
                     self.status = if self.show_comments {
                         ui::t!("comments_shown").into()
                     } else {

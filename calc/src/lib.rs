@@ -311,6 +311,13 @@ pub struct Calc {
     slicer_drag: Option<GrabAt>,
     /// コメントを見せるか(共同編集タブで切替。隠しても付いたまま)
     show_comments: bool,
+    /// The cell the pointer rests on, when it has a comment: its card is shown
+    cm_hover: Option<Pos>,
+    /// The cell whose comment was opened from the menu: its card stays while the cursor stays
+    cm_pin: Option<Pos>,
+    /// The place of the comment card on the last paint (x, y, width, height), so that the
+    /// card stays while the pointer moves onto it
+    cm_card_rect: std::cell::Cell<Option<(f32, f32, f32, f32)>>,
     /// 数学オートコレクト(`\alpha ` → `α `)を掛けるか。器は settings.toml。
     /// **既定は入** — 打っても何も起きないより、Backspace で戻せる形で
     /// 働くほうが分かる(戻せることが要件。台帳の札)
