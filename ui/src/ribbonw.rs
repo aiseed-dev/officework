@@ -106,16 +106,45 @@ fn compact_take() -> bool {
     })
 }
 
+/// What has a width in the row of a card: a [`Group`] or an [`Entry`]
+pub trait Wide {
+    fn wide(&self) -> f32;
+}
+
+impl Wide for Group {
+    fn wide(&self) -> f32 {
+        self.width
+    }
+}
+
+impl Parts {
+    /// The width of the group in the row: each part's width counts the space after it, which the
+    /// last part does not have, and the gap after the group is added
+    pub fn width(&self) -> f32 {
+        let sum: f32 = self.parts.iter().map(|x| x.width).sum();
+        (sum - if self.parts.is_empty() { 0.0 } else { self.spacing }).max(0.0) + self.gap_w
+    }
+}
+
+impl Wide for Entry {
+    fn wide(&self) -> f32 {
+        match self {
+            Entry::Whole(g) => g.width,
+            Entry::Split(p) => p.width(),
+        }
+    }
+}
+
 /// Builds the groups of a ribbon tab as Euro-Office lays them out when the window is narrow:
 /// first with every caption; if they are wider than `available`, the large buttons lose their
 /// captions one by one from the right until the row fits (or all of them have), and only then
 /// does [`card`] move groups to the more panel. `build` makes the groups and must call
 /// [`large_width`] for each large button it creates, in the same order every time.
-pub fn build_fitting(available: f32, mut build: impl FnMut() -> Vec<Group>) -> Vec<Group> {
+pub fn build_fitting<G: Wide>(available: f32, mut build: impl FnMut() -> Vec<G>) -> Vec<G> {
     compact_begin(usize::MAX);
     let mut groups = build();
     let n = compact_count();
-    let wide = |g: &[Group]| g.iter().map(|g| g.width).sum::<f32>() > available + 0.5;
+    let wide = |g: &[G]| g.iter().map(|g| g.wide()).sum::<f32>() > available + 0.5;
     let mut k = n;
     while wide(&groups) && k > 0 {
         k -= 1;
@@ -628,6 +657,113 @@ pub struct Group {
     pub width: f32,
 }
 
+/// One button (or stack of buttons) of a group that Euro-Office's toolbar can move on its own.
+pub struct Part {
+    pub el: AnyElement,
+    /// Its width in px, with the gap after it
+    pub width: f32,
+    /// A stack of small buttons or the styles gallery: when one of these has to move, the whole
+    /// group moves (Euro-Office: an `elset` child)
+    pub fixed: bool,
+}
+
+/// A group made of parts that can move one at a time to the more panel.
+pub struct Parts {
+    pub parts: Vec<Part>,
+    /// The gap (divider) drawn after the group in the row, and its width; none for the last group
+    pub gap: Option<AnyElement>,
+    pub gap_w: f32,
+    /// The space between two parts, px
+    pub spacing: f32,
+}
+
+/// What [`card_entries`] takes: a group that moves as a whole ([`Group`]) or one whose parts can
+/// move one by one ([`Parts`]).
+pub enum Entry {
+    Whole(Group),
+    Split(Parts),
+}
+
+/// What happens to one group when the row is too narrow.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fate {
+    /// Stays in the row
+    Keep,
+    /// Goes to the more panel as a whole
+    Panel,
+    /// The first n parts stay in the row and the others go to the panel
+    Partial(usize),
+}
+
+/// The shape of a group for [`plan`]: its width and its parts as (width, cannot move alone);
+/// no parts when it moves as a whole.
+#[derive(Clone, Debug, Default)]
+pub struct Shape {
+    pub width: f32,
+    pub parts: Vec<(f32, bool)>,
+    /// The width of the gap after the group, which the row loses when the group is cut
+    pub gap_w: f32,
+}
+
+/// Which groups stay, which go to the panel and which are cut, in the order of Euro-Office's
+/// `Mixtbar.resizeToolbar`: the groups in `low` (what Euro-Office does not have) go first, last
+/// of them first; then from the last group on, a group whose left edge is past the room (or that
+/// is one part, or holds a part that cannot move alone) goes whole, and the first group that
+/// only reaches past the room gives its last parts one by one while they reach past it; the
+/// walk stops there. Returns the fates and whether the more button is needed.
+pub fn plan(shapes: &[Shape], low: &[usize], available: f32) -> (Vec<Fate>, bool) {
+    let n = shapes.len();
+    let mut fate = vec![Fate::Keep; n];
+    let total: f32 = shapes.iter().map(|g| g.width).sum();
+    if total <= available {
+        return (fate, false);
+    }
+    let room = available - MORE_W;
+    let mut used = total;
+    for &i in low.iter().rev() {
+        if used <= room {
+            break;
+        }
+        if i < n && fate[i] == Fate::Keep {
+            fate[i] = Fate::Panel;
+            used -= shapes[i].width;
+        }
+    }
+    for i in (0..n).rev() {
+        if used <= room {
+            break;
+        }
+        if fate[i] != Fate::Keep {
+            continue;
+        }
+        let g = &shapes[i];
+        let left: f32 = (0..i).filter(|&k| fate[k] == Fate::Keep).map(|k| shapes[k].width).sum();
+        if left >= room || g.parts.len() <= 1 {
+            fate[i] = Fate::Panel;
+            used -= g.width;
+            continue;
+        }
+        // The parts whose right edge is past the room go, from the last; a part that cannot move
+        // alone takes the whole group with it
+        let mut kept = g.parts.len();
+        let mut edge = left + g.parts.iter().map(|p| p.0).sum::<f32>();
+        let mut whole = false;
+        while kept > 0 && edge > room {
+            kept -= 1;
+            whole |= g.parts[kept].1;
+            edge -= g.parts[kept].0;
+        }
+        if kept == 0 || whole {
+            fate[i] = Fate::Panel;
+            used -= g.width;
+            continue;
+        }
+        fate[i] = Fate::Partial(kept);
+        break;
+    }
+    (fate, true)
+}
+
 /// The ribbon card's content: the groups in a row, and, when they are wider than `available`
 /// px, the more button at the right end with the rest of the groups in a drop panel under the
 /// card while `more_open`. Every group is either in the row or in the panel, never clipped.
@@ -660,46 +796,68 @@ pub fn card_with_low<V: 'static>(
     cx: &mut Context<V>,
     on_more: impl Fn(&mut V, bool, &mut Context<V>) + 'static,
 ) -> Div {
+    card_entries(id, groups.into_iter().map(Entry::Whole).collect(), low, available, more_open, c, scale, cx, on_more)
+}
+
+/// [`card_with_low`] where a group may be made of parts ([`Entry::Split`]): when the row is too
+/// narrow, the last group that only reaches past the room gives its last buttons to the panel one
+/// by one, as Euro-Office's toolbar does, instead of moving whole (see [`plan`]).
+#[allow(clippy::too_many_arguments)]
+pub fn card_entries<V: 'static>(
+    id: impl Into<SharedString>,
+    entries: Vec<Entry>,
+    low: &[usize],
+    available: f32,
+    more_open: bool,
+    c: &Chrome,
+    scale: f32,
+    cx: &mut Context<V>,
+    on_more: impl Fn(&mut V, bool, &mut Context<V>) + 'static,
+) -> Div {
     let (c, s) = (*c, scale);
     let id: SharedString = id.into();
-    // The groups that stay in the row, in order; the others wait for the panel
-    let mut keep: Vec<bool> = vec![true; groups.len()];
-    let total: f32 = groups.iter().map(|g| g.width).sum();
-    let mut used = total;
-    if total > available {
-        for &i in low.iter().rev() {
-            if used + MORE_W <= available {
-                break;
-            }
-            if i < keep.len() && keep[i] {
-                keep[i] = false;
-                used -= groups[i].width;
-            }
-        }
-    }
-    let kept_idx: Vec<usize> = (0..groups.len()).filter(|&i| keep[i]).collect();
-    let widths: Vec<f32> = kept_idx.iter().map(|&i| groups[i].width).collect();
-    let any_low_out = keep.iter().any(|k| !k);
-    let mut sp = split(&widths, available - if any_low_out { MORE_W } else { 0.0 });
-    if any_low_out {
-        sp.more = true;
-    }
+    let shapes: Vec<Shape> = entries
+        .iter()
+        .map(|e| match e {
+            Entry::Whole(g) => Shape { width: g.width, parts: Vec::new(), gap_w: 0.0 },
+            Entry::Split(p) => Shape {
+                width: p.width(),
+                parts: p.parts.iter().map(|x| (x.width, x.fixed)).collect(),
+                gap_w: p.gap_w,
+            },
+        })
+        .collect();
+    let (fate, more) = plan(&shapes, low, available);
     let mut row = div().relative().flex().flex_row().items_center().h(px(s * GROUP_H)).w_full();
-    let mut rest = Vec::new();
-    let mut pos = 0usize;
-    for (i, g) in groups.into_iter().enumerate() {
-        if !keep[i] {
-            rest.push(g.el);
-        } else {
-            if pos < sp.visible {
-                row = row.child(g.el);
-            } else {
-                rest.push(g.el);
+    let mut rest: Vec<AnyElement> = Vec::new();
+    for (e, f) in entries.into_iter().zip(fate) {
+        match (e, f) {
+            (Entry::Whole(g), Fate::Keep) => row = row.child(g.el),
+            (Entry::Whole(g), _) => rest.push(g.el),
+            (Entry::Split(p), Fate::Keep) => {
+                let mut r = div().flex().flex_row().items_center().flex_none().child(
+                    div().flex().flex_row().items_center().gap(px(p.spacing)).children(p.parts.into_iter().map(|x| x.el)),
+                );
+                if let Some(g) = p.gap {
+                    r = r.child(g);
+                }
+                row = row.child(r);
             }
-            pos += 1;
+            (Entry::Split(p), Fate::Partial(k)) => {
+                let mut stay = Vec::new();
+                let mut go = Vec::new();
+                for (j, x) in p.parts.into_iter().enumerate() {
+                    if j < k { stay.push(x.el) } else { go.push(x.el) }
+                }
+                row = row.child(div().flex().flex_row().items_center().flex_none().gap(px(p.spacing)).children(stay));
+                rest.push(div().flex().flex_row().items_center().flex_none().gap(px(p.spacing)).children(go).into_any_element());
+            }
+            (Entry::Split(p), Fate::Panel) => {
+                rest.push(div().flex().flex_row().items_center().flex_none().gap(px(p.spacing)).children(p.parts.into_iter().map(|x| x.el)).into_any_element())
+            }
         }
     }
-    if sp.more {
+    if more {
         row = row.child(div().flex_1());
         row = row.child(
             div()
@@ -796,5 +954,45 @@ mod tests {
         let w = large_width("データの入力規則", 1.0);
         assert!((100.0..=160.0).contains(&w));
         assert!(large_width("Paste special options and more of it", 2.0) <= 320.0);
+    }
+
+    fn shape(parts: &[(f32, bool)], gap: f32) -> Shape {
+        Shape { width: parts.iter().map(|p| p.0).sum::<f32>() + gap, parts: parts.to_vec(), gap_w: gap }
+    }
+
+    #[test]
+    fn a_group_that_reaches_past_the_room_gives_its_last_buttons_one_by_one() {
+        // a group of 80 then a group of four 60 px buttons; room is 400 - 46
+        let shapes = vec![shape(&[(80.0, false)], 10.0), shape(&[(60.0, false); 4], 10.0)];
+        // the room is 300 - 46 = 254: the buttons end at 150, 210, 270, 330
+        let (fate, more) = plan(&shapes, &[], 300.0);
+        assert!(more);
+        assert_eq!(fate[0], Fate::Keep);
+        assert_eq!(fate[1], Fate::Partial(2), "two buttons stay: 90 + 120 = 210 <= 254");
+    }
+
+    #[test]
+    fn a_stack_of_small_buttons_moves_with_its_group() {
+        let shapes = vec![shape(&[(60.0, false), (120.0, true), (60.0, false)], 10.0)];
+        let (fate, more) = plan(&shapes, &[], 200.0);
+        assert!(more);
+        assert_eq!(fate[0], Fate::Panel);
+    }
+
+    #[test]
+    fn a_group_past_the_room_or_of_one_part_goes_whole() {
+        let shapes = vec![shape(&[(200.0, false)], 10.0), shape(&[(100.0, false), (100.0, false)], 10.0), shape(&[(90.0, false)], 10.0)];
+        let (fate, _) = plan(&shapes, &[], 320.0);
+        assert_eq!(fate[2], Fate::Panel, "one part: whole");
+        assert_eq!(fate[1], Fate::Panel, "even its first button ends past the room (310 > 274)");
+        assert_eq!(fate[0], Fate::Keep);
+    }
+
+    #[test]
+    fn the_groups_euro_office_does_not_have_go_first() {
+        let shapes = vec![shape(&[(100.0, false)], 0.0), shape(&[(100.0, false)], 0.0), shape(&[(100.0, false)], 0.0)];
+        let (fate, more) = plan(&shapes, &[0], 280.0);
+        assert!(more);
+        assert_eq!(fate, vec![Fate::Panel, Fate::Keep, Fate::Keep]);
     }
 }

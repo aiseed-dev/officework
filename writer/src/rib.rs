@@ -451,17 +451,17 @@ impl Writer {
     }
 
     /// Builds one group: the elements side by side with the group's divider after it
-    fn rb_group(&self, cells: &Grp, dlg_open: bool, gallery_cols: usize, last: bool, ch: &ui::theme::Chrome, cx: &mut Context<Self>) -> Option<rw::Group> {
+    fn rb_group(&self, cells: &Grp, dlg_open: bool, gallery_cols: usize, last: bool, ch: &ui::theme::Chrome, cx: &mut Context<Self>) -> Option<rw::Entry> {
         let us = self.ui_scale;
-        let mut row = div().flex().flex_row().items_center().gap(px(us * rw::BTN_GAP));
-        let mut width = 0.0f32;
+        // The parts move to the more panel one by one (Euro-Office's Mixtbar), except a stack of
+        // small buttons and the gallery, which take their group with them
+        let mut parts: Vec<rw::Part> = Vec::new();
         let mut any = false;
         for cell in cells {
             match cell {
                 Cell::Large(id, ja) => {
                     if let Some((el, w)) = self.rb_large(id, ja, dlg_open, ch, cx) {
-                        row = row.child(el);
-                        width += w + us * rw::BTN_GAP;
+                        parts.push(rw::Part { el: gpui::IntoElement::into_any_element(el), width: w + us * rw::BTN_GAP, fixed: false });
                         any = true;
                     }
                 }
@@ -488,8 +488,7 @@ impl Writer {
                     }
                     if n > 0 {
                         // A stack of one or two rows is centred in the group's height
-                        row = row.child(col.justify_center());
-                        width += wmax;
+                        parts.push(rw::Part { el: col.justify_center().into_any_element(), width: wmax, fixed: true });
                         any = true;
                     }
                 }
@@ -543,8 +542,7 @@ impl Writer {
                         },
                         |v: &mut Writer, open, _cx| v.gallery_open = open,
                     );
-                    row = row.child(el);
-                    width += w + us * 2.0;
+                    parts.push(rw::Part { el: gpui::IntoElement::into_any_element(el), width: w + us * 2.0, fixed: true });
                     any = true;
                 }
             }
@@ -553,8 +551,12 @@ impl Writer {
             return None;
         }
         let gap_w = if last { 0.0 } else { us * (2.0 * rw::GROUP_PAD + 1.0) };
-        let el = div().flex().flex_row().items_center().flex_none().child(row).children((!last).then(|| rw::group_gap(ch, us)));
-        Some(rw::Group { el: el.into_any_element(), width: width + gap_w })
+        Some(rw::Entry::Split(rw::Parts {
+            parts,
+            gap: (!last).then(|| rw::group_gap(ch, us).into_any_element()),
+            gap_w,
+            spacing: us * rw::BTN_GAP,
+        }))
     }
 
     /// The groups of the Home tab, in Euro-Office's order: clipboard, font, paragraph, the styles
@@ -591,7 +593,7 @@ impl Writer {
                     .iter()
                     .filter(|g| !g.iter().any(|c| matches!(c, Cell::Gallery)))
                     .filter_map(|g| self.rb_group(g, dlg_open, 3, false, ch, cx))
-                    .map(|g| g.width)
+                    .map(|g| rw::Wide::wide(&g))
                     .sum();
                 let room = available - others - us * (2.0 * rw::GROUP_PAD + 1.0) - rw::MORE_W * us;
                 cols = ((room / (us * 110.0)) as usize).clamp(2, 7);
@@ -599,7 +601,7 @@ impl Writer {
                 rw::compact_restart();
             }
             let total = groups.len();
-            let mut out: Vec<rw::Group> = Vec::new();
+            let mut out: Vec<rw::Entry> = Vec::new();
             for (i, g) in groups.iter().enumerate() {
                 if let Some(g) = self.rb_group(g, dlg_open, cols, i + 1 == total && user.is_empty(), ch, cx) {
                     out.push(g);
@@ -614,13 +616,13 @@ impl Writer {
                     w += rw::small_width(false, Some(cmd.label), false, us) + us * rw::BTN_GAP;
                     row = row.child(rw::small_button(format!("rb-user-{id}"), None, Some(cmd.label), false, rw::State { on: false, disabled: dlg_open }, ch, us, cx, move |v: &mut Writer, cx| v.run_from_ribbon(id, cx)));
                 }
-                out.push(rw::Group { el: row.into_any_element(), width: w });
+                out.push(rw::Entry::Whole(rw::Group { el: row.into_any_element(), width: w }));
             }
             out
         });
         // The groups Euro-Office does not have (cell alignment) give way before the gallery
         let low: Vec<usize> = groups.iter().enumerate().filter(|(_, g)| g.iter().any(|c| matches!(c, Cell::Rows(r) if r.iter().flatten().any(|b| matches!(b, Sm::Btn("fillparag", _)))))).map(|(i, _)| i).collect();
-        rw::card_with_low("rb-card", out, &low, available, self.more_open, ch, us, cx, |v: &mut Writer, open, _cx| v.more_open = open)
+        rw::card_entries("rb-card", out, &low, available, self.more_open, ch, us, cx, |v: &mut Writer, open, _cx| v.more_open = open)
     }
 
     /// The groups of the tab `name`, `None` for a tab this ribbon does not lay out
