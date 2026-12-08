@@ -44,27 +44,62 @@ pub struct CondResolved {
     pub hide_value: bool,
 }
 
-/// アイコンセットの3段の色。信号の並び(下=赤・中=黄・上=緑)。
-const ICON_LOW: &str = "C62828";
-const ICON_MID: &str = "E6A700";
-const ICON_HIGH: &str = "2E7D32";
+const ICON_RED: &str = "C62828";
+const ICON_ORANGE: &str = "EF8A17";
+const ICON_YELLOW: &str = "E6A700";
+const ICON_LIME: &str = "8DB92E";
+const ICON_GREEN: &str = "2E7D32";
+const ICON_GREY: &str = "7F7F7F";
+const ICON_DARK: &str = "404040";
 
-/// 物差しの値(0〜1)を3段のアイコンにする。
-///
-/// 名前に `Arrow` を含むセットは矢印、それ以外は信号の丸。**xlsx の
-/// iconSet は 20 種類以上あるが、描き分けられるのはこの2系統だけ** —
-/// 「並べるのは画面で描き分けられる物だけ」(柄を18種→6種に絞ったのと同じ線)。
-/// 3段より細かいセット(4段・5段)も3段に丸める。**丸めたことは見れば
-/// 分かる**(矢印の向きが3つしかない)ので、黙って別の物を描くよりは良い
-pub fn icon_of(set: &str, t: f64) -> (&'static str, &'static str) {
-    let arrows = set.contains("Arrow");
-    if t < 1.0 / 3.0 {
-        (if arrows { "↓" } else { "●" }, ICON_LOW)
-    } else if t < 2.0 / 3.0 {
-        (if arrows { "→" } else { "●" }, ICON_MID)
-    } else {
-        (if arrows { "↑" } else { "●" }, ICON_HIGH)
+/// The share of the range (0 to 1) as one of the levels of an icon set, when the rule has no
+/// points of its own. ECMA-376 18.18.42 gives an icon set as many levels as it has icons
+/// (3, 4 or 5, the digit its name starts with); Excel's points divide the range evenly
+/// (0, 33, 67 per cent for three icons, 0, 25, 50, 75 for four, 0, 20, 40, 60, 80 for five).
+pub fn icon_level_of(set: &str, t: f64) -> usize {
+    let k = book::CondKind::icon_count(set) as i64;
+    (1..k).filter(|i| t * 100.0 >= ((i * 100 + k / 2) / k) as f64 - 1e-9).count()
+}
+
+/// The glyph and the colour of one level (0 is the lowest) of an icon set. The number of
+/// levels is the digit of the name. Only what a glyph can show is drawn: the arrows and the
+/// signal bars of the sets keep their look, a set of pictures (flags, stars, symbols, boxes)
+/// is drawn with the nearest glyph. The screen and the paper both draw with this.
+pub fn icon_level(set: &str, level: usize) -> (&'static str, &'static str) {
+    let k = book::CondKind::icon_count(set).clamp(2, 5) as usize;
+    let l = level.min(k - 1);
+    let pick = |glyphs: &[&'static str], colours: &[&'static str]| -> (&'static str, &'static str) {
+        (glyphs[l.min(glyphs.len() - 1)], colours[l.min(colours.len() - 1)])
+    };
+    if set.contains("Arrow") {
+        let grey = set.contains("Gray");
+        let (g, c): (&[&'static str], &[&'static str]) = match k {
+            3 => (&["↓", "→", "↑"], &[ICON_RED, ICON_YELLOW, ICON_GREEN]),
+            4 => (&["↓", "↘", "↗", "↑"], &[ICON_RED, ICON_YELLOW, ICON_YELLOW, ICON_GREEN]),
+            _ => (&["↓", "↘", "→", "↗", "↑"], &[ICON_RED, ICON_ORANGE, ICON_YELLOW, ICON_LIME, ICON_GREEN]),
+        };
+        let (g, c) = pick(g, c);
+        return (g, if grey { ICON_GREY } else { c });
     }
+    match set {
+        "4TrafficLights" => pick(&["●"], &["000000", ICON_RED, ICON_YELLOW, ICON_GREEN]),
+        "4RedToBlack" => pick(&["●"], &["000000", "7A3B3B", "D26B6B", "E32020"]),
+        "3Signs" => pick(&["◆", "▲", "●"], &[ICON_RED, ICON_YELLOW, ICON_GREEN]),
+        "3Symbols" | "3Symbols2" => pick(&["✖", "!", "✔"], &[ICON_RED, ICON_YELLOW, ICON_GREEN]),
+        "3Flags" => pick(&["⚑"], &[ICON_RED, ICON_YELLOW, ICON_GREEN]),
+        "3Stars" => pick(&["☆", "★", "★"], &[ICON_GREY, "F2C46D", ICON_YELLOW]),
+        "3Triangles" => pick(&["▼", "▬", "▲"], &[ICON_RED, ICON_YELLOW, ICON_GREEN]),
+        "4Rating" => pick(&["▁", "▃", "▅", "▇"], &[ICON_DARK]),
+        "5Rating" => pick(&["▁", "▂", "▄", "▆", "█"], &[ICON_DARK]),
+        "5Quarters" => pick(&["○", "◔", "◑", "◕", "●"], &[ICON_DARK]),
+        "5Boxes" => pick(&["□", "◰", "◧", "◪", "■"], &[ICON_DARK]),
+        _ => pick(&["●"], if k == 3 { &[ICON_RED, ICON_YELLOW, ICON_GREEN] } else { &[ICON_RED, ICON_ORANGE, ICON_YELLOW, ICON_LIME, ICON_GREEN] }),
+    }
+}
+
+/// The icon of a share of the range (0 to 1) when the rule has no points of its own.
+pub fn icon_of(set: &str, t: f64) -> (&'static str, &'static str) {
+    icon_level(set, icon_level_of(set, t))
 }
 
 /// **The length of a data bar, as a share of the cell's width**, from its
@@ -129,9 +164,21 @@ pub fn resolve_cond(prep: &[(CondRule, CondAux)], p: Pos, v: &Value) -> CondReso
                     }
                 }
                 CondKind::Icons(name) => {
-                    // A reversed set puts the icons in the opposite order (reverse="1")
+                    // A reversed set puts the icons in the opposite order (reverse="1").
+                    // A rule with points of its own hands on the level as a place between 0
+                    // and 1 (level / (levels - 1)); one without them hands on the share
                     let o = &rule.look.opts;
-                    out.icon = Some(icon_of(name, if o.reverse { 1.0 - t } else { t }));
+                    let k = match &rule.kind {
+                        CondKind::Graded(_, vos) => vos.len().max(2),
+                        _ => CondKind::icon_count(name) as usize,
+                    };
+                    let level = match &rule.kind {
+                        CondKind::Graded(..) => (t * (k - 1) as f64).round() as usize,
+                        _ => icon_level_of(name, t),
+                    };
+                    let last = CondKind::icon_count(name) as usize - 1;
+                    let level = level.min(last);
+                    out.icon = Some(icon_level(name, if o.reverse { last - level } else { level }));
                     out.hide_value = o.hide_value;
                 }
                 _ => {}
@@ -159,7 +206,7 @@ mod tests {
     }
 
     fn rule(kind: CondKind, look: CondLook) -> CondRule {
-        CondRule { range: (Pos::new(0, 0), Pos::new(3, 0)), kind, look }
+        CondRule { range: (Pos::new(0, 0), Pos::new(5, 0)), kind, look }
     }
 
     #[test]
@@ -269,6 +316,46 @@ mod tests {
         let p = prep(&s, vec![rule(CondKind::Bar("638EC6".into()), CondLook::default())]);
         let r = resolve_cond(&p, Pos::new(0, 0), &Value::Number(0.0));
         assert!(r.bar_lens.is_none() && !r.hide_value);
+    }
+
+    #[test]
+    fn icon_sets_have_as_many_levels_as_icons() {
+        let s = sheet_with(&[(0, 0.0), (1, 25.0), (2, 45.0), (3, 65.0), (4, 85.0), (5, 100.0)]);
+        // 5Arrows: the points are 0, 20, 40, 60, 80 per cent of the range 0 to 100
+        let p = prep(&s, vec![rule(CondKind::Icons("5Arrows".into()), CondLook::default())]);
+        let at = |r: u32, x: f64| resolve_cond(&p, Pos::new(r, 0), &Value::Number(x)).icon.unwrap();
+        let glyphs: Vec<&str> = [(0, 0.0), (1, 25.0), (2, 45.0), (3, 65.0), (4, 85.0)].iter().map(|(r, x)| at(*r, *x).0).collect();
+        assert_eq!(glyphs, vec!["↓", "↘", "→", "↗", "↑"]);
+        assert_eq!(at(5, 100.0).0, "↑");
+        // Every level has a colour of its own
+        let colours: std::collections::HashSet<&str> = (0..5).map(|l| icon_level("5Arrows", l).1).collect();
+        assert_eq!(colours.len(), 5);
+        // 4 icons divide the range into quarters: 0, 25, 50, 75
+        assert_eq!(icon_level_of("4Arrows", 0.24), 0);
+        assert_eq!(icon_level_of("4Arrows", 0.25), 1);
+        assert_eq!(icon_level_of("4Arrows", 0.75), 3);
+        // 3 icons keep Excel's 33 and 67
+        assert_eq!((icon_level_of("3Arrows", 0.329), icon_level_of("3Arrows", 0.33), icon_level_of("3Arrows", 0.67)), (0, 1, 2));
+        // 5 quarters grow from empty to full
+        assert_eq!((icon_level("5Quarters", 0).0, icon_level("5Quarters", 4).0), ("○", "●"));
+        // The traffic lights of 4 icons start with black
+        assert_eq!(icon_level("4TrafficLights", 0).1, "000000");
+    }
+
+    #[test]
+    fn five_icons_with_points_of_their_own_and_reversed() {
+        use book::{CondVo, CondVoKind as K};
+        let s = sheet_with(&[(0, 0.0), (1, 15.0), (2, 45.0), (3, 70.0), (4, 100.0)]);
+        let vos = ["0", "10", "40", "70", "90"].iter().map(|v| CondVo::new(K::Num, v)).collect::<Vec<_>>();
+        let k = CondKind::Icons("5Arrows".into()).with_vos(vos);
+        let p = prep(&s, vec![rule(k.clone(), CondLook::default())]);
+        let g: Vec<&str> = [0.0, 15.0, 45.0, 70.0, 100.0].iter().enumerate()
+            .map(|(r, x)| resolve_cond(&p, Pos::new(r as u32, 0), &Value::Number(*x)).icon.unwrap().0).collect();
+        assert_eq!(g, vec!["↓", "↘", "→", "↗", "↑"]);
+        let opts = book::CondOpts { reverse: true, ..Default::default() };
+        let p = prep(&s, vec![rule(k, CondLook { opts, ..Default::default() })]);
+        assert_eq!(resolve_cond(&p, Pos::new(0, 0), &Value::Number(0.0)).icon.unwrap().0, "↑");
+        assert_eq!(resolve_cond(&p, Pos::new(4, 0), &Value::Number(100.0)).icon.unwrap().0, "↓");
     }
 
     #[test]
