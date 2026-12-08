@@ -272,11 +272,11 @@ pub fn sidebar<V: gpui::Render>(
     let (fg, gray, hover) = (look.fg, look.gray, look.hover);
     // Euro-Office's File menu: a 260 px column on the pane colour with a line at its right,
     // 15 px above and 24 px below the items
+    // The items keep their height; when the window is too short the list scrolls
     let mut sb = div()
-        .w(px(260.0))
-        .bg(look.bg)
-        .border_r_1()
-        .border_color(look.border)
+        .id("file-side-list")
+        .w_full()
+        .min_h_full()
         .flex()
         .flex_col()
         .pt(px(15.0))
@@ -287,11 +287,11 @@ pub fn sidebar<V: gpui::Render>(
             sb = sb.child(div().flex_1());
         } else if it.gap {
             // A divider line with 10 px above and 14 px below (`li.devider`)
-            sb = sb.child(div().mt(px(10.0)).mb(px(10.0)).h(px(1.0)).bg(look.border));
+            sb = sb.child(div().mt(px(10.0)).mb(px(10.0)).h(px(1.0)).flex_none().bg(look.border));
         }
         let id = it.id;
         // An item is 28 px tall with 12 px at the left and 16 px at the right, 4 px apart
-        let mut d = div().id(id).h(px(s * 28.0)).pl(px(12.0)).pr(px(16.0)).mb(px(4.0))
+        let mut d = div().id(id).h(px(s * 28.0)).flex_none().pl(px(12.0)).pr(px(16.0)).mb(px(4.0))
             .flex().items_center().text_size(px(s * 12.0));
         // **控えは最初の子に。** 最後に置くと流れの中で見出しの下に入り、
         // *1項目ぶん下の箱*を控えます(2026-08-17 に実際に踏んだ)
@@ -355,7 +355,15 @@ pub fn sidebar<V: gpui::Render>(
         }));
         sb = sb.child(if it.on { d.bg(hover) } else { d });
     }
-    sb
+    div()
+        .w(px(260.0))
+        .flex_none()
+        .bg(look.bg)
+        .border_r_1()
+        .border_color(look.border)
+        .flex()
+        .flex_col()
+        .child(div().id("file-side-scroll").flex_1().min_h(px(0.0)).overflow_y_scroll().child(sb))
 }
 
 // ---- 右の面 ------------------------------------------------------------
