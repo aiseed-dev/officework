@@ -490,6 +490,9 @@ pub struct Writer {
     rec: Option<crate::rec::Recording>,
     /// リボンの絵ボタンに乗ったときの説明(下のステータスバーに出す)
     hover_hint: Option<&'static str>,
+    /// A notice about the file (a missing font) shown as a card at the lower right of the page
+    /// area, as Euro-Office's notices, until OK is pressed
+    file_notice: Option<SharedString>,
     /// 編集領域の幅(px。ページ幅に合わせるの計算に使う)
     view_w_px: f32,
     /// 左パネル(ナビゲーション)。0=見出し 1=コメント 2=検索

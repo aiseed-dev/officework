@@ -350,18 +350,25 @@ impl Render for Writer {
             .chars()
             .filter(|c| !c.is_whitespace())
             .count();
-        let sb_btn = |id: &'static str, label: &'static str| {
-            div().id(id).px_1p5().py_0p5().rounded_sm().cursor_pointer()
-                .text_size(px(us * 11.5)).text_color(th_top_fg)
+        // A 24 px icon button of the status bar, pressed while `on`
+        let sb_icon = |id: &'static str, icon: &str, on: bool| {
+            div().id(id).w(px(us * 24.0)).h(px(us * 24.0)).flex().items_center().justify_center()
+                .rounded(px(us * 3.0)).cursor_pointer()
+                .when(on, |d| d.bg(chrome.pressed))
                 .hover(move |s| s.bg(th_qa_hover))
-                .child(label)
+                .child(ui::icon(icon, us * 16.0, &chrome))
         };
+        let track_on = self.toggled("track-changes");
         let statusbar = div().flex().flex_row().items_center().gap_3()
             .px_3().h(px(us * ui::theme::size::STATUS_H)).bg(chrome.toolbar)
             .border_t_1().border_color(chrome.border)
-            .text_size(px(us * 11.0)).text_color(th_status)
-            .child(SharedString::from(ui::tf!("page", cur_page, total_pages)))
-            .child(SharedString::from(ui::tf!("characters", nchars)))
+            .text_size(px(us * 12.0)).text_color(th_status)
+            .child(div().pr(px(us * 12.0)).border_r_1().border_color(chrome.border).h(px(us * 24.0)).flex().items_center()
+                .child(SharedString::from(ui::tf!("page", cur_page, total_pages))))
+            .child(div().id("sb-count").flex().items_center().gap(px(us * 6.0)).cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| { this.run_cmd("wordcount", cx); cx.notify() }))
+                .child(ui::icon("sb-wordcount", us * 16.0, &chrome))
+                .child(SharedString::from(ui::tf!("characters", nchars))))
             // **いまどちらの形式か。** 形式によって出来ることが違います
             // (ネイティブでは直接書式を封じてスタイルへ誘導します)。
             // それが画面のどこにも出ていませんでした(2026-08-17 発注者
@@ -394,8 +401,16 @@ impl Render for Writer {
                         self.status
                     ),
                 })))
-            .child(sb_btn("sb-spell", ui::t!("spell")).on_click(cx.listener(|this, _, _, cx| {
+            .child(sb_icon("sb-spell", "sb-spell", false).on_click(cx.listener(|this, _, _, cx| {
                 this.run_cmd("spell", cx);
+                cx.notify()
+            })))
+            .child(sb_icon("sb-track", "sb-review", track_on).on_click(cx.listener(|this, _, _, cx| {
+                this.run_cmd("track-changes", cx);
+                cx.notify()
+            })))
+            .child(sb_icon("sb-multipage", "multipage", self.toggled("multipage")).on_click(cx.listener(|this, _, _, cx| {
+                this.run_cmd("multipage", cx);
                 cx.notify()
             })))
             .child(ui::zoom::control(
@@ -1544,6 +1559,22 @@ impl Render for Writer {
                     .children(fm_panel)
                     .children(lk_panel)
                     .children(proof_panel)
+                    // A notice about the file, as the cards of Euro-Office: white, rounded, with the
+                    // message and an OK button
+                    .children(self.file_notice.clone().map(|m| {
+                        div().absolute().right(px(us * 24.0)).bottom(px(us * 12.0)).w(px(us * 300.0))
+                            .p(px(us * 14.0)).rounded(px(us * 6.0)).bg(chrome.toolbar)
+                            .border_1().border_color(chrome.border).shadow_md()
+                            .flex().flex_col().gap(px(us * 10.0))
+                            .text_size(px(us * 12.0)).text_color(chrome.text)
+                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(div().child(m))
+                            .child(div().id("notice-ok").w(px(us * 56.0)).h(px(us * 24.0)).flex().items_center().justify_center()
+                                .rounded(px(us * 3.0)).border_1().border_color(chrome.border).cursor_pointer()
+                                .hover(move |s| s.bg(th_qa_hover))
+                                .child("OK")
+                                .on_click(cx.listener(|this, _, _, cx| { this.file_notice = None; cx.notify() })))
+                    }))
                     // What a part has to say over its pages (it has no status
                     // bar): a refused save. A click takes it away
                     .children(self.part.as_ref().and_then(|p| p.notice.clone()).map(|m| {

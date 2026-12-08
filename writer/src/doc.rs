@@ -263,6 +263,7 @@ impl Writer {
             macro_batch: None,
             rec: None,
             hover_hint: None,
+            file_notice: None,
             view_w_px: 900.0,
             nav_open: false,
             nav_tab: 0,
@@ -1559,9 +1560,9 @@ impl Writer {
                         self.notes.push(
                             ui::tf!("font_missing_showing", w, fam.name).into(),
                         );
-                        self.status =
-                            ui::tf!("font_not_installed_used", w, fam.name)
-                                .into();
+                        // A long message about the file goes to a notice, not the status bar
+                        self.file_notice =
+                            Some(ui::tf!("font_not_installed_used", w, fam.name).into());
                     }
                 }
             }
