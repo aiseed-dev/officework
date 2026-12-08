@@ -722,16 +722,17 @@ impl Calc {
     }
 
     pub(crate) fn sync_input(&mut self) {
-        let mut s = self.sheet().get(self.cursor).map(|c| c.editable()).unwrap_or_default();
+        let at = self.active_cell();
+        let mut s = self.sheet().get(at).map(|c| c.editable()).unwrap_or_default();
         // R1C1: 見せるときだけ変換(中身は A1 のまま)
         if self.book.r1c1 {
             if let Some(body) = s.strip_prefix('=') {
-                s = format!("={}", book::formula_to_r1c1(body, self.cursor));
+                s = format!("={}", book::formula_to_r1c1(body, at));
             }
         }
         // **昔ながらの配列数式は { } で囲んで見せる。** 普通の式と
         // 見分けがつかないと、直そうとして Enter で潰してしまう
-        if self.sheet().cse.contains_key(&self.cursor) && s.starts_with('=') {
+        if self.sheet().cse.contains_key(&at) && s.starts_with('=') {
             s = format!("{{{s}}}");
         }
         self.input = Editor::new(&s);
@@ -742,7 +743,7 @@ impl Calc {
         // 入力メッセージ付きの規則のセルに乗ったら、その説明を出す
         if let Some((t, m)) = self
             .sheet()
-            .validation_at(self.cursor)
+            .validation_at(at)
             .and_then(|v| v.input_msg.clone())
         {
             self.status = if t.is_empty() {
@@ -1505,6 +1506,20 @@ impl Calc {
             .map(|r| (r, self.row_px(r)))
             .collect();
         index_at(&rows, self.head_h(), y)
+    }
+
+    /// The active cell. It is the cursor, except after a click on a column header: the selection
+    /// then runs from the last row up to row 0 (the cursor sits on row 0), and the active cell
+    /// is the first row that is in view below the frozen rows, as in Euro-Office, so that the
+    /// formula bar, the name box and the figures of the status bar describe a cell that is seen.
+    pub(crate) fn active_cell(&self) -> Pos {
+        let whole_col = self.anchor.is_some_and(|a| a.row == LAST_ROW) && self.cursor.row == 0;
+        if !whole_col {
+            return self.cursor;
+        }
+        let frozen = self.frozen.map(|f| f.row).unwrap_or(0);
+        let row = self.visible_rows().into_iter().find(|r| *r >= frozen).unwrap_or(0);
+        Pos::new(row, self.cursor.col)
     }
 
     /// 列をまるごと選ぶ(使われている高さまで)。`a` が起点、`b` が動く側。
@@ -3398,7 +3413,7 @@ impl Calc {
         if self.autocorrect && !self.input.text().starts_with('=') {
             self.input.autocorrect_math("");
         }
-        let (cur, mut text) = (self.cursor, self.input.text().to_string());
+        let (cur, mut text) = (self.active_cell(), self.input.text().to_string());
         // R1C1 で打った式は A1 に戻して仕舞う(中身はいつも A1)
         if self.book.r1c1 {
             if let Some(body) = text.strip_prefix('=') {
@@ -3427,7 +3442,7 @@ impl Calc {
         }
         // シートの保護。打ちかけは捨てて元に戻す(黙って通さない)。
         // **セル単位のロックを見る** — ロックを外したセルは保護中でも書ける
-        if self.cell_locked(self.cursor) {
+        if self.cell_locked(cur) {
             self.sync_input();
             self.status = Self::protected_msg().into();
             return false;

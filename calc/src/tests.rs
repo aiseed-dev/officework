@@ -5714,7 +5714,11 @@ mod color_tests {
             // 「その他」を選ぶと打ち込みのパネルが開く
             this.pick_kind = "font-color";
             this.apply_pick("other_type_rrggbb", cx);
-            assert!(this.prompt.is_some(), "打ち込みのパネルが開かない");
+            assert!(
+                matches!(this.form.as_ref().map(|f| &f.data), Some(crate::form::FormData::Color(_))),
+                "the colour window does not open"
+            );
+            this.form = None;
 
             // #付きでも大文字小文字でも通る
             this.prompt = Some(("font-color-rgb", Editor::new("#ff8800")));
@@ -7805,6 +7809,41 @@ mod combo_tests {
             // ③ やり直しも効くこと
             this.redo_sheet();
             assert!(this.sheet().get(q).is_some_and(|c| c.fmt.bold), "やり直しで戻らない");
+        });
+    }
+
+    #[gpui::test]
+    fn a_click_on_a_column_header_with_frozen_rows_makes_the_first_row_below_them_active(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, _cx| {
+            for (a1, t) in [("B1", "head"), ("B2", "sub"), ("B3", "third"), ("B4", "=1+1")] {
+                this.book.sheets[0].set(Pos::parse(a1).unwrap(), book::Cell::input(t));
+            }
+            this.frozen = Some(Pos::new(2, 0));
+            // The click goes through the same path as the mouse: on the header of column B
+            let x = this.head_w() + this.col_px(0) + this.col_px(1) / 2.0;
+            let y = this.head_h() / 2.0;
+            this.mouse_down_at(x, y, false, false, 1);
+            this.head_drag = None;
+            // The whole column stays selected
+            let (a, b) = this.sel_rect();
+            assert_eq!((a.row, b.row, a.col, b.col), (0, crate::util::LAST_ROW, 1, 1));
+            // The active cell is B3, the first row under the frozen rows, and the formula bar and the name box follow it
+            assert_eq!(this.active_cell(), Pos::parse("B3").unwrap());
+            assert_eq!(this.input.text(), "third");
+            // A typed value goes to the active cell
+            this.input = Editor::new("changed");
+            assert!(this.commit());
+            assert_eq!(this.sheet().get(Pos::parse("B3").unwrap()).unwrap().value.display(), "changed");
+            assert_eq!(this.sheet().get(Pos::parse("B1").unwrap()).unwrap().value.display(), "head");
+            // Without frozen rows it is the first row, and a normal cell click does not change the rule
+            this.frozen = None;
+            this.mouse_down_at(x, y, false, false, 1);
+            this.head_drag = None;
+            assert_eq!(this.active_cell(), Pos::parse("B1").unwrap());
+            this.cursor = Pos::parse("B4").unwrap();
+            this.anchor = None;
+            assert_eq!(this.active_cell(), Pos::parse("B4").unwrap());
         });
     }
 

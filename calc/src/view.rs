@@ -1236,9 +1236,9 @@ impl Render for Calc {
                         cx.notify();
                     }))
                     .child(SharedString::from(if self.book.r1c1 {
-                        format!("R{}C{}", self.cursor.row + 1, self.cursor.col + 1)
+                        format!("R{}C{}", self.active_cell().row + 1, self.active_cell().col + 1)
                     } else {
-                        self.cursor.a1()
+                        self.active_cell().a1()
                     })))
                 .child(div().id("name-list").w(px(us * 18.0)).h_full()
                     .flex().items_center().justify_center()
@@ -2619,7 +2619,7 @@ impl Render for Calc {
         // sum), each one switched by the status bar menu
         let math_labels: Vec<String> = sel_math.map(|m| {
             // The figures are shown in the number format of the active cell, as Euro-Office does
-            let code = self.sheet().get(self.cursor).and_then(|c| c.fmt.number_format.clone());
+            let code = self.sheet().get(self.active_cell()).and_then(|c| c.fmt.number_format.clone());
             let num = |v: f64| book::format_value(&Value::Number(v), code.as_deref(), self.book.date1904);
             let mut v = vec![];
             if self.sb_show[1] && m.nums > 0 {
