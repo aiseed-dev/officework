@@ -2838,4 +2838,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("nm_filter_tables", "Nama tabel"),
     ("nm_close", "Tutup"),
     ("nm_no_match", "Tidak ada rentang bernama yang sesuai dengan filter Anda."),
+    ("mc_spreadsheet", "Spreadsheet"),
 ];

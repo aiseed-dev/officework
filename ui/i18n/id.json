@@ -2991,5 +2991,6 @@
  "nm_filter_workbook": "Beri nama Scoped ke Workbook",
  "nm_filter_tables": "Nama tabel",
  "nm_close": "Tutup",
- "nm_no_match": "Tidak ada rentang bernama yang sesuai dengan filter Anda."
+ "nm_no_match": "Tidak ada rentang bernama yang sesuai dengan filter Anda.",
+ "mc_spreadsheet": "Spreadsheet"
 }

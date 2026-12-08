@@ -2838,4 +2838,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("nm_filter_tables", "Tabellennamen"),
     ("nm_close", "Schließen"),
     ("nm_no_match", "Keine benannte Bereiche konnte dem entsprechenden Filter gefunden werden."),
+    ("mc_spreadsheet", "Tabellenkalkulation"),
 ];

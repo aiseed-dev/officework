@@ -2838,4 +2838,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("nm_filter_tables", "nombres de tablas"),
     ("nm_close", "Cerrar"),
     ("nm_no_match", "No se ha encontrado ninguna banda nombrada que coincida con su filtro."),
+    ("mc_spreadsheet", "Hoja de cálculo"),
 ];

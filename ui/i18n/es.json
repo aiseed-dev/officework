@@ -2991,5 +2991,6 @@
  "nm_filter_workbook": "Nombres en el ámbito del libro",
  "nm_filter_tables": "nombres de tablas",
  "nm_close": "Cerrar",
- "nm_no_match": "No se ha encontrado ninguna banda nombrada que coincida con su filtro."
+ "nm_no_match": "No se ha encontrado ninguna banda nombrada que coincida con su filtro.",
+ "mc_spreadsheet": "Hoja de cálculo"
 }

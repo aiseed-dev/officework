@@ -2838,4 +2838,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("nm_filter_tables", "테이블 이름"),
     ("nm_close", "닫기"),
     ("nm_no_match", "필터와 일치하는 명명 된 범위를 찾을 수 없습니다."),
+    ("mc_spreadsheet", "스프레드시트"),
 ];

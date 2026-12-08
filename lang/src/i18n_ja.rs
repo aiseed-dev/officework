@@ -2661,7 +2661,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sd_font_color", "フォントの色"),
     ("sd_on_top", "上"),
     ("mc_to_end", "(末尾へ移動)"),
-    ("mc_move_before", "指定したシートの前へ移動"),
+    ("mc_move_before", "シートの前へ移動"),
     ("mc_copy", "コピーを作成する"),
     ("hf_tab_name", "ヘッダー/フッター"),
     ("hf_diff_first", "先頭ページのみ別指定"),
@@ -2838,4 +2838,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("nm_filter_tables", "表の名前"),
     ("nm_close", "閉じる"),
     ("nm_no_match", "フィルタ条件に一致する名前付き一覧が見つかりませんでした。"),
+    ("mc_spreadsheet", "スプレッドシート"),
 ];

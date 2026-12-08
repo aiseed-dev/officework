@@ -2838,4 +2838,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("nm_filter_tables", "Tên bảng"),
     ("nm_close", "Đóng"),
     ("nm_no_match", "Không tìm thấy phạm vi được đặt tên phù hợp với tiêu chí lọc của bạn."),
+    ("mc_spreadsheet", "Spreadsheet"),
 ];

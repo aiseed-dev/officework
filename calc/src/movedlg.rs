@@ -3,7 +3,7 @@
 
 use crate::form::{header, keep_in_view, list_box, Form, FormData};
 use crate::*;
-use gpui::{div, prelude::*, px, AnyElement, Context};
+use gpui::{div, prelude::*, px, AnyElement, Context, SharedString};
 use ui::theme::Chrome;
 
 const ROWS: usize = 7;
@@ -31,7 +31,7 @@ impl Calc {
         self.form = Some(Form {
             eds: vec![Editor::new("")],
             focus: 0,
-            data: FormData::MoveCopy(MoveCopy { sheet, to: (sheet + 1).min(n), top: 0, copy: false }),
+            data: FormData::MoveCopy(MoveCopy { sheet, to: 0, top: 0, copy: false }),
         });
     }
 
@@ -88,8 +88,12 @@ impl Calc {
         let ch = *ch;
         let mut items: Vec<String> = self.book.sheets.iter().map(|s| s.name.clone()).collect();
         items.push(ui::t!("mc_to_end").to_string());
-        let body = div().p(px(us * 16.0)).min_h(px(us * 240.0)).flex().flex_col().gap(px(us * 8.0))
-            .child(header(&ch, us, ui::t!("mc_move_before")))
+        let label = |t: &'static str| div().h(px(us * 16.0)).flex().items_center().text_size(px(us * 11.0)).text_color(ch.text).child(t);
+        let file: SharedString = self.path.as_ref().and_then(|p| p.file_name()).map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| ui::t!("untitled_workbook").to_string()).into();
+        let body = div().p(px(us * 16.0)).flex().flex_col().gap(px(us * 8.0))
+            .child(label(ui::t!("mc_spreadsheet")))
+            .child(div().mb(px(us * 4.0)).child(ui::controls::combo("mc-book", file, false, true, &ch, us, cx, |_, _| {})))
+            .child(label(ui::t!("mc_move_before")))
             .child(list_box(&ch, us, "mc-list", &items, Some(d.to), d.top, ROWS, 22.0, true, cx,
                 |this, i| {
                     if let Some(Form { data: FormData::MoveCopy(d), .. }) = this.form.as_mut() {
@@ -107,6 +111,6 @@ impl Calc {
                     d.copy = on;
                 }
             }));
-        crate::form::dialog(&ch, us, 300.0, ui::t!("tabm_move_copy"), cx, body, None)
+        crate::form::dialog(&ch, us, 270.0, ui::t!("tabm_move_copy"), cx, body, None)
     }
 }

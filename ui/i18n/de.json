@@ -2991,5 +2991,6 @@
  "nm_filter_workbook": "Namen, verfügbar für eine Arbeitsmappe",
  "nm_filter_tables": "Tabellennamen",
  "nm_close": "Schließen",
- "nm_no_match": "Keine benannte Bereiche konnte dem entsprechenden Filter gefunden werden."
+ "nm_no_match": "Keine benannte Bereiche konnte dem entsprechenden Filter gefunden werden.",
+ "mc_spreadsheet": "Tabellenkalkulation"
 }

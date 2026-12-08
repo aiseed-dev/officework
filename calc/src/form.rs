@@ -278,7 +278,8 @@ pub(crate) fn list_box(
         b = b.child(
             div().id(SharedString::from(format!("{id}-{i}"))).h(px(us * row_h)).px(px(us * 6.0))
                 .flex().items_center().flex_none().whitespace_nowrap().overflow_hidden().cursor_pointer()
-                .when(on, |d| d.bg(ch.primary).text_color(gpui::white()))
+                .border_b_1().border_color(ch.divider)
+                .when(on, |d| d.bg(ch.pressed))
                 .when(!on, |d| d.hover(move |s| s.bg(hover)))
                 .child(SharedString::from(t.clone()))
                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {

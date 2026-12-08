@@ -2838,4 +2838,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("nm_filter_tables", "表格名称"),
     ("nm_close", "关闭"),
     ("nm_no_match", "没有找到与您的过滤器匹配的命名范围"),
+    ("mc_spreadsheet", "电子表格"),
 ];

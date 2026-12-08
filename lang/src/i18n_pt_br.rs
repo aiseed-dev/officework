@@ -2838,4 +2838,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("nm_filter_tables", "Table names"),
     ("nm_close", "Close"),
     ("nm_no_match", "Nenhum intervalo nomeado correspondente ao seu filtro foi encontrado."),
+    ("mc_spreadsheet", "Planilha"),
 ];

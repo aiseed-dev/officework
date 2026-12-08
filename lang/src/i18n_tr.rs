@@ -2838,4 +2838,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("nm_filter_tables", "Table names"),
     ("nm_close", "Close"),
     ("nm_no_match", "No named ranges matching your filter could be found."),
+    ("mc_spreadsheet", "Spreadsheet"),
 ];
