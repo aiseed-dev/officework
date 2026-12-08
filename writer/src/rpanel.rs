@@ -509,7 +509,9 @@ impl Writer {
         let Some(id) = self.rp_field.take() else { return };
         let text = self.rp_ed.text().to_string();
         if id.starts_with("s-") {
-            self.dlg_set_text(id, text);
+            if !self.colour_channel_commit(id, &text) {
+                self.dlg_set_text(id, text);
+            }
             return;
         }
         let digits: String = text.trim().chars().take_while(|c| c.is_ascii_digit() || matches!(c, '.' | '-' | ',')).collect();

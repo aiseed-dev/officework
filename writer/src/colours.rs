@@ -148,12 +148,57 @@ impl Writer {
             }
             cx.notify();
         });
-        let body = div().flex().flex_col().gap(px(us * 8.0))
-            .child(div().flex().flex_row().gap(px(us * 12.0)).items_start()
-                .child(picker)
-                .child(ui::colordlg::preview(&hsb.hex(), now.as_deref(), &look.c, us)))
-            .child(self.dlg_labeled_pub(look, "#", self.rp_text_field(cx, look, "s-hex")));
-        self.dlg_window_pub(cx, look, ui::t!("pal_more_colours"), 340.0, 410.0, body)
+        // The right column of Euro-Office's window: "New", the two blocks, "Current", then the
+        // boxes R, G, B and the six digits
+        let mut row = |lab: &'static str, id: &'static str, top: f32| {
+            div().flex().flex_row().items_center().pt(px(us * top))
+                .child(div().w(px(us * 14.0)).flex_none().text_size(px(us * 12.0)).text_color(look.c.text).child(lab))
+                .child(div().w(px(us * 67.0)).child(self.rp_text_field(cx, look, id)))
+        };
+        let side = div().flex().flex_col().ml(px(us * 4.0))
+            .child(div().w(px(us * 67.0)).flex().flex_col()
+                .child(ui::colordlg::caption(ui::t!("cd_new"), &look.c, us))
+                .child(div().h(px(us * 4.0)))
+                .child(ui::colordlg::preview(&hsb.hex(), now.as_deref(), &look.c, us))
+                .child(div().h(px(us * 1.0)))
+                .child(ui::colordlg::caption(ui::t!("cd_current"), &look.c, us)))
+            .child(row("R", "s-r", 12.0))
+            .child(row("G", "s-g", 3.0))
+            .child(row("B", "s-b", 3.0))
+            .child(row("#", "s-hex", 13.0));
+        let body = div().flex().flex_row().items_start().child(picker).child(side);
+        self.dlg_window_pub(cx, look, ui::t!("pal_more_colours"), 400.0, 310.0, body)
+    }
+}
+
+/// Where the boxes R, G and B of the colour window keep their number: the channel of "s-hex"
+fn channel_of(id: &str) -> Option<u32> {
+    match id {
+        "s-r" => Some(16),
+        "s-g" => Some(8),
+        "s-b" => Some(0),
+        _ => None,
+    }
+}
+
+impl Writer {
+    /// The text shown in the box R, G or B of the colour window (None for any other box)
+    pub(crate) fn colour_channel_text(&self, id: &str) -> Option<String> {
+        let sh = channel_of(id)?;
+        let v = self.dlg.as_ref()?.s.get("s-hex").and_then(|h| u32::from_str_radix(h.trim_start_matches('#'), 16).ok()).unwrap_or(0);
+        Some(((v >> sh) & 0xFF).to_string())
+    }
+
+    /// A number typed in the box R, G or B goes into "s-hex". True when `id` was such a box.
+    pub(crate) fn colour_channel_commit(&mut self, id: &str, text: &str) -> bool {
+        let Some(sh) = channel_of(id) else { return false };
+        let n: String = text.trim().chars().take_while(|c| c.is_ascii_digit()).collect();
+        if let (Ok(n), Some(d)) = (n.parse::<u32>(), self.dlg.as_mut()) {
+            let v = d.s.get("s-hex").and_then(|h| u32::from_str_radix(h.trim_start_matches('#'), 16).ok()).unwrap_or(0);
+            let v = (v & !(0xFF << sh)) | (n.min(255) << sh);
+            d.s.insert("s-hex", format!("{v:06X}"));
+        }
+        true
     }
 }
 

@@ -228,6 +228,9 @@ impl Writer {
     }
 
     pub(crate) fn dlg_text_value(&self, id: &str) -> String {
+        if let Some(t) = self.colour_channel_text(id) {
+            return t;
+        }
         self.dlg.as_ref().and_then(|d| d.s.get(id).cloned()).unwrap_or_default()
     }
 
