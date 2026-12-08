@@ -12418,5 +12418,109 @@
   {
     "key": "cap_show_right",
     "kind": "msg"
+  },
+  {
+    "key": "dlg_page_size",
+    "kind": "msg"
+  },
+  {
+    "key": "dlg_margins",
+    "kind": "msg"
+  },
+  {
+    "key": "dlg_preset",
+    "kind": "msg"
+  },
+  {
+    "key": "dlg_preview",
+    "kind": "msg"
+  },
+  {
+    "key": "pg_custom_size",
+    "kind": "msg"
+  },
+  {
+    "key": "pg_custom_margins",
+    "kind": "msg"
+  },
+  {
+    "key": "pg_margins_last",
+    "kind": "msg"
+  },
+  {
+    "key": "pg_margins_err_w",
+    "kind": "msg"
+  },
+  {
+    "key": "pg_margins_err_h",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_page_size",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_orientation",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_portrait",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_landscape",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_margins",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_margins_normal",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_margins_narrow",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_margins_wide",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_custom",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_scaling",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_actual_size",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_fit_page",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_fit_cols",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_fit_rows",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_grid",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_headings",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_to_pdf",
+    "kind": "msg"
   }
 ]
