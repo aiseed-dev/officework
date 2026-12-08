@@ -554,7 +554,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("close", "Tutup"),
     ("close_esc", "Tutup (Esc)"),
     ("comments_paragraph_edit_via", "Komentar pada paragraf ini (edit lewat Tinjau > Komentar)"),
-    ("comment_close_empty_remove", "Komentar — tutup dalam keadaan kosong untuk menghapus"),
     ("cmt_enter_hint", "Tuliskan komentar Anda di sini"),
     ("watermark_close_empty_remove", "Tanda air — tutup dalam keadaan kosong untuk menghapus"),
     ("bookmarks_type_name_add_click", "Marka buku — ketik nama lalu Tambah; klik untuk melompat ke sana"),

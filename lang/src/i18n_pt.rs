@@ -554,7 +554,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("close", "Fechar"),
     ("close_esc", "Fechar (Esc)"),
     ("comments_paragraph_edit_via", "Comentários deste parágrafo (edite em Rever > Comentário)"),
-    ("comment_close_empty_remove", "Comentário — se fechar vazio, é retirado"),
     ("cmt_enter_hint", "Insira seu comentário aqui"),
     ("watermark_close_empty_remove", "Marca de água — se fechar vazia, é retirada"),
     ("bookmarks_type_name_add_click", "Marcadores — escreva um nome e Adicionar. Clique num deles para ir até lá"),

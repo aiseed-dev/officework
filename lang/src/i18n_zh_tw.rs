@@ -554,7 +554,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("close", "關閉"),
     ("close_esc", "關閉 (Esc)"),
     ("comments_paragraph_edit_via", "此段落的註解(在 校閱 > 註解 編輯)"),
-    ("comment_close_empty_remove", "註解 — 留空關閉即移除"),
     ("cmt_enter_hint", "在此輸入您的評論"),
     ("watermark_close_empty_remove", "浮水印 — 留空關閉即移除"),
     ("bookmarks_type_name_add_click", "書籤 — 輸入名稱後新增。按一下即跳到該處"),

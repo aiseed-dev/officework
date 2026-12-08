@@ -554,7 +554,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("close", "Đóng"),
     ("close_esc", "Đóng (Esc)"),
     ("comments_paragraph_edit_via", "Nhận xét của đoạn văn này (sửa qua Xem lại > Nhận xét)"),
-    ("comment_close_empty_remove", "Nhận xét — đóng khi trống thì bị xóa"),
     ("cmt_enter_hint", "Nhập nhận xét của bạn ở đây"),
     ("watermark_close_empty_remove", "Hình mờ — đóng khi trống thì bị bỏ"),
     ("bookmarks_type_name_add_click", "Dấu trang — gõ tên rồi Thêm. Bấm vào một mục để chuyển đến đó"),

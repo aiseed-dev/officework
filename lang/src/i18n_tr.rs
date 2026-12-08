@@ -554,7 +554,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("close", "Kapat"),
     ("close_esc", "Kapat (Esc)"),
     ("comments_paragraph_edit_via", "Bu paragrafın açıklamaları (Gözden Geçir > Açıklama ile düzenlenir)"),
-    ("comment_close_empty_remove", "Açıklama — boş kapatınca kalkar"),
     ("cmt_enter_hint", "Yorumunuzu buraya giriniz"),
     ("watermark_close_empty_remove", "Filigran — boş kapatınca kalkar"),
     ("bookmarks_type_name_add_click", "Yer işaretleri — ad yazıp ekleyin. Tıklayınca oraya gider"),
