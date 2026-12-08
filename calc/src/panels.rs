@@ -317,7 +317,7 @@ impl Calc {
                 div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)
                     .text_color(ch.text).mb(px(us * 4.0)).child(t.to_string())
             };
-            let sep = move || div().h(px(1.0)).my(px(us * 8.0)).bg(ch.divider);
+            let sep = move || div().h(px(1.0)).my(px(us * 4.0)).bg(ch.divider);
             // A field like Euro-Office's combo box: the text at the left, an arrow at the right
             let field = move |id: &'static str| {
                 div().id(id).w_full().h(px(us * 22.0)).px(px(us * 6.0))
@@ -439,7 +439,7 @@ impl Calc {
                  ("inner_h", "inside_horizontal_border", ui::t!("cs_tip_inner_h"), true),
                  ("bottom", "bottom_border", ui::t!("cs_tip_bottom"), true)],
             ].into_iter().enumerate() {
-                let mut r = div().mt(px(us * 6.0)).flex().flex_row().gap(px(us * 4.0));
+                let mut r = div().mt(px(us * 4.0)).flex().flex_row().gap(px(us * 4.0));
                 for (i, (kind, which, tip, ok)) in row.into_iter().enumerate() {
                     r = r.child(div().id(SharedString::from(format!("cs-bd-{n}-{i}")))
                         .w(px(us * 28.0)).h(px(us * 28.0)).flex().items_center().justify_center()
