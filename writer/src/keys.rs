@@ -409,7 +409,7 @@ impl Writer {
         "nav", "fit-page", "fit-width", "zoom100", "multipage", "printview",
         "show-toolbar", "show-statusbar", "show-left", "show-right", "terminal",
         "incfont", "decfont", "markers", "numbering",
-        "incoffset", "decoffset", "linespace", "pagebreak",
+        "incoffset", "decoffset", "linespace", "pagebreak", "hf-menu",
         "instable", "inssymbol", "replace", "changecase", "blankpage",
         "paracolor", "borders", "insimage",
         // 表の中のセルの操作(表の画面と同じ id。的の順 2026-09-04)
@@ -1875,6 +1875,13 @@ impl Writer {
                 ("auto".into(), ui::t!("hyphenation_auto").to_string()),
             ],
             // 区切り。ページ区切りと、節の区切り2種(2026-09-02)
+            // Header & Footer: the four entries of Euro-Office's drop-down
+            "hf-menu" => vec![
+                ("edit-header".into(), ui::t!("rp_edit_header").to_string()),
+                ("edit-footer".into(), ui::t!("rp_edit_footer").to_string()),
+                ("remove-header".into(), ui::t!("hf_remove_header").to_string()),
+                ("remove-footer".into(), ui::t!("hf_remove_footer").to_string()),
+            ],
             "pagebreak" => vec![
                 ("page".into(), ui::t!("break_page").to_string()),
                 ("section".into(), ui::t!("break_section_next_page").to_string()),
@@ -1951,6 +1958,11 @@ impl Writer {
             "img-align" => self.shape_align_doc(key),
             "prot-doc" => self.set_protection(key),
             "pagebreak" => self.insert_break(key),
+            "hf-menu" => match key {
+                "edit-header" => self.open_hf(false),
+                "edit-footer" => self.open_hf(true),
+                _ => self.hf_remove_part(key == "remove-footer"),
+            },
             "pagemargins" | "pageorient" | "pagesize" | "columns" | "hyphenation" => self.choose_layout(kind, key),
             _ => {}
         }

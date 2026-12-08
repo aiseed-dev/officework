@@ -161,7 +161,7 @@ pub fn target_of(id: &str) -> Target {
     ];
     const SECT: &[&str] = &[
         "pagemargins", "pageorient", "pagesize", "pagebreak", "columns", "line-numbers", "hyphenation",
-        "watermark", "pagecolor", "blankpage", "edit-header", "edit-footer", "pagenum", "numpages",
+        "watermark", "pagecolor", "blankpage", "hf-menu", "edit-header", "edit-footer", "pagenum", "numpages",
     ];
     const OBJECT: &[&str] = &[
         "pen", "highlighter", "eraser", "draw-select", "img-movefrwd", "img-movebkwd", "img-align",
@@ -622,6 +622,7 @@ pub const WRITER: &[Tab] = &[
         c("instextart", "Insert Text Art", "instextart"),
         c("dropcap", "Insert drop cap", "dropcap"),
         c("text-from-file", "Text from File", "text-from-file"),
+        c("hf-menu", "Header & Footer", "editheader"),
         c("edit-header", "Edit header", "edit-header"),
         c("edit-footer", "Edit footer", "edit-footer"),
         c("pagenum", "Page number", "pagenum"),

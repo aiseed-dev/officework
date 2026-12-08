@@ -93,7 +93,7 @@ impl Writer {
 
     pub(crate) const MENU_IDS: &'static [&'static str] = &[
         "fontname", "fontsize", "parastyle", "inssymbol", "insshape", "inssmartart", "pagebreak",
-        "pagemargins", "pageorient", "pagesize", "columns", "hyphenation",
+        "pagemargins", "pageorient", "pagesize", "columns", "hyphenation", "hf-menu",
     ];
 
     /// **小窓が開くボタン。** リボンは … を添える(メニュー項目末尾の
@@ -587,6 +587,12 @@ impl Writer {
             "pagebreak" => {
                 let opens = self.open_list != Some("pagebreak");
                 self.open_list = opens.then_some("pagebreak");
+                self.pick_sel = 0;
+            }
+            // Euro-Office's Header & Footer drop-down: edit or remove the header or the footer
+            "hf-menu" => {
+                let opens = self.open_list != Some("hf-menu");
+                self.open_list = opens.then_some("hf-menu");
                 self.pick_sel = 0;
             }
             // 段落の背景色。無し → 薄黄 → 薄青 → 無し、で回す

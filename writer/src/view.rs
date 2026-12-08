@@ -1248,6 +1248,14 @@ impl Render for Writer {
                 let y = (top + if footer { band_bottom } else { band_top }) * pxmm;
                 // The left edge of the page: the right page of a spread stands to the right
                 let page_left = page_left_mm * pxmm;
+                // The rest of the page is shown at 40% as Euro-Office draws it. A page picture
+                // cannot be drawn faint, so a white veil of 60% goes over the part that is not edited
+                if pics {
+                    let (y0, y1) = if footer { (top * pxmm, y) } else { (y, (top + q.height_mm) * pxmm) };
+                    paper = paper.child(div().absolute().left(px(page_left)).top(px(y0))
+                        .w(px(q.width_mm * pxmm)).h(px((y1 - y0).max(0.0)))
+                        .bg(gpui::Rgba { r: 1.0, g: 1.0, b: 1.0, a: 0.6 }));
+                }
                 // Dashes of 6px with gaps of 3px, in the grey of the ruler's outline, as Euro-Office
                 // draws the line
                 let mut dx = 0.0f32;

@@ -1379,7 +1379,7 @@ impl Writer {
             .filter(|k| {
                 k.starts_with("sp-") || matches!(
                     *k,
-                    "user-font" | "img-align" | "prot-doc" | "pagebreak" | "pagemargins" | "pageorient"
+                    "user-font" | "img-align" | "prot-doc" | "pagebreak" | "hf-menu" | "pagemargins" | "pageorient"
                         | "pagesize" | "columns" | "hyphenation" | "insshape" | "insshape-2"
                         | "inssmartart" | "inssmartart-2" | "review-accept" | "review-reject"
                         | "review-view"
@@ -1452,7 +1452,7 @@ impl Writer {
             // 日付の形。**西暦と和暦**(鍵=出す字そのもの — 訳しません)
             "datetime" => crate::cmds::date_shape(),
             k if k.starts_with("sp-") => self.extra_list_items(k),
-            "img-align" | "prot-doc" | "pagebreak" | "pagemargins" | "pageorient" | "pagesize" | "columns"
+            "img-align" | "prot-doc" | "pagebreak" | "hf-menu" | "pagemargins" | "pageorient" | "pagesize" | "columns"
             | "hyphenation" | "insshape" | "insshape-2" | "inssmartart"
             | "inssmartart-2" | "review-accept" | "review-reject" | "review-view" => self.extra_list_items(kind),
             // **この機械の標準の書体**(2026-08-26)。中身は書体の一覧と同じ
@@ -1622,7 +1622,7 @@ impl Writer {
             // 「ユーザーとしての標準設定は、HOME/~.config/ ディレクトリにおく」)
             "user-font" => self.set_user_font(key),
             k if k.starts_with("sp-") => self.choose_split_list(k, key),
-            "img-align" | "prot-doc" | "pagebreak" | "pagemargins" | "pageorient" | "pagesize" | "columns"
+            "img-align" | "prot-doc" | "pagebreak" | "hf-menu" | "pagemargins" | "pageorient" | "pagesize" | "columns"
             | "hyphenation" | "review-accept" | "review-reject" | "review-view" => self.choose_extra_list(kind, key),
             "insshape" | "insshape-2" | "inssmartart" | "inssmartart-2" => {
                 self.choose_shape_list(kind, key, cx)

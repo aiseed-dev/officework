@@ -20,7 +20,7 @@ pub(crate) enum Sm {
     Chk(&'static str),
     Font,
     Size,
-    /// A control of the Header & Footer tab: first, oddeven, top, bottom or close
+    
     Hf(&'static str),
     /// A box with a label and up and down arrows: `il` and `ir` (the paragraph's left and
     /// right indent) and `sb` and `sa` (the space before and after it), of the Layout tab
@@ -613,8 +613,8 @@ const INSERT: &[LItem] = &[
     ("‖", None), ("insimage", Some("画像")), ("insshape", Some("図形")),
     ("inssmartart", Some("SmartArt")), ("inschart", Some("グラフ")),
     ("‖", None), ("co-addcomment", Some("コメント")), ("inshyperlink", Some("リンク")),
-    // Euro-Office has one Header & Footer button with a menu; here the two commands are separate
-    ("‖", None), ("[", None), ("+edit-header", None), ("+edit-footer", None), ("]", None),
+    // Header & Footer is one button with a menu, as in Euro-Office
+    ("‖", None), ("hf-menu", Some("ヘッダー/フッター")),
     ("[", None), ("+pagenum", None), ("+numpages", None), ("]", None),
     ("‖", None), ("instext", Some("テキストボックス")), ("instextart", Some("テキストアート")),
     ("dropcap", Some("ドロップキャップ")), ("datetime", Some("日付＆時刻")),
@@ -713,13 +713,6 @@ impl Writer {
                     .child(div().w(px(us * 76.0)).child(spin));
                 (el.into_any_element(), w)
             }
-            "remove" => {
-                // Empties the header or footer being edited
-                let label = if self.hf_edit == Some(true) { ui::t!("hf_remove_footer") } else { ui::t!("hf_remove_header") };
-                let w = rw::large_width(label, us);
-                let el = rw::large_button("rb-hf-remove", "clear", label, false, rw::State { on: false, disabled: dlg_open }, w, ch, us, cx, |v: &mut Writer, _cx| v.hf_remove());
-                (el.into_any_element(), w)
-            }
             _ => {
                 // Close
                 let label = ui::t!("hf_close");
@@ -733,13 +726,11 @@ impl Writer {
     /// The groups of the Header & Footer tab
     pub(crate) fn hf_groups() -> Vec<Grp> {
         use Sm::*;
-        let b = |id| Btn(id, true);
         vec![
-            vec![Cell::Rows(vec![vec![b("edit-header")], vec![b("edit-footer")]])],
+            vec![Cell::Large("hf-menu", "ヘッダー/フッター")],
             vec![Cell::Large("pagenum", "ページ番号"), Cell::Large("numpages", "ページ数"), Cell::Large("datetime", "日付＆時刻")],
             vec![Cell::Rows(vec![vec![Hf("top")], vec![Hf("bottom")]])],
-            vec![Cell::Rows(vec![vec![Hf("first")], vec![Hf("oddeven")]])],
-            vec![Cell::Rows(vec![vec![Hf("remove")]])],
+            vec![Cell::Rows(vec![vec![Hf("oddeven")], vec![Hf("first")]])],
             vec![Cell::Rows(vec![vec![Hf("close")]])],
         ]
     }
@@ -810,14 +801,19 @@ impl Writer {
         }
     }
 
-    /// Empties the header or the footer being edited
-    fn hf_remove(&mut self) {
-        if self.hf_edit.is_none() {
+    /// Removes the header or the footer (Euro-Office's "Remove header" / "Remove footer"): the part is
+    /// opened if it is not the one being edited, emptied, and the editing ends
+    pub(crate) fn hf_remove_part(&mut self, footer: bool) {
+        if self.hf_edit != Some(footer) {
+            self.open_hf(footer);
+        }
+        if self.hf_edit != Some(footer) {
             return;
         }
         self.checkpoint(false);
         self.hf_ed = Editor::new("");
         self.on_edited();
+        self.hf_close();
     }
 
     /// Ends the editing of the header or the footer
@@ -857,9 +853,8 @@ mod tests {
             assert!((this.pg.header_mm - (top + 1.0)).abs() < 0.01, "{} -> {}", top, this.pg.header_mm);
             this.hf_edit = Some(false);
             this.hf_ed = Editor::new("page");
-            this.hf_remove();
+            this.hf_remove_part(false);
             assert_eq!(this.hf_ed.text(), "");
-            this.hf_close();
             assert!(this.hf_edit.is_none());
         });
     }
