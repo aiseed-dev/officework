@@ -356,6 +356,8 @@ pub struct Writer {
     layout_gen: u64,
     /// The pages and their pictures made for `pic_gen` (src/pages.rs)
     pic_gen: u64,
+    /// The handwritten strokes the pages were made with: (strokes, points). A change makes the pages again
+    pic_ink: (usize, usize),
     pic_leaves: Option<std::sync::Arc<Vec<paper::pdfw::Leaf>>>,
     pic_cache: std::collections::HashMap<(usize, u32), std::sync::Arc<gpui::RenderImage>>,
     /// Page pictures to give back to the GPU at the next draw

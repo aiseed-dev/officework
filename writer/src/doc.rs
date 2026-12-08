@@ -199,6 +199,7 @@ impl Writer {
             laid_page: kumihan::PageSetup::default(),
             layout_gen: 0,
             pic_gen: 0,
+            pic_ink: (0, 0),
             pic_leaves: None,
             pic_cache: Default::default(),
             pic_drop: Vec::new(),

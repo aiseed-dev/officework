@@ -1393,7 +1393,11 @@ impl Render for Writer {
         // 幅のある四角形の連なりとして塗る(画面も紙も同じ座標)
         {
             let mut strokes: Vec<(bool, Vec<(f32, f32)>)> = Vec::new();
-            for st in self.doc.ink.iter().chain(self.ink_cur.iter()) {
+            // Strokes already made are in the page pictures when those are drawn; only the one being
+            // drawn is put over them
+            let in_pictures = self.pictures_on() && self.pic_leaves.is_some();
+            let made: &[kumihan::Stroke] = if in_pictures { &[] } else { &self.doc.ink };
+            for st in made.iter().chain(self.ink_cur.iter()) {
                 let oy = self
                     .page_offsets
                     .get(st.page)

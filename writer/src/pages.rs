@@ -100,11 +100,18 @@ impl Writer {
 
     /// The pages of the last layout, made once per layout
     pub(crate) fn pages_now(&mut self) -> Option<Arc<Vec<paper::pdfw::Leaf>>> {
-        if self.pic_gen != self.layout_gen || self.pic_leaves.is_none() {
+        let ink = (self.doc.ink.len(), self.doc.ink.iter().map(|s| s.points.len()).sum::<usize>());
+        if self.pic_gen != self.layout_gen || self.pic_leaves.is_none() || self.pic_ink != ink {
             self.pic_gen = self.layout_gen;
+            self.pic_ink = ink;
             self.pic_drop.extend(self.pic_cache.drain().map(|(_, v)| v));
-            self.pic_leaves =
-                self.page_src.as_ref().and_then(|s| paper::page_leaves(s).ok()).map(Arc::new);
+            // The strokes are put on the leaves here, so the page pictures (the document view and the
+            // print preview) and the PDF all draw them from `put_ink`
+            self.pic_leaves = self.page_src.as_ref().and_then(|s| paper::page_leaves(s).ok()).map(|mut leaves| {
+                let height = paper::Paper::from_page(&self.page_src.as_ref().unwrap().page).height_mm;
+                paper::pdfw::put_ink(&mut leaves, &self.doc.ink, height);
+                Arc::new(leaves)
+            });
             // The faces once per layout, not once per page picture
             self.pic_faces = self.page_src.as_ref().map(|s| s.faces());
         }

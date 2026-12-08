@@ -450,6 +450,25 @@ mod tests {
         });
     }
 
+    /// Handwritten strokes are on the leaves the page pictures (document view, print preview)
+    /// and the PDF are made from, and a new stroke makes the pages again
+    #[gpui::test]
+    fn handwritten_strokes_are_in_the_pages_of_the_preview(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            this.native = false;
+            this.relayout_keep();
+            this.run_cmd("pen", cx);
+            let before: usize = this.pages_now().expect("pages").iter().map(|l| l.rules_top.len()).sum();
+            this.ink_begin(10.0, 10.0);
+            this.ink_move(20.0, 20.0);
+            this.ink_move(30.0, 15.0);
+            this.ink_end();
+            let after: usize = this.pages_now().expect("pages").iter().map(|l| l.rules_top.len()).sum();
+            assert_eq!(after, before + 2, "two segments of the stroke");
+        });
+    }
+
     #[test]
     fn the_typed_pages_are_read_as_a_range() {
         assert_eq!(super::parse_pages("1-3, 5", 6), Some(vec![0, 1, 2, 4]));
