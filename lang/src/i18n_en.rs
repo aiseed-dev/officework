@@ -3027,7 +3027,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("case_words", "Capitalize Each Word"),
     ("case_toggle", "tOGGLE cASE"),
     ("mg_title", "Margins"),
-    ("mg_center", "Center on page"),
+    ("mg_center", "Centre on page"),
     ("mg_horizontally", "Horizontally"),
     ("mg_vertically", "Vertically"),
     ("mg_incorrect", "Margins are incorrect"),
