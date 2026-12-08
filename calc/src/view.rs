@@ -6381,7 +6381,17 @@ impl Calc {
             let head = div().flex().flex_row().items_center().gap_1()
                 .child(div().text_size(px(us * 14.0)).font_weight(gpui::FontWeight::BOLD)
                     .child(SharedString::from(ui::t!("lp_comments"))))
-                .child(div().flex_1());
+                .child(div().flex_1())
+                // Add comment on the cell at the cursor, as the button in Euro-Office's panel
+                .child(div().id("cl-add").w(px(us * 24.0)).h(px(us * 24.0)).flex().items_center().justify_center()
+                    .rounded_sm().cursor_pointer().hover(|s| s.bg(chrome.hover))
+                    .tooltip(move |_, cx| { let t: SharedString = ui::t!("add_comment").into(); cx.new(|_| Tip(t, us)).into() })
+                    .child(ui::icon("ctx-comment-add", us * 20.0, &chrome))
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.run_cmd("co-addcomment", cx);
+                        cx.notify();
+                    })));
             let mut sorts = div().flex().flex_row().flex_wrap().gap_1().pb_1();
             // 並べ替えの鍵。**選んでいる鍵をもう一度押すと逆順**(表の見出しと同じ作法)
             for k in [CommentSort::Place, CommentSort::When, CommentSort::Who, CommentSort::Done] {
@@ -6419,9 +6429,10 @@ impl Calc {
                 .flex().flex_col().gap_1()
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(head.child(div().id("cl-close")
-                    .px_1p5().rounded_sm().cursor_pointer().text_size(px(us * 12.5))
+                    .w(px(us * 24.0)).h(px(us * 24.0)).flex().items_center().justify_center()
+                    .rounded_sm().cursor_pointer()
                     .hover(|s| s.bg(chrome.hover))
-                    .child("✕")
+                    .child(ui::glyph::glyph(ui::glyph::Glyph::Cross, us * 12.0, chrome.icon))
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         this.comment_list = None;

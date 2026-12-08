@@ -279,7 +279,7 @@ impl Calc {
             div().w(px(us * w)).text_size(px(us * 12.0)).text_color(chrome.text2).child(t)
         };
         let mut list = div().flex().flex_col().gap(px(us * 4.0)).p(px(us * 6.0))
-            .border_1().border_color(chrome.control_border).rounded(px(2.0)).h(px(us * 173.0))
+            .border_1().border_color(chrome.input_focus).rounded(px(2.0)).h(px(us * 173.0))
             .child(div().flex().flex_row().gap(px(us * 12.0))
                 .child(head("", 98.0))
                 .child(head(ui::t!("sd_column"), 126.0))
@@ -317,6 +317,8 @@ impl Calc {
             };
             list = list.child(
                 div().flex().flex_row().gap(px(us * 12.0)).items_center()
+                    // The level that is selected stands on a grey row, as Euro-Office's list
+                    .when(on_row, |r| r.bg(chrome.hover))
                     .child(div().w(px(us * 98.0)).text_size(px(us * 12.0)).text_color(chrome.text)
                         .child(if i == 0 { ui::t!("sd_sort_by") } else { ui::t!("sd_then_by") }))
                     .child(cell(format!("sd-c{i}"), d.heads[l.col as usize].clone(), None, 126.0, 0, cx))

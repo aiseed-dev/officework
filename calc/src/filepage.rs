@@ -22,12 +22,19 @@ impl Calc {
         if self.file_view == 6 {
             return self.print_view(cx).into_any_element();
         }
-        let item_bg = rgb(0xE2E6EA);
-        let gray = rgb(0xB6BDC4);
-        let fg = rgb(0x444B52);
-        let dim = rgb(0x66707A);
+        // The page follows the theme as Euro-Office's file page does (dark grey in the dark theme)
+        let ch = ui::theme::chrome(self.dark, ui::theme::App::Sheet);
+        let (page_bg, edge, soft) = if self.dark {
+            (ch.toolbar, ch.control_border, ch.hover)
+        } else {
+            (rgb(0xFFFFFF), rgb(0xC6CDD3), rgb(0xEFF3F6))
+        };
+        let item_bg = if self.dark { ch.hover } else { rgb(0xE2E6EA) };
+        let gray = if self.dark { ch.text3 } else { rgb(0xB6BDC4) };
+        let fg = if self.dark { ch.text } else { rgb(0x444B52) };
+        let dim = if self.dark { ch.text2 } else { rgb(0x66707A) };
         let mut pane = div().id("file-pane").flex_1().overflow_y_scroll()
-            .bg(gpui::white()).p_8()
+            .bg(page_bg).p_8()
             .flex().flex_col().gap_3().text_size(px(us * 12.5)).text_color(fg);
         if self.file_view == 2 {
             // **詳細設定は行の表で持ちます**(統合の段8。2026-09-04)。
@@ -57,8 +64,8 @@ impl Calc {
                 div().id(SharedString::from(format!("fd-{i}")))
                     .w(px(us * w)).px_2().py_1().rounded_sm().cursor_pointer()
                     .border_1()
-                    .border_color(if this.fd_field == i { rgb(0x1B6E3C) } else { rgb(0xC6CDD3) })
-                    .bg(gpui::white())
+                    .border_color(if this.fd_field == i { rgb(0x1B6E3C) } else { edge })
+                    .bg(page_bg)
                     .text_size(px(us * 12.5)).whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(if s.is_empty() { ph.to_string() } else { s }))
                     .on_click(cx.listener(move |t: &mut Calc, _, _, cx| {
@@ -90,8 +97,8 @@ impl Calc {
                     })));
             let mut list = div().id("fd-list")
                 .flex_none().h(px(us * 300.0)).overflow_y_scroll()
-                .p_2().rounded_sm().bg(gpui::white())
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_2().rounded_sm().bg(page_bg)
+                .border_1().border_color(edge)
                 .flex().flex_col().gap_0p5().text_size(px(us * 12.0));
             if self.fd_hits.is_empty() {
                 list = list.child(div().text_color(dim).child(ui::t!("nothing_searched_yet")));
@@ -128,8 +135,8 @@ impl Calc {
                     .child(ui::t!("opens_document_chosen_hit"))));
             pane = pane.child(div().id("fd-peek")
                 .flex_1().min_h(px(us * 100.0)).overflow_y_scroll()
-                .p_2().rounded_sm().bg(gpui::white())
-                .border_1().border_color(rgb(0xC6CDD3))
+                .p_2().rounded_sm().bg(page_bg)
+                .border_1().border_color(edge)
                 .text_size(px(us * 12.0))
                 .child(SharedString::from(if self.fd_peek.is_empty() {
                     ui::t!("pick_hit_surroundings_appear").to_string()
@@ -222,7 +229,7 @@ impl Calc {
                 authors = authors.child(div()
                     .flex().flex_row().items_center().gap_1()
                     .px_2().py_0p5().rounded_sm()
-                    .bg(rgb(0xEFF3F6)).border_1().border_color(rgb(0xE1E6EA))
+                    .bg(soft).border_1().border_color(edge)
                     .child(SharedString::from(who.clone()))
                     .child(div()
                         .id(SharedString::from(format!("prop-author-x{i}")))
@@ -241,7 +248,7 @@ impl Calc {
             authors = authors.child(div()
                 .id("prop-author-add")
                 .px_2().py_0p5().rounded_sm().cursor_pointer()
-                .border_1().border_color(rgb(0xE1E6EA)).text_color(gray)
+                .border_1().border_color(edge).text_color(gray)
                 .hover(move |s| s.bg(item_bg))
                 .child(ui::t!("add_author_2"))
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -265,7 +272,7 @@ impl Calc {
                     .child(div()
                         .id(SharedString::from(kind))
                         .w(px(us * 200.0)).px_2().py_1().rounded_sm()
-                        .border_1().border_color(rgb(0xE1E6EA))
+                        .border_1().border_color(edge)
                         .cursor_pointer()
                         .hover(move |s| s.bg(item_bg))
                         .whitespace_nowrap().overflow_hidden()
@@ -326,7 +333,7 @@ impl Calc {
             pane = pane.child(div()
                 .id("prop-custom-add")
                 .w(px(us * 200.0)).px_2().py_1().rounded_sm().cursor_pointer()
-                .border_1().border_color(rgb(0xE1E6EA)).text_color(gray)
+                .border_1().border_color(edge).text_color(gray)
                 .hover(move |s| s.bg(item_bg))
                 .child(ui::t!("add_property"))
                 .on_click(cx.listener(|this, _, _, cx| {
