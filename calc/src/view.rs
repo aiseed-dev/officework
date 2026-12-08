@@ -2132,6 +2132,9 @@ impl Render for Calc {
         }
 
         // ---- オートフィルタの▼とパネル(格子の上に重ねる) ----
+        // The window and its submenu are drawn after the pictures and shapes, so that they
+        // are not covered (they go in at `.children(filter_overlay)` below)
+        let mut filter_overlay: Vec<gpui::AnyElement> = Vec::new();
         if let Some(f) = &self.auto_filter {
             grid = grid.relative();
             let (a, b) = f.range;
@@ -2175,12 +2178,14 @@ impl Render for Calc {
                 let search = ed.text().to_string();
                 let anchor = self
                     .cell_origin_px(Pos::new(a.row, col))
-                    .map(|(x, y)| (x, y + hrh))
+                    // Euro-Office puts the window's left edge at the right edge of the
+                    // header cell, under the header
+                    .map(|(x, y)| (x + self.col_px(col), y + hrh))
                     .unwrap_or((self.head_w() + 16.0, self.head_h() + 16.0));
                 // Euro-Office's filter window: at the left the search field, the list of
                 // values with their counts and OK and Cancel; at the right its menu
                 // (sort, filter by kind, clear, reapply)
-                let width = us * 475.0;
+                let width = us * 450.0;
                 let px_x = anchor.0.min((self.view_w_px - width - 8.0).max(8.0));
                 let numeric = vals.iter().all(|(v, _)| v.is_empty() || v.replace(',', "").parse::<f64>().is_ok());
                 let mut panel = div().id("filter-panel")
@@ -2372,10 +2377,10 @@ impl Render for Calc {
                                 cx.notify();
                             }))));
                 panel = panel.child(right);
-                grid = grid.child(panel);
+                filter_overlay.push(panel.into_any_element());
                 if sub != 0 && sub_y[sub as usize] > 0.0 {
                     let (pxl, pyt) = (px_x + width - us * 8.0, anchor.1 + us * sub_y[sub as usize]);
-                    grid = grid.child(self.filter_submenu(sub, col, numeric, (pxl, pyt), &fills, &fonts, &chrome, us, cx));
+                    filter_overlay.push(self.filter_submenu(sub, col, numeric, (pxl, pyt), &fills, &fonts, &chrome, us, cx).into_any_element());
                 }
             }
         }
@@ -6175,6 +6180,7 @@ impl Render for Calc {
                    .children(ants)
                    .children(tip)
                    .children(fmt_panel)
+                   .children(filter_overlay)
                    .children(menu)
                    .children(filepage)
                    .children(prompt_panel)
