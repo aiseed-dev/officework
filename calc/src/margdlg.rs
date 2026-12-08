@@ -96,7 +96,7 @@ impl Calc {
         let spin = |id: &'static str, label: &'static str, slot: usize, cx: &mut Context<Self>| {
             div().flex().flex_col().w(px(us * 86.0)).child(crate::linkdlg::plain(&ch, us, label))
                 .child(div().id(id)
-                    .child(ui::controls::spinner(format!("{id}-sp"), with_caret(&f.eds[slot], focus == slot), focus == slot, &ch, us, cx,
+                    .child(ui::controls::spinner(format!("{id}-sp"), format!("{} {}", with_caret(&f.eds[slot], focus == slot), ui::t!("rp_cm")), focus == slot, &ch, us, cx,
                         move |this: &mut Calc, up, _| {
                             if let Some(Form { data: FormData::Margins(d), eds, focus, .. }) = this.form.as_mut() {
                                 *focus = slot;

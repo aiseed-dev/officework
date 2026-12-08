@@ -56,9 +56,18 @@ impl Calc {
             Some("paste-menu") => vec![
                 ("paste", ui::t!("paste"), "Ctrl+V", true, false),
                 ("", "", "", false, false),
-                ("ps-values", ui::t!("pm_values"), "", true, false),
-                ("ps-formulas", ui::t!("pm_formulas"), "", true, false),
-                ("ps-formats", ui::t!("pm_format"), "", self.clip_cells.is_some(), false),
+                // Euro-Office's groups: formulas, values, the rest (Paste link and Picture are not made)
+                ("ps-w1", ui::t!("pm_formulas"), "", true, false),
+                ("ps-w9", ui::t!("ps_formulas_numfmt"), "", true, false),
+                ("ps-w7", ui::t!("ps_formulas_formats"), "", true, false),
+                ("ps-w6", ui::t!("ps_no_borders"), "", true, false),
+                ("ps-w8", ui::t!("ps_formulas_colwidths"), "", true, false),
+                ("", "", "", false, false),
+                ("ps-w2", ui::t!("pm_values"), "", true, false),
+                ("ps-w10", ui::t!("ps_values_numfmt"), "", true, false),
+                ("ps-w11", ui::t!("ps_values_formats"), "", true, false),
+                ("", "", "", false, false),
+                ("ps-w3", ui::t!("pm_format"), "", self.clip_cells.is_some(), false),
                 ("ps-transpose", ui::t!("pm_transpose"), "", true, false),
                 ("", "", "", false, false),
                 ("ps-dialog", ui::t!("paste_special"), "", true, false),
@@ -151,6 +160,9 @@ impl Calc {
                 continue;
             }
             let mut it = ui::menu::Item::new(*id, *label);
+            if let Some(ic) = crate::view::menu_icon(id, false) {
+                it = it.icon(ic);
+            }
             if !hint.is_empty() {
                 it = it.shortcut(*hint);
             }

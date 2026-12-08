@@ -322,13 +322,13 @@ impl Calc {
         };
         let whats: Vec<(usize, &'static str, bool)> = WHATS.iter().enumerate().map(|(k, w)| (k, w.label(), d.what == k)).collect();
         let ops: Vec<(usize, &'static str, bool)> = OPS.iter().enumerate().map(|(k, o)| (k, o.label(), d.op == k)).collect();
-        let body = div().px(px(us * 15.0)).pt(px(us * 8.0)).pb(px(us * 12.0)).flex().flex_col().gap(px(us * 6.0))
+        let body = div().px(px(us * 15.0)).pt(px(us * 3.0)).pb(px(us * 21.0)).flex().flex_col().gap(px(us * 6.0))
             .child(header(&ch, us, ui::t!("paste")))
             .child(div().flex().flex_row().child(col(&whats[..6], 'w', cx)).child(col(&whats[6..], 'w', cx)))
             .child(div().mt(px(us * 6.0)).child(header(&ch, us, ui::t!("ps_operation"))))
             .child(div().flex().flex_row().child(col(&ops[..3], 'o', cx)).child(col(&ops[3..], 'o', cx)))
-            .child(div().h(px(1.0)).w_full().mt(px(us * 6.0)).bg(ch.border))
-            .child(div().flex().flex_row().items_center().pt(px(us * 4.0))
+            .child(div().h(px(1.0)).w_full().bg(ch.border))
+            .child(div().flex().flex_row().items_center()
                 .child(div().w(px(us * 143.0)).child(ui::ribbonw::check_box("ps-transpose", ui::t!("pm_transpose"), d.transpose, false, &ch, us, cx, |this, on, _| {
                     if let Some(Form { data: FormData::PasteSpecial(d), .. }) = this.form.as_mut() {
                         d.transpose = on;

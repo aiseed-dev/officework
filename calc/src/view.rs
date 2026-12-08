@@ -680,8 +680,9 @@ impl Render for Calc {
                 idle_fg: th_fg,
                 hover_fg: chrome.text,
                 find_fg: chrome.text2,
-                ctx_fg: rgb(0x8A63C9),
-                ctx_bg: rgb(0xF3EDFB),
+                // Euro-Office draws the Table Design label like the other tabs
+                ctx_fg: th_fg,
+                ctx_bg: chrome.header_bg,
             },
             self.btn_box.clone(),
             ctx_hidden,
@@ -951,7 +952,14 @@ impl Render for Calc {
             let large = !small && !cap && has_icon && LARGE.contains(&icon);
             // A button the situation gives no meaning stays dimmed but presses (the command
             // explains why it refuses); one the screen cannot run is dead
+            // Euro-Office dims Merge and Table while the selection is inside a table
+            // (Toolbar.js: ruleMerge, formatTableInfo !== null)
+            let in_table = matches!(cmd.id, "merge" | "instable") && {
+                let c = self.cursor;
+                self.sheet().tables.iter().any(|t| (t.a.row..=t.b.row).contains(&c.row) && (t.a.col..=t.b.col).contains(&c.col))
+            };
             let locked = (on_pivot && Calc::PIVOT_LOCKED.contains(&cmd.id))
+                || in_table
                 || !self.can_press(cmd.id)
                 // Pause is for a recording that is going on
                 || (cmd.id == "macros-pause" && !rec_on);
@@ -3469,7 +3477,9 @@ impl Render for Calc {
         // ---- 関数の引数の画面(本家の第2段) ----
         // 引数ごとの欄と説明、結果の下見。セルをクリックすると欄に参照が入る
         let fn_args_panel = self.fn_args.as_ref().map(|a| {
-            let mut rows_el = div().flex().flex_col().gap_1();
+            // Euro-Office's window: the boxes stand in a bordered area, each with "= value" after it
+            let mut rows_el = div().flex().flex_col().gap(px(us * 4.0)).p(px(us * 8.0)).h(px(us * 160.0))
+                .border_1().border_color(chrome.control_border).rounded(px(2.0));
             for (i, (name, opt)) in a.names.iter().enumerate() {
                 let on = i == a.focus;
                 let mut t = a.eds[i].text().to_string();
@@ -3477,9 +3487,10 @@ impl Render for Calc {
                     let cur = a.eds[i].cursor().min(t.len());
                     t.insert(cur, '|');
                 }
+                let shown = a.arg_results.get(i).filter(|v| !v.is_empty()).cloned();
                 rows_el = rows_el.child(div()
                     .id(SharedString::from(format!("fna{i}")))
-                    .flex().flex_row().items_center().gap_2()
+                    .flex().flex_row().items_center().gap(px(us * 6.0)).h(px(us * 28.0))
                     .cursor_text()
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
@@ -3488,19 +3499,20 @@ impl Render for Calc {
                         }
                         cx.notify();
                     }))
-                    .child(div().w(px(us * 110.0)).text_size(px(us * 12.0))
+                    .child(div().w(px(us * 70.0)).flex_none().text_size(px(us * 11.0))
+                        .when(!*opt, |d| d.font_weight(gpui::FontWeight::BOLD))
                         .text_color(chrome.text)
-                        .child(SharedString::from(if *opt {
-                            format!("{name}(省略可)")
-                        } else {
-                            name.clone()
-                        })))
-                    .child(div().flex_1().px_2().py_0p5().bg(chrome.toolbar)
+                        .whitespace_nowrap().overflow_hidden()
+                        .child(SharedString::from(name.clone())))
+                    .child(div().w(px(us * 285.0)).flex_none().h(px(us * 22.0)).flex().items_center().px_2().bg(chrome.toolbar)
                         .border_1()
                         .border_color(if on { chrome.primary } else { chrome.control_border })
-                        .rounded_sm().text_size(px(us * 12.5))
+                        .rounded(px(2.0)).text_size(px(us * 12.0))
                         .whitespace_nowrap().overflow_hidden()
-                        .child(SharedString::from(if t.is_empty() { " ".into() } else { t }))));
+                        .child(SharedString::from(t)))
+                    .child(div().flex_1().min_w(px(0.0)).text_size(px(us * 11.0)).text_color(chrome.text2)
+                        .whitespace_nowrap().overflow_hidden()
+                        .child(SharedString::from(match shown { Some(v) => format!("= {v}"), None => String::new() }))));
             }
             // いまの欄の説明(本家の ad — 引数順。可変長は最後の1つが代表)
             let arg_hint = a
@@ -3546,21 +3558,21 @@ impl Render for Calc {
                     cx.notify();
                 }));
             self.dialog_overlay()
-                .child(crate::dlg::frame(&chrome, us, 520.0, ui::t!("function_arguments"), close_x)
+                .child(crate::dlg::frame(&chrome, us, 592.0, ui::t!("function_arguments"), close_x)
                     .child(crate::dlg::body(us)
-                        .child(div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)
-                            .text_color(chrome.text)
+                        .child(div().text_size(px(us * 11.0)).text_color(chrome.text)
                             .child(SharedString::from(format!("{}{}", a.f.name, a.f.args()))))
-                        .child(div().text_size(px(us * 12.0)).text_color(chrome.text2)
+                        .child(div().text_size(px(us * 11.0)).text_color(chrome.text2)
                             .child(SharedString::from(a.f.desc())))
                         .child(rows_el)
-                        .child(div().text_size(px(us * 12.0)).text_color(chrome.text2)
-                            .min_h(px(us * 44.0))
-                            .child(SharedString::from(arg_hint)))
-                        .child(div().text_size(px(us * 12.0)).text_color(chrome.text)
+                        .child(div().flex().justify_center().text_size(px(us * 11.0)).text_color(chrome.text)
                             .child(SharedString::from(ui::tf!("function_result", a.result))))
+                        .child(div().p(px(us * 8.0)).min_h(px(us * 52.0)).rounded(px(2.0)).bg(chrome.hover)
+                            .text_size(px(us * 11.0)).text_color(chrome.text2)
+                            .child(SharedString::from(arg_hint)))
                         .child(div().text_size(px(us * 11.0)).text_color(chrome.text3)
                             .child(ui::t!("click_cell_insert_reference"))))
+                    .child(div().h(px(1.0)).mb(px(us * 12.0)).bg(chrome.divider))
                     .child(crate::dlg::footer(us, ok_btn, cancel_btn)
                         .child(back_btn)))
         });
@@ -6633,7 +6645,7 @@ mod trace_tests {
 
 /// The icon Euro-Office draws beside a line of its context menu (the cell menu; the
 /// menus of the headings have icons on Cut, Copy, Paste and Clear only).
-fn menu_icon(id: &str, heading: bool) -> Option<&'static str> {
+pub(crate) fn menu_icon(id: &str, heading: bool) -> Option<&'static str> {
     Some(match id {
         "cut" | "sh-cut" => "cut",
         "copy" | "sh-copy" => "copy",
@@ -6645,6 +6657,9 @@ fn menu_icon(id: &str, heading: bool) -> Option<&'static str> {
         "co-addcomment" => "ctx-comment",
         "insert-function" => "ctx-function",
         "hyperlink" => "inshyperlink",
+        // The Format menu of the Home tab
+        "fm-lock" => "cell-lock",
+        "fm-cells" => "cell-format",
         _ => return None,
     })
 }

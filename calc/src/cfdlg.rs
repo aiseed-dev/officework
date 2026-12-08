@@ -1247,7 +1247,18 @@ pub(crate) struct CfManager {
     pub(crate) menu: u8,
 }
 
-const M_ROWS: usize = 7;
+/// Rows that fit the list (Euro-Office's list is 201 px high: 25 px header, 32 px rows).
+const M_ROWS: usize = 5;
+
+/// A range as the manager shows it: `=$C$3:$C$14`, as Euro-Office's.
+fn range_text(r: (Pos, Pos)) -> String {
+    let a = |p: Pos| {
+        let t = p.a1();
+        let at = t.find(|c: char| c.is_ascii_digit()).unwrap_or(t.len());
+        format!("${}${}", &t[..at], &t[at..])
+    };
+    format!("={}:{}", a(r.0), a(r.1))
+}
 
 impl CfManager {
     pub(crate) fn step(&mut self, down: bool) {
@@ -1263,7 +1274,7 @@ impl CfManager {
 
     /// Puts the range of the chosen rule into the "Apply to" field.
     pub(crate) fn sync_range(&self, eds: &mut [Editor]) {
-        let t = self.rules.get(self.sel).map(|r| format!("{}:{}", r.range.0.a1(), r.range.1.a1())).unwrap_or_default();
+        let t = self.rules.get(self.sel).map(|r| range_text(r.range)).unwrap_or_default();
         if let Some(e) = eds.first_mut() {
             *e = Editor::new(&t);
             let n = t.len();
@@ -1273,7 +1284,7 @@ impl CfManager {
 
     /// The "Apply to" field was typed in: the chosen rule takes the range when it reads.
     pub(crate) fn range_edited(&mut self, text: &str) {
-        let t = text.trim().replace('$', "");
+        let t = text.trim().trim_start_matches('=').replace('$', "");
         let (a, b) = t.split_once(':').unwrap_or((&t, &t));
         if let (Some(a), Some(b), Some(r)) = (Pos::parse(a.trim()), Pos::parse(b.trim()), self.rules.get_mut(self.sel)) {
             r.range = (Pos::new(a.row.min(b.row), a.col.min(b.col)), Pos::new(a.row.max(b.row), a.col.max(b.col)));
@@ -1299,7 +1310,7 @@ impl Calc {
         self.commit();
         let sel = self.sel_rect();
         let rules = self.book.sheets[self.active].cond.clone();
-        let mut m = CfManager { rules, sel: 0, top: 0, selection_only: false, selection: sel, menu: 0 };
+        let mut m = CfManager { rules, sel: 0, top: 0, selection_only: true, selection: sel, menu: 0 };
         if let Some(f) = m.shown().first() {
             m.sel = *f;
         }
@@ -1378,14 +1389,14 @@ impl Calc {
                 cx.notify();
             }))
         };
-        let mut list = div().id("cfm-list").w_full().h(px(us * (30.0 * M_ROWS as f32 + 28.0))).flex().flex_col().overflow_hidden()
+        let mut list = div().id("cfm-list").w_full().h(px(us * 201.0)).flex().flex_col().overflow_hidden()
             .border_1().border_color(ch.control_border).rounded(px(4.0)).bg(ch.toolbar)
-            .child(div().h(px(us * 28.0)).flex_none().flex().flex_row().items_center().px(px(us * 8.0))
+            .child(div().h(px(us * 25.0)).flex_none().flex().flex_row().items_center().px(px(us * 8.0))
                 .border_b_1().border_color(ch.divider).text_size(px(us * 11.0)).text_color(ch.text3)
                 .child(div().w(px(us * 198.0)).child(ui::t!("cf_rules")))
                 .child(div().w(px(us * 196.0)).child(ui::t!("cf_apply")))
                 .child(div().flex_1().child(ui::t!("cf_format"))));
-        for (_n, i) in shown.iter().enumerate().skip(m.top).take(M_ROWS) {
+        for (_n, i) in shown.iter().enumerate().skip(m.top).take(M_ROWS + 1) {
             let i = *i;
             let r = &m.rules[i];
             let on = i == m.sel;
@@ -1415,10 +1426,10 @@ impl Calc {
             let apply: AnyElement = if on {
                 div().w(px(us * 180.0)).child(ui::controls::field(with_caret(&f.eds[0], true), true, true, &ch, us)).into_any_element()
             } else {
-                div().w(px(us * 180.0)).child(SharedString::from(format!("{}:{}", r.range.0.a1(), r.range.1.a1()))).into_any_element()
+                div().w(px(us * 180.0)).child(ui::controls::field(range_text(r.range), false, true, &ch, us)).into_any_element()
             };
             list = list.child(
-                div().id(SharedString::from(format!("cfm-r{i}"))).h(px(us * 30.0)).flex_none().flex().flex_row().items_center().px(px(us * 8.0))
+                div().id(SharedString::from(format!("cfm-r{i}"))).h(px(us * 32.0)).flex_none().flex().flex_row().items_center().px(px(us * 8.0))
                     .text_size(px(us * 11.0)).cursor_pointer().border_b_1().border_color(ch.divider)
                     .when(on, |d| d.bg(ch.pressed))
                     .child(div().w(px(us * 198.0)).pr(px(us * 10.0)).whitespace_nowrap().overflow_hidden().child(SharedString::from(cond_kind_name(&r.kind))))
@@ -1438,14 +1449,12 @@ impl Calc {
                     })),
             );
         }
-        let body = div().p(px(us * 16.0)).flex().flex_col().gap(px(us * 8.0))
+        let body = div().px(px(us * 16.0)).pt(px(us * 6.0)).pb(px(us * 13.0)).flex().flex_col().gap(px(us * 8.0))
             .child(div().text_size(px(us * 11.0)).child(ui::t!("cf_scope")))
             .child(div().flex().flex_row().gap(px(us * 6.0)).items_center()
-                .child(div().w(px(us * 185.0)).child(ui::controls::combo("cfm-scope", scope, false, true, &ch, us, cx, |this, _| {
-                    if let Some(Form { data: FormData::CfManager(m), eds, .. }) = this.form.as_mut() {
-                        m.selection_only = !m.selection_only;
-                        if let Some(f) = m.shown().first() { m.sel = *f; m.top = 0 }
-                        m.sync_range(eds);
+                .child(div().w(px(us * 185.0)).child(ui::controls::combo("cfm-scope", scope, m.menu == 1, true, &ch, us, cx, |this, _| {
+                    if let Some(Form { data: FormData::CfManager(m), .. }) = this.form.as_mut() {
+                        m.menu = if m.menu == 1 { 0 } else { 1 };
                     }
                 })))
                 .child(div().flex_1())
@@ -1455,7 +1464,27 @@ impl Calc {
                 .child(btn("cfm-down", None, Some(false), 4, at.is_some_and(|a| a + 1 < shown.len()), cx))
                 .child(btn("cfm-del", Some(ui::t!("cf_delete")), None, 2, has, cx)))
             .child(list);
-        crate::form::dialog(&ch, us, 560.0, ui::t!("cf_title"), cx, body, None)
+        // The list of scopes under the combo box (36 title, 6 padding, 14 label, 8 gap, 22 box)
+        let look = ui::picklist::Look {
+            bg: ch.toolbar, border: ch.border, fg: ch.text, dim: ch.text2, ghost: ch.text3,
+            hover: ch.hover, accent: ch.accent, scale: us,
+        };
+        let overlay: Option<AnyElement> = (m.menu == 1).then(|| {
+            let items: Vec<(String, String)> = vec![("1".into(), ui::t!("cf_selection").to_string()), ("0".into(), ui::t!("cf_sheet").to_string())];
+            ui::picklist::panel(&look,
+                Some(&ui::picklist::Place { x: us * 16.0, at: us * (36.0 + 6.0 + 14.0 + 8.0 + 22.0), up: false, max_h: 140.0 * us,
+                    width: ui::picklist::Width::Fixed(us * 185.0), grid: None }),
+                None, None, &items, if m.selection_only { 0 } else { 1 }, |_| ui::picklist::Deco::default(), cx,
+                move |this: &mut Calc, key, _| {
+                    if let Some(Form { data: FormData::CfManager(m), eds, .. }) = this.form.as_mut() {
+                        m.selection_only = key == "1";
+                        m.menu = 0;
+                        if let Some(f) = m.shown().first() { m.sel = *f; m.top = 0 }
+                        m.sync_range(eds);
+                    }
+                }).into_any_element()
+        });
+        crate::form::dialog(&ch, us, 562.0, ui::t!("cf_title"), cx, body, overlay)
     }
 }
 

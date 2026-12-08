@@ -2020,6 +2020,13 @@ impl Calc {
                 self.open_sort_dlg();
             }
             "ps-dialog" => self.open_paste_special(),
+            // One of the twelve kinds of the Paste Special window, pasted at once
+            id if id.starts_with("ps-w") => {
+                if let Ok(k) = id["ps-w".len()..].parse::<usize>() {
+                    self.close_menus();
+                    self.paste_special_ok(crate::pastedlg::PasteDlg { what: k, op: 0, skip_blanks: false, transpose: false }, cx);
+                }
+            }
             "ps-values" => self.paste_special("values", cx),
             "ps-formulas" => self.paste_special("formulas", cx),
             "ps-formats" => self.paste_special("formats", cx),
@@ -2658,6 +2665,7 @@ impl Calc {
             eds,
             focus: 0,
             result: String::new(),
+            arg_results: Vec::new(),
             pick_from: None,
         });
         self.fn_args_recalc();
@@ -2689,8 +2697,34 @@ impl Calc {
         s.set(p, Cell::input(&format!("={fstr}")));
         recalc(&mut s);
         let out = s.get(p).map(|c| c.value.display()).unwrap_or_default();
+        // The value of each box: a range as {a, b; c, d}, anything else worked out as a formula
+        let texts: Vec<String> = self.fn_args.as_ref().map(|a| a.eds.iter().map(|e| e.text().trim().to_string()).collect()).unwrap_or_default();
+        let mut each = Vec::new();
+        for t in &texts {
+            if t.is_empty() {
+                each.push(String::new());
+                continue;
+            }
+            let range = t.replace('$', "");
+            let range = range.split_once(':').and_then(|(x, y)| Some((Pos::parse(x.trim())?, Pos::parse(y.trim())?)));
+            if let Some((a, b)) = range {
+                let (r0, r1, c0, c1) = (a.row.min(b.row), a.row.max(b.row), a.col.min(b.col), a.col.max(b.col));
+                let rows: Vec<String> = (r0..=r1.min(r0 + 4)).map(|r| {
+                    (c0..=c1.min(c0 + 4)).map(|c| s.get(Pos::new(r, c)).map(|x| x.value.display()).unwrap_or_default())
+                        .collect::<Vec<_>>().join(", ")
+                }).collect();
+                let more = if r1 > r0 + 4 || c1 > c0 + 4 { "; ..." } else { "" };
+                each.push(format!("{{{}{more}}}", rows.join("; ")));
+                continue;
+            }
+            let q = Pos::new(rows + 3, 0);
+            s.set(q, Cell::input(&format!("={t}")));
+            recalc(&mut s);
+            each.push(s.get(q).map(|c| c.value.display()).unwrap_or_default());
+        }
         if let Some(a) = &mut self.fn_args {
             a.result = out;
+            a.arg_results = each;
         }
     }
 
@@ -5789,21 +5823,8 @@ impl Calc {
             // いま見ているのと違うシートに黙って掛けない
             "protect_sheet" | "unprotect_sheet" => {
                 if t < self.book.sheets.len() {
-                    self.commit();
-                    self.checkpoint();
-                    let on = !self.book.sheets[t].protected;
-                    self.book.sheets[t].protected = on;
-                    let name = self.book.sheets[t].name.clone();
-                    self.dirty = true;
-                    self.status = if on {
-                        ui::tf!(
-                            "protected_sheet_only_unlocked",
-                            name
-                        )
-                        .into()
-                    } else {
-                        ui::tf!("released_protection_sheet", name).into()
-                    };
+                    // Open the sheet first: the window protects the sheet it is for
+                    self.protect_sheet_button(t);
                 }
             }
             "tab_colour" => {

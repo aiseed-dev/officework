@@ -447,13 +447,14 @@ impl Calc {
                 focus_field(this, SLOT_V2);
                 cx.notify();
             })));
-        let body = div().p(px(us * 16.0)).min_h(px(us * 160.0)).flex().flex_col().gap(px(us * 8.0))
+        // Euro-Office's spacing: 17 px under the label, 11 px above the AND / OR row, 15 px below it
+        let body = div().p(px(us * 16.0)).min_h(px(us * 143.0)).flex().flex_col().gap(px(us * 8.0))
             .child(header(&ch, us, ui::t!("fc_show_rows")))
-            .child(row1)
-            .child(div().flex().flex_row().gap(px(us * 24.0)).h(px(us * 18.0))
+            .child(row1.mt(px(us * 9.0)))
+            .child(div().flex().flex_row().gap(px(us * 24.0)).h(px(us * 18.0)).mt(px(us * 3.0))
                 .child(radio("cf-and", ui::t!("fc_and"), d.and, true, cx))
                 .child(radio("cf-or", ui::t!("fc_or"), !d.and, false, cx)))
-            .child(row2);
+            .child(row2.mt(px(us * 7.0)));
         // The lists open under the two combo boxes (36 header, 16 padding, 16 label, 22 + 8, 18 + 8)
         let look = ui::picklist::Look {
             bg: ch.toolbar, border: ch.border, fg: ch.text, dim: ch.text2, ghost: ch.text3,
@@ -461,7 +462,7 @@ impl Calc {
         };
         let overlay: Option<AnyElement> = (d.menu != 0).then(|| {
             let kind = d.menu;
-            let at_row = |k: u8| if k == 1 || k == 3 { 36.0 + 16.0 + 16.0 + 22.0 } else { 36.0 + 16.0 + 16.0 + 22.0 + 8.0 + 18.0 + 8.0 + 22.0 };
+            let at_row = |k: u8| if k == 1 || k == 3 { 36.0 + 16.0 + 16.0 + 22.0 + 9.0 } else { 36.0 + 16.0 + 16.0 + 22.0 + 8.0 + 18.0 + 8.0 + 22.0 + 19.0 };
             if kind >= 3 {
                 let ed = (kind - 3) as usize;
                 let items: Vec<(String, String)> = d.values.iter().enumerate().map(|(i, v)| (i.to_string(), v.clone())).collect();
@@ -492,7 +493,7 @@ impl Calc {
                 items.push(((i + (kind == 2) as usize).to_string(), o.label().to_string()));
             }
             let sel = if kind == 1 { d.ops[0] } else { d.ops[1] };
-            let at = if kind == 1 { 36.0 + 16.0 + 16.0 + 22.0 } else { 36.0 + 16.0 + 16.0 + 22.0 + 8.0 + 18.0 + 8.0 + 22.0 };
+            let at = if kind == 1 { 36.0 + 16.0 + 16.0 + 22.0 + 9.0 } else { 36.0 + 16.0 + 16.0 + 22.0 + 8.0 + 18.0 + 8.0 + 22.0 + 19.0 };
             ui::picklist::panel(&look,
                 Some(&ui::picklist::Place { x: us * 17.0, at: us * at, up: false, max_h: 140.0 * us,
                     width: ui::picklist::Width::Fixed(us * 225.0), grid: None }),

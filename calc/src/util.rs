@@ -475,6 +475,8 @@ pub(crate) struct FnArgs {
     pub(crate) focus: usize,
     /// 関数の結果(引数を打つたびに、表の複製で計算した下見)
     pub(crate) result: String,
+    /// The value of each argument box, shown after the box as "= value"
+    pub(crate) arg_results: Vec<String>,
     /// セルの掴みの起点。ドラッグすると「起点:いま」の範囲が欄に入る
     pub(crate) pick_from: Option<Pos>,
 }
