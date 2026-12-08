@@ -3033,4 +3033,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("mg_incorrect", "Les marges sont incorrectes"),
     ("ori_portrait", "Portrait"),
     ("ori_landscape", "Paysage"),
+    ("dlg_print_orient", "Orientation"),
 ];

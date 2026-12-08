@@ -3033,4 +3033,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("mg_incorrect", "邊界不正確"),
     ("ori_portrait", "直向方向"),
     ("ori_landscape", "橫向"),
+    ("dlg_print_orient", "方向"),
 ];

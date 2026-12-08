@@ -2432,8 +2432,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("pp_all", "全ページ"),
     ("pp_size", "ページのサイズ"),
     ("pp_orient", "印刷の向き"),
-    ("pp_portrait", "縦"),
-    ("pp_landscape", "横"),
+    ("pp_portrait", "縦向き"),
+    ("pp_landscape", "横向き"),
     ("pp_margins", "余白"),
     ("pp_system", "システムダイアログで印刷する"),
     ("pp_page", "ページ"),
@@ -3033,4 +3033,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("mg_incorrect", "余白が正しくありません"),
     ("ori_portrait", "縦向き"),
     ("ori_landscape", "横向き"),
+    ("dlg_print_orient", "印刷の向き"),
 ];

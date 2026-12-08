@@ -344,6 +344,8 @@ impl Writer {
         self.menu_at = None;
         self.dlg_pos = None;
         self.dlg = Some(d);
+        // As Euro-Office: the address box has the focus when the window opens
+        self.rp_begin("s-url");
     }
 
     /// The table's advanced settings
@@ -1164,9 +1166,10 @@ impl Writer {
             this.dlg_labeled(look, label, this.rp_spin(cx, look, id, None)).flex_1().min_w(px(0.0))
         };
         let mut left = div().flex().flex_col().gap(g).w(px(us * 180.0));
+        left = left.child(look.header(ui::t!("dlg_margins")));
         left = left.child(div().flex().flex_row().gap(g).child(spin(self, cx, ui::t!("rp_top"), "d-gt")).child(spin(self, cx, ui::t!("rp_bottom"), "d-gb")));
         left = left.child(div().flex().flex_row().gap(g).child(spin(self, cx, ui::t!("rp_left"), "d-gl")).child(spin(self, cx, ui::t!("rp_right"), "d-gr")));
-        left = left.child(look.header(ui::t!("orientation")).mt(px(us * 6.0)));
+        left = left.child(look.header(ui::t!("dlg_print_orient")).mt(px(us * 6.0)));
         left = left.child(self.rp_combo_box(cx, look, "d-gor", None));
         if let Some(e) = self.margins_error() {
             left = left.child(div().text_size(px(us * 11.0)).text_color(gpui::rgb(0xCB2431)).child(e));
@@ -1176,7 +1179,14 @@ impl Writer {
         let k = (150.0 / pw).min(108.0 / ph);
         let (bw, bh) = (us * pw * k, us * ph * k);
         let inner = div().absolute().left(px(us * self.dn("d-gl") * k)).top(px(us * self.dn("d-gt") * k))
-            .right(px(us * self.dn("d-gr") * k)).bottom(px(us * self.dn("d-gb") * k)).border_1().border_color(c.text2);
+            .right(px(us * self.dn("d-gr") * k)).bottom(px(us * self.dn("d-gb") * k)).border_1().border_color(c.text2)
+            .flex().flex_col().gap(px(us * 2.0)).p(px(us * 2.0)).overflow_hidden();
+        // Lines of text in the text area, as Euro-Office's preview shows
+        let lines = (((ph - self.dn("d-gt") - self.dn("d-gb")) * k) / 3.0).floor().max(0.0) as usize;
+        let mut inner = inner;
+        for _ in 0..lines {
+            inner = inner.child(div().flex_none().h(px(us * 1.0)).bg(c.text2));
+        }
         let page = div().relative().w(px(bw)).h(px(bh)).bg(gpui::white()).border_1().border_color(c.control_border).child(inner);
         let right = div().flex().flex_col().gap(px(us * 2.0)).child(look.header(ui::t!("dlg_preview")))
             .child(div().w(px(us * 162.0)).h(px(us * 120.0)).flex().items_center().justify_center().child(page));

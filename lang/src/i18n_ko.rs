@@ -3033,4 +3033,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("mg_incorrect", "여백이 잘못되었습니다"),
     ("ori_portrait", "세로"),
     ("ori_landscape", "가로"),
+    ("dlg_print_orient", "방향"),
 ];

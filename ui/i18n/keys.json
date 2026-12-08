@@ -12722,5 +12722,9 @@
   {
     "key": "ori_landscape",
     "kind": "msg"
+  },
+  {
+    "key": "dlg_print_orient",
+    "kind": "msg"
   }
 ]

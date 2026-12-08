@@ -353,13 +353,13 @@ pub fn panel_marks<V: gpui::Render>(
         }
         let key = key.clone();
         let on_pick = on_pick.clone();
-        // A label with a line break is two lines: the name, then the detail (size, margins) dimmed
+        // A label with a line break is two lines: the name, then the detail (size, margins) in the same size, as Euro-Office's
         let body = if label.contains('\n') {
             let mut lines = label.split('\n');
             let mut col = div().flex().flex_col().py(px(s * 2.0)).child(
                 div().font_weight(gpui::FontWeight::BOLD).child(SharedString::from(lines.next().unwrap_or("").to_string())));
             for l in lines {
-                col = col.child(div().text_size(px(s * 10.0)).text_color(look.dim).child(SharedString::from(l.to_string())));
+                col = col.child(div().text_color(look.fg).child(SharedString::from(l.to_string())));
             }
             col.into_any_element()
         } else {

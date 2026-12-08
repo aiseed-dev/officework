@@ -3186,5 +3186,6 @@
  "mg_vertically": "Vertically",
  "mg_incorrect": "Margins are incorrect",
  "ori_portrait": "Vertical",
- "ori_landscape": "Horizontal"
+ "ori_landscape": "Horizontal",
+ "dlg_print_orient": "Orientação"
 }
