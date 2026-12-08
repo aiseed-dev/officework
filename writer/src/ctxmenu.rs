@@ -58,6 +58,22 @@ pub(crate) enum MenuKind {
     Header(bool),
 }
 
+/// A label made at run time as a `&'static str`, kept once per distinct text
+fn intern(s: &str) -> &'static str {
+    use std::cell::RefCell;
+    use std::collections::HashSet;
+    thread_local! { static SEEN: RefCell<HashSet<&'static str>> = RefCell::new(HashSet::new()); }
+    SEEN.with(|m| {
+        let mut m = m.borrow_mut();
+        if let Some(x) = m.get(s) {
+            return *x;
+        }
+        let x: &'static str = Box::leak(s.to_string().into_boxed_str());
+        m.insert(x);
+        x
+    })
+}
+
 impl Writer {
     /// The header (false) or footer (true) area of a page under the point of the roll, when the
     /// header or the footer is not being edited
@@ -104,7 +120,8 @@ impl Writer {
             Mi::new("cut", ui::t!("cut")).icon("cut").on(has_sel),
             Mi::new("copy", ui::t!("copy")).icon("copy").on(has_sel),
             Mi::new("paste", ui::t!("paste")).icon("paste"),
-            Mi::new("f-print", ui::t!("print")).icon("print"),
+            // Euro-Office's menu has "Print selection" here; it is for the selected paragraphs
+            Mi::new("f-print-sel", ui::t!("rp_print_selection")).icon("print").on(has_sel && !self.native && self.code.is_none()),
         ]
     }
 
@@ -128,7 +145,11 @@ impl Writer {
         }
         if self.native {
             v.push(Mi::sep());
-            v.push(Mi::new("style", ui::t!("rp_format_as_style")).sub(vec![Mi::new("style-new", ui::t!("rp_save_as_style"))]));
+            let name = self.wearing_style();
+            v.push(Mi::new("style", ui::t!("rp_format_as_style")).sub(vec![
+                Mi::new("style-new", ui::t!("rp_save_as_style")),
+                Mi::new("style-update", intern(&ui::t!("rp_update_style").replace("%1", &name))),
+            ]));
         }
         v
     }
@@ -146,10 +167,6 @@ impl Writer {
                 v.push(Mi::sep());
                 v.extend(self.menu_para_group());
                 v.extend(self.menu_tail());
-                if !self.notes.is_empty() {
-                    v.push(Mi::sep());
-                    v.push(Mi::new("show-notes", ui::t!("skipped_version")));
-                }
             }
             MenuKind::Table => {
                 v.extend(self.menu_clip());
@@ -370,6 +387,8 @@ impl Writer {
             "list-new" => self.list_restart(),
             "list-continue" => self.list_continue(),
             "style-new" => self.style_new_start(),
+            "style-update" => self.style_update_from_selection(),
+            "f-print-sel" => self.print_selection(),
             "t-row-above" | "t-row-below" | "t-col-left" | "t-col-right" | "t-del-row" | "t-del-col" | "t-del-table" | "t-dist-rows" | "t-dist-cols" => {
                 // The ids are those of the table panel
                 let id: &'static str = match id {

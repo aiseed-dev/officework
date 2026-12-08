@@ -2773,4 +2773,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("eo_st_listpara", "Paragraf daftar"),
     ("rp_border_width", "Ukuran tepi"),
     ("rp_border_colour", "Warna"),
+    ("rp_print_selection", "Cetak pilihan"),
+    ("rp_update_style", "Update %1 style"),
 ];

@@ -2926,5 +2926,7 @@
  "eo_st_intense": "引用文 2",
  "eo_st_listpara": "リスト段落",
  "rp_border_width": "罫線のサイズ",
- "rp_border_colour": "色"
+ "rp_border_colour": "色",
+ "rp_print_selection": "選択範囲の印刷",
+ "rp_update_style": "%1スタイルの更新"
 }

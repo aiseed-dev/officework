@@ -2773,4 +2773,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("eo_st_listpara", "段落列表"),
     ("rp_border_width", "边框大小"),
     ("rp_border_colour", "颜色"),
+    ("rp_print_selection", "打印所选内容"),
+    ("rp_update_style", "更新%1样式"),
 ];

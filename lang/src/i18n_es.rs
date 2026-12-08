@@ -2773,4 +2773,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("eo_st_listpara", "Párrafo de la lista"),
     ("rp_border_width", "Tamaño del borde"),
     ("rp_border_colour", "Color"),
+    ("rp_print_selection", "Imprimir selección"),
+    ("rp_update_style", "Actualizar estilo «%1»"),
 ];

@@ -4067,6 +4067,31 @@ impl Writer {
         self.status = ui::t!("new_style_give_look").into();
     }
 
+    /// **Updates the style the paragraph wears from the look of the paragraph** (the "Update
+    /// style" item of Euro-Office's context menu): the size, weight, slant, colour, alignment,
+    /// spacing and line spacing of the paragraph at the caret go into the style's definition.
+    pub(crate) fn style_update_from_selection(&mut self) {
+        let name = self.wearing_style();
+        let Some(p) = self.rp_para() else { return };
+        let (before, after) = self.rp_space_eff(&p);
+        let first = p.runs.first().cloned();
+        let line = (p.line_pt.is_none()).then(|| self.rp_line_eff(&p).1);
+        self.edit_style(&name, move |def| {
+            if let Some(r) = &first {
+                def.size_pt = r.size_pt.or(def.size_pt);
+                def.bold = r.fmt.bold;
+                def.italic = r.fmt.italic;
+                def.underline = r.fmt.underline;
+                def.color = r.fmt.color.clone().or(def.color.take());
+                def.font = r.font.clone().or(def.font.take());
+            }
+            def.align = Some(p.align);
+            def.space_before_pt = before;
+            def.space_after_pt = after;
+            def.line_spacing = line;
+        });
+    }
+
     /// **名前を変える**の入り口(右パネル)。いまの名前を欄に入れて開きます。
     ///
     /// 役割の名前(本文・見出し1 など)は段落の役割そのものなので変えられません。

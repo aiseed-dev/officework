@@ -42,6 +42,42 @@ impl Writer {
         };
     }
 
+    /// Prints the selected paragraphs ("Print selection"): the PDF of a copy of the document that
+    /// holds only the paragraphs the selection touches, opened with the machine's viewer
+    pub(crate) fn print_selection(&mut self) {
+        self.flush_target();
+        let sel = self.ed.selection();
+        let text = self.ed.text().to_string();
+        let end = sel.end.min(text.len());
+        let first = text[..sel.start.min(end)].matches('\n').count();
+        let last = text[..end].matches('\n').count();
+        let mut copy = self.doc.clone();
+        let mut at = 0usize;
+        copy.blocks.retain(|b| match b {
+            kumihan::Block::Para(_) => {
+                at += 1;
+                at - 1 >= first && at - 1 <= last
+            }
+            kumihan::Block::Table(_) => false,
+        });
+        let path = std::env::temp_dir().join("officework-print-selection.pdf");
+        let made = paper::doc_pages(&copy, None).and_then(|mut pages| {
+            paper::pdfw::put_ink(&mut pages.leaves, &copy.ink, pages.paper.height_mm);
+            let fonts: Vec<&[u8]> = pages.fonts.iter().map(|(_, b)| b.as_slice()).collect();
+            kumihan::atomic::save(&path, |f| {
+                paper::pdfw::write_pages_fonts(&pages.leaves, pages.paper.width_mm, pages.paper.height_mm, &fonts, std::io::BufWriter::new(f))
+            })
+        });
+        self.status = match made {
+            Ok(()) => match ui::open_outside(&path.display().to_string()) {
+                ui::Opened::Yes => ui::tf!("opening_application_system_chose", "PDF").into(),
+                ui::Opened::JustNow => ui::t!("just_opened").into(),
+                ui::Opened::Failed => ui::tf!("no_application_associated_file", path.display().to_string()).into(),
+            },
+            Err(e) => ui::tf!("cant_write_pdf", e).into(),
+        };
+    }
+
     /// The preview of one page: the paper with the text of its lines at the scale of the box
     fn print_preview(&self, look: &Look, page: usize, box_h: f32) -> gpui::Div {
         let us = look.us;

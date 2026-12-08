@@ -232,7 +232,7 @@ fn the_context_menu_follows_what_is_under_the_pointer(cx: &mut gpui::TestAppCont
         this.menu_at = Some((100.0, 200.0));
         let ids = |this: &Writer| this.menu_items().iter().map(|m| m.id).collect::<Vec<_>>();
         let text = ids(this);
-        assert_eq!(&text[..4], &["cut", "copy", "paste", "f-print"]);
+        assert_eq!(&text[..4], &["cut", "copy", "paste", "f-print-sel"]);
         assert!(text.contains(&"para-adv") && text.contains(&"link") && text.contains(&"comment"));
         // The items of Euro-Office's paragraph group are in this order, between separators
         let at = |id: &str| text.iter().position(|m| *m == id).unwrap();

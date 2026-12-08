@@ -413,6 +413,13 @@ impl Writer {
             }
             pane = pane.child(div().text_size(px(us * 11.5)).text_color(th_status)
                 .child(ui::t!("click_field_type_enter")));
+            // What this version skipped when it opened the file (it was in the context menu)
+            if !self.notes.is_empty() {
+                pane = pane.child(div().mt_2().text_size(px(us * 13.5)).font_weight(gpui::FontWeight::BOLD).child(ui::t!("skipped_version")));
+                for n in &self.notes {
+                    pane = pane.child(div().text_size(px(us * 11.5)).text_color(th_status).child(n.clone()));
+                }
+            }
         }
         pane.into_any_element()
     }

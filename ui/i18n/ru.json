@@ -2926,5 +2926,7 @@
  "eo_st_intense": "Выделенная цитата",
  "eo_st_listpara": "Абзац списка",
  "rp_border_width": "Ширина границ",
- "rp_border_colour": "Цвет"
+ "rp_border_colour": "Цвет",
+ "rp_print_selection": "Напечатать выделенное",
+ "rp_update_style": "Обновить стиль %1"
 }
