@@ -7157,4 +7157,42 @@ mod macros_dialog_tests {
             assert_eq!(crate::keys::copied_size(&[1, 2, 3]), None);
         });
     }
+
+    /// Insert > Shape puts a real shape in the document: the docx and the odt it is saved as hold
+    /// it as a preset shape (`a:prstGeom`, `draw:custom-shape`), and a docx reads it back as one
+    #[gpui::test]
+    fn an_inserted_shape_is_saved_as_a_shape(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            this.ed = Editor::new("one\ntwo");
+            this.relayout();
+            this.shape_image("wedgeRectCallout", "Callout", cx);
+            this.shape_image("star5", "Star", cx);
+            assert_eq!(this.doc.shapes.len(), 2);
+            assert_eq!(this.doc.shapes[1].look.kind, "star5");
+            let dir = std::env::temp_dir().join(format!("officework-shape-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let docx = dir.join("shape.docx");
+            let odt = dir.join("shape.odt");
+            this.save_to(docx.clone());
+            this.save_to(odt.clone());
+            let read = |p: &std::path::Path, part: &str| -> String {
+                let mut z = zip::ZipArchive::new(std::fs::File::open(p).expect("saved")).expect("a zip");
+                let mut s = String::new();
+                std::io::Read::read_to_string(&mut z.by_name(part).expect("the part"), &mut s).unwrap();
+                s
+            };
+            let d = read(&docx, "word/document.xml");
+            assert!(d.contains("prst=\"star5\"") && d.contains("prst=\"wedgeRectCallout\""), "docx holds the preset shapes: {}", &d[d.len().saturating_sub(1500)..]);
+            let o = read(&odt, "content.xml");
+            assert!(o.contains("draw:custom-shape"), "odt holds custom shapes");
+            if let Ok(out) = std::env::var("SHAPE_OUT") {
+                std::fs::copy(&docx, format!("{out}/shape.docx")).unwrap();
+                std::fs::copy(&odt, format!("{out}/shape.odt")).unwrap();
+            }
+            let (back, _) = ooxml::read(std::fs::File::open(&docx).unwrap()).expect("reads back");
+            assert_eq!(back.shapes.len(), 2, "both come back as shapes");
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
 }

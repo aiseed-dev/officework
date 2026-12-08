@@ -2007,27 +2007,52 @@ impl Writer {
         self.run_py_image(pyrun::CHART_PY, "chart", spec, out, None, cx);
     }
 
-    /// Draw a shape with Python (matplotlib) and insert it as an image. `kind` is the
-    /// prstGeom name and `name` is the title shown in the status bar. On the paper it
-    /// is placed 60 mm wide
-    pub(crate) fn shape_image(&mut self, kind: &str, name: &str, cx: &mut Context<Self>) {
-        // The picture is drawn here (no Python): the SVG goes through the same path as a picture
-        // file, so it becomes a high resolution picture of 63 mm
-        if let Some(svg) = crate::shapesvg::shape_svg(kind) {
-            let path = std::env::temp_dir().join(format!("officework-shape-{kind}.svg"));
-            if std::fs::write(&path, svg).is_ok() {
-                self.checkpoint(false);
-                self.insert_image(&path);
-                let _ = std::fs::remove_file(&path);
-                self.status = name.to_string().into();
-                return;
-            }
+    /// Insert a shape as a shape of the document: a preset shape (`kind` is its prstGeom name)
+    /// standing on the page at the caret, which Word, LibreOffice and Euro-Office open as a shape
+    /// they can edit (docx `wps:wsp` with `a:prstGeom`, odt `draw:custom-shape`). `name` is the
+    /// title shown in the status bar. It is picked after it is put, so it can be moved at once.
+    pub(crate) fn shape_image(&mut self, kind: &str, name: &str, _cx: &mut Context<Self>) {
+        if self.code.is_some() {
+            self.status = ui::t!("code_view_not_here").into();
+            return;
         }
-        let dir = pyrun::cage_work_dir("shape");
-        let out = dir.join("shape.png");
-        let spec = crate::keys::shape_spec(kind, &out.to_string_lossy());
-        self.status = ui::tf!("drawing_shape_python", name).into();
-        self.run_py_image(pyrun::SHAPE_PY, "shape", spec, out, Some(60.0), cx);
+        if self.view_only {
+            self.status = self.protection_message().into();
+            return;
+        }
+        self.checkpoint(false);
+        let (x, y, _) = self.caret_xy();
+        let page = self.page_offsets.iter().rposition(|o| y + 0.01 >= *o).unwrap_or(0);
+        let oy = self.page_offsets.get(page).copied().unwrap_or(0.0);
+        let paper = self.page_papers.get(page).copied().unwrap_or(paper::Paper::from_page(&self.pg));
+        // A line has no height; any other shape is 50 x 30 mm
+        let line = matches!(kind, "line" | "straightConnector1");
+        let (w, h) = (50.0f32, if line { 0.0 } else { 30.0 });
+        let accent = self.doc.theme_colors.get(4).cloned().unwrap_or_else(|| "4472C4".to_string());
+        let sp = kumihan::DocShape {
+            page,
+            x_mm: x.min(paper.width_mm - w - 5.0).max(0.0),
+            y_mm: (y - oy + 6.0).min(paper.height_mm - h - 5.0).max(0.0),
+            w_mm: w,
+            h_mm: h,
+            look: book::SheetShape {
+                kind: kind.to_string(),
+                // Euro-Office's default style: the accent colour with a darker line
+                fill: (!line).then(|| accent.clone()),
+                line: Some(darker(&accent)),
+                line_w: 1.0,
+                alpha: 1.0,
+                ..Default::default()
+            },
+            z: 0,
+        };
+        self.doc.shapes.push(sp);
+        let i = self.doc.shapes.len() - 1;
+        self.shape_sel = Some(i);
+        self.shape_pick = vec![i];
+        self.dirty = true;
+        self.lay();
+        self.status = name.to_string().into();
     }
 
     /// **SmartArt を Python(matplotlib)で描いて、画像として入れる。**
@@ -2160,4 +2185,11 @@ impl Writer {
         self.terminal_open = true;
         self.terminal_focus = true;
     }
+}
+
+/// A colour (RRGGBB) a quarter darker: the line of a shape that has a fill
+fn darker(rgb: &str) -> String {
+    let v = u32::from_str_radix(rgb.trim_start_matches('#'), 16).unwrap_or(0x4472C4);
+    let k = |c: u32| ((c & 0xFF) as f32 * 0.75).round() as u32;
+    format!("{:02X}{:02X}{:02X}", k(v >> 16), k(v >> 8), k(v))
 }
