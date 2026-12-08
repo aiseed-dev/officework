@@ -139,3 +139,23 @@ pub fn check_box(checked: bool, enabled: bool, c: &Chrome, scale: f32) -> Div {
         .when(checked, |d| d.child(glyph(Glyph::Check, s * 12.0, c.text)));
     if enabled { d } else { d.opacity(c.disabled_opacity) }
 }
+
+/// A radio button as Euro-Office draws it (`radiobox.less`, white theme): a 14 px circle on the
+/// normal background with a 1 px line, and a 6 px dark dot in it when it is on. The label is
+/// the caller's.
+pub fn radio(checked: bool, enabled: bool, c: &Chrome, scale: f32) -> Div {
+    let s = scale;
+    let d = div()
+        .w(px(s * 14.0))
+        .h(px(s * 14.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(s * 7.0))
+        .border_1()
+        .border_color(c.control_border)
+        .bg(c.toolbar)
+        .when(checked, |d| d.child(div().w(px(s * 6.0)).h(px(s * 6.0)).rounded(px(s * 3.0)).bg(c.icon)));
+    if enabled { d } else { d.opacity(c.disabled_opacity) }
+}

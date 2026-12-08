@@ -571,14 +571,7 @@ impl Writer {
             .child(div().id("dlg-body").flex_1().min_w(px(0.0)).h_full().overflow_y_scroll().px(px(us * 20.0)).pt(px(us * 7.0)).pb(px(us * 12.0)).child(body));
         let footer = div().flex_none().h(px(us * 54.0)).flex().flex_row().items_center().justify_center().gap(px(us * 8.0))
             .border_t_1().border_color(c.divider)
-            .child(div().id("dlg-ok").w(px(us * 86.0)).h(px(us * 24.0)).flex().items_center().justify_center().rounded(px(us * 3.0))
-                .bg(c.primary).text_color(gpui::white()).text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD).cursor_pointer()
-                .hover(move |s| s.bg(c.primary_hover))
-                .child(ui::t!("ok"))
-                .on_click(cx.listener(|t, _, _, cx| {
-                    t.dlg_ok();
-                    cx.notify()
-                })))
+            .child(self.dlg_ok_button(cx, look))
             .child(div().id("dlg-cancel").w(px(us * 86.0)).h(px(us * 24.0)).flex().items_center().justify_center().rounded(px(us * 3.0))
                 .border_1().border_color(c.control_border).text_color(c.text).text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD).cursor_pointer()
                 .hover(move |s| s.bg(c.hover))
@@ -615,6 +608,36 @@ impl Writer {
 
     /// A section title of a dialog: Euro-Office sets it 8 px lower than the row above and 5 px
     /// closer to its own controls than the plain row gap
+    /// Whether OK can be pressed: a hyperlink needs its address (or a bookmark)
+    fn dlg_can_ok(&self) -> bool {
+        let Some(d) = self.dlg.as_ref() else { return true };
+        match d.kind {
+            DlgKind::Hyperlink => {
+                let internal = d.n.get("d-hlk").copied().unwrap_or(0.0) > 0.5;
+                let key = if internal { "s-anchor" } else { "s-url" };
+                let typed = if self.rp_field == Some(key) { self.rp_ed.text().to_string() } else { d.s.get(key).cloned().unwrap_or_default() };
+                !typed.trim().is_empty()
+            }
+            _ => true,
+        }
+    }
+
+    /// The OK button of a dialog; it is dimmed and does nothing while [`Self::dlg_can_ok`] is false
+    fn dlg_ok_button(&self, cx: &mut Context<Self>, look: &Look) -> gpui::Stateful<gpui::Div> {
+        let (c, us) = (look.c, look.us);
+        let d = div().id("dlg-ok").w(px(us * 86.0)).h(px(us * 24.0)).flex().items_center().justify_center().rounded(px(us * 3.0))
+            .bg(c.primary).text_color(gpui::white()).text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD)
+            .child(ui::t!("ok"));
+        if self.dlg_can_ok() {
+            d.cursor_pointer().hover(move |s| s.bg(c.primary_hover)).on_click(cx.listener(|t, _, _, cx| {
+                t.dlg_ok();
+                cx.notify()
+            }))
+        } else {
+            d.opacity(c.disabled_opacity)
+        }
+    }
+
     fn dlg_head(&self, look: &Look, t: &str) -> gpui::Div {
         look.header(t).mt(px(look.us * 8.0)).mb(px(look.us * -5.0))
     }
@@ -896,7 +919,7 @@ impl Writer {
             }
             b = b.child(self.dlg_labeled(look, ui::t!("bookmarks"), list));
         } else {
-            b = b.child(self.dlg_labeled(look, ui::t!("rp_link_to_url"), self.rp_text_field(cx, look, "s-url")));
+            b = b.child(self.dlg_labeled(look, ui::t!("rp_link_to_url"), self.rp_text_field_ph(cx, look, "s-url", ui::t!("rp_link_url_ph"))));
         }
         b = b.child(self.dlg_labeled(look, ui::t!("rp_display"), self.rp_text_field(cx, look, "s-disp")));
         b = b.child(self.dlg_labeled(look, ui::t!("rp_screen_tip"), self.rp_text_field(cx, look, "s-tip")));

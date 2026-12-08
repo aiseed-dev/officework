@@ -934,9 +934,7 @@ impl Writer {
         let c = look.c;
         let us = look.us;
         div().id(SharedString::from(format!("rpr-{id}"))).flex().flex_row().items_center().gap(px(us * 6.0)).cursor_pointer()
-            .child(div().flex_none().w(px(us * 14.0)).h(px(us * 14.0)).rounded(px(us * 7.0)).border_1()
-                .border_color(if on { c.primary } else { c.control_border }).bg(c.toolbar).flex().items_center().justify_center()
-                .child(if on { div().w(px(us * 6.0)).h(px(us * 6.0)).rounded(px(us * 3.0)).bg(c.primary) } else { div() }))
+            .child(ui::controls::radio(on, true, &c, us))
             .child(div().text_size(px(us * 11.0)).text_color(c.text).child(SharedString::from(label.to_string())))
             .on_click(cx.listener(move |t, _, _, cx| {
                 t.rp_toggle(id);
@@ -946,6 +944,11 @@ impl Writer {
 
     /// A text field of a dialog (`s-…`): the text, and the caret while it is typed in
     pub(crate) fn rp_text_field(&self, cx: &mut Context<Self>, look: &Look, id: &'static str) -> gpui::Div {
+        self.rp_text_field_ph(cx, look, id, "")
+    }
+
+    /// [`Self::rp_text_field`] that shows `placeholder` in grey while the field is empty and not typed in
+    pub(crate) fn rp_text_field_ph(&self, cx: &mut Context<Self>, look: &Look, id: &'static str, placeholder: &str) -> gpui::Div {
         let editing = self.rp_field == Some(id);
         let mut shown = if editing { self.rp_ed.text().to_string() } else { self.dlg_text_value(id) };
         if editing {
@@ -955,8 +958,8 @@ impl Writer {
         let c = look.c;
         let us = look.us;
         look.frame(None, editing).w_full().child(div().id(SharedString::from(format!("rpt-{id}"))).flex_1().min_w(px(0.0)).h_full().px(px(us * 4.0))
-            .flex().items_center().text_size(px(us * 11.0)).text_color(c.text).cursor_text().overflow_hidden().whitespace_nowrap()
-            .child(SharedString::from(shown))
+            .flex().items_center().text_size(px(us * 11.0)).text_color(if shown.is_empty() { c.text3 } else { c.text }).cursor_text().overflow_hidden().whitespace_nowrap()
+            .child(SharedString::from(if shown.is_empty() { placeholder.to_string() } else { shown }))
             .on_click(cx.listener(move |t, _, _, cx| {
                 t.rp_begin(id);
                 cx.notify()
