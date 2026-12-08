@@ -560,10 +560,16 @@ pub fn gallery_looks<V: 'static>(
     let id: SharedString = id.into();
     let on: Rc<dyn Fn(&mut V, &str, &mut Context<V>)> = Rc::new(on_pick);
     let shown = shape.cols * shape.rows;
+    // A one-row gallery (the paragraph styles) scrolls so that the selected sample is the last one
+    // in view when it is not among the first ones, as Euro-Office's does
+    let start = match (shape.rows, selected.and_then(|sel| items.iter().position(|it| it.id.as_ref() == sel))) {
+        (1, Some(i)) if i >= shape.cols => i + 1 - shape.cols,
+        _ => 0,
+    };
     let mut grid = div().flex().flex_col().gap(px(s * 2.0));
     for r in 0..shape.rows {
         let mut row = div().flex().flex_row().gap(px(s * 2.0));
-        for (k, it) in items.iter().enumerate().skip(r * shape.cols).take(shape.cols) {
+        for (k, it) in items.iter().enumerate().skip(start + r * shape.cols).take(shape.cols) {
             row = row.child(sample_el(&id, it, looks.get(k).unwrap_or(&plain), selected == Some(it.id.as_ref()), &shape, &c, s, cx, on.clone()));
         }
         grid = grid.child(row);

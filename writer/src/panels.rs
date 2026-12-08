@@ -1726,7 +1726,9 @@ impl Writer {
                 } else {
                     None
                 },
-                font: draw_with_font.then(|| key.to_string()),
+                // A name the font could not draw (a symbol font) stays in the UI font, as Euro-Office
+                // draws the names it cannot render in its default face
+                font: (draw_with_font && font_draws_its_name(key)).then(|| key.to_string()),
             },
             &[],
             |_| None,
@@ -1830,4 +1832,13 @@ impl Writer {
         }
         true
     }
+}
+
+/// Whether the font with this family name can draw its own name: a name with Latin letters needs
+/// Latin letters in the font (a symbol font would show boxes)
+fn font_draws_its_name(name: &str) -> bool {
+    if !name.chars().any(|c| c.is_ascii_alphabetic()) {
+        return true;
+    }
+    kumihan::font::list().iter().find(|f| f.name == name).is_none_or(|f| f.latin)
 }

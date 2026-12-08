@@ -370,7 +370,8 @@ fn panel_inner<V: gpui::Render>(
             .flex_row()
             .items_center()
             .gap_2()
-            .text_size(px(s * crate::menu::size::TEXT))
+            // A list of font names draws each name in its own face at 16 px, as Euro-Office's
+            .text_size(px(s * if d.font.is_some() { 16.0 } else { crate::menu::size::TEXT }))
             // 選んでいる項は下地の色で示します(↑↓・Enter の相手が目で分かる)
             .when(on, |st| st.bg(look.hover))
             .text_color(if advance { look.accent } else { look.fg })

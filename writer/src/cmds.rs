@@ -940,7 +940,19 @@ impl Writer {
                 self.open_list = opens.then_some(kind);
                 self.pick_sel = 0;
             }
-            "fontsize" => self.open_list = (self.open_list != Some("fontsize")).then_some("fontsize"),
+            "fontsize" => {
+                let opens = self.open_list != Some("fontsize");
+                self.open_list = opens.then_some("fontsize");
+                // The list opens on the current size: that row is marked and in view
+                self.pick_sel = if opens {
+                    let now = self.size_now();
+                    self.list_items("fontsize").iter()
+                        .position(|(k, _)| k.parse::<f32>().is_ok_and(|v| (v - now).abs() < 0.01))
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
+            }
             // 段落のスタイルの一覧(標準・見出し1〜3)
             "parastyle" => self.open_list = (self.open_list != Some("parastyle")).then_some("parastyle"),
             // 目次。挿す・挿し直すは同じ道(Toc の印の連続を置き換える)
