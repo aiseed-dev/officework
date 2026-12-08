@@ -4293,7 +4293,7 @@ impl Calc {
                 // 名乗りは共同編集の名前を使う。無ければ空のまま —
                 // **「不明」のような名前を作らない**
                 let who = ui::comment_author();
-                th.entries.push(book::CommentEntry { who, when: String::new(), text: t });
+                th.entries.push(book::CommentEntry { who, when: crate::util::comment_when(), text: t });
                 self.dirty = true;
                 self.status =
                     ui::tf!("replied_comment_kept_save", p.a1()).into();
@@ -4644,7 +4644,13 @@ impl Calc {
                     match sh.comments.get_mut(&p) {
                         Some(th) if !th.entries.is_empty() => th.entries[0].text = text,
                         _ => {
-                            sh.comments.insert(p, text.into());
+                            // The author and the time shown on the typing card stay with it
+                            let first = book::CommentEntry {
+                                who: ui::comment_author(),
+                                when: crate::util::comment_when(),
+                                text,
+                            };
+                            sh.comments.insert(p, book::CommentThread { done: false, entries: vec![first] });
                         }
                     }
                     self.dirty = true;

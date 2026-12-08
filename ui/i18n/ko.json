@@ -1573,8 +1573,6 @@
  "anonymous": "(이름을 남기지 않음)",
  "sorted": "{} 순으로 정렬했습니다",
  "workbook_no_comments_add": "이 통합 문서에는 댓글이 없습니다(마우스 오른쪽 버튼 메뉴의 “댓글 추가”로 달 수 있습니다)",
- "replies": "답글 {}",
- "resolved": "✓ 해결됨",
  "pick_columns_slicers_many": "슬라이서로 만들 열을 선택하세요(몇 개든 가능. ☑ 를 누르면 닫힙니다. 보이기만 하고 내용은 바뀌지 않습니다)",
  "closed_slicer_column": "{} 열의 슬라이서를 닫았습니다",
  "slicer_settings": "슬라이서 설정",
@@ -3222,5 +3220,7 @@
  "rp_image_height": "높이",
  "shape_alpha_percent": "불투명도 (0~100 %)",
  "rp_shadow_bottom_right": "그림자: 오른쪽 아래",
- "rp_image_size_cm": "그림 크기(센티미터, 예: 5.5)"
+ "rp_image_size_cm": "그림 크기(센티미터, 예: 5.5)",
+ "table_flag_on": "표 {}: {} 켜짐 (Ctrl+Z로 되돌립니다)",
+ "table_flag_off": "표 {}: {} 꺼짐 (Ctrl+Z로 되돌립니다)"
 }

@@ -1573,8 +1573,6 @@
  "anonymous": "(ẩn danh)",
  "sorted": "Đã sắp xếp theo {}",
  "workbook_no_comments_add": "Sổ làm việc này không có chú thích nào (thêm bằng “Thêm chú thích” trong menu chuột phải)",
- "replies": "{} trả lời",
- "resolved": "✓ Đã giải quyết",
  "pick_columns_slicers_many": "Hãy chọn các cột để làm slicer (bao nhiêu tùy ý; bấm vào ☑ để đóng slicer đó; chỉ cách hiển thị, dữ liệu không đổi)",
  "closed_slicer_column": "Đã đóng slicer của cột {}",
  "slicer_settings": "Cài đặt slicer",
@@ -3222,5 +3220,7 @@
  "rp_image_height": "Chiều cao",
  "shape_alpha_percent": "Độ mờ đục theo phần trăm (0 đến 100)",
  "rp_shadow_bottom_right": "Bóng: dưới bên phải",
- "rp_image_size_cm": "Kích thước hình ảnh tính bằng xăng-ti-mét (ví dụ 5,5)"
+ "rp_image_size_cm": "Kích thước hình ảnh tính bằng xăng-ti-mét (ví dụ 5,5)",
+ "table_flag_on": "Bảng {}: đã bật {} (Ctrl+Z để hoàn tác)",
+ "table_flag_off": "Bảng {}: đã tắt {} (Ctrl+Z để hoàn tác)"
 }

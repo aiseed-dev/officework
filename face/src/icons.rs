@@ -404,6 +404,7 @@ pub static OWN_ICONS: &[(&str, &[u8])] = &[
     ("cmt-edit", include_bytes!("../icons/cmt-edit.svg")),
     ("cmt-delete", include_bytes!("../icons/cmt-delete.svg")),
     ("cmt-resolve", include_bytes!("../icons/cmt-resolve.svg")),
+    ("cmt-resolved", include_bytes!("../icons/cmt-resolved.svg")),
 ];
 
 pub fn find(id: &str) -> Option<&'static [u8]> {

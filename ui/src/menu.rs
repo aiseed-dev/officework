@@ -489,7 +489,10 @@ fn rows<V: 'static>(
             // At the left of the row when the window has no room at the right and there is at the left
             let left = at.is_some_and(|(x, win)| x + w + sw > win && x >= sw);
             let sub_x = at.map(|(x, _)| if left { x - sw + 1.0 } else { x + w - 1.0 });
-            let inner = rows(&SharedString::from(format!("{id}-{n}s")), &it.sub, None, &c, s, cx, on_pick.clone(), on_sub.clone(), sub_x.zip(at.map(|a| a.1)));
+            // The rows of a submenu are told nothing about hovering: the pointer on one of them
+            // must not close the submenu it stands in (it left the parent row to get there)
+            let keep: OnSub<V> = Rc::new(|_, _, _| {});
+            let inner = rows(&SharedString::from(format!("{id}-{n}s")), &it.sub, None, &c, s, cx, on_pick.clone(), keep, sub_x.zip(at.map(|a| a.1)));
             let off = if left { -sw + 1.0 } else { w - 1.0 };
             row = row.child(gpui::deferred(div().absolute().left(px(off)).top(px(-s * (size::PAD_Y + 1.0))).child(inner)).with_priority(2));
         }

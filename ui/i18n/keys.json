@@ -4532,6 +4532,14 @@
   "kind": "msg"
  },
  {
+  "key": "table_flag_on",
+  "kind": "msg"
+ },
+ {
+  "key": "table_flag_off",
+  "kind": "msg"
+ },
+ {
   "key": "recently_used",
   "kind": "msg"
  },
@@ -6353,14 +6361,6 @@
  },
  {
   "key": "workbook_no_comments_add",
-  "kind": "msg"
- },
- {
-  "key": "replies",
-  "kind": "msg"
- },
- {
-  "key": "resolved",
   "kind": "msg"
  },
  {

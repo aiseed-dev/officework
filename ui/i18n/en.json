@@ -1573,8 +1573,6 @@
  "anonymous": "(anonymous)",
  "sorted": "Sorted by {}",
  "workbook_no_comments_add": "This workbook has no comments (add one with “Add comment” on the right-click menu)",
- "replies": "{} replies",
- "resolved": "✓ Resolved",
  "pick_columns_slicers_many": "Pick the columns for slicers (as many as you like; tap a ☑ to close that one; this only changes what you see, not the data)",
  "closed_slicer_column": "Closed the slicer on column {}",
  "slicer_settings": "Slicer settings",
@@ -3222,5 +3220,7 @@
  "rp_image_height": "Height",
  "shape_alpha_percent": "Opacity in per cent (0 to 100)",
  "rp_shadow_bottom_right": "Shadow: bottom right",
- "rp_image_size_cm": "Picture size in centimetres (for example 5.5)"
+ "rp_image_size_cm": "Picture size in centimetres (for example 5.5)",
+ "table_flag_on": "Table {}: {} turned on (Ctrl+Z undoes this)",
+ "table_flag_off": "Table {}: {} turned off (Ctrl+Z undoes this)"
 }

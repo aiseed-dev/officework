@@ -1573,8 +1573,6 @@
  "anonymous": "(adsız)",
  "sorted": "{} ölçütüne göre sıralandı",
  "workbook_no_comments_add": "Bu çalışma kitabında yorum yok (sağ tık menüsündeki “Yorum ekle” ile eklenir)",
- "replies": "{} yanıt",
- "resolved": "✓ Çözüldü",
  "pick_columns_slicers_many": "Dilimleyici yapılacak sütunları seçin (istediğiniz kadar; kapatmak için ☑ işaretine dokunun; yalnız görünüm, veriler değişmez)",
  "closed_slicer_column": "{} sütununun dilimleyicisi kapatıldı",
  "slicer_settings": "Dilimleyici ayarları",
@@ -3222,5 +3220,7 @@
  "rp_image_height": "Yükseklik",
  "shape_alpha_percent": "Yüzde olarak opaklık (0 - 100)",
  "rp_shadow_bottom_right": "Gölge: sağ alt",
- "rp_image_size_cm": "Resim boyutu santimetre olarak (örneğin 5,5)"
+ "rp_image_size_cm": "Resim boyutu santimetre olarak (örneğin 5,5)",
+ "table_flag_on": "Tablo {}: {} açıldı (Ctrl+Z geri alır)",
+ "table_flag_off": "Tablo {}: {} kapatıldı (Ctrl+Z geri alır)"
 }

@@ -1573,8 +1573,6 @@
  "anonymous": "(tanpa nama)",
  "sorted": "Diurutkan menurut {}",
  "workbook_no_comments_add": "Buku kerja ini tidak memiliki komentar (tambahkan lewat “Tambah komentar” pada menu klik kanan)",
- "replies": "{} balasan",
- "resolved": "✓ Terselesaikan",
  "pick_columns_slicers_many": "Pilih kolom untuk slicer (sebanyak yang Anda mau; tekan ☑ untuk menutupnya; tampilan saja, datanya tidak berubah)",
  "closed_slicer_column": "Slicer kolom {} ditutup",
  "slicer_settings": "Pengaturan slicer",
@@ -3222,5 +3220,7 @@
  "rp_image_height": "Tinggi",
  "shape_alpha_percent": "Opasitas dalam persen (0 sampai 100)",
  "rp_shadow_bottom_right": "Bayangan: kanan bawah",
- "rp_image_size_cm": "Ukuran gambar dalam sentimeter (misalnya 5,5)"
+ "rp_image_size_cm": "Ukuran gambar dalam sentimeter (misalnya 5,5)",
+ "table_flag_on": "Tabel {}: {} diaktifkan (Ctrl+Z membatalkan)",
+ "table_flag_off": "Tabel {}: {} dinonaktifkan (Ctrl+Z membatalkan)"
 }

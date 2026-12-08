@@ -1573,8 +1573,6 @@
  "anonymous": "（不具名）",
  "sorted": "已依 {} 排序",
  "workbook_no_comments_add": "這本活頁簿沒有註解（可以用右鍵選單的「新增註解」加上）",
- "replies": "{} 則回覆",
- "resolved": "✓ 已解決",
  "pick_columns_slicers_many": "選取要作為交叉分析篩選器的欄(可開多個。按 ☑ 可關閉該篩選器。僅影響顯示,資料不變)",
  "closed_slicer_column": "已關閉 {} 欄的交叉分析篩選器",
  "slicer_settings": "交叉分析篩選器設定",
@@ -3222,5 +3220,7 @@
  "rp_image_height": "高度",
  "shape_alpha_percent": "不透明度(百分比,0 到 100)",
  "rp_shadow_bottom_right": "陰影:右下",
- "rp_image_size_cm": "圖片大小(公分,例如 5.5)"
+ "rp_image_size_cm": "圖片大小(公分,例如 5.5)",
+ "table_flag_on": "表格 {}:已啟用{}(Ctrl+Z 可復原)",
+ "table_flag_off": "表格 {}:已關閉{}(Ctrl+Z 可復原)"
 }

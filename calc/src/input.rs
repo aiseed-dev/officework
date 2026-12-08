@@ -397,6 +397,14 @@ impl Calc {
             cx.notify();
             return;
         }
+        // A selected shape is what Ctrl+C copies; the paste brings it back (Euro-Office)
+        if self.shape_sel.is_some() && !self.editing() && self.macro_dlg.is_none() {
+            self.shape_menu_action("sh-copy");
+            self.shape_clip_live = true;
+            cx.notify();
+            return;
+        }
+        self.shape_clip_live = false;
         if self.input.has_selection() {
             // 数式バーの文字を選んでいるなら、その文字のコピー
             let sel = self.input.selection();
@@ -431,6 +439,13 @@ impl Calc {
         self.cut_now(cx)
     }
     pub(crate) fn cut_now(&mut self, cx: &mut Context<Self>) {
+        if self.shape_sel.is_some() && !self.editing() && self.macro_dlg.is_none() {
+            self.shape_menu_action("sh-cut");
+            self.shape_clip_live = true;
+            cx.notify();
+            return;
+        }
+        self.shape_clip_live = false;
         if let Some(d) = &mut self.macro_dlg {
             let sel = d.editor_ref().selection();
             if sel.start != sel.end {
@@ -495,6 +510,11 @@ impl Calc {
         if self.sheet().protected || self.part_ro() {
             self.status =
                 ui::t!("sheet_protected_protection_tab").into();
+            cx.notify();
+            return;
+        }
+        if self.shape_clip_live && self.shape_clip.is_some() && !self.editing() {
+            self.shape_menu_action("sh-paste");
             cx.notify();
             return;
         }
@@ -1514,6 +1534,11 @@ impl Calc {
         // .py の編集面が開いていれば、選ぶのは**コードの文字**(表ではない)
         if let Some(d) = &mut self.macro_dlg {
             d.editor_mut().select_all();
+            return;
+        }
+        // A prompt (comment, picture size, …) selects its own text, not the cells under it
+        if let Some((_, ed)) = &mut self.prompt {
+            ed.select_all();
             return;
         }
         if self.editing() {

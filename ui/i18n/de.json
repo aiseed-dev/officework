@@ -1573,8 +1573,6 @@
  "anonymous": "(anonym)",
  "sorted": "Nach {} sortiert",
  "workbook_no_comments_add": "Diese Arbeitsmappe enthält keine Kommentare (mit „Kommentar hinzufügen“ im Rechtsklickmenü hinzufügen)",
- "replies": "{} Antworten",
- "resolved": "✓ Gelöst",
  "pick_columns_slicers_many": "Spalten für Datenschnitte wählen (beliebig viele; ein ☑ antippen schließt ihn; nur die Anzeige, die Daten bleiben unverändert)",
  "closed_slicer_column": "Datenschnitt für Spalte {} geschlossen",
  "slicer_settings": "Datenschnitt-Einstellungen",
@@ -3222,5 +3220,7 @@
  "rp_image_height": "Höhe",
  "shape_alpha_percent": "Deckkraft in Prozent (0 bis 100)",
  "rp_shadow_bottom_right": "Schatten: unten rechts",
- "rp_image_size_cm": "Bildgröße in Zentimetern (zum Beispiel 5,5)"
+ "rp_image_size_cm": "Bildgröße in Zentimetern (zum Beispiel 5,5)",
+ "table_flag_on": "Tabelle {}: {} eingeschaltet (Strg+Z macht es rückgängig)",
+ "table_flag_off": "Tabelle {}: {} ausgeschaltet (Strg+Z macht es rückgängig)"
 }

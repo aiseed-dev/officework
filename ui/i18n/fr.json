@@ -1573,8 +1573,6 @@
  "anonymous": "(anonyme)",
  "sorted": "Trié par {}",
  "workbook_no_comments_add": "Ce classeur ne contient aucun commentaire (ajoutez-en un avec « Ajouter un commentaire » du menu contextuel)",
- "replies": "{} réponses",
- "resolved": "✓ Résolu",
  "pick_columns_slicers_many": "Choisissez les colonnes des segments (autant que vous voulez ; touchez un ☑ pour le fermer ; affichage seulement, les données sont inchangées)",
  "closed_slicer_column": "Segment de la colonne {} fermé",
  "slicer_settings": "Paramètres du segment",
@@ -3222,5 +3220,7 @@
  "rp_image_height": "Hauteur",
  "shape_alpha_percent": "Opacité en pourcentage (0 à 100)",
  "rp_shadow_bottom_right": "Ombre : en bas à droite",
- "rp_image_size_cm": "Taille de l'image en centimètres (par exemple 5,5)"
+ "rp_image_size_cm": "Taille de l'image en centimètres (par exemple 5,5)",
+ "table_flag_on": "Tableau {} : {} activé (Ctrl+Z annule)",
+ "table_flag_off": "Tableau {} : {} désactivé (Ctrl+Z annule)"
 }

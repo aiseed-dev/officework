@@ -6442,42 +6442,37 @@ impl Calc {
                     .map(|s| s.name.clone())
                     .unwrap_or_default();
                 let (si, at) = (r.sheet, r.at);
-                // 名乗りと日付は**無ければ書かない** —「不明」を作らない
-                let mut sub: Vec<String> = Vec::new();
-                if !r.who.is_empty() {
-                    sub.push(r.who.clone());
-                }
-                if !r.when.is_empty() {
-                    // 日付だけ出す(`2026-08-12T09:15:00Z` の T の前)。
-                    // **綴りを直さず、頭を切って見せるだけ** — 暦の計算は
-                    // しない決め(CommentEntry.when の註)。全部出すと
-                    // 板の幅を越えて、返信の数まで押し出される(実機で見た)
-                    sub.push(r.when.split('T').next().unwrap_or(&r.when).to_string());
-                }
-                if r.replies > 0 {
-                    sub.push(ui::tf!("replies", r.replies));
-                }
-                p = p.child(div()
+                // The head of the thread, then the replies under it, as the card of the cell. The
+                // name and the time are written only when the file has them (no invented name).
+                let thread = self.book.sheets.get(si).and_then(|s| s.comments.get(&at)).cloned().unwrap_or_default();
+                let mark = div().id(SharedString::from(format!("cl-done{i}"))).w(px(us * 20.0)).h(px(us * 20.0))
+                    .flex().items_center().justify_center()
+                    .child(ui::icon(if r.done { "cmt-resolved" } else { "cmt-resolve" }, us * 16.0, &chrome))
+                    .into_any_element();
+                let mut item = div()
                     .id(SharedString::from(format!("cl{i}")))
-                    .px_2().py_1().rounded_sm().border_1()
+                    .p(px(us * 8.0)).rounded_md().border_1()
                     .border_color(chrome.control_border)
-                    .bg(if r.done { chrome.hover } else { chrome.toolbar })
+                    .bg(chrome.toolbar)
                     .cursor_pointer()
                     .hover(|s| s.bg(chrome.hover))
-                    .flex().flex_col()
-                    .child(div().flex().flex_row().items_center().gap_1()
-                        .child(div().text_size(px(us * 11.0)).text_color(chrome.accent)
-                            .child(SharedString::from(format!("{}!{}", sheet_name, at.a1()))))
-                        .child(div().flex_1())
-                        .child(div().text_size(px(us * 11.0)).text_color(chrome.text2)
-                            .child(SharedString::from(if r.done {
-                                ui::t!("resolved").to_string()
-                            } else {
-                                sub.join(" · ")
-                            }))))
-                    .child(div().text_size(px(us * 12.0)).whitespace_nowrap().overflow_hidden()
-                        .child(SharedString::from(r.text.clone())))
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    .flex().flex_col().gap(px(us * 6.0))
+                    .child(div().text_size(px(us * 10.0)).text_color(chrome.accent)
+                        .child(SharedString::from(format!("{}!{}", sheet_name, at.a1()))));
+                let mut mark = Some(mark);
+                for (n, e) in thread.entries.iter().enumerate() {
+                    let h = comment_head(&chrome, us, &e.who, &e.when, mark.take());
+                    item = item.child(if n == 0 {
+                        h
+                    } else {
+                        div().flex().flex_row().items_start().gap(px(us * 6.0))
+                            .child(div().text_size(px(us * 11.0)).text_color(chrome.text3).child("\u{21b3}"))
+                            .child(h)
+                    });
+                    item = item.child(div().text_size(px(us * 11.0)).text_color(chrome.text)
+                        .child(SharedString::from(e.text.clone())));
+                }
+                p = p.child(item.on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.switch_sheet(si);
                         this.anchor = None;
@@ -6517,6 +6512,24 @@ fn cond_icon_element(glyph: &'static str, colour: gpui::Rgba, size: f32) -> gpui
         )
         .size_full(),
     )
+}
+
+/// The head row of a comment: the round initial, the name, the time and, at the right edge,
+/// the tools of the comment when it has them. The card and the comments panel share it.
+fn comment_head(chrome: &ui::theme::Chrome, us: f32, name: &str, when: &str, tools: Option<gpui::AnyElement>) -> gpui::Div {
+    let initial: SharedString =
+        name.chars().next().map(|ch| ch.to_uppercase().collect::<String>()).unwrap_or_default().into();
+    let chrome = *chrome;
+    div().flex().flex_row().items_center().gap(px(us * 8.0))
+        .child(div().w(px(us * 24.0)).h(px(us * 24.0)).rounded_full().bg(avatar_colour(name)).flex_none()
+            .flex().items_center().justify_center().text_size(px(us * 11.0)).text_color(gpui::white())
+            .child(initial))
+        .child(div().flex().flex_col()
+            .child(div().text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD).text_color(chrome.text)
+                .child(SharedString::from(name.to_string())))
+            .children((!when.is_empty()).then(|| div().text_size(px(us * 10.0)).text_color(chrome.text3)
+                .child(SharedString::from(when.replace('T', " ").trim_end_matches('Z').chars().take(16).collect::<String>())))))
+        .children(tools.map(|t| div().flex_1().flex().flex_row().justify_end().child(t)))
 }
 
 /// The colour of the round initial of a comment author: the same name always gets the same
@@ -6570,26 +6583,11 @@ impl Calc {
             top = top.min(area_h - card_h - us * 8.0).max(us * 8.0);
         }
         let at_cell = at;
-        let author = {
-            let a = ui::comment_author();
-            if a.is_empty() { std::env::var("USER").unwrap_or_default() } else { a }
-        };
+        // The name of the comment's author is the one in the settings; the name of the machine's
+        // user is never put in its place (an unnamed comment stays unnamed)
+        let author = ui::comment_author();
         self.cm_card_rect.set(Some((left - us * 4.0, top, card_w + us * 4.0, card_h)));
-        let initial = |name: &str| -> SharedString {
-            name.chars().next().map(|ch| ch.to_uppercase().collect::<String>()).unwrap_or_default().into()
-        };
-        let head = |name: &str, when: &str, tools: Option<gpui::AnyElement>| {
-            div().flex().flex_row().items_center().gap(px(us * 8.0))
-                .child(div().w(px(us * 24.0)).h(px(us * 24.0)).rounded_full().bg(avatar_colour(name)).flex_none()
-                    .flex().items_center().justify_center().text_size(px(us * 11.0)).text_color(gpui::white())
-                    .child(initial(name)))
-                .child(div().flex().flex_col()
-                    .child(div().text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD).text_color(chrome.text)
-                        .child(SharedString::from(name.to_string())))
-                    .children((!when.is_empty()).then(|| div().text_size(px(us * 10.0)).text_color(chrome.text3)
-                        .child(SharedString::from(when.replace('T', " ").trim_end_matches('Z').to_string())))))
-                .children(tools.map(|t| div().flex_1().flex().flex_row().justify_end().child(t)))
-        };
+        let head = |name: &str, when: &str, tools: Option<gpui::AnyElement>| comment_head(&chrome, us, name, when, tools);
         let mut card = div().id("cmt-popup").absolute().left(px(left)).top(px(top)).w(px(card_w))
             .p(px(us * 12.0)).rounded_md().bg(chrome.toolbar)
             .border_1().border_color(chrome.border).shadow_md()
@@ -6602,10 +6600,8 @@ impl Calc {
             let mut text = raw.to_string();
             let at = text.char_indices().nth(before).map_or(text.len(), |(i, _)| i);
             text.insert(at, '|');
-            if !author.is_empty() {
-                // The date and time stay with the comment when it is added
-                card = card.child(head(&author, &ui::now_stamp(), None));
-            }
+            // The date and time stay with the comment when it is added
+            card = card.child(head(&author, &ui::now_stamp(), None));
             let field = crate::dlg::field(&chrome, us, true).w_full().min_h(px(us * 60.0)).items_start()
                 .font_family(self.font_name.clone())
                 .child(if empty && raw.is_empty() {
@@ -6616,7 +6612,10 @@ impl Calc {
                     div().child(SharedString::from(text))
                 });
             let add = {
-                let b = crate::dlg::primary(&chrome, us, "cmt-add", ui::t!("add")).min_w(px(us * 80.0));
+                // Saving the text of a comment that exists is Save, as Euro-Office's
+                let editing = matches!(typing, Some((k, _)) if *k == "comment")
+                    && self.sheet().comments.contains_key(&at_cell);
+                let b = crate::dlg::primary(&chrome, us, "cmt-add", if editing { ui::t!("save") } else { ui::t!("add") }).min_w(px(us * 80.0));
                 if empty {
                     b.opacity(chrome.disabled_opacity).cursor_default()
                 } else {
@@ -6660,7 +6659,7 @@ impl Calc {
                         this.cm_pin = None;
                         cx.notify();
                     })))
-                .child(tool("cmt-resolve", "cmt-resolve", if done { ui::t!("unmark_resolved").into() } else { ui::t!("mark_resolved").into() })
+                .child(tool("cmt-resolve", if done { "cmt-resolved" } else { "cmt-resolve" }, if done { ui::t!("unmark_resolved").into() } else { ui::t!("mark_resolved").into() })
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.cursor = at_cell;
@@ -6668,9 +6667,17 @@ impl Calc {
                         cx.notify();
                     })));
             let mut first_tools = Some(first_tools.into_any_element());
-            for e in &t.entries {
-                let who = if e.who.is_empty() { author.clone() } else { e.who.clone() };
-                card = card.child(head(&who, &e.when, first_tools.take()));
+            for (n, e) in t.entries.iter().enumerate() {
+                let h = head(&e.who, &e.when, first_tools.take());
+                // A reply stands under the comment with an arrow before the round initial, as
+                // Euro-Office's
+                card = card.child(if n == 0 {
+                    h
+                } else {
+                    div().flex().flex_row().items_start().gap(px(us * 6.0))
+                        .child(div().text_size(px(us * 11.0)).text_color(chrome.text3).child("\u{21b3}"))
+                        .child(h)
+                });
                 card = card
                     .child(div().text_size(px(us * 11.0)).text_color(chrome.text).child(SharedString::from(e.text.clone())));
             }

@@ -1573,8 +1573,6 @@
  "anonymous": "(anônimo)",
  "sorted": "Ordenado por {}",
  "workbook_no_comments_add": "Esta pasta de trabalho não tem comentários (adicione um com “Adicionar comentário” no menu do botão direito)",
- "replies": "{} respostas",
- "resolved": "✓ Resolvido",
  "pick_columns_slicers_many": "Escolha as colunas das segmentações (quantas quiser; toque em um ☑ para fechá-la; só a exibição, os dados não mudam)",
  "closed_slicer_column": "Segmentação da coluna {} fechada",
  "slicer_settings": "Configurações da segmentação",
@@ -3222,5 +3220,7 @@
  "rp_image_height": "Altura",
  "shape_alpha_percent": "Opacidade em porcentagem (0 a 100)",
  "rp_shadow_bottom_right": "Sombra: inferior direita",
- "rp_image_size_cm": "Tamanho da imagem em centímetros (por exemplo 5,5)"
+ "rp_image_size_cm": "Tamanho da imagem em centímetros (por exemplo 5,5)",
+ "table_flag_on": "Tabela {}: {} ativado (Ctrl+Z desfaz)",
+ "table_flag_off": "Tabela {}: {} desativado (Ctrl+Z desfaz)"
 }

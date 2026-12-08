@@ -168,6 +168,24 @@ pub fn to_range(s: &mut Sheet, at: Pos) -> Option<String> {
     Some(s.tables.remove(i).name)
 }
 
+/// [`to_range`] that first writes the look the table's style gave each cell into the cell's
+/// own format (a fill, a font colour, bold, edges it did not state itself), so that the range
+/// looks as the table did, as Excel's Convert to Range does. `theme` is the book's theme colours.
+pub fn to_range_keeping_look(s: &mut Sheet, at: Pos, theme: &[String]) -> Option<String> {
+    let t = s.tables.iter().find(|t| t.contains(at))?.clone();
+    for r in t.a.row..=t.b.row {
+        for c in t.a.col..=t.b.col {
+            let p = Pos::new(r, c);
+            if let Some(look) = book::table_style::table_look(&t, theme, p) {
+                let mut cell = s.get(p).cloned().unwrap_or_default();
+                look.apply(&mut cell.fmt);
+                s.set(p, cell);
+            }
+        }
+    }
+    to_range(s, at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,6 +226,24 @@ mod tests {
         add_total_row(&mut s, Pos::new(0, 0), Pos::new(2, 1));
         assert_eq!(s.get(Pos::new(3, 0)).unwrap().value.display(), "合計");
         assert_eq!(s.get(Pos::new(3, 1)).unwrap().formula.as_deref(), Some("SUM(B2:B3)"));
+    }
+
+    #[test]
+    fn converting_to_a_range_keeps_the_look_of_the_table_style() {
+        let mut s = one_table();
+        s.tables.push(book::TableDef {
+            name: "T".into(),
+            a: Pos::new(0, 0),
+            b: Pos::new(2, 1),
+            ..Default::default()
+        });
+        assert!(s.get(Pos::new(0, 0)).unwrap().fmt.fill.is_none());
+        let name = to_range_keeping_look(&mut s, Pos::new(1, 0), &[]);
+        assert_eq!(name.as_deref(), Some("T"));
+        assert!(s.tables.is_empty());
+        // The header row of TableStyleMedium2 is bold on a blue fill
+        let h = &s.get(Pos::new(0, 0)).unwrap().fmt;
+        assert!(h.bold && h.fill.is_some(), "{h:?}");
     }
 
     #[test]

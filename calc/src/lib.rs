@@ -376,6 +376,8 @@ pub struct Calc {
     menu_shape: bool,
     /// 図形の切り取り/コピーの控え(セルのクリップボードとは別の器)
     shape_clip: Option<book::SheetShape>,
+    /// The last copy or cut was a shape's, so Ctrl+V brings the shape (a copy of cells clears it)
+    shape_clip_live: bool,
     /// データテーブルのパネルの途中(列の入力セル)。行のパネルの確定まで持つ
     dt_col: Option<Pos>,
     /// 変更履歴の記録中: 開始時点の「打った姿」の写し(シート名 → セル)。

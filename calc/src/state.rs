@@ -436,6 +436,7 @@ impl Calc {
             shape_multi: Vec::new(),
             menu_shape: false,
             shape_clip: None,
+            shape_clip_live: false,
             dt_col: None,
             track_from: None,
             img_sel: None,

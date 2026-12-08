@@ -311,6 +311,8 @@ impl Calc {
             }
             // 詳細設定 = 右の設定パネル(選択中はいつも出ている)
             "sh-settings" => {
+                // The shape is selected, so the right panel shows its settings: open it
+                self.right_open = true;
                 self.status = ui::t!("settings_shape_settings_panel").into();
             }
             _ => {}

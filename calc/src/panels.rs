@@ -27,6 +27,16 @@ const W: f32 = 250.0;
 pub(crate) const RIGHT_CARD_W: f32 = 220.0;
 pub(crate) const LEFT_CARD_W: f32 = 257.0;
 
+/// The label of a ribbon button by its id (the table panel and the status lines use it)
+pub(crate) fn ribbon_label(id: &str) -> String {
+    ui::ribbon::calc_tabs()
+        .iter()
+        .flat_map(|tb| tb.cmds.iter())
+        .find(|c| c.id == id)
+        .map(|c| c.label.to_string())
+        .unwrap_or_else(|| id.to_string())
+}
+
 impl Calc {
     /// 左右のパネルを組む。返りは (左, 右)
     pub(crate) fn panels(

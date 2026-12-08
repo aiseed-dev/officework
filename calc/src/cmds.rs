@@ -2584,7 +2584,8 @@ impl Calc {
                 self.commit();
                 let p = self.cursor;
                 self.checkpoint();
-                match kumihan::tabledesign::to_range(&mut self.book.sheets[self.active], p) {
+                let theme = self.book.theme.clone();
+                match kumihan::tabledesign::to_range_keeping_look(&mut self.book.sheets[self.active], p, &theme) {
                     None => {
                         self.status =
                             ui::t!("put_cursor_inside_table").into();
@@ -3093,7 +3094,31 @@ impl Calc {
                     _ => kumihan::tabledesign::Deco::LastCol,
                 };
                 self.commit();
-                if self.anchor.is_none() {
+                let in_table = self.anchor.is_none().then(|| self.sheet().tables.iter().position(|t| t.contains(self.cursor))).flatten();
+                if let Some(i) = in_table {
+                    // The cursor is in a table and nothing else is selected: the table's own
+                    // flag is turned (the table style draws the look from it), as the table
+                    // panel and the Table design tab of Euro-Office do
+                    self.checkpoint();
+                    let on = self.td_next(what);
+                    let t = &mut self.book.sheets[self.active].tables[i];
+                    match what {
+                        kumihan::tabledesign::Deco::Header => t.header = on,
+                        kumihan::tabledesign::Deco::BandRow => t.banded_rows = on,
+                        kumihan::tabledesign::Deco::BandCol => t.banded_cols = on,
+                        kumihan::tabledesign::Deco::FirstCol => t.first_col = on,
+                        kumihan::tabledesign::Deco::LastCol => t.last_col = on,
+                    }
+                    let name = t.name.clone();
+                    self.dirty = true;
+                    let what_ja = crate::panels::ribbon_label(id);
+                    self.status = if on {
+                        ui::tf!("table_flag_on", name, what_ja)
+                    } else {
+                        ui::tf!("table_flag_off", name, what_ja)
+                    }
+                    .into();
+                } else if self.anchor.is_none() {
                     self.status = ui::t!("select_table_range").into();
                 } else {
                     self.checkpoint();
@@ -3122,7 +3147,37 @@ impl Calc {
             // 合計行 = 選択の下に =SUM(…) の行を足す(式なので元が変われば追従)
             "td-total" => {
                 self.commit();
-                if self.anchor.is_none() {
+                let in_table = self.anchor.is_none().then(|| self.sheet().tables.iter().position(|t| t.contains(self.cursor))).flatten();
+                if let Some(i) = in_table {
+                    let t = self.sheet().tables[i].clone();
+                    if t.totals {
+                        // Turning the total row off takes the row away, as Excel does; the
+                        // contents it held are one Ctrl+Z away
+                        self.checkpoint();
+                        let sh = self.sheet_mut();
+                        for c in t.a.col..=t.b.col {
+                            sh.cells.remove(&Pos::new(t.b.row, c));
+                        }
+                        sh.tables[i].totals = false;
+                        sh.tables[i].b.row = t.b.row.saturating_sub(1).max(t.a.row);
+                        recalc_book(&mut self.book, self.active);
+                        self.dirty = true;
+                        let label = crate::panels::ribbon_label("td-total");
+                        self.status = ui::tf!("table_flag_off", t.name, label).into();
+                    } else {
+                        let from = if t.header { Pos::new(t.a.row, t.a.col) } else { t.a };
+                        if kumihan::tabledesign::below_used(self.sheet(), from, t.b) {
+                            self.status = ui::t!("row_just_below_occupied").into();
+                        } else {
+                            self.checkpoint();
+                            kumihan::tabledesign::add_total_row(&mut self.book.sheets[self.active], t.a, t.b);
+                            recalc_book(&mut self.book, self.active);
+                            self.dirty = true;
+                            let label = crate::panels::ribbon_label("td-total");
+                            self.status = ui::tf!("table_flag_on", t.name, label).into();
+                        }
+                    }
+                } else if self.anchor.is_none() {
                     self.status = ui::t!("select_table_range_total").into();
                 } else {
                     let (a, b) = self.sel_rect();

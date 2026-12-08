@@ -1573,8 +1573,6 @@
  "anonymous": "(anonimo)",
  "sorted": "Ordinato per {}",
  "workbook_no_comments_add": "Questa cartella di lavoro non ha commenti (aggiungine uno con «Aggiungi commento» nel menu contestuale)",
- "replies": "{} risposte",
- "resolved": "✓ Risolto",
  "pick_columns_slicers_many": "Scegliere le colonne per i filtri dati (quanti se ne vuole; toccare un ☑ per chiuderlo; solo visualizzazione, i dati non cambiano)",
  "closed_slicer_column": "Filtro dati della colonna {} chiuso",
  "slicer_settings": "Impostazioni filtro dati",
@@ -3222,5 +3220,7 @@
  "rp_image_height": "Altezza",
  "shape_alpha_percent": "Opacità in percentuale (da 0 a 100)",
  "rp_shadow_bottom_right": "Ombra: in basso a destra",
- "rp_image_size_cm": "Dimensione dell'immagine in centimetri (per esempio 5,5)"
+ "rp_image_size_cm": "Dimensione dell'immagine in centimetri (per esempio 5,5)",
+ "table_flag_on": "Tabella {}: {} attivato (Ctrl+Z annulla)",
+ "table_flag_off": "Tabella {}: {} disattivato (Ctrl+Z annulla)"
 }

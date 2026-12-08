@@ -552,3 +552,20 @@ fn the_points_of_an_icon_set_round_trip() {
     assert_eq!(cond[0].kind, custom, "the thresholds of the icon set are lost");
     assert_eq!(cond[1].kind, plain, "an icon set with the usual thresholds stays plain");
 }
+
+/// A thread with a reply or a resolved mark is written as one note without the mark: the save
+/// names it instead of dropping it silently
+#[test]
+fn a_comment_thread_with_a_reply_or_a_resolved_mark_is_named_as_left_out() {
+    let entry = |t: &str| book::CommentEntry { who: String::new(), when: String::new(), text: t.into() };
+    let mut b = book::Book::new();
+    let sh = &mut b.sheets[0];
+    sh.comments.insert(Pos::new(0, 0), book::CommentThread { done: false, entries: vec![entry("a"), entry("b")] });
+    sh.comments.insert(Pos::new(1, 0), book::CommentThread { done: true, entries: vec![entry("c")] });
+    sh.comments.insert(Pos::new(2, 0), book::CommentThread { done: false, entries: vec![entry("d")] });
+    let (bytes, rep) = super::write(&b);
+    assert_eq!(rep.left_out, vec![("comment".to_string(), 2)]);
+    // The text of the replies stays in the note
+    let (r, _) = read(bytes);
+    assert_eq!(r.sheets[0].comments[&Pos::new(0, 0)].text(), "a\nb");
+}

@@ -1573,8 +1573,6 @@
  "anonymous": "(不署名)",
  "sorted": "已按 {} 排序",
  "workbook_no_comments_add": "此工作簿中没有批注(可用右键菜单中的“添加批注”来添加)",
- "replies": "{} 条回复",
- "resolved": "✓ 已解决",
  "pick_columns_slicers_many": "选择作为切片器的列(可以开多个。按 ☑ 关闭该切片器。仅显示效果,数据不变)",
  "closed_slicer_column": "已关闭 {} 列的切片器",
  "slicer_settings": "切片器设置",
@@ -3222,5 +3220,7 @@
  "rp_image_height": "高度",
  "shape_alpha_percent": "不透明度(百分比,0 到 100)",
  "rp_shadow_bottom_right": "阴影:右下",
- "rp_image_size_cm": "图片大小(厘米,例如 5.5)"
+ "rp_image_size_cm": "图片大小(厘米,例如 5.5)",
+ "table_flag_on": "表格 {}:已启用{}(Ctrl+Z 可撤销)",
+ "table_flag_off": "表格 {}:已关闭{}(Ctrl+Z 可撤销)"
 }

@@ -1797,6 +1797,12 @@ pub(crate) fn now_stamp() -> String {
     ui::now_stamp()
 }
 
+/// The time of a new comment or reply as the file keeps it (`dT` of a threaded comment,
+/// `dc:date` of an ods note): ISO 8601 to the second, without a zone
+pub(crate) fn comment_when() -> String {
+    format!("{}:00", ui::now_stamp().replacen(' ', "T", 1))
+}
+
 /// フラッシュフィルの「作り方」の一片。
 /// 元のセルの一部を切り出すか、そのまま置く字か。
 #[derive(Debug, Clone, PartialEq)]

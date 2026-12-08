@@ -134,6 +134,9 @@ fn left_out(sh: &Sheet, rep: &mut WriteReport) {
             .count(),
     );
     rep.note("scenario", sh.scenarios.len());
+    // An ODF note has one author, one date and no resolved mark: a thread with replies is
+    // written as one note (the replies as lines of it) and a resolved mark is not written
+    rep.note("comment", sh.comments.values().filter(|t| t.done || t.entries.len() > 1).count());
     // ODF has no filter by the average
     let avg = |f: &book::SheetFilter| f.cols.iter().filter(|c| matches!(c.crit, book::FilterCrit::Average { .. })).count();
     rep.note("filter", sh.filter.iter().chain(sh.table_filters.values()).map(avg).sum());
