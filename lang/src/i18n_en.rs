@@ -2997,4 +2997,9 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ps_values_formats", "Values & Formatting"),
     ("cap_cell_lock", "Locked Cell"),
     ("cap_cell_hide_formula", "Hidden Formulas"),
+    ("lay_set_print_area", "Set print area"),
+    ("lay_add_print_area", "Add to print area"),
+    ("lay_clear_print_area", "Clear print area"),
+    ("cap_comment", "Comment"),
+    ("cap_zoom", "Zoom"),
 ];
