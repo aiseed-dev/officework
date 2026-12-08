@@ -3000,4 +3000,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("lay_set_print_area", "印刷範囲を設定する"),
     ("lay_add_print_area", "印刷範囲に追加"),
     ("lay_clear_print_area", "印刷範囲を解除"),
+    ("cap_comment", "コメント"),
+    ("cap_zoom", "ズーム"),
 ];

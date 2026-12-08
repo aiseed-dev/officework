@@ -3000,4 +3000,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("lay_set_print_area", "設定列印範圍"),
     ("lay_add_print_area", "新增至列印範圍"),
     ("lay_clear_print_area", "清除列印範圍"),
+    ("cap_comment", "評論"),
+    ("cap_zoom", "縮放"),
 ];

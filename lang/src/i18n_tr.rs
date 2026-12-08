@@ -3000,4 +3000,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("lay_set_print_area", "Yazdırma Alanını Ayarla"),
     ("lay_add_print_area", "Yazdırma Alanına Ekle"),
     ("lay_clear_print_area", "Yazdırma Alanını Temizle"),
+    ("cap_comment", "Yorum yap"),
+    ("cap_zoom", "Büyüt"),
 ];

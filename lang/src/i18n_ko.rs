@@ -3000,4 +3000,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("lay_set_print_area", "인쇄영역 설정"),
     ("lay_add_print_area", "인쇄 영역에 추가"),
     ("lay_clear_print_area", "인쇄 영역 해제"),
+    ("cap_comment", "코멘트"),
+    ("cap_zoom", "확대/축소"),
 ];

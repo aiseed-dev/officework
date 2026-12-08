@@ -3000,4 +3000,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("lay_set_print_area", "Imposta area di stampa"),
     ("lay_add_print_area", "Aggiungi all'area di stampa"),
     ("lay_clear_print_area", "Pulisci area di stampa"),
+    ("cap_comment", "Commento"),
+    ("cap_zoom", "Zoom"),
 ];

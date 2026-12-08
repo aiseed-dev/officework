@@ -806,7 +806,7 @@ impl Render for Calc {
             ]),
             ("View", &[
                 "sheet-view", "‖", "view-normal", "view-pagebreak", "‖",
-                "[", "zoom-in", "zoom-out", "]", "[", "+zoom100", "]",
+                "zoom-in",
                 "‖", "darkmode", "‖", "freeze", "[", "+split", "]",
                 "‖", "[", "+formula-bar", "+show-headings", "]",
                 "[", "+show-gridlines", "+show-zeros", "]",
@@ -869,6 +869,8 @@ impl Render for Calc {
         };
         let rec_on = self.rec.is_some();
         let rec_paused = self.rec_paused;
+        // The Insert tab calls the comment button "Comment"; the Collaboration tab "Add comment"
+        let on_insert_tab = ribbon::skeleton()[self.tab].name == "Insert";
         let mk_btn_ex = |cmd: &ribbon::Cmd, cap: bool, small: bool, cx: &mut Context<Self>| -> (gpui::AnyElement, f32) {
             // The record button becomes Stop while recording, and the pause
             // button becomes Resume while paused (Euro-Office: updateMacroState)
@@ -888,6 +890,7 @@ impl Render for Calc {
                 "pageorient" => "orient-menu",
                 "pagesize" => "size-menu",
                 "printarea" => "area-menu",
+                "inschart" => "chart-menu",
                 other => other,
             };
             // The element key must be unique in the row, not the icon name: two buttons
@@ -987,7 +990,13 @@ impl Render for Calc {
                 )
             } else if large {
                 // Euro-Office captions the Format button "Format", not "Format cells"
-                let label = if cmd.id == "cell-format" { ui::t!("ctx_clear_format") } else { eo_caption(cmd.id).unwrap_or(label) };
+                let label = if cmd.id == "cell-format" {
+                    ui::t!("ctx_clear_format")
+                } else if cmd.id == "co-addcomment" && on_insert_tab {
+                    ui::t!("cap_comment")
+                } else {
+                    eo_caption(cmd.id).unwrap_or(label)
+                };
                 let w = ui::ribbonw::large_width(label, us);
                 (ui::ribbonw::large_button(key, icon, label, menu, st, w, &chrome, us, cx, press), w)
             } else {
@@ -1239,6 +1248,24 @@ impl Render for Calc {
                             let col = div().flex().flex_col().gap(px(us * ui::ribbonw::ROW_GAP)).children(v);
                             add(&mut cur, &mut cur_w, col.into_any_element(), w);
                         }
+                    }
+                    // Euro-Office's Zoom is a combo box with the caption "Zoom" under it; it
+                    // stands for the zoom in, zoom out and 100 % buttons
+                    "zoom-in" => {
+                        for id in ["zoom-in", "zoom-out", "zoom100"] {
+                            used.borrow_mut().insert(id);
+                        }
+                        let cap = ui::t!("cap_zoom");
+                        let w = us * ui::ribbonw::ZOOM_W.max(ui::ribbonw::text_width(cap, ui::ribbonw::TEXT) + 8.0);
+                        let val: SharedString = format!("{}%", (self.zoom * 100.0).round() as u32).into();
+                        let el = div().id("h-zoom-combo").relative().flex().flex_col().items_center()
+                            .justify_center().gap(px(us * 4.0)).w(px(w)).flex_none()
+                            .child(div().relative().w(px(us * ui::ribbonw::ZOOM_W)).child(ui::controls::combo(
+                                "h-zoom-combo-box", val, false, !dlg_open, &chrome, us, cx,
+                                move |this: &mut Calc, cx| this.run_from_ribbon("zoom-menu", 0.0, cx),
+                            )).child(mark("zoom-menu")))
+                            .child(div().text_size(px(us * ui::ribbonw::TEXT)).child(cap));
+                        add(&mut cur, &mut cur_w, el.into_any_element(), w);
                     }
                     _ => {
                         let (id, cap) = match tok.strip_prefix('+') {

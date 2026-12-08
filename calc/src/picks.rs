@@ -536,6 +536,13 @@ impl Calc {
                 }
                 self.pick_paths.clear();
             }
+            "zoom-pick" => {
+                self.close_pick();
+                if let Ok(p) = v.parse::<u32>() {
+                    self.zoom = p as f32 / 100.0;
+                    self.status = ui::tf!("zoom", p).into();
+                }
+            }
             // The Layout tab's lists
             "lay-margins" | "lay-orient" | "lay-size" | "lay-area" => {
                 let kind = self.pick_kind;

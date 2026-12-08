@@ -597,6 +597,26 @@ impl Calc {
         self.pick = Some((items, at));
     }
 
+    /// The Chart button's list: every chart kind this program can draw, in Euro-Office's order
+    /// of kinds (column, line, pie, bar, area, scatter).
+    pub(crate) fn chart_menu(&mut self) {
+        if self.anchor.is_none() {
+            self.status = ui::t!("select_range_chart_first").into();
+            return;
+        }
+        let at = self.pop_anchor();
+        let items: Vec<(String, String)> = ["column", "line", "pie", "barh", "area", "scatter"]
+            .iter()
+            .map(|k| {
+                let (key, label) = chart_kind_item(k);
+                (key.to_string(), label.to_string())
+            })
+            .collect();
+        self.pick_note = None;
+        self.pick_kind = "chart-kind-pick";
+        self.pick = Some((items, at));
+    }
+
     /// 推奨グラフの一覧で選んだ物を描く。`v` は一覧の鍵(chart_column など)。
     /// Enter もクリックもキーを渡します(`pick_confirm`)
     pub(crate) fn insert_chart_picked(&mut self, v: &str, cx: &mut Context<Self>) {

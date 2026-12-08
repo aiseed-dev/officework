@@ -130,7 +130,7 @@ impl Calc {
         "strikeout", "top", "middle", "bottom", "wrap", "incfont", "decfont",
         "cell-ins", "cell-del", "insrow", "inscol", "format-menu", "paste-menu", "sum-menu",
         "fill-menu", "dir-menu", "fill-up", "fill-left",
-        "margins-menu", "orient-menu", "size-menu", "area-menu",
+        "margins-menu", "orient-menu", "size-menu", "area-menu", "chart-menu", "zoom-menu",
         "merge", "custom-sort", "sort-asc", "sort-desc",
         "rem-duplicates", "setfilter", "clear-filter",
         "fill-num", "freeze", "show-formulas", "show-gridlines",
@@ -351,6 +351,8 @@ impl Calc {
         "insrecommend",
         // Layout tab: lists of margins, orientation, size and print area
         "pagemargins", "pageorient", "pagesize", "printarea",
+        // Insert tab: the Chart button lists the kinds
+        "inschart",
     ];
 
     /// **小窓が開くボタン。** リボンは … を添える(メニュー項目末尾の
@@ -1501,6 +1503,23 @@ impl Calc {
             // The Layout tab's lists (Euro-Office: Margins, Orientation, Size and Print
             // area open a list under the button). The commands above stay the direct
             // actions that Python and the keyboard use.
+            // The View tab's Zoom combo box: the usual percentages under it
+            "zoom-menu" => {
+                self.commit();
+                let at = self.pop_anchor();
+                let now = (self.zoom * 100.0).round() as u32;
+                let items = ui::zoom::STEPS
+                    .iter()
+                    .map(|p| (p.to_string(), format!("{}{p}%", if *p == now { "✓ " } else { "" })))
+                    .collect();
+                self.pick_note = None;
+                self.pick_kind = "zoom-pick";
+                self.pick = Some((items, at));
+            }
+            "chart-menu" => {
+                self.commit();
+                self.chart_menu();
+            }
             "margins-menu" | "orient-menu" | "size-menu" | "area-menu" => {
                 self.commit();
                 let at = self.pop_anchor();

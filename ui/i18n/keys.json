@@ -12590,5 +12590,13 @@
   {
     "key": "lay_clear_print_area",
     "kind": "msg"
+  },
+  {
+    "key": "cap_comment",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_zoom",
+    "kind": "msg"
   }
 ]
