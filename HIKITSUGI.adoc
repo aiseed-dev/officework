@@ -21,7 +21,7 @@
 
 === 画面を合わせる作業の状態
 
-比べる相手は Euro-Office 9.3.8 の実物です。`~/dev/ja-office-fixes/work/euro-office/desktop/opt` にあります。
+比べる相手は Euro-Office 9.3.8 の実物です。`~/dev/ja-office/work/euro-office/desktop/opt` にあります。
 
 * 起動には `LD_LIBRARY_PATH` をそのフォルダーにする必要があります。
 * 1 つの HOME で 1 つしか動きません。別々に動かすには、`/home/dev/odtw/ui-writer/eo.sh` のように、
