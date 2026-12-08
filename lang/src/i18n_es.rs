@@ -3073,4 +3073,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("pw_cannot_check", "Esta contraseña no se puede comprobar en este programa, por lo que la protección sigue activa."),
     ("dlg_col_count", "Número de columnas"),
     ("dlg_row_count", "Número de filas"),
+    ("tb_hidden_chars", "Caracteres no imprimibles"),
+    ("tb_hidden_borders", "Bordes de tabla ocultos"),
 ];

@@ -3073,4 +3073,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("pw_cannot_check", "此程序无法验证该密码，因此保护保持开启。"),
     ("dlg_col_count", "列数"),
     ("dlg_row_count", "行数"),
+    ("tb_hidden_chars", "非打印字符"),
+    ("tb_hidden_borders", "隐藏表格边框"),
 ];

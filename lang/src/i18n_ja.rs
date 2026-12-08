@@ -3073,4 +3073,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("pw_cannot_check", "このパスワードはこのプログラムでは確かめられないので、保護は解除できません。"),
     ("dlg_col_count", "列数"),
     ("dlg_row_count", "行数"),
+    ("tb_hidden_chars", "編集記号の表示"),
+    ("tb_hidden_borders", "非表示テーブルの罫線"),
 ];

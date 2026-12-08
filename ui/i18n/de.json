@@ -3226,5 +3226,8 @@
  "pw_unprot_wb_desc": "Zum Entschützen der Arbeitsmappe bitte Kennwort eingeben",
  "pw_cannot_check": "Dieses Kennwort kann in diesem Programm nicht geprüft werden. Der Schutz bleibt deshalb bestehen.",
  "dlg_col_count": "Anzahl von Spalten",
- "dlg_row_count": "Anzahl von Zeilen"
+ "dlg_row_count": "Anzahl von Zeilen",
+ "tb_hidden_chars": "Nichtdruckende Buchstaben",
+ "tb_hidden_borders": "Ausgeblendete Tabellenrahmen",
+ "shape_draw_hint": "Ziehen Sie auf dem Blatt, um die Form zu zeichnen; ein Klick setzt sie in Standardgröße; Esc bricht ab"
 }

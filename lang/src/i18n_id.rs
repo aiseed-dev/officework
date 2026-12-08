@@ -3073,4 +3073,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("pw_cannot_check", "Kata sandi ini tidak dapat diperiksa di program ini, sehingga perlindungan tetap aktif."),
     ("dlg_col_count", "Jumlah kolom"),
     ("dlg_row_count", "Jumlah baris"),
+    ("tb_hidden_chars", "Karakter Tidak Dicetak"),
+    ("tb_hidden_borders", "Pembatas Tabel Disembunyikan"),
 ];

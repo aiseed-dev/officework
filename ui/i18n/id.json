@@ -3226,5 +3226,8 @@
  "pw_unprot_wb_desc": "Masukkan password untuk membuka proteksi workbook",
  "pw_cannot_check": "Kata sandi ini tidak dapat diperiksa di program ini, sehingga perlindungan tetap aktif.",
  "dlg_col_count": "Jumlah kolom",
- "dlg_row_count": "Jumlah baris"
+ "dlg_row_count": "Jumlah baris",
+ "tb_hidden_chars": "Karakter Tidak Dicetak",
+ "tb_hidden_borders": "Pembatas Tabel Disembunyikan",
+ "shape_draw_hint": "Seret di lembar untuk menggambar bentuk; klik menempatkannya dengan ukuran default; Esc membatalkan"
 }

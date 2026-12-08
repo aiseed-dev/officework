@@ -3226,5 +3226,8 @@
  "pw_unprot_wb_desc": "Çalışma kitabının korumasını kaldırmak için bir parola girin",
  "pw_cannot_check": "Bu parola bu programda denetlenemez, bu yüzden koruma açık kalır.",
  "dlg_col_count": "Sütun Sayısı",
- "dlg_row_count": "Sıra Sayısı"
+ "dlg_row_count": "Sıra Sayısı",
+ "tb_hidden_chars": "Basılmaz Karakterler",
+ "tb_hidden_borders": "Gizli Tablo Sınırları",
+ "shape_draw_hint": "Şekli çizmek için sayfada sürükleyin; tıklama varsayılan boyutta ekler; Esc iptal eder"
 }

@@ -3226,5 +3226,8 @@
  "pw_unprot_wb_desc": "輸入密碼以解除工作簿的保護",
  "pw_cannot_check": "此程式無法驗證此密碼，因此保護維持開啟。",
  "dlg_col_count": "欄數",
- "dlg_row_count": "列數"
+ "dlg_row_count": "列數",
+ "tb_hidden_chars": "顯示/隱藏編輯標記",
+ "tb_hidden_borders": "隱藏底部邊框",
+ "shape_draw_hint": "在工作表上拖曳以繪製圖案;按一下則以預設大小放入;按 Esc 取消"
 }

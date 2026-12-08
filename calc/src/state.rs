@@ -553,6 +553,8 @@ impl Calc {
             part: None,
             tool: None,
             ink_cur: None,
+            shape_pending: None,
+            shape_rubber: None,
         };
         if let Some(p) = path {
             c.open(p);
@@ -1653,6 +1655,11 @@ impl Calc {
                 self.size_grip_at(x, y)
             );
         }
+        // A shape from the gallery waits: the press starts its rectangle
+        if self.shape_pending.is_some() && x >= self.head_w() && y >= self.head_h() {
+            self.shape_rubber = Some(((x, y), (x, y)));
+            return;
+        }
         // 描画の道具が出ていれば筆が最優先(セルは触らない)
         if let Some(t) = self.tool {
             if x >= self.head_w() && y >= self.head_h() {
@@ -2001,6 +2008,10 @@ impl Calc {
 
     /// 押したまま動いた。通り過ぎたセルまで選択を広げる。
     pub(crate) fn mouse_drag_at(&mut self, x: f32, y: f32) {
+        if let Some((_, end)) = &mut self.shape_rubber {
+            *end = (x, y);
+            return;
+        }
         // 式の直入力のセル掴み: 入れた参照を「起点:いま」の範囲に置き換える
         if let Some((from, range)) = self.ref_pick.clone() {
             let Some(p) = self.cell_at(x, y) else { return };
@@ -2120,6 +2131,10 @@ impl Calc {
             a.pick_from = None;
         }
         self.ref_pick = None;
+        if let Some(((x0, y0), (x1, y1))) = self.shape_rubber.take() {
+            self.finish_shape_draw((x0, y0), (x1, y1));
+            return;
+        }
         if let Some(pts) = self.ink_cur.take() {
             self.finish_ink(pts);
             return;
@@ -2641,6 +2656,33 @@ impl Calc {
     /// 描いた1筆(格子の px の列)を図形(折れ線)にして置く。
     /// **既にある図形の仕組みに乗せる** — xlsx へは custGeom で入り、
     /// Excel でも線に見え、消しゴムも移動も Ctrl+Z も全部そのまま効く
+    /// The pointer was lifted after drawing the shape of the gallery: a drag makes it as large as
+    /// the rectangle, a plain click puts it in the default size at the point (Euro-Office).
+    pub(crate) fn finish_shape_draw(&mut self, a: (f32, f32), b: (f32, f32)) {
+        let Some((kind, pts, name)) = self.shape_pending.take() else { return };
+        let (x0, y0) = (a.0.min(b.0), a.1.min(b.1));
+        let dragged = (a.0 - b.0).abs() + (a.1 - b.1).abs() >= 6.0;
+        let (w, h) = if dragged { ((a.0 - b.0).abs(), (a.1 - b.1).abs()) } else { (160.0, 100.0) };
+        let at = self.cell_at(x0, y0).unwrap_or(self.view);
+        let (ox, oy) = self.cell_origin_px(at).unwrap_or((self.head_w(), self.head_h()));
+        self.checkpoint();
+        self.sheet_mut().shapes_new.push(book::SheetShape {
+            at,
+            dx_px: x0 - ox,
+            dy_px: y0 - oy,
+            width_px: w,
+            height_px: h,
+            kind: kind.into(),
+            fill: None,
+            line: Some("1B6E3C".into()),
+            points: pts,
+            ..Default::default()
+        });
+        self.shape_sel = Some(self.sheet().shapes_new.len() - 1);
+        self.dirty = true;
+        self.status = ui::tf!("placed_drag_move_bottom", name, at.a1()).into();
+    }
+
     pub(crate) fn finish_ink(&mut self, pts: Vec<(f32, f32)>) {
         if pts.len() < 2 {
             return; // 点を打っただけ(線にならない)

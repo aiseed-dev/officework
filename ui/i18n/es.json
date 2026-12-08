@@ -3226,5 +3226,8 @@
  "pw_unprot_wb_desc": "Introduzca una contraseña para quitarle la protección al libro",
  "pw_cannot_check": "Esta contraseña no se puede comprobar en este programa, por lo que la protección sigue activa.",
  "dlg_col_count": "Número de columnas",
- "dlg_row_count": "Número de filas"
+ "dlg_row_count": "Número de filas",
+ "tb_hidden_chars": "Caracteres no imprimibles",
+ "tb_hidden_borders": "Bordes de tabla ocultos",
+ "shape_draw_hint": "Arrastre en la hoja para dibujar la forma; un clic la inserta con el tamaño predeterminado; Esc cancela"
 }

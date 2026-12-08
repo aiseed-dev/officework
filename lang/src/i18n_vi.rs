@@ -3073,4 +3073,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("pw_cannot_check", "Chương trình này không thể kiểm tra mật khẩu này, nên chế độ bảo vệ vẫn được giữ."),
     ("dlg_col_count", "Số cột"),
     ("dlg_row_count", "Số hàng"),
+    ("tb_hidden_chars", "Ký tự không in"),
+    ("tb_hidden_borders", "Đường viền bảng được ẩn"),
 ];

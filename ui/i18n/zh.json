@@ -3226,5 +3226,8 @@
  "pw_unprot_wb_desc": "输入密码以取消工作簿保护",
  "pw_cannot_check": "此程序无法验证该密码，因此保护保持开启。",
  "dlg_col_count": "列数",
- "dlg_row_count": "行数"
+ "dlg_row_count": "行数",
+ "tb_hidden_chars": "非打印字符",
+ "tb_hidden_borders": "隐藏表格边框",
+ "shape_draw_hint": "在工作表上拖动以绘制形状;单击则按默认大小放入;按 Esc 取消"
 }

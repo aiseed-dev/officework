@@ -3226,5 +3226,8 @@
  "pw_unprot_wb_desc": "Inserisci una password per rimuovere la protezione del libro di lavoro",
  "pw_cannot_check": "Questa password non può essere verificata in questo programma, quindi la protezione resta attiva.",
  "dlg_col_count": "Numero di colonne",
- "dlg_row_count": "Numero di righe"
+ "dlg_row_count": "Numero di righe",
+ "tb_hidden_chars": "Caratteri non stampabili",
+ "tb_hidden_borders": "Bordi tabella nascosti",
+ "shape_draw_hint": "Trascina sul foglio per disegnare la forma; un clic la inserisce con la dimensione predefinita; Esc annulla"
 }

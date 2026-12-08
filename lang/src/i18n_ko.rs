@@ -3073,4 +3073,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("pw_cannot_check", "이 암호는 이 프로그램에서 확인할 수 없으므로 보호가 유지됩니다."),
     ("dlg_col_count", "열 수"),
     ("dlg_row_count", "행 수"),
+    ("tb_hidden_chars", "인쇄되지 않는 문자"),
+    ("tb_hidden_borders", "숨겨진 테이블 테두리"),
 ];

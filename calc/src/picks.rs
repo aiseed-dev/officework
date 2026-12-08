@@ -182,22 +182,9 @@ impl Calc {
                 } else {
                     Vec::new()
                 };
-                self.checkpoint();
-                let at = self.cursor;
-                self.sheet_mut().shapes_new.push(book::SheetShape {
-                    at,
-                    width_px: 160.0,
-                    height_px: 100.0,
-                    kind: kind.into(),
-                    fill: None,
-                    line: Some("1B6E3C".into()),
-                    points: pts,
-                    ..Default::default()
-                });
-                self.shape_sel = Some(self.sheet().shapes_new.len() - 1);
-                self.dirty = true;
-                self.status = ui::tf!("placed_drag_move_bottom", name, at.a1())
-                .into();
+                // Euro-Office: the gallery keeps the shape and the pointer draws it on the sheet
+                self.shape_pending = Some((kind, pts, name));
+                self.status = ui::t!("shape_draw_hint").into();
             }
             "sa-cat" => {
                 let cats = smartart();
@@ -3787,6 +3774,12 @@ impl Calc {
                 self.dv_dlg = None;
                 self.status = ui::t!("validation_cancelled").into();
             }
+            cx.notify();
+            return;
+        }
+        if self.shape_pending.take().is_some() {
+            self.shape_rubber = None;
+            self.status = ui::t!("back_cell_operations").into();
             cx.notify();
             return;
         }

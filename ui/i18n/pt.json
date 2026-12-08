@@ -3226,5 +3226,8 @@
  "pw_unprot_wb_desc": "Introduza uma palavra-passe para desbloquear o livro",
  "pw_cannot_check": "Esta palavra-passe não pode ser verificada neste programa, por isso a proteção mantém-se.",
  "dlg_col_count": "Número de colunas",
- "dlg_row_count": "Número de linhas"
+ "dlg_row_count": "Número de linhas",
+ "tb_hidden_chars": "Caracteres não imprimíveis",
+ "tb_hidden_borders": "Ocultar contornos da tabela",
+ "shape_draw_hint": "Arraste na folha para desenhar a forma; um clique coloca-a no tamanho predefinido; Esc cancela"
 }

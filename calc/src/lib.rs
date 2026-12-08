@@ -669,6 +669,11 @@ pub struct Calc {
     tool: Option<u8>,
     /// 描きかけの線(ドラッグ中)
     ink_cur: Option<Vec<(f32, f32)>>,
+    /// A shape chosen in the Insert > Shape gallery that waits to be drawn on the sheet: the
+    /// kind, its starting points, and the name for the status line
+    shape_pending: Option<(&'static str, Vec<book::PathPoint>, &'static str)>,
+    /// The rectangle that the pointer drags for that shape (start, current), in grid pixels
+    shape_rubber: Option<((f32, f32), (f32, f32))>,
 }
 
 impl HasEditor for Calc {

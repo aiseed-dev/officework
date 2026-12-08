@@ -3226,5 +3226,8 @@
  "pw_unprot_wb_desc": "Entrez un mot de passe pour déprotéger le classeur",
  "pw_cannot_check": "Ce mot de passe ne peut pas être vérifié dans ce programme ; la protection reste donc active.",
  "dlg_col_count": "Nombre de colonnes",
- "dlg_row_count": "Nombre de lignes"
+ "dlg_row_count": "Nombre de lignes",
+ "tb_hidden_chars": "Caractères non imprimables",
+ "tb_hidden_borders": "Bordures de tableau masquées",
+ "shape_draw_hint": "Faites glisser sur la feuille pour dessiner la forme ; un clic l'insère à la taille par défaut ; Échap annule"
 }

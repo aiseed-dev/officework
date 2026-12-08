@@ -372,6 +372,7 @@ impl gpui::Element for InputSink {
                 } else if c.drag.is_some()
                     || c.head_drag.is_some()
                     || c.ink_cur.is_some()
+                    || c.shape_rubber.is_some()
                     || c.tool == Some(2)
                     // 関数の引数・式の直入力のセル掴み(範囲をなぞる)も
                     // ここを通す — この表に入れ忘れると「押せるのに伸びない」
@@ -1781,24 +1782,24 @@ impl Render for Calc {
             && (sel_b.row, sel_b.col) == (crate::util::LAST_ROW, crate::util::LAST_COL);
         let mut head = div().flex().flex_row().flex_none()
             .child(div().flex_none().w(px(self.head_w_full())).h(px(ROW_H))
-                   .bg(if all_on { (if dk { rgb(0x333333) } else { rgb(0xCFCFCF) }) } else { th_head })
+                   .bg(if all_on { (if dk { rgb(0x585858) } else { rgb(0xCFCFCF) }) } else { th_head })
                    .border_r_1().border_b_1().border_color(chrome.cell_title_border)
                    .cursor_pointer()
                    // 隅に小さな三角(本家と同じ印 — 押せると分かる)
                    .flex().items_end().justify_end().pb_0p5().pr_0p5()
                    .text_size(px(us * 8.0))
-                   .text_color(if all_on { chrome.text } else { chrome.cell_title_fg })
+                   .text_color(if all_on && !dk { chrome.text } else { chrome.cell_title_fg })
                    .child("◢"));
         for c in self.visible_cols() {
             // 選択に入っている列の見出しは色を変える(いまどこを選んでいるかの道標)
             let on = has_sel && (sel_a.col..=sel_b.col).contains(&c) || c == self.cursor.col;
             head = head.child(div().flex_none().w(px(self.col_px(c))).h(px(ROW_H))
-                .bg(if on { (if dk { rgb(0x333333) } else { rgb(0xCFCFCF) }) } else { th_head })
+                .bg(if on { (if dk { rgb(0x585858) } else { rgb(0xCFCFCF) }) } else { th_head })
                 .border_r_1().border_b_1()
                 .border_color(chrome.cell_title_border)
                 .flex().items_center().justify_center()
                 .text_size(px(us * 11.5))
-                .text_color(if on { chrome.text } else if dk { chrome.cell_title_fg } else { chrome.cell_title_fg })
+                .text_color(if on && !dk { chrome.text } else if dk { chrome.cell_title_fg } else { chrome.cell_title_fg })
                 .child(SharedString::from(if self.book.r1c1 {
                     (c + 1).to_string()
                 } else {
@@ -1831,12 +1832,12 @@ impl Render for Calc {
                 });
             let mut row = div().flex().flex_row().flex_none()
                 .children(self.show_headers.then(|| div().flex_none().w(px(self.head_w_full())).h(px(rh))
-                    .bg(if row_on { (if dk { rgb(0x333333) } else { rgb(0xCFCFCF) }) } else { th_head })
+                    .bg(if row_on { (if dk { rgb(0x585858) } else { rgb(0xCFCFCF) }) } else { th_head })
                     .border_r_1().border_b_1()
                     .border_color(chrome.cell_title_border)
                     .flex().items_center().justify_center()
                     .text_size(px(us * 11.5))
-                    .text_color(if row_on { chrome.text } else if filtered_blue { chrome.primary } else if dk { chrome.cell_title_fg } else { chrome.cell_title_fg })
+                    .text_color(if row_on && !dk { chrome.text } else if filtered_blue { chrome.primary } else if dk { chrome.cell_title_fg } else { chrome.cell_title_fg })
                     .child(SharedString::from((r + 1).to_string()))
                     // 下端の細い所は高さを変える取っ手(列見出しの右端と同じ仕掛け)
                     .relative().children((std::env::var_os("JO_NO_STRIPS").is_none()).then(|| {
@@ -1958,8 +1959,8 @@ impl Render for Calc {
                     .w(px(self.col_px(c))).h(px(rh))
                     .when(grid_r, |d| d.border_r_1())
                     .when(grid_b, |d| d.border_b_1())
-                    .border_color(if self.gridlines { chrome.divider } else { chrome.toolbar })
-                    .bg(chrome.toolbar)
+                    .border_color(if self.gridlines { rgb(sheet_gridline(dk)) } else { rgb(0xFFFFFF) })
+                    .bg(rgb(0xFFFFFF))
                     .flex().items_center()
                     .px_1p5()
                     .text_size(px(cell_font_px(cell.and_then(|x| x.fmt.size_c), self.zoom)))
@@ -2368,6 +2369,7 @@ impl Render for Calc {
             grid = grid.relative();
             let (a, b) = f.range;
             let hrh = self.row_px(a.row);
+            let light_chrome = ui::theme::chrome(false, ui::theme::App::Sheet);
             for c in a.col..=b.col {
                 let Some((x, y)) = self.cell_origin_px(Pos::new(a.row, c)) else { continue };
                 let w = self.col_px(c);
@@ -2386,10 +2388,11 @@ impl Render for Calc {
                         .flex().items_center().justify_center()
                         .text_size(px(us * 8.0))
                         .cursor_pointer()
-                        .bg(if on { chrome.primary } else { chrome.toolbar })
+                        // The buttons sit on white cells, so they keep the light colours
+                        .bg(if on { chrome.primary } else { light_chrome.toolbar })
                         .border_1()
-                        .border_color(if on { chrome.primary } else { chrome.control_border })
-                        .text_color(if on { gpui::rgb(0xFFFFFF) } else { chrome.icon })
+                        .border_color(if on { chrome.primary } else { light_chrome.control_border })
+                        .text_color(if on { gpui::rgb(0xFFFFFF) } else { light_chrome.icon })
                         .child("▼")
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(
                             move |this, _, _, cx| {
@@ -2778,6 +2781,13 @@ impl Render for Calc {
                     .collect()
             })
             .unwrap_or_default();
+
+        // The rectangle of the shape being drawn from the gallery
+        let rubber: Option<gpui::AnyElement> = self.shape_rubber.map(|((ax, ay), (bx, by))| {
+            div().absolute().left(px(ax.min(bx))).top(px(ay.min(by)))
+                .w(px((ax - bx).abs())).h(px((ay - by).abs()))
+                .border_1().border_color(rgb(0x1B6E3C)).into_any_element()
+        });
 
         // 見張り(ウォッチウィンドウ)。控えたセルの値を下に並べる
         let watch_bar = (!self.watch.is_empty()).then(|| {
@@ -3982,16 +3992,6 @@ impl Render for Calc {
 
         // ---- カーソルのセルの付記(コメント・リンク) ----
         let mut tip_lines: Vec<String> = Vec::new();
-        if self.show_comments {
-            if let Some(t) = self.sheet().comments.get(&self.cursor) {
-                // 返信も解決も見えるように筋ごと出す
-                tip_lines.push(if t.done {
-                    format!("✓ {}", t.flatten())
-                } else {
-                    t.flatten()
-                });
-            }
-        }
         if let Some(u) = self.sheet().links.get(&self.cursor) {
             tip_lines.push(ui::tf!("link_ctrl_click_opens", u));
         }
@@ -4012,8 +4012,11 @@ impl Render for Calc {
             })
         };
 
+        // ---- The comment of the cell: the popup beside it (Euro-Office's comment window) ----
+        let comment_popup = self.comment_popup(&chrome, us, cx);
+
         // ---- 入力のパネル(名前の定義など) ----
-        let prompt_panel = self.prompt.as_ref().map(|(kind, ed)| {
+        let prompt_panel = self.prompt.as_ref().filter(|(k, _)| !matches!(*k, "comment" | "comment-reply")).map(|(kind, ed)| {
             let (a, b) = self.sel_rect();
             let range = if self.anchor.is_some() {
                 format!("{}:{}", a.a1(), b.a1())
@@ -5127,341 +5130,6 @@ impl Render for Calc {
         // ---- 図形の設定(選ぶと右に出る) ----
         // 塗り・線・太さ・不透明度・回転/反転・影。どのボタンも shape_edit を
         // 通る=1手ずつ戻せる。折れ線もの(スパークライン・ペン)は色と太さだけ
-        let shape_panel = self.shape_sel.and_then(|si| {
-            let sp = self.sheet().shapes_new.get(si)?;
-            let poly = matches!(
-                sp.kind.as_str(),
-                "spark" | "spark-col" | "spark-wl" | "ink" | "marker"
-            );
-            let (has_fill, has_line) = (sp.fill.is_some(), sp.line.is_some());
-            let cur_fill = sp.fill.clone().unwrap_or_default();
-            let cur_line = sp.line.clone().unwrap_or_default();
-            let (cur_w, cur_a, cur_rot, shadow_on) = (sp.line_w, sp.alpha, sp.rot, sp.shadow);
-            let lab = |t: String| {
-                div().text_size(px(us * 10.5)).text_color(chrome.text2)
-                    .w(px(us * 52.0)).flex_none()
-                    .child(SharedString::from(t))
-            };
-            let chip = |id: String, t: String, on: bool| {
-                div().id(SharedString::from(id))
-                    .px_1p5().py_0p5().rounded_sm().border_1()
-                    .border_color(if on { chrome.accent } else { chrome.control_border })
-                    .bg(if on { chrome.hover } else { chrome.toolbar })
-                    .text_size(px(us * 11.0)).text_color(chrome.text)
-                    .cursor_pointer().hover(|s| s.bg(chrome.hover))
-                    .child(SharedString::from(t))
-            };
-            let swatch = |id: String, c: Option<gpui::Rgba>| {
-                let mut s = div().id(SharedString::from(id))
-                    .w(px(16.0)).h(px(16.0)).rounded_sm().flex_none()
-                    .border_1().border_color(chrome.control_border);
-                s = match c {
-                    Some(v) => s.bg(v),
-                    None => s.bg(rgb(0xFFFFFF)).child(
-                        div().text_size(px(us * 9.0)).text_color(chrome.control_border).child("╱"),
-                    ),
-                };
-                s
-            };
-            let mut p = div().absolute().right(px(24.0)).top(px(ROW_H + 16.0)).w(px(us * 235.0))
-                .p_2().rounded_md().bg(gpui::white())
-                .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
-                .flex().flex_col().gap_1p5()
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(div().flex().flex_row().items_center()
-                    .child(div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)
-                        .text_color(chrome.accent)
-                        .child(SharedString::from(ui::t!("shape_settings").to_string())))
-                    .child(div().flex_1())
-                    .child(div().id("shp-close").px_1p5().rounded_sm().cursor_pointer()
-                        .text_size(px(us * 12.0)).hover(|s| s.bg(chrome.hover))
-                        .child("✕")
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.shape_sel = None;
-                            this.point_edit = None;
-                            cx.notify();
-                        }))));
-            // 塗りと線の色(RGB 直指定のパネルを開く / なし)
-            if !poly {
-                let cf = cur_fill.clone();
-                p = p.child(div().flex().flex_row().items_center().gap_1()
-                    .child(lab(ui::t!("fill_color").to_string()))
-                    .child(swatch("shp-fill-sw".into(),
-                        has_fill.then(|| hex(&cur_fill))))
-                    .child(chip("shp-fill-set".into(), ui::t!("colour_2").to_string(), false)
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.prompt = Some(("shape-fill-rgb", Editor::new(&cf)));
-                            cx.notify();
-                        })))
-                    .child(chip("shp-fill-no".into(), ui::t!("none").to_string(), !has_fill)
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.shape_edit(|sp| sp.fill = None);
-                            this.status = ui::t!("fill_removed").into();
-                            cx.notify();
-                        }))));
-            }
-            {
-                let cl = cur_line.clone();
-                p = p.child(div().flex().flex_row().items_center().gap_1()
-                    .child(lab(ui::t!("line_border").to_string()))
-                    .child(swatch("shp-line-sw".into(),
-                        has_line.then(|| hex(&cur_line))))
-                    .child(chip("shp-line-set".into(), ui::t!("colour_2").to_string(), false)
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.prompt = Some(("shape-line-rgb", Editor::new(&cl)));
-                            cx.notify();
-                        })))
-                    .child(chip("shp-line-no".into(), ui::t!("none").to_string(), !has_line)
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.shape_edit(|sp| sp.line = None);
-                            this.status = ui::t!("removed_line").into();
-                            cx.notify();
-                        }))));
-            }
-            // 線の太さ(pt)。押したとき線が無ければ既定の緑で引く
-            {
-                let mut row = div().flex().flex_row().items_center().gap_1().flex_wrap()
-                    .child(lab(ui::t!("width").to_string()));
-                for v in [0.5f32, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0] {
-                    let on = (cur_w - v).abs() < 0.05;
-                    let t = if v.fract() == 0.0 {
-                        format!("{v:.0}")
-                    } else {
-                        format!("{v}")
-                    };
-                    row = row.child(chip(format!("shp-w{}", (v * 100.0) as i32), t, on)
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.shape_edit(move |sp| {
-                                sp.line_w = v;
-                                if sp.line.is_none() {
-                                    sp.line = Some("1B6E3C".into());
-                                }
-                            });
-                            this.status = ui::tf!("line_width_pt", format!("{v}")).into();
-                            cx.notify();
-                        })));
-                }
-                p = p.child(row);
-            }
-            // 不透明度(%)
-            {
-                let mut row = div().flex().flex_row().items_center().gap_1()
-                    .child(lab(ui::t!("opacity").to_string()));
-                for v in [100i32, 75, 50, 25] {
-                    let a = v as f32 / 100.0;
-                    let on = (cur_a - a).abs() < 0.03;
-                    row = row.child(chip(format!("shp-a{v}"), format!("{v}%"), on)
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.shape_edit(move |sp| sp.alpha = a);
-                            this.status = ui::tf!("opacity_2", v).into();
-                            cx.notify();
-                        })));
-                }
-                p = p.child(row);
-            }
-            // 回転・反転と影(折れ線ものには効かないので出さない)
-            if !poly {
-                let mut row = div().flex().flex_row().items_center().gap_1().flex_wrap()
-                    .child(lab(ui::t!("rotation_2").to_string()));
-                for (id, t, d) in [("shp-rl", "↺90", -90.0f32), ("shp-rr", "↻90", 90.0)] {
-                    row = row.child(chip(id.into(), t.into(), false)
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.shape_edit(move |sp| sp.rot = (sp.rot + d).rem_euclid(360.0));
-                            this.status = ui::t!("rotated_90").into();
-                            cx.notify();
-                        })));
-                }
-                row = row.child(chip("shp-fh".into(), ui::t!("flip_horizontally").to_string(), false)
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.shape_edit(|sp| sp.flip_h = !sp.flip_h);
-                        this.status = ui::t!("flipped_left_right").into();
-                        cx.notify();
-                    })));
-                row = row.child(chip("shp-fv".into(), ui::t!("flip_vertically").to_string(), false)
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.shape_edit(|sp| sp.flip_v = !sp.flip_v);
-                        this.status = ui::t!("flipped_top_bottom").into();
-                        cx.notify();
-                    })));
-                {
-                    let cr = format!("{cur_rot:.0}");
-                    row = row.child(chip("shp-deg".into(), ui::tf!("angle", cr.clone()), false)
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.prompt = Some(("shape-rot",
-                                Editor::new(if cr == "0" { "" } else { &cr })));
-                            cx.notify();
-                        })));
-                }
-                p = p.child(row);
-                p = p.child(div().flex().flex_row().items_center().gap_1()
-                    .child(lab(ui::t!("shadow").to_string()))
-                    .child(chip("shp-shadow".into(),
-                        if shadow_on { ui::t!("on").to_string() } else { ui::t!("none").to_string() },
-                        shadow_on)
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            let mut now = false;
-                            this.shape_edit(|sp| { sp.shadow = !sp.shadow; now = sp.shadow; });
-                            this.status = if now {
-                                ui::t!("added_shadow").into()
-                            } else {
-                                ui::t!("removed_shadow").into()
-                            };
-                            cx.notify();
-                        }))));
-            }
-            // ---- スパークラインの点の印(台帳 第2便の [小]) ----
-            // **折れ線のスパークラインのときだけ出す。** ペンや蛍光ペンには
-            // 高点も低点も無い
-            if sp.kind == "spark" {
-                let m = sp.spark_marks;
-                p = p.child(div().h(px(2.0)));
-                p = p.child(div().text_size(px(us * 10.5)).text_color(chrome.accent)
-                    .child(SharedString::from(ui::t!("point_markers").to_string())));
-                let mut row = div().flex().flex_row().items_center().gap_1().flex_wrap()
-                    .child(lab(ui::t!("markers").to_string()));
-                for (id, name, on, which) in [
-                    ("spk-hi", ui::t!("high"), m.high, 0u8),
-                    ("spk-lo", ui::t!("low"), m.low, 1),
-                    ("spk-fi", ui::t!("first"), m.first, 2),
-                    ("spk-la", ui::t!("last"), m.last, 3),
-                ] {
-                    row = row.child(chip(id.into(), name.to_string(), on)
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.shape_edit(move |sp| {
-                                let k = &mut sp.spark_marks;
-                                match which {
-                                    0 => k.high = !k.high,
-                                    1 => k.low = !k.low,
-                                    2 => k.first = !k.first,
-                                    _ => k.last = !k.last,
-                                }
-                            });
-                            this.status = ui::t!("markers_changed").into();
-                            cx.notify();
-                        })));
-                }
-                p = p.child(row);
-                p = p.child(div().text_size(px(us * 9.5)).text_color(chrome.text2)
-                    .child(ui::t!("no_empty_cell_handling")));
-            }
-            // ---- 中の文字の組み方(テキストボックス。台帳 第2便の [中]) ----
-            // **文字が入っているときだけ出す。** 空の図形に段落の設定を
-            // 並べても掛ける相手がいない
-            if sp.text.is_some() {
-                let tf = sp.text_fmt.clone();
-                p = p.child(div().h(px(2.0)));
-                p = p.child(div().text_size(px(us * 10.5)).text_color(chrome.accent)
-                    .child(SharedString::from(ui::t!("text_inside").to_string())));
-                // 横の揃え
-                let mut row = div().flex().flex_row().items_center().gap_1().flex_wrap()
-                    .child(lab(ui::t!("alignment").to_string()));
-                for (id, name, a) in [
-                    ("shp-al-l", ui::t!("left"), book::HAlign::General),
-                    ("shp-al-c", ui::t!("centre"), book::HAlign::Center),
-                    ("shp-al-r", ui::t!("right"), book::HAlign::Right),
-                ] {
-                    let on = tf.align == a;
-                    row = row.child(chip(id.into(), name.to_string(), on)
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.shape_edit(move |sp| sp.text_fmt.align = a);
-                            this.status = ui::t!("text_alignment_changed").into();
-                            cx.notify();
-                        })));
-                }
-                p = p.child(row);
-                // 縦の揃え
-                let mut row = div().flex().flex_row().items_center().gap_1().flex_wrap()
-                    .child(lab(ui::t!("vertical_position").to_string()));
-                for (id, name, a) in [
-                    ("shp-an-t", ui::t!("top"), book::TextAnchor::Top),
-                    ("shp-an-m", ui::t!("centre"), book::TextAnchor::Middle),
-                    ("shp-an-b", ui::t!("bottom"), book::TextAnchor::Bottom),
-                ] {
-                    let on = tf.anchor == a;
-                    row = row.child(chip(id.into(), name.to_string(), on)
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.shape_edit(move |sp| sp.text_fmt.anchor = a);
-                            this.status = ui::t!("vertical_text_position_changed").into();
-                            cx.notify();
-                        })));
-                }
-                p = p.child(row);
-                // 箇条書き・縦書き
-                let mut row = div().flex().flex_row().items_center().gap_1().flex_wrap()
-                    .child(lab(ui::t!("bullets").to_string()));
-                for (id, name, b) in [
-                    ("shp-bu-n", ui::t!("none"), None),
-                    ("shp-bu-c", ui::t!("bullet_dot"), Some(false)),
-                    ("shp-bu-1", ui::t!("1"), Some(true)),
-                ] {
-                    let on = tf.bullet == b;
-                    row = row.child(chip(id.into(), name.to_string(), on)
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.shape_edit(move |sp| sp.text_fmt.bullet = b);
-                            this.status = ui::t!("list_style_changed").into();
-                            cx.notify();
-                        })));
-                }
-                p = p.child(row);
-                // 文字の効果と縦書き
-                let mut row = div().flex().flex_row().items_center().gap_1().flex_wrap()
-                    .child(lab(ui::t!("effects").to_string()));
-                row = row.child(chip("shp-tv".into(), ui::t!("vertical_2").to_string(), tf.vertical)
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.shape_edit(|sp| sp.text_fmt.vertical = !sp.text_fmt.vertical);
-                        this.status = ui::t!("vertical_writing_toggled").into();
-                        cx.notify();
-                    })));
-                row = row.child(chip("shp-ts".into(), ui::t!("strikethrough").to_string(), tf.strike)
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.shape_edit(|sp| sp.text_fmt.strike = !sp.text_fmt.strike);
-                        this.status = ui::t!("strikethrough_toggled").into();
-                        cx.notify();
-                    })));
-                // 上付きと下付きは**同時に立たない**(xlsx の baseline は1つ)
-                row = row.child(chip("shp-tsup".into(), ui::t!("superscript").to_string(), tf.sup)
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.shape_edit(|sp| {
-                            sp.text_fmt.sup = !sp.text_fmt.sup;
-                            if sp.text_fmt.sup { sp.text_fmt.sub = false; }
-                        });
-                        this.status = ui::t!("superscript_toggled").into();
-                        cx.notify();
-                    })));
-                row = row.child(chip("shp-tsub".into(), ui::t!("subscript").to_string(), tf.sub)
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.shape_edit(|sp| {
-                            sp.text_fmt.sub = !sp.text_fmt.sub;
-                            if sp.text_fmt.sub { sp.text_fmt.sup = false; }
-                        });
-                        this.status = ui::t!("subscript_toggled").into();
-                        cx.notify();
-                    })));
-                p = p.child(row);
-            }
-            Some(p)
-        });
-
         // ---- 書式の小窓(セルをフォーマットする) ----
         // モーダルにしない: 範囲を選び直しながら続けて使える道具箱。
         // どのボタンも既存の書式の道(fmt / run_cmd)を通り、1手ずつ戻せる
@@ -6112,6 +5780,7 @@ impl Render for Calc {
                    .children(pivot_frames)
                    .children(freeze_shadow)
                    .children(ink_preview)
+                   .children(rubber)
                    .children({
                        // 浮かぶ画像(グラフ)。アンカーのセルが見えている間だけ描く。
                        // マウスは受けない(セルの操作を遮らない)
@@ -6312,6 +5981,7 @@ impl Render for Calc {
                    .children(break_lines)
                    .children(ants)
                    .children(tip)
+                   .children(comment_popup)
                    .children(fmt_panel)
                    .children(filter_overlay)
                    .children(menu)
@@ -6324,7 +5994,6 @@ impl Render for Calc {
                    .children(fn_panel)
                    .children(fn_args_panel)
                    .children(quit_panel)
-                   .children(shape_panel)
                    .children(slicer_panels)
                    .children(slicer_cfg_panel)
                    })))
@@ -6816,4 +6485,140 @@ fn cond_icon_element(glyph: &'static str, colour: gpui::Rgba, size: f32) -> gpui
         )
         .size_full(),
     )
+}
+
+/// The colour of the gridlines of the sheet. The sheet keeps its white cells and its light grey
+/// lines in the dark theme, as Euro-Office does (measured in its theme-night: CACACA); only the
+/// chrome and the headings turn dark.
+fn sheet_gridline(_dark: bool) -> u32 {
+    0xCACACA
+}
+
+impl Calc {
+    /// The popup of a comment, beside the cursor cell as Euro-Office's: while a comment (or a
+    /// reply) is typed, the window with the author's round initial, the name, the text box with
+    /// its hint, Add (dimmed while the box is empty) and Cancel; otherwise the card of the
+    /// comment of the cell with the actions the model has (edit, delete, resolve, reply).
+    fn comment_popup(&self, chrome: &ui::theme::Chrome, us: f32, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let chrome = *chrome;
+        let typing = self.prompt.as_ref().filter(|(k, _)| matches!(*k, "comment" | "comment-reply"));
+        let thread = if self.show_comments { self.sheet().comments.get(&self.cursor) } else { None };
+        if typing.is_none() && thread.is_none() {
+            return None;
+        }
+        let (x, y) = self.cell_origin_px(self.cursor)?;
+        let card_w = us * 264.0;
+        let mut left = x + self.col_px(self.cursor.col) + us * 6.0;
+        let mut top = y;
+        let (_, _, area_w, area_h) = self.pane_box.get();
+        // Kept inside the grid area
+        let card_h = if typing.is_some() { us * 150.0 } else { us * 120.0 };
+        if area_w > 0.0 {
+            if left + card_w > area_w - us * 8.0 {
+                // Not enough room at the right: stand at the left of the cell
+                left = (x - card_w - us * 6.0).max(us * 8.0);
+            }
+            top = top.min(area_h - card_h - us * 8.0).max(us * 8.0);
+        }
+        let author = ui::comment_author();
+        let initial = |name: &str| -> SharedString {
+            name.chars().next().map(|ch| ch.to_uppercase().collect::<String>()).unwrap_or_default().into()
+        };
+        let head = |name: &str, when: &str| {
+            div().flex().flex_row().items_center().gap(px(us * 8.0))
+                .child(div().w(px(us * 24.0)).h(px(us * 24.0)).rounded_full().bg(chrome.primary).flex_none()
+                    .flex().items_center().justify_center().text_size(px(us * 11.0)).text_color(gpui::white())
+                    .child(initial(name)))
+                .child(div().flex().flex_col()
+                    .child(div().text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD).text_color(chrome.text)
+                        .child(SharedString::from(name.to_string())))
+                    .children((!when.is_empty()).then(|| div().text_size(px(us * 10.0)).text_color(chrome.text3)
+                        .child(SharedString::from(when.replace('T', " ").trim_end_matches('Z').to_string())))))
+        };
+        let mut card = div().id("cmt-popup").absolute().left(px(left)).top(px(top)).w(px(card_w))
+            .p(px(us * 12.0)).rounded_md().bg(chrome.toolbar)
+            .border_1().border_color(chrome.border).shadow_md()
+            .flex().flex_col().gap(px(us * 8.0))
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        if let Some((_, ed)) = typing {
+            let raw = ed.text();
+            let empty = raw.trim().is_empty();
+            let before = raw[..ed.cursor().min(raw.len())].chars().count();
+            let mut text = raw.to_string();
+            let at = text.char_indices().nth(before).map_or(text.len(), |(i, _)| i);
+            text.insert(at, '|');
+            if !author.is_empty() {
+                // The date and time stay with the comment when it is added
+                card = card.child(head(&author, &ui::now_stamp()));
+            }
+            let field = crate::dlg::field(&chrome, us, true).w_full().min_h(px(us * 60.0)).items_start()
+                .font_family(self.font_name.clone())
+                .child(if empty && raw.is_empty() {
+                    div().flex().flex_row()
+                        .child(div().child("|"))
+                        .child(div().text_color(chrome.text3).child(SharedString::from(ui::t!("cmt_enter_hint"))))
+                } else {
+                    div().child(SharedString::from(text))
+                });
+            let add = {
+                let b = crate::dlg::primary(&chrome, us, "cmt-add", ui::t!("add")).min_w(px(us * 80.0));
+                if empty {
+                    b.opacity(chrome.disabled_opacity).cursor_default()
+                } else {
+                    b.on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.finish_prompt(cx);
+                        cx.notify();
+                    }))
+                }
+            };
+            let cancel = crate::dlg::plain(&chrome, us, "cmt-cancel", ui::t!("cancel")).min_w(px(us * 80.0))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.cancel_now(cx);
+                    cx.notify();
+                }));
+            card = card.child(field).child(div().flex().flex_row().gap(px(us * 8.0)).child(add).child(cancel));
+        } else if let Some(t) = thread {
+            for e in &t.entries {
+                let who = if e.who.is_empty() { author.clone() } else { e.who.clone() };
+                if !who.is_empty() || !e.when.is_empty() {
+                    card = card.child(head(&who, &e.when));
+                }
+                card = card
+                    .child(div().text_size(px(us * 11.0)).text_color(chrome.text).child(SharedString::from(e.text.clone())));
+            }
+            let act = |id: &'static str, label: SharedString| {
+                div().id(id).text_size(px(us * 10.5)).text_color(chrome.accent).cursor_pointer()
+                    .hover(|s| s.underline()).child(label)
+            };
+            let done = t.done;
+            card = card.child(div().flex().flex_row().flex_wrap().gap(px(us * 10.0))
+                .child(act("cmt-edit", ui::t!("edit").into())
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.run_cmd("co-addcomment", cx);
+                        cx.notify();
+                    })))
+                .child(act("cmt-del", ui::t!("delete").into())
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.delete_comments("here");
+                        cx.notify();
+                    })))
+                .child(act("cmt-resolve", if done { ui::t!("unmark_resolved").into() } else { ui::t!("mark_resolved").into() })
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.menu_action("comment-done", window, cx);
+                        cx.notify();
+                    })))
+                .child(act("cmt-reply", ui::t!("add_reply").into())
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.menu_action("comment-reply", window, cx);
+                        cx.notify();
+                    }))));
+        }
+        Some(card.into_any_element())
+    }
 }

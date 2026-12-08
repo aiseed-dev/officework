@@ -3073,4 +3073,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("pw_cannot_check", "Bu parola bu programda denetlenemez, bu yüzden koruma açık kalır."),
     ("dlg_col_count", "Sütun Sayısı"),
     ("dlg_row_count", "Sıra Sayısı"),
+    ("tb_hidden_chars", "Basılmaz Karakterler"),
+    ("tb_hidden_borders", "Gizli Tablo Sınırları"),
 ];
