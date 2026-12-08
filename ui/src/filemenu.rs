@@ -517,20 +517,20 @@ pub struct OptLook {
     pub scale: f32,
 }
 
-/// **詳細設定の面を描く**(統合の段8。2026-09-04)。
+/// The advanced settings page in the form of Euro-Office's: a 16 px title, sections with 14 px
+/// bold headings, check boxes, a label column of 165 px with the boxes beside it, and an Apply
+/// button under a line at the bottom. The screen decides what is listed (a list of [`OptRow`]);
+/// this draws it, for writer and calc alike.
 ///
-/// 何が並ぶかは画面が決め([`OptRow`] の列)、どう描くかはここが持ちます。
-/// [`sidebar`] と同じ分け方です。
-///
-/// 前は writer と calc に同じ 220 行が写してあり、8行のうち7行までが
-/// 同じ物でした(違うのは表の「参照形式」だけ)。**写しは揃いません** —
-/// 片方に足した行が、もう片方から抜けたままになります。
+/// A check box is held until Apply is pressed (the page keeps the held ones in `PENDING`);
+/// the boxes that cycle through values or open a list act at once, because their next value
+/// is only known to the screen.
 pub fn options<V: gpui::Render>(
     look: &OptLook,
     title: &str,
     note: &str,
     rows: &[OptRow],
-    // 場所の控え(点検の道具が座標を当てずに押せるように)。sidebar と同じ形
+    // Where the buttons are, so that an inspection tool can press them without guessing
     boxes: Option<Boxes>,
     cx: &mut gpui::Context<V>,
     on: impl Fn(&mut V, String, &mut gpui::Context<V>) + Clone + 'static,
@@ -538,50 +538,49 @@ pub fn options<V: gpui::Render>(
     use gpui::prelude::*;
     use gpui::{div, px, SharedString};
     let s = look.scale;
-    let mut pane = div()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .child(
-            div()
-                .text_size(px(s * 16.0))
-                .font_weight(gpui::FontWeight::BOLD)
-                .child(SharedString::from(title.to_string())),
-        )
-        .child(div().text_color(look.dim).child(SharedString::from(note.to_string())))
-        .child(div().h(px(s * 6.0)));
+    let c = crate::theme::chrome(crate::theme::is_dark(), crate::theme::App::Doc);
+    let held = |id: &str| PENDING.with(|p| p.borrow().iter().any(|x| x == id));
+    let mut pane = div().flex().flex_col().child(
+        div().text_size(px(s * 16.0)).child(SharedString::from(title.to_string())),
+    ).child(div().mt(px(s * 4.0)).text_size(px(s * 11.0)).text_color(look.dim).child(SharedString::from(note.to_string())));
+    // Ids that open a list or cycle a value are boxes with an arrow; the others are plain buttons
+    let is_combo = |id: &str| matches!(id, "set-lang" | "set-theme" | "set-unit" | "set-username" | "set-iter" | "set-refstyle" | "set-python" | "set-ai");
     for r in rows {
+        let own_label = !matches!(r.cells.first(), Some(OptCell::Head) | Some(OptCell::Check { .. }));
+        if matches!(r.cells.first(), Some(OptCell::Head)) {
+            pane = pane.child(
+                div().mt(px(s * 24.0)).mb(px(s * 6.0)).text_size(px(s * 14.0)).font_weight(gpui::FontWeight::BOLD)
+                    .child(SharedString::from(r.label.clone())),
+            );
+            continue;
+        }
         if r.gap {
             pane = pane.child(div().h(px(s * 10.0)));
         }
-        // A section heading and a check box have no label column of their own
-        let own_label = !matches!(r.cells.first(), Some(OptCell::Head) | Some(OptCell::Check { .. }));
-        let mut line = div().flex().flex_row().items_center().gap_2();
+        let mut line = div().flex().flex_row().items_center().min_h(px(s * 30.0)).py(px(s * 3.0)).gap(px(s * 6.0)).text_size(px(s * 11.0));
         if own_label {
-            line = line.child(div().w(px(s * 200.0)).text_color(look.dim).child(SharedString::from(r.label.clone())));
+            line = line.child(div().w(px(s * 159.0)).flex_none().pr(px(s * 8.0)).child(SharedString::from(r.label.clone())));
         }
-        for c in &r.cells {
-            line = match c {
-                OptCell::Head => line.child(
-                    div().mt(px(s * 6.0)).text_size(px(s * 13.5)).font_weight(gpui::FontWeight::BOLD)
-                        .child(SharedString::from(r.label.clone())),
-                ),
+        for cell in &r.cells {
+            line = match cell {
+                OptCell::Head => line,
                 OptCell::Check { id, on: checked } => {
                     let id = id.clone();
-                    let on = on.clone();
-                    let checked = *checked;
+                    let shown = *checked != held(&id);
                     line.child(
                         div().id(SharedString::from(id.clone())).flex().flex_row().items_center().gap(px(s * 8.0)).cursor_pointer()
-                            .child(
-                                div().flex_none().w(px(s * 14.0)).h(px(s * 14.0)).rounded(px(2.0)).border_1()
-                                    .border_color(if checked { look.dim } else { look.dim })
-                                    .bg(if checked { look.chip } else { gpui::transparent_black().into() })
-                                    .flex().items_center().justify_center().text_size(px(s * 11.0))
-                                    .child(if checked { "\u{2713}" } else { "" }),
-                            )
+                            .child(crate::controls::check_box(shown, true, &c, s))
                             .child(SharedString::from(r.label.clone()))
-                            .on_click(cx.listener(move |this: &mut V, _, _, cx| {
-                                on(this, id.clone(), cx);
+                            .on_click(cx.listener(move |_: &mut V, _, _, cx| {
+                                PENDING.with(|p| {
+                                    let mut p = p.borrow_mut();
+                                    match p.iter().position(|x| *x == id) {
+                                        Some(i) => {
+                                            p.remove(i);
+                                        }
+                                        None => p.push(id.clone()),
+                                    }
+                                });
                                 cx.notify()
                             })),
                     )
@@ -590,9 +589,9 @@ pub fn options<V: gpui::Render>(
                 OptCell::Button { id, text } => {
                     let id = id.clone();
                     let on = on.clone();
-                    // **押せる物は場所を控えます**(実機の点検のため)。
-                    // 控えの鍵は `&'static str` なので、一覧の行(`python:3`)は
-                    // 番号ごとに1つずつ漏れないよう、控える数を絞ります
+                    // Buttons are recorded with their places (for the inspection tool). The key
+                    // is `&'static str`, so a list row (`python:3`) is only recorded for the
+                    // first three
                     let mark = boxes.clone().map(|rec| {
                         let key: Option<&'static str> = match id.as_str() {
                             "set-lang" => Some("set-lang"),
@@ -605,7 +604,6 @@ pub fn options<V: gpui::Render>(
                             "set-autocorrect" => Some("set-autocorrect"),
                             "set-ai" => Some("set-ai"),
                             "set-python" => Some("set-python"),
-                            // 一覧の行は先頭の3つだけ控えます(点検はそれで足ります)
                             "python:0" => Some("python:0"),
                             "python:1" => Some("python:1"),
                             "python:2" => Some("python:2"),
@@ -616,12 +614,7 @@ pub fn options<V: gpui::Render>(
                                 if let Some(k) = key {
                                     rec.borrow_mut().insert(
                                         k,
-                                        (
-                                            f32::from(b.origin.x),
-                                            f32::from(b.origin.y),
-                                            f32::from(b.size.width),
-                                            f32::from(b.size.height),
-                                        ),
+                                        (f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)),
                                     );
                                 }
                             },
@@ -630,28 +623,82 @@ pub fn options<V: gpui::Render>(
                         .absolute()
                         .size_full()
                     });
-                    line.child(
-                        div()
-                            .id(SharedString::from(id.clone()))
-                            .relative()
-                            .children(mark)
-                            .px_3()
-                            .py_1()
-                            .rounded_sm()
-                            .cursor_pointer()
-                            .bg(look.chip)
-                            .child(SharedString::from(text.clone()))
-                            .on_click(cx.listener(move |this: &mut V, _, _, cx| {
-                                on(this, id.clone(), cx);
-                                cx.notify()
-                            })),
-                    )
+                    let press = cx.listener(move |this: &mut V, _, _, cx| {
+                        on(this, id.clone(), cx);
+                        cx.notify()
+                    });
+                    if is_combo(&id_of(cell)) {
+                        let w = (crate::ribbonw::text_width(text, 11.0) + 30.0).clamp(160.0, 420.0);
+                        line.child(
+                            div().id(SharedString::from(id_of(cell))).relative().w(px(s * w)).children(mark)
+                                .child(crate::controls::combo(SharedString::from(format!("{}-box", id_of(cell))), text.clone(), false, true, &c, s, cx, |_: &mut V, _| {}))
+                                .cursor_pointer()
+                                .on_click(press),
+                        )
+                    } else {
+                        line.child(
+                            div().id(SharedString::from(id_of(cell))).relative().children(mark)
+                                .h(px(s * 22.0)).px(px(s * 12.0)).flex().items_center().rounded(px(s * 3.0))
+                                .border_1().border_color(c.control_border).bg(c.toolbar).cursor_pointer()
+                                .hover(move |x| x.bg(c.hover))
+                                .child(SharedString::from(text.clone()))
+                                .on_click(press),
+                        )
+                    }
                 }
             };
         }
         pane = pane.child(line);
     }
-    pane
+    let any_held = PENDING.with(|p| !p.borrow().is_empty());
+    let on_apply = on.clone();
+    let apply = div()
+        .id("opts-apply")
+        .h(px(s * 22.0))
+        .w(px(s * 86.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(s * 3.0))
+        .text_size(px(s * 11.0))
+        .text_color(gpui::white())
+        .bg(c.primary)
+        .child(SharedString::from(crate::t!("fm_apply").to_string()));
+    let apply = if any_held {
+        apply.cursor_pointer().hover(move |x| x.bg(c.primary_hover)).on_click(cx.listener(move |this: &mut V, _, _, cx| {
+            let ids: Vec<String> = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
+            for id in ids {
+                on_apply(this, id, cx);
+            }
+            cx.notify()
+        }))
+    } else {
+        apply.opacity(c.disabled_opacity)
+    };
+    // The page: the form scrolls, the Apply button stays under a line at the bottom. The page
+    // has 32 px of padding round it, which the line of the footer runs through.
+    div()
+        .flex_1()
+        .min_h(px(0.0))
+        .flex()
+        .flex_col()
+        .child(div().id("opts-scroll").flex_1().min_h(px(0.0)).overflow_y_scroll().child(pane))
+        .child(
+            div().flex_none().mx(px(-32.0)).mb(px(-32.0)).mt(px(s * 8.0)).h(px(s * 56.0)).px(px(s * 32.0)).flex().items_center()
+                .border_t_1().border_color(c.divider).child(apply),
+        )
+}
+
+thread_local! {
+    /// The check boxes of the advanced settings that were pressed and not yet applied
+    static PENDING: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn id_of(cell: &OptCell) -> String {
+    match cell {
+        OptCell::Button { id, .. } | OptCell::Check { id, .. } => id.clone(),
+        _ => String::new(),
+    }
 }
 
 #[cfg(test)]
