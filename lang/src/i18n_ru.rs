@@ -2628,7 +2628,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("cf_rules_saved", "Conditional formatting rules saved."),
     ("nm_title", "Диспетчер имен"),
     ("nm_name", "Имя"),
-    ("nm_value", "Диапазон данных"),
     ("nm_scope", "Область"),
     ("nm_range", "Диапазон данных"),
     ("nm_workbook", "Книга"),

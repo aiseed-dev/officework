@@ -11104,10 +11104,6 @@
     "kind": "msg"
   },
   {
-    "key": "nm_value",
-    "kind": "msg"
-  },
-  {
     "key": "nm_scope",
     "kind": "msg"
   },

@@ -16,6 +16,8 @@ const ROWS: usize = 8;
 pub(crate) struct Row {
     pub(crate) sheet: usize,
     pub(crate) def: DefinedName,
+    /// A table of the sheet (listed by Euro-Office as a name; it cannot be edited or deleted here)
+    pub(crate) table: bool,
 }
 
 /// The reference as the list shows it: 'Sheet'!$A$1:$B$2
@@ -34,6 +36,10 @@ pub(crate) struct NameMgr {
     pub(crate) rows: Vec<Row>,
     pub(crate) sel: usize,
     pub(crate) top: usize,
+    /// The filter: 0 all, 1 defined names, 2 names of a sheet, 3 names of the workbook, 4 tables
+    pub(crate) filter: u8,
+    /// The filter list is open
+    pub(crate) menu: bool,
 }
 
 impl NameMgr {
@@ -95,8 +101,40 @@ impl NamePaste {
 impl Calc {
     fn all_names(&self) -> Vec<Row> {
         self.book.sheets.iter().enumerate()
-            .flat_map(|(i, s)| s.names.iter().map(move |d| Row { sheet: i, def: d.clone() }))
+            .flat_map(|(i, s)| s.names.iter().map(move |d| Row { sheet: i, def: d.clone(), table: false }))
             .collect()
+    }
+
+    /// The rows of the name manager for a filter (Euro-Office's list also shows the tables).
+    fn manager_rows(&self, filter: u8) -> Vec<Row> {
+        let names = self.all_names().into_iter().filter(|r| match filter {
+            2 => r.def.scoped,
+            3 => !r.def.scoped,
+            4 => false,
+            _ => true,
+        });
+        let tables = self.book.sheets.iter().enumerate().flat_map(|(i, s)| {
+            s.tables.iter().map(move |t| Row {
+                sheet: i,
+                // Euro-Office lists the data of the table: without the header and the totals row
+                def: DefinedName::new(
+                    t.name.clone(),
+                    format!(
+                        "{}:{}",
+                        Pos::new(t.a.row + u32::from(t.header), t.a.col).a1(),
+                        Pos::new(t.b.row.saturating_sub(u32::from(t.totals)), t.b.col).a1()
+                    ),
+                ),
+                table: true,
+            })
+        });
+        // Euro-Office lists the tables first
+        let mut rows: Vec<Row> = Vec::new();
+        if filter == 0 || filter == 4 {
+            rows.extend(tables);
+        }
+        rows.extend(names);
+        rows
     }
 
     pub(crate) fn open_name_manager(&mut self) {
@@ -105,7 +143,7 @@ impl Calc {
         self.form = Some(Form {
             eds: vec![Editor::new("")],
             focus: 0,
-            data: FormData::NameMgr(NameMgr { rows: self.all_names(), sel: 0, top: 0 }),
+            data: FormData::NameMgr(NameMgr { rows: self.manager_rows(0), sel: 0, top: 0, filter: 0, menu: false }),
         });
     }
 
@@ -143,7 +181,7 @@ impl Calc {
         match act {
             2 => {
                 // Delete
-                if m.sel < m.rows.len() {
+                if m.sel < m.rows.len() && !m.rows[m.sel].table {
                     let row = m.rows.remove(m.sel);
                     m.sel = m.sel.min(m.rows.len().saturating_sub(1));
                     self.checkpoint();
@@ -151,7 +189,11 @@ impl Calc {
                     recalc_book(&mut self.book, self.active);
                     self.dirty = true;
                     // The list shows the names of the book as they are now
-                    let rows = self.all_names();
+                    let filter = match self.form.as_ref() {
+                        Some(Form { data: FormData::NameMgr(m), .. }) => m.filter,
+                        _ => 0,
+                    };
+                    let rows = self.manager_rows(filter);
                     if let Some(Form { data: FormData::NameMgr(m), .. }) = self.form.as_mut() {
                         m.rows = rows;
                         m.sel = m.sel.min(m.rows.len().saturating_sub(1));
@@ -159,7 +201,7 @@ impl Calc {
                 }
             }
             a => {
-                if a == 1 && m.sel >= m.rows.len() {
+                if a == 1 && (m.sel >= m.rows.len() || m.rows[m.sel].table) {
                     return;
                 }
                 let was = (a == 1).then(|| m.rows[m.sel].clone());
@@ -250,7 +292,7 @@ impl Calc {
         match d.parent.take() {
             Some(p) => {
                 let (mut m, meds) = *p;
-                m.rows = self.all_names();
+                m.rows = self.manager_rows(m.filter);
                 self.form = Some(Form { eds: meds, focus: 0, data: FormData::NameMgr(m) });
             }
             None => self.status = ui::t!("nm_saved").into(),
@@ -260,7 +302,7 @@ impl Calc {
     pub(crate) fn name_edit_cancel(&mut self, d: NameEdit) {
         if let Some(p) = d.parent {
             let (mut m, eds) = *p;
-            m.rows = self.all_names();
+            m.rows = self.manager_rows(m.filter);
             self.form = Some(Form { eds, focus: 0, data: FormData::NameMgr(m) });
         }
     }
@@ -322,39 +364,74 @@ impl Calc {
 
     pub(crate) fn name_manager_view(&self, m: &NameMgr, ch: &Chrome, us: f32, cx: &mut Context<Self>) -> AnyElement {
         let ch = *ch;
-        let btn = |id: &'static str, label: &'static str, act: u8, cx: &mut Context<Self>| {
-            crate::dlg::plain(&ch, us, id, label).px(px(us * 10.0))
-                .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.name_manager_act(act);
-                    cx.notify();
-                }))
+        let on_row = m.rows.get(m.sel).is_some_and(|r| !r.table);
+        // Euro-Office's buttons: 80 px, plain; Edit and Delete are off on a table
+        let btn = |id: &'static str, label: &'static str, act: u8, enabled: bool, cx: &mut Context<Self>| {
+            let b = crate::dlg::plain(&ch, us, id, label).w(px(us * 80.0)).px(px(us * 6.0));
+            if !enabled {
+                return b.opacity(ch.disabled_opacity);
+            }
+            b.on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.name_manager_act(act);
+                cx.notify();
+            }))
         };
-        let mut list = div().id("nmm-list").w_full().h(px(us * (26.0 * ROWS as f32 + 28.0))).flex().flex_col().overflow_hidden()
-            .border_1().border_color(ch.control_border).rounded(px(4.0)).bg(ch.toolbar)
-            .child(div().h(px(us * 28.0)).flex_none().flex().flex_row().items_center().px(px(us * 8.0))
-                .border_b_1().border_color(ch.divider).text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD)
-                .child(div().w(px(us * 140.0)).child(ui::t!("nm_name")))
-                .child(div().w(px(us * 180.0)).child(ui::t!("nm_value")))
-                .child(div().flex_1().child(ui::t!("nm_scope"))));
+        let filters = [
+            ui::t!("nm_filter_all"),
+            ui::t!("nm_filter_names"),
+            ui::t!("nm_filter_sheet"),
+            ui::t!("nm_filter_workbook"),
+            ui::t!("nm_filter_tables"),
+        ];
+        let combo = ui::controls::combo("nmm-filter", filters[m.filter as usize], m.menu, true, &ch, us, cx, |this: &mut Calc, _| {
+            if let Some(Form { data: FormData::NameMgr(m), .. }) = this.form.as_mut() {
+                m.menu = !m.menu;
+            }
+        })
+        .w(px(us * 180.0));
+        // The columns of Euro-Office's list: name 175, scope 120, data range
+        let head_cell = |w: Option<f32>, t: SharedString| {
+            let d = div().whitespace_nowrap().overflow_hidden().child(t);
+            match w { Some(w) => d.w(px(us * w)).flex_none(), None => d.flex_1() }
+        };
+        let mut list = div().id("nmm-list").w_full().h(px(us * 190.0)).flex().flex_col().overflow_hidden()
+            .border_1().border_color(ch.input_focus).rounded(px(4.0)).bg(ch.toolbar)
+            .child(div().h(px(us * 25.0)).flex_none().flex().flex_row().items_center().px(px(us * 6.0))
+                .border_b_1().border_color(ch.divider).text_size(px(us * 11.0)).text_color(ch.text2)
+                .child(head_cell(Some(175.0), ui::t!("nm_names").into()))
+                .child(head_cell(Some(120.0), ui::t!("nm_scope").into()))
+                .child(head_cell(None, ui::t!("nm_range").into())));
         if m.rows.is_empty() {
-            list = list.child(div().p(px(us * 12.0)).text_size(px(us * 11.0)).text_color(ch.text2).child(ui::t!("nm_empty")));
+            let t = if m.filter == 0 { ui::t!("nm_empty") } else { ui::t!("nm_no_match") };
+            list = list.child(div().p(px(us * 12.0)).text_size(px(us * 11.0)).text_color(ch.text2).child(t));
         }
-        for (i, r) in m.rows.iter().enumerate().skip(m.top).take(ROWS) {
+        let rows_shown = 6usize;
+        for (i, r) in m.rows.iter().enumerate().skip(m.top).take(rows_shown) {
             let on = i == m.sel;
             let scope = if r.def.scoped { self.book.sheets[r.sheet].name.clone() } else { ui::t!("nm_workbook").to_string() };
+            let range = {
+                let abs = |p: &str| -> String {
+                    match book::Pos::parse(p) {
+                        Some(p) => format!("${}${}", col_name(p.col), p.row + 1),
+                        None => p.to_string(),
+                    }
+                };
+                let cells: Vec<String> = r.def.range.split(':').map(abs).collect();
+                format!("{}!{}", self.book.sheets[r.sheet].name, cells.join(":"))
+            };
             list = list.child(
-                div().id(SharedString::from(format!("nmm-r{i}"))).h(px(us * 26.0)).flex_none().flex().flex_row().items_center().px(px(us * 8.0))
-                    .text_size(px(us * 11.0)).cursor_pointer()
-                    .when(on, |d| d.bg(ch.primary).text_color(gpui::white()))
-                    .child(div().w(px(us * 140.0)).whitespace_nowrap().overflow_hidden().child(SharedString::from(r.def.name.clone())))
-                    .child(div().w(px(us * 180.0)).whitespace_nowrap().overflow_hidden()
-                        .child(SharedString::from(show_ref(&self.book.sheets[r.sheet].name, &r.def.range))))
-                    .child(div().flex_1().whitespace_nowrap().overflow_hidden().child(SharedString::from(scope)))
+                div().id(SharedString::from(format!("nmm-r{i}"))).h(px(us * 31.0)).flex_none().flex().flex_row().items_center().px(px(us * 6.0))
+                    .text_size(px(us * 11.0)).cursor_pointer().border_b_1().border_color(ch.divider)
+                    .when(on, |d| d.bg(ch.pressed))
+                    .child(head_cell(Some(175.0), r.def.name.clone().into()))
+                    .child(head_cell(Some(120.0), scope.into()))
+                    .child(head_cell(None, range.into()))
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                         cx.stop_propagation();
                         if let Some(Form { data: FormData::NameMgr(m), .. }) = this.form.as_mut() {
                             m.sel = i;
+                            m.menu = false;
                         }
                         if e.click_count >= 2 {
                             this.name_manager_act(1);
@@ -363,14 +440,51 @@ impl Calc {
                     })),
             );
         }
-        let body = div().p(px(us * 16.0)).flex().flex_col().gap(px(us * 8.0))
-            .child(div().flex().flex_row().gap(px(us * 6.0))
-                .child(btn("nmm-new", ui::t!("nm_new"), 0, cx))
-                .child(btn("nmm-edit", ui::t!("nm_edit"), 1, cx))
-                .child(btn("nmm-del", ui::t!("nm_delete"), 2, cx)))
+        let body = div().p(px(us * 16.0)).pb(px(us * 10.0)).flex().flex_col().gap(px(us * 8.0))
+            .child(div().flex().flex_row().items_end().justify_between()
+                .child(div().flex().flex_col().child(header(&ch, us, ui::t!("nm_filter"))).child(combo))
+                .child(div().flex().flex_row().gap(px(us * 8.0))
+                    .child(btn("nmm-new", ui::t!("nm_new"), 0, true, cx))
+                    .child(btn("nmm-edit", ui::t!("nm_edit"), 1, on_row, cx))
+                    .child(btn("nmm-del", ui::t!("nm_delete"), 2, on_row, cx))))
             .child(list);
-        // Close is the one button of the window; OK does the same
-        crate::form::dialog(&ch, us, 520.0, ui::t!("nm_title"), cx, body, None)
+        let overlay: Option<AnyElement> = m.menu.then(|| {
+            let items: Vec<(String, String)> = filters.iter().enumerate().map(|(i, t)| (i.to_string(), t.to_string())).collect();
+            ui::picklist::panel(
+                &ui::picklist::Look { bg: ch.toolbar, border: ch.border, fg: ch.text, dim: ch.text2, ghost: ch.text3, hover: ch.hover, accent: ch.accent, scale: us },
+                Some(&ui::picklist::Place { x: us * 17.0, at: us * (36.0 + 16.0 + 16.0 + 22.0), up: false, max_h: 160.0 * us, width: ui::picklist::Width::Fixed(us * 180.0), grid: None }),
+                None, None, &items, m.filter as usize, |_| ui::picklist::Deco::default(), cx,
+                move |this: &mut Calc, key, _| {
+                    let f: u8 = key.parse().unwrap_or(0);
+                    let rows = this.manager_rows(f);
+                    if let Some(Form { data: FormData::NameMgr(m), .. }) = this.form.as_mut() {
+                        m.filter = f;
+                        m.rows = rows;
+                        m.sel = 0;
+                        m.top = 0;
+                        m.menu = false;
+                    }
+                },
+            ).into_any_element()
+        });
+        // Close is the one button of the window
+        let close = crate::dlg::plain(&ch, us, "nmm-close", ui::t!("nm_close")).on_mouse_down(gpui::MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.form_cancel();
+                cx.notify();
+            }));
+        let x = div().id("frm-x").on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+            cx.stop_propagation();
+            this.form_cancel();
+            cx.notify();
+        }));
+        crate::dlg::overlay()
+            .child(crate::dlg::frame(&ch, us, 542.0, ui::t!("nm_title"), x).relative()
+                .child(body)
+                .child(div().pb(px(us * 15.0)).flex().justify_center().child(close))
+                .children(overlay))
+            .into_any_element()
     }
 
     pub(crate) fn name_paste_view(&self, d: &NamePaste, ch: &Chrome, us: f32, cx: &mut Context<Self>) -> AnyElement {
