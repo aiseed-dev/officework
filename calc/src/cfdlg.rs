@@ -1125,10 +1125,7 @@ impl Calc {
             // Euro-Office's rows: the style, the two check boxes, then a row for each icon from
             // the highest down, with its condition (FormatRulesEditDlg.js)
             let name = ICON_SETS[d.icons.min(ICON_SETS.len() - 1)];
-            body = body.child(div().mt(px(us * 14.0)).flex().flex_row().items_center().gap(px(us * 10.0))
-                .child(label(ui::t!("cfe_icon_style")))
-                .child(dd("cfe-icons", 9, name.into(), E_C1, 150.0,
-                    ICON_SETS.iter().enumerate().map(|(i, s)| (i.to_string(), s.to_string())).collect(), d.icons, true, cx)));
+            body = body.child(div().mt(px(us * 14.0)).child(header(&ch, us, ui::t!("cfe_icon_style"))));
             let chk = |id: &'static str, text: &str, on: bool, slot: usize, cx: &mut Context<Self>| {
                 ui::ribbonw::check_box(id, text, on, false, &ch, us, cx, move |this: &mut Calc, on, _| {
                     if let Some((d, f, _)) = cfe(this) {
@@ -1138,9 +1135,12 @@ impl Calc {
                     }
                 })
             };
-            body = body.child(div().mt(px(us * 10.0)).flex().flex_row().gap(px(us * 20.0))
-                .child(chk("cfe-rev", ui::t!("cfe_icon_reverse"), d.look.opts.reverse, E_REV, cx))
-                .child(chk("cfe-only", ui::t!("cfe_icon_only"), d.look.opts.hide_value, E_ONLY, cx)));
+            // The style, "show icon only" and the order in one row, as Euro-Office's
+            body = body.child(div().mt(px(us * 6.0)).flex().flex_row().items_center().gap(px(us * 20.0))
+                .child(dd("cfe-icons", 9, name.into(), E_C1, 120.0,
+                    ICON_SETS.iter().enumerate().map(|(i, s)| (i.to_string(), s.to_string())).collect(), d.icons, true, cx))
+                .child(chk("cfe-only", ui::t!("cfe_icon_only"), d.look.opts.hide_value, E_ONLY, cx))
+                .child(chk("cfe-rev", ui::t!("cfe_icon_reverse"), d.look.opts.reverse, E_REV, cx)));
             let k = d.icon_pts.len().clamp(2, 5);
             let val_of = |i: usize| -> String {
                 let v = f.eds[[0usize, 1, 2, 3][i - 1]].text().trim().to_string();
@@ -1160,7 +1160,7 @@ impl Calc {
                     ui::tf!("cfe_icon_when", prev_op(i + 1), val_of(i + 1)).to_string()
                 };
                 let mut row = div().flex().flex_row().items_center().gap(px(us * 8.0))
-                    .child(div().w(px(us * 18.0)).flex_none().text_size(px(us * 14.0)).text_color(hexc(gc)).child(glyph))
+                    .child(div().w(px(us * 18.0)).flex_none().child(ui::menu::icon_poly(glyph, u32::from_str_radix(gc, 16).unwrap_or(0), us * 16.0)))
                     .child(div().w(px(us * 150.0)).flex_none().text_size(px(us * 11.0)).text_color(ch.text).child(SharedString::from(text)));
                 if i > 0 {
                     let v = &d.icon_pts[i];
