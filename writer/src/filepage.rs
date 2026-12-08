@@ -23,13 +23,16 @@ impl Writer {
     pub fn file_pane(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let us = self.ui_scale;
         let dk = self.dark;
-        let th_cmd_bg = if dk { rgb(0x22262A) } else { rgb(0xFFFFFF) };
-        let th_cmd_border = if dk { rgb(0x33383D) } else { rgb(0xE1E6EA) };
+        // At night the page is Euro-Office's normal background (#404040), with its own line
+        // and text colours
+        let nc = ui::theme::chrome(true, ui::theme::App::Doc);
+        let th_cmd_bg = if dk { nc.toolbar } else { rgb(0xFFFFFF) };
+        let th_cmd_border = if dk { nc.control_border } else { rgb(0xE1E6EA) };
         let th_btn = if dk { rgb(0x7FB2D0) } else { crate::dk::lc(0x165E83) };
         let th_btn_hover = if dk { rgb(0x2C333A) } else { crate::dk::lc(0xEAF2F7) };
         let th_gray_fg = if dk { rgb(0x565D64) } else { rgb(0xB6BDC4) };
         let th_status = if dk { rgb(0x9AA5AE) } else { crate::dk::lc(0x66707A) };
-        let th_top_fg = if dk { rgb(0xCFD6DC) } else { rgb(0x444B52) };
+        let th_top_fg = if dk { nc.text } else { rgb(0x444B52) };
         let item_bg = if dk { rgb(0x2C333A) } else { rgb(0xE2E6EA) };
         // 統計。**render から持ち込まずここで数えます** — 呼ぶ側が
         // officework になっても同じ数が出るように
