@@ -35,6 +35,8 @@ pub mod glyph;
 pub mod menu;
 /// The zoom control of the status bar
 pub mod zoom;
+/// The strips of icons at the left and right edge (Euro-Office's side menus)
+pub mod sidestrip;
 /// Fields, combo boxes and spinners of the dialogs
 pub mod controls;
 /// The tab bar of the open documents and the title row

@@ -1652,7 +1652,6 @@
  "right_panel_cell_settings": "已打开右面板(单元格设置)",
  "right_panel_closed": "已关闭右面板",
  "conversation": "对话",
- "cell_settings": "单元格设置",
  "erase": "清除",
  "click_here_type_enter": "点这里书写,回车发送",
  "send": "发送",
@@ -1696,7 +1695,6 @@
  "e_g_sort_sales": "例:按销售额从多到少排序 / 给前 5 项上色 / 加一行合计",
  "can_ask_about_selection": "可以就选中的部分提问。文档由工具修改 — 每次改动作为一步进入,可用 Ctrl+Z 撤销。",
  "e_g_make_paragraph": "例:把这段改得客气些 / 缩到一半长 / 看看说得是不是太生硬",
- "showing_comments_cell_balloons": "正在显示批注(单元格气泡)",
  "local_model_destination": "本地模型的去向",
  "stays_machine": "只在这台机器里",
  "leaves_machine": "会离开这台机器",
@@ -2932,5 +2930,15 @@
  "dlg_outline_level": "大纲级别",
  "dlg_level": "级别",
  "dlg_basic_text": "基本文字",
- "dlg_border_desc": "点击图表或使用按钮选择边框，并将选择的样式应用于它们"
+ "dlg_border_desc": "点击图表或使用按钮选择边框，并将选择的样式应用于它们",
+ "side_find": "查找",
+ "side_cell": "单元格设置",
+ "fm_download_as": "下载为",
+ "fm_sec_collab": "协作",
+ "fm_sec_proofing": "校对",
+ "fm_sec_appearance": "外观",
+ "fm_sec_workspace": "工作区",
+ "fm_sec_editing": "编辑并保存",
+ "fm_sec_other": "This program",
+ "fm_more_group": "More of this program"
 }

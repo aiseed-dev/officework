@@ -1194,7 +1194,7 @@ impl Render for Calc {
         };
         let formula_bar = div()
             .flex().flex_row().items_start().gap_2()
-            .px_4().py_1().bg(chrome.pane)
+            .px_0().pr_2().py_1().bg(chrome.pane)
             .child(name_box)
             // fx = insert function (Euro-Office's place, right after the name box). Its
             // width is fixed so that the click position in the formula (156px below) does
@@ -1230,8 +1230,11 @@ impl Render for Calc {
                            cx.stop_propagation();
                            // 押した位置へ文字カーソル(幅は 全角=1em・半角=0.5em の見積り)。
                            // The origin: left margin 16 + name box 100 + gap 8 + fx 28 + gap 8 + inner margin 8
-                           let x = f32::from(e.position.x)
-                               - (16.0 + 100.0 + 8.0 + 28.0 + 8.0 + 8.0);
+                           // plus the left strip and the left panel when it is open
+                           let side = this.ui_scale * ui::sidestrip::W
+                               + if this.left_open { this.ui_scale * (crate::panels::LEFT_CARD_W + 7.0) } else { 0.0 };
+                           let x = f32::from(e.position.x) - side
+                               - (100.0 + 8.0 + 28.0 + 8.0 + 8.0);
                            let text = this.input.text().to_string();
                            let mut acc = 0.0;
                            let mut at = text.len();
@@ -5564,6 +5567,12 @@ impl Render for Calc {
 
         // 左右のパネル(2026-08-15)。格子の面に重ねる
         let (left_panel, right_panel) = if part { (None, None) } else { self.panels(window, cx) };
+        let (strip_l, strip_r) = if part || self.tab == 0 {
+            (None, None)
+        } else {
+            let (l, r) = self.side_strips(cx);
+            (Some(l), Some(r))
+        };
         let pick_panel = self.pick.as_ref().map(|(_, (vx, vy))| {
             let (vx, vy) = (*vx, *vy);
             // 絞り込みつきなら、いま出すのは**絞り込み後**の並び(打つほど減る)
@@ -5882,12 +5891,15 @@ impl Render for Calc {
             .on_action(cx.listener(Calc::a_select_col))
             .on_action(cx.listener(Calc::a_select_row))
             .children((!part).then_some(bar))
-            .children((!part && self.tab != 0 && self.show_formula_bar).then_some(formula_bar))
             // 左右のパネルは**場所を取る**(重ねない)。格子が細くなるだけで
             // 行番号も A 列も隠れない(2026-08-15 実機 — 重ねたら A・B 列が
             // 消え、右は面の overflow_hidden に切られて出てこなかった)
             .child(div().flex_1().overflow_hidden().flex().flex_row()
+                   .children(strip_l)
                    .children(left_panel)
+                   .child(div().flex_1().min_w(px(0.0)).h_full().flex().flex_col()
+                   .children((!part && self.tab != 0 && self.show_formula_bar).then_some(formula_bar))
+                   .child(div().flex_1().min_h(px(0.0)).flex().flex_row()
                    // **min_w(0) が要る。** flex の既定(min-width: auto)だと
                    // 格子は中身の幅より縮まず、右のパネルが枠の外へ押し出されて
                    // 消える(2026-08-15 実機 — 左だけ出て右が出なかった)
@@ -6115,8 +6127,9 @@ impl Render for Calc {
                    .children(slicer_panels)
                    .children(slicer_cfg_panel)
                    .children(comment_panel)
-                   })
-                   .children(right_panel))
+                   })))
+                   .children(right_panel)
+                   .children(strip_r))
             // 端末のパネル(表示 > ターミナル)。格子の下、シートのタブの上
             .children((self.terminal_open && !part).then(|| {
                 div().flex_none().h(px(us * 240.0)).border_t_1().border_color(th_line)

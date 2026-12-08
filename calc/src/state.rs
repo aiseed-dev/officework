@@ -518,7 +518,6 @@ impl Calc {
             agent_picking: None,
             py_picking: None,
             ai_editing: false,
-            left_face: 0,
             chosen_folder: None,
             fl_job: None,
             fl_tree: ui::tree::Tree::default(),

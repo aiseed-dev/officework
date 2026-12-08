@@ -1652,7 +1652,6 @@
  "right_panel_cell_settings": "Panneau de droite (Réglages de cellule) ouvert",
  "right_panel_closed": "Panneau de droite fermé",
  "conversation": "Conversation",
- "cell_settings": "Réglages de cellule",
  "erase": "Effacer",
  "click_here_type_enter": "Cliquez ici pour écrire ; Entrée envoie",
  "send": "Envoyer",
@@ -1696,7 +1695,6 @@
  "e_g_sort_sales": "ex. trier par ventes décroissantes / colorer les 5 premiers / ajouter une ligne de total",
  "can_ask_about_selection": "Vous pouvez poser des questions sur la sélection. Le document est modifié avec des outils : chaque changement entre en une étape, annulable par Ctrl+Z.",
  "e_g_make_paragraph": "ex. rendre ce paragraphe plus poli / deux fois plus court / dites-moi si cela sonne rigide",
- "showing_comments_cell_balloons": "Affichage des commentaires (en bulles sur les cellules)",
  "local_model_destination": "Destination du modèle local",
  "stays_machine": "reste sur cette machine",
  "leaves_machine": "quitte cette machine",
@@ -2932,5 +2930,15 @@
  "dlg_outline_level": "Niveau hiérarchique",
  "dlg_level": "Niveau",
  "dlg_basic_text": "Texte simple",
- "dlg_border_desc": "Cliquez sur le diagramme ou utilisez les boutons pour sélectionner les bordures et appliquez le style choisi"
+ "dlg_border_desc": "Cliquez sur le diagramme ou utilisez les boutons pour sélectionner les bordures et appliquez le style choisi",
+ "side_find": "Rechercher",
+ "side_cell": "Paramètres de la cellule",
+ "fm_download_as": "Télécharger comme",
+ "fm_sec_collab": "Collaboration",
+ "fm_sec_proofing": "Vérification",
+ "fm_sec_appearance": "Apparence",
+ "fm_sec_workspace": "Espace de travail",
+ "fm_sec_editing": "Édition et sauvegarde",
+ "fm_sec_other": "This program",
+ "fm_more_group": "More of this program"
 }

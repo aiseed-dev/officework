@@ -1652,7 +1652,6 @@
  "right_panel_cell_settings": "Đã mở bảng bên phải (Thiết lập ô)",
  "right_panel_closed": "Đã đóng bảng bên phải",
  "conversation": "Trò chuyện",
- "cell_settings": "Thiết lập ô",
  "erase": "Xoá",
  "click_here_type_enter": "Bấm vào đây để viết; Enter để gửi",
  "send": "Gửi",
@@ -1696,7 +1695,6 @@
  "e_g_sort_sales": "vd: sắp xếp theo doanh số giảm dần / tô màu 5 dòng đầu / thêm dòng tổng",
  "can_ask_about_selection": "Bạn có thể hỏi về phần đang chọn. Tài liệu được sửa bằng công cụ — mỗi thay đổi vào thành một bước và hoàn tác bằng Ctrl+Z.",
  "e_g_make_paragraph": "vd: viết đoạn này lịch sự hơn / ngắn bằng một nửa / xem giúp có cứng quá không",
- "showing_comments_cell_balloons": "Đang hiện bình luận (dạng bóng chú thích ở ô)",
  "local_model_destination": "Đích của mô hình tại chỗ",
  "stays_machine": "chỉ ở trong máy này",
  "leaves_machine": "đi ra khỏi máy này",
@@ -2932,5 +2930,15 @@
  "dlg_outline_level": "Outline level",
  "dlg_level": "Level",
  "dlg_basic_text": "Basic text",
- "dlg_border_desc": "Nhấp vào biểu đồ hoặc sử dụng các nút để chọn đường viền và áp dụng kiểu đã chọn cho chúng"
+ "dlg_border_desc": "Nhấp vào biểu đồ hoặc sử dụng các nút để chọn đường viền và áp dụng kiểu đã chọn cho chúng",
+ "side_find": "Tìm",
+ "side_cell": "Cài đặt ô",
+ "fm_download_as": "Tải về dưới dạng",
+ "fm_sec_collab": "Cộng tác",
+ "fm_sec_proofing": "Proofing",
+ "fm_sec_appearance": "Appearance",
+ "fm_sec_workspace": "Workspace",
+ "fm_sec_editing": "Editing and saving",
+ "fm_sec_other": "This program",
+ "fm_more_group": "More of this program"
 }

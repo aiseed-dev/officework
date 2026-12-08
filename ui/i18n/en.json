@@ -1652,7 +1652,6 @@
  "right_panel_cell_settings": "Right panel (Cell settings) opened",
  "right_panel_closed": "Right panel closed",
  "conversation": "Conversation",
- "cell_settings": "Cell settings",
  "erase": "Erase",
  "click_here_type_enter": "Click here to type; Enter sends",
  "send": "Send",
@@ -1696,7 +1695,6 @@
  "e_g_sort_sales": "e.g. sort by sales, highest first / colour the top 5 / add a total row",
  "can_ask_about_selection": "You can ask about the selection. The document is edited with tools — each change goes in as one step, undone with Ctrl+Z.",
  "e_g_make_paragraph": "e.g. make this paragraph polite / half as long / tell me if it sounds stiff",
- "showing_comments_cell_balloons": "Showing comments (as cell balloons)",
  "local_model_destination": "Local model destination",
  "stays_machine": "stays on this machine",
  "leaves_machine": "leaves this machine",
@@ -2932,5 +2930,15 @@
  "dlg_outline_level": "Outline level",
  "dlg_level": "Level",
  "dlg_basic_text": "Basic text",
- "dlg_border_desc": "Click on diagram or use buttons to select borders and apply chosen style to them"
+ "dlg_border_desc": "Click on diagram or use buttons to select borders and apply chosen style to them",
+ "side_find": "Find",
+ "side_cell": "Cell settings",
+ "fm_download_as": "Download As",
+ "fm_sec_collab": "Collaboration",
+ "fm_sec_proofing": "Proofing",
+ "fm_sec_appearance": "Appearance",
+ "fm_sec_workspace": "Workspace",
+ "fm_sec_editing": "Editing and saving",
+ "fm_sec_other": "This program",
+ "fm_more_group": "More of this program"
 }

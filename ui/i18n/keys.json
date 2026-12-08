@@ -6672,10 +6672,6 @@
     "kind": "msg"
   },
   {
-    "key": "cell_settings",
-    "kind": "msg"
-  },
-  {
     "key": "erase",
     "kind": "msg"
   },
@@ -6845,10 +6841,6 @@
   },
   {
     "key": "e_g_make_paragraph",
-    "kind": "msg"
-  },
-  {
-    "key": "showing_comments_cell_balloons",
     "kind": "msg"
   },
   {
@@ -11705,6 +11697,46 @@
   },
   {
     "key": "dlg_border_desc",
+    "kind": "msg"
+  },
+  {
+    "key": "side_find",
+    "kind": "msg"
+  },
+  {
+    "key": "side_cell",
+    "kind": "msg"
+  },
+  {
+    "key": "fm_download_as",
+    "kind": "msg"
+  },
+  {
+    "key": "fm_sec_collab",
+    "kind": "msg"
+  },
+  {
+    "key": "fm_sec_proofing",
+    "kind": "msg"
+  },
+  {
+    "key": "fm_sec_appearance",
+    "kind": "msg"
+  },
+  {
+    "key": "fm_sec_workspace",
+    "kind": "msg"
+  },
+  {
+    "key": "fm_sec_editing",
+    "kind": "msg"
+  },
+  {
+    "key": "fm_sec_other",
+    "kind": "msg"
+  },
+  {
+    "key": "fm_more_group",
     "kind": "msg"
   }
 ]

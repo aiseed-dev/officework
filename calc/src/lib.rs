@@ -56,6 +56,7 @@ pub mod rpc;
 mod cmds;
 mod dlg;
 mod panels;
+mod sidebar;
 mod filepage;
 mod view;
 mod rib;
@@ -610,8 +611,6 @@ pub struct Calc {
     /// **宛先を直している最中か**(2026-09-04 発注者「AI model を自由に
     /// 設定」)。詳細設定で「AI の宛先」を押している間だけ、書いた行が並びます
     pub(crate) ai_editing: bool,
-    /// 左パネルのいまの面(0=会話 1=コメント)。柱のアイコンで切り替える
-    pub(crate) left_face: u8,
     /// 右パネルのいまの面(0=セルの設定 1=図形と画像)
     /// **人が選んだフォルダ。** ファイルの置き場より強く見ます(2026-08-26)
     pub(crate) chosen_folder: Option<PathBuf>,

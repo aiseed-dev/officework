@@ -21,8 +21,9 @@ use crate::Calc;
 
 /// パネルの幅(px)。writer の 250 と揃える
 const W: f32 = 250.0;
-/// 外側の柱の幅(px)。アイコン1つぶん
-const RAIL: f32 = 34.0;
+/// Width of the cards of Euro-Office's panels (px)
+pub(crate) const RIGHT_CARD_W: f32 = 220.0;
+pub(crate) const LEFT_CARD_W: f32 = 257.0;
 
 impl Calc {
     /// 左右のパネルを組む。返りは (左, 右)
@@ -58,33 +59,6 @@ impl Calc {
                 .child(t)
         };
         let row_box = || div().flex().flex_row().flex_wrap().gap_1();
-        // **外側の柱。** 面を切り替えるアイコンを縦に並べる
-        // (発注者 2026-08-15「左右のパネルの外側にアイコンをおいて
-        // 操作を変更できるように」)。ONLYOFFICE と同じ置き方
-        let rail = || div().flex_none().w(px(RAIL * us)).h_full()
-            .flex().flex_col().items_center().gap_1().py_1();
-        let rail_button = move |id: &'static str, icon: &'static str, label_text: String, on: bool| {
-            div()
-                .id(SharedString::from(id))
-                .w(px(RAIL * us - 8.0)).h(px(RAIL * us - 8.0))
-                .rounded_sm().cursor_pointer()
-                .flex().items_center().justify_center()
-                .bg(if on {
-                    if dk { rgb(0x2C333A) } else { rgb(0xFFFFFF) }
-                } else {
-                    gpui::transparent_black().into()
-                })
-                .border_1()
-                .border_color(if on { accent } else { gpui::transparent_black().into() })
-                .hover(move |s| s.bg(if dk { rgb(0x2C333A) } else { rgb(0xEAF5EE) }))
-                .tooltip(move |_, cx| cx.new(|_| crate::view::Tip(label_text.clone().into(), us)).into())
-                .tooltip_show_delay(std::time::Duration::from_millis(150))
-                .child(gpui::svg()
-                    .path(SharedString::from(format!("icons/{icon}.svg")))
-                    .size(px(us * 18.0))
-                    .text_color(if on { accent } else { faint }))
-        };
-
         // ── 右: セルの設定 ─────────────────────────────────────────
         let right_of = if !self.right_open {
             None
@@ -95,16 +69,7 @@ impl Calc {
             // 少し内側に置いて四方を囲む — 枠が窓の縁に潰されない
             // Euro-Office's panel follows the selection: a shape or a picture shows its
             // own settings, a cell shows the cell's. Only the folder stays chosen by hand.
-            let in_table = self.sheet().tables.iter().any(|t| t.contains(self.cursor));
-            let face = if self.right_face == 2 {
-                2
-            } else if self.shape_sel.is_some() || self.img_sel.is_some() {
-                1
-            } else if self.right_face == 3 && in_table {
-                3
-            } else {
-                0
-            };
+            let face = self.right_face_now();
             let mut d = div()
                 .id("right-panel")
                 .flex_1().min_w(px(0.0)).h_full().overflow_y_scroll()
@@ -615,28 +580,19 @@ impl Calc {
                     cx.notify()
                 })));
             }
-            // **外側の柱**(面を切り替えるアイコン)。パネルの外枠は
-            // 柱ごと囲む — 柱もパネルの一部だから
-            let rail_div = rail()
-                .children(in_table.then(|| rail_button("rf-table", "instable", ui::t!("table_settings").to_string(), face == 3)
-                    .on_click(cx.listener(|this, _, _, cx| { this.right_face = 3; cx.notify() }))))
-                .child(rail_button("rf-cell", "cell-format", ui::t!("cell_settings").to_string(), face == 0)
-                    .on_click(cx.listener(|this, _, _, cx| { this.right_face = 0; cx.notify() })))
-                .child(rail_button("rf-shape", "insshape", ui::t!("shapes_images").to_string(), face == 1)
-                    .on_click(cx.listener(|this, _, _, cx| { this.right_face = 1; cx.notify() })))
-                // **フォルダの中身**(2026-08-19)。文章の画面と同じ物
-                .child(rail_button("rf-files", "py-folder", ui::t!("files_what_folder").to_string(), face == 2)
-                    .on_click(cx.listener(|this, _, _, cx| { this.right_face = 2; cx.notify() })));
+            // The icons that switch the panel live in the strip at the window edge
+            // (ui::sidestrip, drawn by view.rs); here only the card of Euro-Office's right
+            // panel: 220 px wide, white, rounded, on the pane colour with 4 px at its left
+            // and 2 px at its right.
             Some(div()
-                .flex_none().w(px((W + RAIL) * us)).h_full()
-                .m_1().rounded_sm().bg(bg)
-                // **焦点がパネルにある間は枠の色で見せる**(2026-08-31)
-                .border_1().border_color(if self.fl_focus && face == 2 { accent } else { line })
-                .flex().flex_row()
-                .child(d)
-                // 柱は**外側**(窓の縁の側)。仕切りの線を1本
-                .child(div().flex_none().w(px(1.0)).h_full().bg(line))
-                .child(rail_div)
+                .flex_none().w(px((RIGHT_CARD_W + 6.0) * us)).h_full()
+                .bg(ch.pane).pl(px(us * 4.0)).pr(px(us * 2.0)).pt(px(us * 4.0)).pb(px(us * 8.0))
+                .child(div()
+                    .w_full().h_full().rounded(px(ui::theme::size::RADIUS_TOOLBAR)).bg(bg)
+                    // The edge turns to the accent colour while the folder list has the keys
+                    .border_1().border_color(if self.fl_focus && face == 2 { accent } else { bg })
+                    .flex().flex_row()
+                    .child(d))
                 .into_any_element())
         };
 
@@ -644,16 +600,11 @@ impl Calc {
         let left = if !self.left_open {
             None
         } else {
-            let face = self.left_face;
-            // **コメントの面は柱だけ**(発注者 2026-08-15
-            // 「コメントの時は、左パネルはアイコンだけの表示でいいのでは」)。
-            // コメントはセルの吹き出しで見えるので、板を出す値打ちがない —
-            // そのぶん表が広く使える。押したときにコメントの表示も入れる
             let mut d = div()
                 .flex_1().min_w(px(0.0)).h_full().overflow_hidden()
                 .p_2()
                 .flex().flex_col().gap_1();
-            if face == 0 {
+            {
                 let hako = self.dest_rows();
                 // **会話の面は [`ui::agentpanel::body`] の1本**(2026-09-04。
                 // agent.ja.adoc の段10)。文章の画面にも同じパネルを付けるので、
@@ -680,33 +631,14 @@ impl Calc {
                     |this: &mut Calc, id, cx| this.agent_panel_click(id, cx),
                 ));
             }
-            // **外側の柱**(左パネルは窓の左端の側)。会話とコメントを切り替える
-            let rail_div = rail()
-                .child(rail_button("lf-ai", "ai-ask", ui::t!("ask_ai").to_string(), face == 0)
-                    .on_click(cx.listener(|this, _, _, cx| { this.left_face = 0; cx.notify() })))
-                .child(rail_button("lf-cmt", "co-showcomment", ui::t!("comment").to_string(), face == 1)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.left_face = 1;
-                        // **コメントを見えるようにする。** 押したのに何も
-                        // 起きないと、切り替わったのか分からない
-                        this.show_comments = true;
-                        this.status = ui::t!("showing_comments_cell_balloons").into();
-                        cx.notify()
-                    })));
-            let mut wrapper = div()
-                .flex_none()
-                .w(px((if face == 0 { W + RAIL } else { RAIL }) * us))
-                .h_full()
-                .m_1().rounded_sm().bg(bg)
-                .border_1().border_color(line)
-                .flex().flex_row()
-                .child(rail_div);
-            if face == 0 {
-                wrapper = wrapper
-                    .child(div().flex_none().w(px(1.0)).h_full().bg(line))
-                    .child(d);
-            }
-            Some(wrapper.into_any_element())
+            // The card of the left panel (the AI conversation); the strip of icons is drawn
+            // by view.rs. 257 px wide, white, rounded, as Euro-Office's.
+            Some(div()
+                .flex_none().w(px((LEFT_CARD_W + 7.0) * us)).h_full()
+                .bg(ch.pane).pr(px(us * 7.0)).pt(px(us * 4.0)).pb(px(us * 8.0))
+                .child(div().w_full().h_full().rounded(px(ui::theme::size::RADIUS_TOOLBAR)).bg(bg)
+                    .flex().flex_row().child(d))
+                .into_any_element())
         };
         (left, right_of)
     }
