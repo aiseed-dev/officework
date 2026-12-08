@@ -124,6 +124,7 @@ impl Calc {
         "open", "save", "undo", "redo", "selectall", "pdf",
         "copy", "cut", "paste",
         "bold", "italic", "underline", "borders", "fillparag", "fontcolor", "copystyle",
+        "fontcolor-now", "fillparag-now",
         "align-left", "align-center", "align-right",
         "comma", "currency", "percents", "digit-inc", "digit-dec", "clear",
         "strikeout", "top", "middle", "bottom", "wrap", "incfont", "decfont",
@@ -314,7 +315,7 @@ impl Calc {
     pub(crate) const FORMAT_CMDS: &'static [&'static str] = &[
         "bold", "italic", "underline", "strikeout", "subscript",
         "fontname", "fontsize", "incfont", "decfont", "fontcolor", "fillparag",
-        "borders", "align-left", "align-center", "align-right", "align-just", "align-dist",
+        "fontcolor-now", "fillparag-now", "borders", "align-left", "align-center", "align-right", "align-just", "align-dist",
         "top", "middle", "bottom", "wrap", "text-orient",
         "comma", "currency", "percents", "digit-inc", "digit-dec",
         "numfmt", "format", "cell-format", "cell-styles", "copystyle",
@@ -3862,6 +3863,30 @@ impl Calc {
                     ui::item!("pattern_background_colour"),
                 ]));
                 self.pick = Some((items, at));
+            }
+            // The main part of the font colour button: the colour last chosen (Euro-Office
+            // starts with red)
+            "fontcolor-now" => {
+                let c = self.last_font_color.clone();
+                self.status = match &c {
+                    Some(h) => ui::tf!("font_colour_set", format!("#{h}")).into(),
+                    None => ui::t!("font_colour_reset_automatic").into(),
+                };
+                self.fmt(move |f| f.color = c.clone());
+            }
+            // The main part of the fill colour button: the last colour as a solid fill
+            "fillparag-now" => {
+                let c = self.last_fill_color.clone();
+                self.status = match &c {
+                    Some(h) => ui::tf!("fill_set", format!("#{h}")).into(),
+                    None => ui::t!("fill_removed").into(),
+                };
+                self.fmt(move |f| {
+                    f.fill = c.clone();
+                    f.fill_pattern = None;
+                    f.fill_bg = None;
+                    f.fill_grad = None;
+                });
             }
             // フォントの色。同じくパレット
             "fontcolor" => {

@@ -1499,6 +1499,7 @@ impl Calc {
                 }
                 if let Some((_, label, hx)) = font_colors().iter().find(|(k, _, _)| *k == v) {
                     let c = hx.map(|h| h.to_string());
+                    self.last_font_color = c.clone();
                     self.fmt(move |f| f.color = c.clone());
                     // 鍵ではなく見出し(訳した文に日本語を混ぜない)
                     self.status = if hx.is_some() {
@@ -1546,6 +1547,7 @@ impl Calc {
                 }
                 if let Some((_, label, hx)) = fill_colors().iter().find(|(k, _, _)| *k == v) {
                     let c = hx.map(|h| h.to_string());
+                    self.last_fill_color = c.clone();
                     // **色を選ぶ = べた塗り。** 柄と虹は外す — 単色を選んだのに
                     // 前の網目が残っていたら、選んだ物と見える物が食い違う
                     self.fmt(move |f| {
@@ -3885,9 +3887,11 @@ impl Calc {
                 } else if t.len() == 6 && u32::from_str_radix(&t, 16).is_ok() {
                     let c = Some(t.clone());
                     if is_font {
+                        self.last_font_color = c.clone();
                         self.fmt(move |f| f.color = c.clone());
                         self.status = ui::tf!("font_colour_set", format!("#{t}")).into();
                     } else {
+                        self.last_fill_color = c.clone();
                         self.fmt(move |f| f.fill = c.clone());
                         self.status = ui::tf!("fill_set", format!("#{t}")).into();
                     }

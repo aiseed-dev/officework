@@ -622,6 +622,9 @@ pub struct Calc {
     /// (2026-08-31 発注者決め)。真の間は ↑↓←→ と Enter が木に効く
     pub(crate) fl_focus: bool,
     pub(crate) right_face: u8,
+    /// The colours of the font colour and fill colour buttons: the last one chosen (None = automatic or no fill)
+    pub(crate) last_font_color: Option<String>,
+    pub(crate) last_fill_color: Option<String>,
     /// **このファイルを開いてほしい**(2026-08-19。統合の段1)。
     ///
     /// 一覧でファイルを押されたときにここへ入れます。`officework` が毎回見て、

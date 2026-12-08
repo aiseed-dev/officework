@@ -852,12 +852,27 @@ impl Render for Calc {
             let split_menu = match cmd.id {
                 "paste" => Some("paste-menu"),
                 "sum" => Some("sum-menu"),
+                // The font colour and fill colour buttons apply the last colour; the arrow
+                // opens the palette. They carry a bar of that colour (Euro-Office)
+                "fontcolor" | "fillparag" => Some(cid),
                 _ => None,
             };
+            let bar = match cmd.id {
+                "fontcolor" => Some(self.last_font_color.as_deref()),
+                "fillparag" => Some(self.last_fill_color.as_deref()),
+                _ => None,
+            }
+            .map(|h| h.and_then(|h| u32::from_str_radix(h, 16).ok()).map(gpui::rgb).unwrap_or(gpui::rgba(0)));
+            let main_id = match cmd.id {
+                "fontcolor" => "fontcolor-now",
+                "fillparag" => "fillparag-now",
+                _ => cid,
+            };
+            let press = move |this: &mut Calc, cx: &mut Context<Calc>| this.run_from_ribbon(main_id, 0.0, cx);
             let (b, w) = if let (Some(am), true) = (split_menu, has_icon && !large) {
                 let arrow = move |this: &mut Calc, cx: &mut Context<Calc>| this.run_from_ribbon(am, 0.0, cx);
                 (
-                    ui::ribbonw::split_button(key, icon, st, &chrome, us, cx, press, arrow),
+                    ui::ribbonw::split_button_bar(key, icon, bar, st, &chrome, us, cx, press, arrow),
                     ui::ribbonw::small_width(true, None, true, us),
                 )
             } else if large {
@@ -927,24 +942,46 @@ impl Render for Calc {
                 match g {
                     HG::Pair(topr, botr) => {
                         let mut col = div().flex().flex_col().gap(px(us * ui::ribbonw::ROW_GAP));
-                        let mut cw = 0.0f32;
                         let mut any = false;
+                        // Build the two rows first: Euro-Office lines the Clipboard group up
+                        // in columns (Copy above Paste, Cut above Format painter), each
+                        // centred in the wider of the two
+                        let mut rows: Vec<Vec<(gpui::AnyElement, f32)>> = Vec::new();
                         for ids in [*topr, *botr] {
-                            let mut r = div().flex().flex_row().items_center().gap(px(btn_gap))
-                                .h(px(us * ui::ribbonw::SMALL_H));
-                            let (mut rw, mut n) = (0.0f32, 0usize);
+                            let mut r = Vec::new();
                             for id in ids {
                                 if let Some(cmd) = items.iter().find(|c| c.id == *id) {
                                     used.insert(cmd.id);
-                                    let (el, w) = mk_btn_ex(cmd, false, true, cx);
-                                    r = r.child(el);
-                                    rw += w + if n > 0 { btn_gap } else { 0.0 };
-                                    n += 1;
+                                    r.push(mk_btn_ex(cmd, false, true, cx));
                                     any = true;
                                 }
                             }
+                            rows.push(r);
+                        }
+                        let by_column = topr.first() == Some(&"copy") && rows.iter().all(|r| r.len() == 2);
+                        let col_w: Vec<f32> = if by_column {
+                            (0..2).map(|i| rows.iter().map(|r| r[i].1).fold(0.0, f32::max)).collect()
+                        } else {
+                            Vec::new()
+                        };
+                        let mut cw = 0.0f32;
+                        for r in rows {
+                            let mut row = div().flex().flex_row().items_center().gap(px(btn_gap))
+                                .h(px(us * ui::ribbonw::SMALL_H));
+                            let (mut rw, mut n) = (0.0f32, 0usize);
+                            for (i, (el, w)) in r.into_iter().enumerate() {
+                                if by_column {
+                                    row = row.child(div().w(px(col_w[i])).flex().justify_center().child(el));
+                                    rw += col_w[i];
+                                } else {
+                                    row = row.child(el);
+                                    rw += w;
+                                }
+                                rw += if n > 0 { btn_gap } else { 0.0 };
+                                n += 1;
+                            }
                             cw = cw.max(rw);
-                            col = col.child(r);
+                            col = col.child(row);
                         }
                         if any {
                             let el = div().flex().flex_row().items_center().child(col)

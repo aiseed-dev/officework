@@ -30,6 +30,8 @@ pub const ZOOM_W: f32 = 64.0;
 /// Height of a small button, the gap between two rows of them, and the height of a group
 /// (`--x-small-btn-size`, `--toolbar-small-btn-margin-top`, `--toolbar-group-height`).
 pub const SMALL_H: f32 = 24.0;
+/// The arrow cell of a button with a drop-down
+pub const ARROW_W: f32 = 16.0;
 /// The size of an icon in a small button: Euro-Office's v2 icons are drawn on a 24 px grid.
 pub const ICON: f32 = 24.0;
 pub const ROW_GAP: f32 = 12.0;
@@ -68,7 +70,9 @@ pub fn small_width(icon: bool, label: Option<&str>, menu: bool, scale: f32) -> f
             let parts = 1 + icon as u32 + menu as u32;
             12.0 + if icon { ICON } else { 0.0 } + text_width(l, TEXT) + arrow + 4.0 * (parts - 1) as f32
         }
-        None if menu => 8.0 + if icon { ICON + 4.0 } else { 0.0 } + arrow,
+        // Euro-Office: the icon cell (24 px) and the arrow cell (16 px)
+        None if menu && icon => SMALL_H + ARROW_W,
+        None if menu => 8.0 + arrow,
         None => SMALL_H,
     };
     scale * w
@@ -175,15 +179,24 @@ pub fn small_button<V: 'static>(
         .rounded(px(3.0))
         .text_size(px(s * TEXT))
         .text_color(c.text);
-    d = if label.is_some() { d.px(px(s * 6.0)) } else if menu { d.px(px(s * 4.0)) } else { d.w(px(s * SMALL_H)) };
+    let cells = menu && label.is_none() && icon.is_some();
+    d = if label.is_some() { d.px(px(s * 6.0)) } else if cells { d.w(px(s * (SMALL_H + ARROW_W))).gap(px(0.0)) } else if menu { d.px(px(s * 4.0)) } else { d.w(px(s * SMALL_H)) };
     if let Some(i) = icon {
-        d = d.child(crate::icon(i, s * ICON, &c));
+        d = d.child(if cells {
+            div().w(px(s * SMALL_H)).flex().items_center().justify_center().child(crate::icon(i, s * ICON, &c))
+        } else {
+            div().child(crate::icon(i, s * ICON, &c))
+        });
     }
     if let Some(l) = label {
         d = d.child(div().whitespace_nowrap().child(SharedString::from(l.to_string())));
     }
     if menu {
-        d = d.child(glyph(Glyph::Down, s * 8.0, c.icon));
+        d = d.child(if cells {
+            div().w(px(s * ARROW_W)).flex().items_center().justify_center().child(glyph(Glyph::Down, s * 8.0, c.icon))
+        } else {
+            div().child(glyph(Glyph::Down, s * 8.0, c.icon))
+        });
     }
     let d = shade(d, st, &c);
     if st.disabled {
@@ -196,12 +209,29 @@ pub fn small_button<V: 'static>(
     }
 }
 
-/// A split button, 24 px high: the icon (24 px wide) does the main action, the arrow (12 px
+/// A split button, 24 px high: the icon (24 px wide) does the main action, the arrow (16 px
 /// wide) opens the drop-down. Each part is shaded on its own.
 #[allow(clippy::too_many_arguments)]
 pub fn split_button<V: 'static>(
     id: impl Into<SharedString>,
     icon: &str,
+    st: State,
+    c: &Chrome,
+    scale: f32,
+    cx: &mut Context<V>,
+    on_main: impl Fn(&mut V, &mut Context<V>) + 'static,
+    on_arrow: impl Fn(&mut V, &mut Context<V>) + 'static,
+) -> Stateful<Div> {
+    split_button_bar(id, icon, None, st, c, scale, cx, on_main, on_arrow)
+}
+
+/// A split button with a bar of the current colour under the icon (Euro-Office's font colour
+/// and fill colour buttons: a 20 x 3 px bar on the lower edge of the icon cell).
+#[allow(clippy::too_many_arguments)]
+pub fn split_button_bar<V: 'static>(
+    id: impl Into<SharedString>,
+    icon: &str,
+    bar: Option<gpui::Rgba>,
     st: State,
     c: &Chrome,
     scale: f32,
@@ -224,11 +254,14 @@ pub fn split_button<V: 'static>(
             .rounded(px(3.0))
     };
     let m = shade(
-        part("main", SMALL_H).child(crate::icon(icon, s * ICON, &c)),
+        part("main", SMALL_H)
+            .relative()
+            .child(crate::icon(icon, s * ICON, &c))
+            .children(bar.map(|b| div().absolute().left(px(s * 2.0)).bottom(px(s * 1.0)).w(px(s * 20.0)).h(px(s * 3.0)).bg(b))),
         st,
         &c,
     );
-    let a = shade(part("arrow", 12.0).child(glyph(Glyph::Down, s * 8.0, c.icon)), State { on: false, ..st }, &c);
+    let a = shade(part("arrow", ARROW_W).child(glyph(Glyph::Down, s * 8.0, c.icon)), State { on: false, ..st }, &c);
     let (m, a) = if st.disabled {
         (m, a)
     } else {

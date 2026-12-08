@@ -523,6 +523,8 @@ impl Calc {
             fl_tree: ui::tree::Tree::default(),
             fl_focus: false,
             right_face: 0,
+            last_font_color: Some("FF0000".into()),
+            last_fill_color: Some("FFFF00".into()),
             open_request: None,
             open_dialog_request: false,
             find_book: false,
