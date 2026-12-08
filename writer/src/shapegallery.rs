@@ -1,6 +1,6 @@
 //! The Shape button's gallery as Euro-Office draws it (`DataViewShape`): one panel with the
 //! recently used shapes on top and then the shapes by category, each as a 20 px icon from
-//! Euro-Office's shape sprite. A press inserts the shape (a picture, drawn by `shapesvg`).
+//! Euro-Office's shape sprite. A press inserts the shape as a shape of the document (`shape_image`).
 
 use crate::*;
 
