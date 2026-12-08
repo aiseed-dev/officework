@@ -27,6 +27,10 @@ impl Render for Writer {
         if let Some(d) = self.macro_dlg.as_mut() {
             d.settle();
         }
+        // A page of the advanced settings that was left without Apply keeps nothing
+        if self.tab != 0 || self.file_view != 2 {
+            ui::filemenu::discard_held();
+        }
         let us = self.ui_scale;
         let me: Entity<Writer> = cx.entity();
         // 編集領域の高さを実測しておく(キャレット追従・スクロールの止めに使う)。

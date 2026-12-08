@@ -522,9 +522,14 @@ pub struct OptLook {
 /// button under a line at the bottom. The screen decides what is listed (a list of [`OptRow`]);
 /// this draws it, for writer and calc alike.
 ///
-/// A check box is held until Apply is pressed (the page keeps the held ones in `PENDING`);
-/// the boxes that cycle through values or open a list act at once, because their next value
-/// is only known to the screen.
+/// **Every value on the form is held until Apply is pressed** (Euro-Office's rule). The page
+/// keeps what was pressed in `PENDING`: a check box that was turned over, the number of presses
+/// of a box that cycles through values (the form knows the cycles of the boxes below and shows
+/// the value the presses reach) and the steps of the text size. Apply gives each press to `on`
+/// again, in the order of the form; a page left without Apply is discarded with
+/// [`discard_held`]; Apply is dimmed while nothing differs from what is in force. The rows
+/// that open a list or an editor (the name, the Python, the AI destination) are actions, not
+/// values, and act at once.
 pub fn options<V: gpui::Render>(
     look: &OptLook,
     title: &str,
@@ -539,12 +544,15 @@ pub fn options<V: gpui::Render>(
     use gpui::{div, px, SharedString};
     let s = look.scale;
     let c = crate::theme::chrome(crate::theme::is_dark(), crate::theme::App::Doc);
-    let held = |id: &str| PENDING.with(|p| p.borrow().iter().any(|x| x == id));
+    let held_n = |id: &str| PENDING.with(|p| p.borrow().iter().find(|(x, _)| x == id).map_or(0, |(_, n)| *n));
+    let held = |id: &str| held_n(id) != 0;
     let mut pane = div().flex().flex_col().child(
         div().text_size(px(s * 16.0)).child(SharedString::from(title.to_string())),
     ).child(div().mt(px(s * 4.0)).text_size(px(s * 11.0)).text_color(look.dim).child(SharedString::from(note.to_string())));
     // Ids that open a list or cycle a value are boxes with an arrow; the others are plain buttons
     let is_combo = |id: &str| matches!(id, "set-lang" | "set-theme" | "set-unit" | "set-username" | "set-iter" | "set-refstyle" | "set-python" | "set-ai");
+    // The text size that the held steps reach: the row that has the two buttons
+    let size_delta = held_n("set-ui");
     for r in rows {
         let own_label = !matches!(r.cells.first(), Some(OptCell::Head) | Some(OptCell::Check { .. }));
         if matches!(r.cells.first(), Some(OptCell::Head)) {
@@ -557,6 +565,11 @@ pub fn options<V: gpui::Render>(
         if r.gap {
             pane = pane.child(div().h(px(s * 10.0)));
         }
+        // The text size of the row, when it has one ("100%" between the two buttons)
+        let base_pct = r.cells.iter().find_map(|x| match x {
+            OptCell::Text(t) if r.cells.iter().any(|y| id_of(y) == "set-ui-plus") => t.strip_suffix('%').and_then(|n| n.parse::<i32>().ok()),
+            _ => None,
+        });
         let mut line = div().flex().flex_row().items_center().min_h(px(s * 30.0)).py(px(s * 3.0)).gap(px(s * 6.0)).text_size(px(s * 11.0));
         if own_label {
             line = line.child(div().w(px(s * 159.0)).flex_none().pr(px(s * 8.0)).child(SharedString::from(r.label.clone())));
@@ -572,20 +585,19 @@ pub fn options<V: gpui::Render>(
                             .child(crate::controls::check_box(shown, true, &c, s))
                             .child(SharedString::from(r.label.clone()))
                             .on_click(cx.listener(move |_: &mut V, _, _, cx| {
-                                PENDING.with(|p| {
-                                    let mut p = p.borrow_mut();
-                                    match p.iter().position(|x| *x == id) {
-                                        Some(i) => {
-                                            p.remove(i);
-                                        }
-                                        None => p.push(id.clone()),
-                                    }
-                                });
+                                hold(&id, 1, 2);
                                 cx.notify()
                             })),
                     )
                 }
-                OptCell::Text(t) => line.child(div().child(SharedString::from(t.clone()))),
+                OptCell::Text(t) => {
+                    // The text size with the steps that are held
+                    let shown = match (base_pct, t.strip_suffix('%')) {
+                        (Some(b), Some(_)) if size_delta != 0 => format!("{}%", (b + 10 * size_delta).clamp(80, 150)),
+                        _ => t.clone(),
+                    };
+                    line.child(div().child(SharedString::from(shown)))
+                }
                 OptCell::Button { id, text } => {
                     let id = id.clone();
                     let on = on.clone();
@@ -623,17 +635,33 @@ pub fn options<V: gpui::Render>(
                         .absolute()
                         .size_full()
                     });
+                    // A box that cycles through values shows the value its held presses reach
+                    let cycle = cycle_labels(&id, text);
+                    let text = match &cycle {
+                        Some((labels, cur)) => labels[(*cur + held_n(&id) as usize) % labels.len()].clone(),
+                        None => text.clone(),
+                    };
+                    let act: std::rc::Rc<dyn Fn(&mut V, &mut gpui::Context<V>)> = std::rc::Rc::new(move |this: &mut V, cx: &mut gpui::Context<V>| {
+                        match (&cycle, id.as_str()) {
+                            (Some((labels, _)), _) => hold(&id, 1, labels.len() as i32),
+                            (None, "set-ui-minus") | (None, "set-ui-plus") if base_pct.is_some() => {
+                                hold_size(base_pct.unwrap_or(100), if id == "set-ui-plus" { 1 } else { -1 })
+                            }
+                            _ => on(this, id.clone(), cx),
+                        }
+                    });
+                    let (act_box, act_click) = (act.clone(), act);
                     let press = cx.listener(move |this: &mut V, _, _, cx| {
-                        on(this, id.clone(), cx);
+                        act_click(this, cx);
                         cx.notify()
                     });
+                    let text = &text;
                     if is_combo(&id_of(cell)) {
                         let w = (crate::ribbonw::text_width(text, 11.0) + 30.0).clamp(160.0, 420.0);
                         line.child(
                             div().id(SharedString::from(id_of(cell))).relative().w(px(s * w)).children(mark)
-                                .child(crate::controls::combo(SharedString::from(format!("{}-box", id_of(cell))), text.clone(), false, true, &c, s, cx, |_: &mut V, _| {}))
-                                .cursor_pointer()
-                                .on_click(press),
+                                .child(crate::controls::combo(SharedString::from(format!("{}-box", id_of(cell))), text.clone(), false, true, &c, s, cx, move |v: &mut V, cx| act_box(v, cx)))
+                                .cursor_pointer(),
                         )
                     } else {
                         line.child(
@@ -666,9 +694,21 @@ pub fn options<V: gpui::Render>(
         .child(SharedString::from(crate::t!("fm_apply").to_string()));
     let apply = if any_held {
         apply.cursor_pointer().hover(move |x| x.bg(c.primary_hover)).on_click(cx.listener(move |this: &mut V, _, _, cx| {
-            let ids: Vec<String> = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
-            for id in ids {
-                on_apply(this, id, cx);
+            // What was pressed is given to the screen again, in the order of the form
+            let held: Vec<(String, i32)> = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
+            for (id, n) in held {
+                match id.as_str() {
+                    "set-ui" => {
+                        for _ in 0..n.abs() {
+                            on_apply(this, if n > 0 { "set-ui-plus" } else { "set-ui-minus" }.to_string(), cx);
+                        }
+                    }
+                    _ => {
+                        for _ in 0..n {
+                            on_apply(this, id.clone(), cx);
+                        }
+                    }
+                }
             }
             cx.notify()
         }))
@@ -690,8 +730,74 @@ pub fn options<V: gpui::Render>(
 }
 
 thread_local! {
-    /// The check boxes of the advanced settings that were pressed and not yet applied
-    static PENDING: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// What was pressed on the advanced settings and not yet applied: (id, number of presses
+    /// modulo the number of values; the steps of the text size for `set-ui`)
+    static PENDING: std::cell::RefCell<Vec<(String, i32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Drops what was pressed and not applied. The screen calls it when the page is left, so that
+/// the next visit starts from what is in force.
+pub fn discard_held() {
+    PENDING.with(|p| p.borrow_mut().clear());
+}
+
+/// A press on a check box (`modulo` 2) or a box that cycles through `modulo` values: a press
+/// that brings the value back to what is in force is no longer held
+fn hold(id: &str, step: i32, modulo: i32) {
+    PENDING.with(|p| {
+        let mut p = p.borrow_mut();
+        let at = p.iter().position(|(x, _)| x == id);
+        let n = (at.map_or(0, |i| p[i].1) + step).rem_euclid(modulo.max(1));
+        match (at, n) {
+            (Some(i), 0) => {
+                p.remove(i);
+            }
+            (Some(i), n) => p[i].1 = n,
+            (None, 0) => {}
+            (None, n) => p.push((id.to_string(), n)),
+        }
+    });
+}
+
+/// A press on the + or - of the text size (80% to 150% in steps of 10)
+fn hold_size(base: i32, dir: i32) {
+    PENDING.with(|p| {
+        let mut p = p.borrow_mut();
+        let at = p.iter().position(|(x, _)| x == "set-ui");
+        let n = at.map_or(0, |i| p[i].1) + dir;
+        if !(80..=150).contains(&(base + 10 * n)) {
+            return;
+        }
+        match (at, n) {
+            (Some(i), 0) => {
+                p.remove(i);
+            }
+            (Some(i), n) => p[i].1 = n,
+            (None, n) => p.push(("set-ui".to_string(), n)),
+        }
+    });
+}
+
+/// The values a box of the form cycles through, and the place of the one it shows now (found
+/// from its text); `None` for a box that is not a cycle of known values
+fn cycle_labels(id: &str, shown: &str) -> Option<(Vec<String>, usize)> {
+    let labels: Vec<String> = match id {
+        "set-theme" => vec![crate::t!("light").to_string(), crate::t!("dark").to_string()],
+        "set-unit" => vec![crate::t!("unit_cm").to_string(), crate::t!("unit_point").to_string(), crate::t!("unit_inch").to_string()],
+        "set-lang" => crate::languages().iter().map(|l| crate::language_label(l).to_string()).collect(),
+        // Off, or on with the passes the setting starts with
+        "set-iter" => {
+            let off = crate::t!("off_switch").to_string();
+            if shown == off {
+                vec![off, crate::tf!("up_passes", 100).to_string()]
+            } else {
+                vec![shown.to_string(), off]
+            }
+        }
+        _ => return None,
+    };
+    let cur = labels.iter().position(|l| l == shown)?;
+    Some((labels, cur))
 }
 
 fn id_of(cell: &OptCell) -> String {
@@ -726,5 +832,42 @@ mod tests {
         let v = OptRow::view("書体の置き場", "/usr/share/fonts");
         assert_eq!(v.cells, vec![OptCell::Text("/usr/share/fonts".into())]);
         assert!(!v.gap);
+    }
+
+    #[test]
+    fn a_held_press_that_comes_back_to_the_value_in_force_is_no_longer_held() {
+        discard_held();
+        hold("set-autocorrect", 1, 2);
+        assert_eq!(PENDING.with(|p| p.borrow().len()), 1);
+        hold("set-autocorrect", 1, 2);
+        assert!(PENDING.with(|p| p.borrow().is_empty()), "pressed twice: nothing differs");
+        // a box with three values: three presses are a full turn
+        for _ in 0..3 {
+            hold("set-unit", 1, 3);
+        }
+        assert!(PENDING.with(|p| p.borrow().is_empty()));
+        hold("set-unit", 1, 3);
+        discard_held();
+        assert!(PENDING.with(|p| p.borrow().is_empty()), "a page left without Apply keeps nothing");
+    }
+
+    #[test]
+    fn the_text_size_steps_stay_between_80_and_150_percent() {
+        discard_held();
+        hold_size(100, 1);
+        hold_size(100, -1);
+        assert!(PENDING.with(|p| p.borrow().is_empty()));
+        for _ in 0..9 {
+            hold_size(100, 1);
+        }
+        assert_eq!(PENDING.with(|p| p.borrow()[0].1), 5, "150% is the top");
+        discard_held();
+    }
+
+    #[test]
+    fn a_cycle_is_found_from_the_text_the_box_shows() {
+        let (labels, at) = cycle_labels("set-theme", &crate::t!("dark")).expect("a cycle");
+        assert_eq!((labels.len(), at), (2, 1));
+        assert!(cycle_labels("set-python", "x").is_none(), "a list of places is not a cycle");
     }
 }
