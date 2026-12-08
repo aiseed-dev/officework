@@ -581,28 +581,30 @@ impl Writer {
     /// The ribbon of the tab that is open, as the card for the ribbon row
     pub(crate) fn ribbon_card(&mut self, groups: Vec<Grp>, user: Vec<&'static ribbon::Cmd>, available: f32, dlg_open: bool, ch: &ui::theme::Chrome, cx: &mut Context<Self>) -> gpui::Div {
         let us = self.ui_scale;
-        // The gallery takes what the other groups leave, three to six samples wide
-        let mut cols = 3;
-        if groups.iter().any(|g| g.iter().any(|c| matches!(c, Cell::Gallery))) {
-            let others: f32 = groups
-                .iter()
-                .filter(|g| !g.iter().any(|c| matches!(c, Cell::Gallery)))
-                .filter_map(|g| self.rb_group(g, dlg_open, 3, false, ch, cx))
-                .map(|g| g.width)
-                .sum();
-            let room = available - others - us * (2.0 * rw::GROUP_PAD + 1.0) - rw::MORE_W * us;
-            cols = ((room / (us * 110.0)) as usize).clamp(2, 7);
-        }
-        let total = groups.len();
-        let mut out: Vec<rw::Group> = Vec::new();
-        for (i, g) in groups.iter().enumerate() {
-            if let Some(g) = self.rb_group(g, dlg_open, cols, i + 1 == total && user.is_empty(), ch, cx) {
-                out.push(g);
+        let out = rw::build_fitting(available, || {
+            // The gallery takes what the other groups leave, three to six samples wide
+            let mut cols = 3;
+            if groups.iter().any(|g| g.iter().any(|c| matches!(c, Cell::Gallery))) {
+                let others: f32 = groups
+                    .iter()
+                    .filter(|g| !g.iter().any(|c| matches!(c, Cell::Gallery)))
+                    .filter_map(|g| self.rb_group(g, dlg_open, 3, false, ch, cx))
+                    .map(|g| g.width)
+                    .sum();
+                let room = available - others - us * (2.0 * rw::GROUP_PAD + 1.0) - rw::MORE_W * us;
+                cols = ((room / (us * 110.0)) as usize).clamp(2, 7);
+                // The pass counts the large buttons again from the first one
+                rw::compact_restart();
             }
-        }
-        // Buttons the user's settings file adds follow the built-in ones
-        if !user.is_empty() {
-            {
+            let total = groups.len();
+            let mut out: Vec<rw::Group> = Vec::new();
+            for (i, g) in groups.iter().enumerate() {
+                if let Some(g) = self.rb_group(g, dlg_open, cols, i + 1 == total && user.is_empty(), ch, cx) {
+                    out.push(g);
+                }
+            }
+            // Buttons the user's settings file adds follow the built-in ones
+            if !user.is_empty() {
                 let mut row = div().flex().flex_row().items_center().gap(px(us * rw::BTN_GAP));
                 let mut w = 0.0;
                 for cmd in &user {
@@ -612,7 +614,8 @@ impl Writer {
                 }
                 out.push(rw::Group { el: row.into_any_element(), width: w });
             }
-        }
+            out
+        });
         // The groups Euro-Office does not have (cell alignment) give way before the gallery
         let low: Vec<usize> = groups.iter().enumerate().filter(|(_, g)| g.iter().any(|c| matches!(c, Cell::Rows(r) if r.iter().flatten().any(|b| matches!(b, Sm::Btn("fillparag", _)))))).map(|(i, _)| i).collect();
         rw::card_with_low("rb-card", out, &low, available, self.more_open, ch, us, cx, |v: &mut Writer, open, _cx| v.more_open = open)

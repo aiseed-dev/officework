@@ -51,7 +51,79 @@ pub fn text_width(text: &str, size: f32) -> f32 {
 /// The width of a large button for `label`: the caption stays on one line, between 35 and
 /// 160 px (`.x-huge .caption { max-width: 160px; white-space: pre }`, `min-width: 35px`).
 pub fn large_width(label: &str, scale: f32) -> f32 {
+    if compact_next() {
+        return scale * COMPACT_W;
+    }
     scale * (text_width(label, TEXT) + 8.0).clamp(35.0, 160.0)
+}
+
+/// The width of a large button without its caption (`.x-huge { min-width: 35px }`).
+pub const COMPACT_W: f32 = 35.0;
+
+thread_local! {
+    /// (first compact large button, large buttons asked for so far, the next one is compact)
+    static COMPACT: std::cell::Cell<(usize, usize, bool)> = const { std::cell::Cell::new((usize::MAX, 0, false)) };
+}
+
+/// Starts a pass over the ribbon's large buttons: those from the `from`-th on (counted by the
+/// calls of [`large_width`]) lose their captions, as Euro-Office's `compactwidth` class does.
+pub fn compact_begin(from: usize) {
+    COMPACT.with(|c| c.set((from, 0, false)));
+}
+
+/// Ends the pass: every large button has its caption again.
+pub fn compact_end() {
+    compact_begin(usize::MAX);
+}
+
+/// Starts counting the large buttons again from the first one, keeping `from`.
+pub fn compact_restart() {
+    COMPACT.with(|c| c.set((c.get().0, 0, false)));
+}
+
+/// How many large buttons the pass has seen.
+pub fn compact_count() -> usize {
+    COMPACT.with(|c| c.get().1)
+}
+
+/// Counts one large button; tells whether it is compact (and remembers that for the
+/// [`large_button`] that follows).
+fn compact_next() -> bool {
+    COMPACT.with(|c| {
+        let (from, n, _) = c.get();
+        let compact = n >= from;
+        c.set((from, n + 1, compact));
+        compact
+    })
+}
+
+/// Whether the large button being built right now is compact.
+fn compact_take() -> bool {
+    COMPACT.with(|c| {
+        let (from, n, on) = c.get();
+        c.set((from, n, false));
+        on
+    })
+}
+
+/// Builds the groups of a ribbon tab as Euro-Office lays them out when the window is narrow:
+/// first with every caption; if they are wider than `available`, the large buttons lose their
+/// captions one by one from the right until the row fits (or all of them have), and only then
+/// does [`card`] move groups to the more panel. `build` makes the groups and must call
+/// [`large_width`] for each large button it creates, in the same order every time.
+pub fn build_fitting(available: f32, mut build: impl FnMut() -> Vec<Group>) -> Vec<Group> {
+    compact_begin(usize::MAX);
+    let mut groups = build();
+    let n = compact_count();
+    let wide = |g: &[Group]| g.iter().map(|g| g.width).sum::<f32>() > available + 0.5;
+    let mut k = n;
+    while wide(&groups) && k > 0 {
+        k -= 1;
+        compact_begin(k);
+        groups = build();
+    }
+    compact_end();
+    groups
 }
 
 /// The width of a small button as [`small_button`] lays it out: a 24 px square for an icon
@@ -92,7 +164,8 @@ fn shade(d: Stateful<Div>, st: State, c: &Chrome) -> Stateful<Div> {
 }
 
 /// A large button: `icon` (name in the icon set) 28 px over the caption. The caption wraps onto
-/// two lines at `width` px, centred; `menu` adds the drop-down arrow after it. `width` is in
+/// two lines at `width` px, centred; `menu` adds the drop-down arrow after it. A compact button
+/// (see [`compact_begin`]) shows no caption, only the icon and the arrow. `width` is in
 /// logical px already scaled; [`large_width`] gives a good one.
 #[allow(clippy::too_many_arguments)]
 pub fn large_button<V: 'static>(
@@ -108,6 +181,7 @@ pub fn large_button<V: 'static>(
     on_press: impl Fn(&mut V, &mut Context<V>) + 'static,
 ) -> Stateful<Div> {
     let (c, s) = (*c, scale);
+    let compact = compact_take();
     let on: OnPress<V> = Rc::new(on_press);
     let d = div()
         .id(ElementId::Name(id.into()))
@@ -132,7 +206,7 @@ pub fn large_button<V: 'static>(
                 .flex_col()
                 .items_center()
                 .text_center()
-                .child(SharedString::from(label.to_string()))
+                .when(!compact, |d| d.child(SharedString::from(label.to_string())))
                 .when(menu, |d| d.child(glyph(Glyph::Down, s * 8.0, c.icon))),
         );
     let d = shade(d, st, &c);
@@ -684,6 +758,16 @@ pub fn card_with_low<V: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_buttons_are_counted_and_lose_their_caption_width() {
+        compact_begin(1);
+        assert!(large_width("Paste special", 1.0) > COMPACT_W);
+        assert_eq!(large_width("Paste special", 1.0), COMPACT_W);
+        assert_eq!(compact_count(), 2);
+        compact_end();
+        assert!(large_width("Paste special", 1.0) > COMPACT_W);
+    }
 
     #[test]
     fn everything_fits_without_the_more_button() {
