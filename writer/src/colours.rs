@@ -17,6 +17,19 @@ impl Writer {
         }
     }
 
+    /// The ten theme colours of the open document in Euro-Office's order (background 1, text 1,
+    /// background 2, text 2, accent 1 to 6), from its theme part. Empty when the document has
+    /// none, so that the palette shows the Office theme.
+    fn pal_theme(&self) -> Vec<String> {
+        let t = &self.doc.theme_colors;
+        if t.len() < 10 {
+            return Vec::new();
+        }
+        let hex = |i: usize| t[i].trim_start_matches('#').to_uppercase();
+        // The theme part's order is dk1, lt1, dk2, lt2, accent1 to accent6
+        vec![hex(1), hex(0), hex(3), hex(2), hex(4), hex(5), hex(6), hex(7), hex(8), hex(9)]
+    }
+
     /// The first row and the colour that is on now, for the colour list `kind`
     fn pal_top(&self, kind: &str) -> (ui::palette::Spec<'static>, Option<String>) {
         let f = self.doc.char_format_at(self.ed.selection());
@@ -43,6 +56,8 @@ impl Writer {
         let btn = kind.strip_prefix("sp-").unwrap_or(kind);
         let (bx, by, _bw, bh) = self.btn_box.borrow().get(btn).copied().unwrap_or((16.0, 8.0, 0.0, 0.0));
         let (mut spec, now) = self.pal_top(kind);
+        let theme = self.pal_theme();
+        spec.theme = &theme;
         spec.recent = &self.recent_colours;
         spec.selected = now.as_deref();
         let w = us * ui::palette::WIDTH;
@@ -66,9 +81,10 @@ impl Writer {
 
     /// The palette inside the right panel under a colour button
     pub(crate) fn rp_palette(&self, cx: &mut Context<Self>, look: &Look, id: &'static str, now: Option<String>) -> gpui::Div {
+        let theme = self.pal_theme();
         let spec = ui::palette::Spec {
             top: Some((ui::t!("rp_no_fill").into(), None)),
-            theme: &[],
+            theme: &theme,
             recent: &self.recent_colours,
             selected: now.as_deref(),
             extra: &[],
