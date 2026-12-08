@@ -2034,7 +2034,10 @@ impl Render for Calc {
                     _ => shown,
                 };
                 // 選択中のセルは、確定前の入力をその場に見せる
-                let shown = if sel { self.input.text().to_string() } else { shown };
+                // Only while the cell is being edited; otherwise the formatted value
+                // stays (the formula bar shows the raw input, as in Euro-Office)
+                let shown = cell_text_for_selected(sel && (self.editing() || self.edit_armed),
+                    self.input.text(), shown);
                 // はみ出しで描くセルは、ここでは文字を出さない(二重描き防止)。
                 // 折り返しの無いセルは改行を畳んで1行にする(発注者 2026-08-06)
                 let shown = if spill_from.contains(&p) {
@@ -6477,6 +6480,12 @@ mod trace_tests {
     }
 
     #[test]
+    fn selected_cell_shows_formatted_value_until_edited() {
+        assert_eq!(super::cell_text_for_selected(false, "53000", "53,000".into()), "53,000");
+        assert_eq!(super::cell_text_for_selected(true, "53000", "53,000".into()), "53000");
+    }
+
+    #[test]
     fn precedents_point_at_the_origin() {
         // 参照元のトレース: 参照元2つ(true)+ 起点(false)→ 矢印は2本、先は起点
         let t = [((0, 0), true), ((1, 0), true), ((5, 5), false)];
@@ -6513,4 +6522,10 @@ fn menu_icon(id: &str, heading: bool) -> Option<&'static str> {
         "hyperlink" => "inshyperlink",
         _ => return None,
     })
+}
+
+/// Text drawn in the selected cell: the raw input only while it is being
+/// edited, otherwise the formatted value (the formula bar shows the raw input).
+fn cell_text_for_selected(editing: bool, raw: &str, formatted: String) -> String {
+    if editing { raw.to_string() } else { formatted }
 }
