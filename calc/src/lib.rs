@@ -528,6 +528,11 @@ pub struct Calc {
     zoom: f32,
     /// 数式バーを見せるか(表示タブ)
     show_formula_bar: bool,
+    /// View > Always show toolbar. Off: only the tab row is shown, and a tab press opens the
+    /// ribbon over the sheet until something else is pressed.
+    show_toolbar: bool,
+    /// The collapsed ribbon is open (a tab was pressed).
+    tb_peek: bool,
     /// 行番号・列名の見出しを見せるか(表示タブ)
     show_headers: bool,
     /// **紙の切れ目を画面に見せる**(本家の改ページプレビューの破線)。

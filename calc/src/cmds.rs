@@ -162,7 +162,7 @@ impl Calc {
         "macros", "macros-record", "macros-pause",
         "prot-doc", "prot-book", "prot-range", "prot-encrypt", "prot-sign",
         "view-normal", "view-pagebreak",
-        "zoom-in", "zoom-out", "zoom100", "ui-bigger", "ui-smaller", "formula-bar", "show-headings", "show-zeros",
+        "zoom-in", "zoom-out", "zoom100", "ui-bigger", "ui-smaller", "formula-bar", "show-toolbar", "show-headings", "show-zeros",
         // 左右のパネル(2026-08-15)
         "show-left", "show-right", "terminal",
         "subscript", "align-just", "align-dist", "text-orient", "calc-mode",
@@ -2569,6 +2569,15 @@ impl Calc {
                     ui::t!("formula_bar_shown").into()
                 } else {
                     ui::t!("formula_bar_hidden_view").into()
+                };
+            }
+            "show-toolbar" => {
+                self.show_toolbar = !self.show_toolbar;
+                self.tb_peek = false;
+                self.status = if self.show_toolbar {
+                    ui::t!("toolbar_always_shown").into()
+                } else {
+                    ui::t!("toolbar_collapsed_click_tab").into()
                 };
             }
             "show-headings" => {

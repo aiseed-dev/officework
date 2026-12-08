@@ -609,7 +609,10 @@ impl Render for Calc {
                 if this.tab != 0 {
                     this.prev_tab = this.tab;
                 }
+                // A collapsed ribbon opens when its tab is pressed
+                let reopen = !this.show_toolbar && i != 0 && !(this.tab == i && this.tb_peek);
                 this.tab = i;
+                this.tb_peek = reopen;
                 cx.notify()
             },
             |this: &mut Calc, cx| {
@@ -712,7 +715,7 @@ impl Render for Calc {
                 "‖", "darkmode", "‖", "freeze", "[", "+split", "]",
                 "‖", "[", "+formula-bar", "+show-headings", "]",
                 "[", "+show-gridlines", "+show-zeros", "]",
-                "‖", "[", "+show-left", "+show-right", "]",
+                "‖", "[", "+show-toolbar", "]", "[", "+show-left", "+show-right", "]",
                 // Buttons of this program that Euro-Office does not have
                 "‖", "[", "ui-bigger", "ui-smaller", "]", "terminal",
                 "‖", "macros", "[", "+macros-record", "+macros-pause", "]",
@@ -825,7 +828,7 @@ impl Render for Calc {
             }
             // The View tab's switches are check boxes (Euro-Office: Formula bar, Headings,
             // Gridlines, Zeros, Toolbar, Status bar, Left and Right panel)
-            if cap && matches!(cmd.id, "formula-bar" | "show-headings" | "show-gridlines" | "show-zeros"
+            if cap && matches!(cmd.id, "formula-bar" | "show-toolbar" | "show-headings" | "show-gridlines" | "show-zeros"
                 | "show-left" | "show-right")
             {
                 let on = self.is_on(cmd.id);
@@ -1183,9 +1186,15 @@ impl Render for Calc {
             cmds = cmds.child(ui::ribbonw::card("ribbon", groups, avail, self.more_open, &chrome, us, cx,
                 |this: &mut Calc, open, _cx| this.more_open = open));
         }
-        let bar = if self.tab == 0 {
-            // ファイルの全面ページはリボンのボタンを持たない(本家の形)
+        let bar = if self.tab == 0 || (!self.show_toolbar && !self.tb_peek) {
+            // The File page has no ribbon buttons (Euro-Office); a collapsed ribbon shows the tabs only
             div().flex().flex_col().child(top).child(tabs)
+        } else if !self.show_toolbar {
+            // Collapsed ribbon opened by a tab: drawn over the sheet, as Euro-Office does
+            div().flex().flex_col().child(top).child(tabs)
+                .child(div().relative().w_full().h(px(0.0)).child(gpui::deferred(
+                    div().absolute().top_0().left_0().w_full().occlude()
+                        .child(ui::theme::ribbon_card(cmds, &chrome, us))).with_priority(2)))
         } else {
             div().flex().flex_col().child(top).child(tabs)
                 .child(ui::theme::ribbon_card(cmds, &chrome, us))

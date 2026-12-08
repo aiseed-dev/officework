@@ -4286,6 +4286,7 @@ mod menu_run_tests {
                 "show-formulas" => this.show_formulas,
                 "show-gridlines" => this.gridlines,
                 "formula-bar" => this.show_formula_bar,
+                "show-toolbar" => this.show_toolbar,
                 "show-headings" => this.show_headers,
                 "show-zeros" => this.show_zeros,
                 "rtl-sheet" => this.sheet().rtl,
@@ -4295,7 +4296,7 @@ mod menu_run_tests {
         // co-showcomment は2択の小窓になったので、この輪の外
         // (下の「コメントの表示は2択の小窓」で見る)
         for id in [
-            "show-formulas", "show-gridlines", "formula-bar",
+            "show-formulas", "show-gridlines", "formula-bar", "show-toolbar",
             "show-headings", "show-zeros", "rtl-sheet",
         ] {
             c.update(cx, |this, cx| {

@@ -856,7 +856,8 @@ EXTRA_CMDS = {
         ("View", 'freeze', "split", "Split", "split", "t"),
         ("View", 'freeze', "formula-bar", "Formula Bar", "formula-bar", "t"),
         ("View", 'show-headings', "show-zeros", "Show zeros", "show-zeros", "t"),
-        ("View", 'show-zeros', "show-left", "Left Panel", "show-left", "t"),
+        ("View", 'show-zeros', "show-toolbar", "Always Show Toolbar", "show-toolbar", "t"),
+        ("View", 'show-toolbar', "show-left", "Left Panel", "show-left", "t"),
         ("View", 'show-left', "show-right", "Right Panel", "show-right", "t"),
         # Euro-Office's View tab ends with the Macros button, the record button
         # (which becomes Stop while recording) and the pause button (ViewTab.js)

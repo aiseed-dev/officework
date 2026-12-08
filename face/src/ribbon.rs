@@ -961,6 +961,7 @@ pub const CALC: &[Tab] = &[
         c("show-gridlines", "Gridlines", "show-gridlines"),
         t("show-headings", "Headings", "show-headings"),
         t("show-zeros", "Show zeros", "show-zeros"),
+        t("show-toolbar", "Always Show Toolbar", "show-toolbar"),
         // **左右のパネル**(2026-08-15 発注者)。writer の表示タブと同じ
         // id・同じ札 — 訳が既にあるので新しい鍵は増えない
         t("show-left", "Left Panel", "show-left"),

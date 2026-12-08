@@ -110,6 +110,7 @@ impl Calc {
     pub(crate) fn is_on(&self, id: &str) -> bool {
         match id {
             "formula-bar" => self.show_formula_bar,
+            "show-toolbar" => self.show_toolbar,
             "show-zeros" => self.show_zeros,
             "show-gridlines" => self.gridlines,
             "show-headings" => self.show_headers,
@@ -481,6 +482,8 @@ impl Calc {
             fd_peek: String::new(),
             zoom: 1.0,
             show_formula_bar: true,
+            show_toolbar: true,
+            tb_peek: false,
             show_headers: true,
             show_zeros: true,
             show_breaks: false,
@@ -2342,6 +2345,7 @@ impl Calc {
     /// mouse_down_at が既に畳んでいる — 穴だったリボンの側をこれで塞ぐ。
     pub(crate) fn close_menus(&mut self) {
         self.close_pick();
+        self.tb_peek = false;
         self.menu_at = None;
         self.menu_rib = None;
         self.menu_direct = false;
