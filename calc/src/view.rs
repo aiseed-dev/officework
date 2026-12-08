@@ -944,6 +944,10 @@ impl Render for Calc {
             ];
             // Buttons the Home table has and Euro-Office's Home tab does not
             const NOT_ON_HOME: &[&str] = &["align-dist", "cell-styles"];
+            // Large buttons lose their captions from the right before groups go to the more
+            // panel (Euro-Office's narrow steps); the closure only builds, it changes nothing
+            let avail = self.view_w_px - us * 32.0;
+            let groups = ui::ribbonw::build_fitting(avail, || {
             let mut used: std::collections::HashSet<&str> = NOT_ON_HOME.iter().copied().collect();
             let mut groups: Vec<ui::ribbonw::Group> = Vec::new();
             let line_w = us * (1.0 + 2.0 * ui::ribbonw::GROUP_PAD);
@@ -1062,7 +1066,8 @@ impl Render for Calc {
                 }
                 groups.push(ui::ribbonw::Group { el: col.into_any_element(), width: cw + line_w });
             }
-            let avail = self.view_w_px - us * 32.0;
+            groups
+            });
             cmds = cmds.child(ui::ribbonw::card("ribbon", groups, avail, self.more_open, &chrome, us, cx,
                 |this: &mut Calc, open, _cx| this.more_open = open));
         } else if let Some((_, toks)) =
@@ -1070,6 +1075,8 @@ impl Render for Calc {
         {
             // Groups end at each separator; they go to the shared card, and those that do
             // not fit move into its "more" panel. A group's width is the sum of its buttons'
+            let avail = self.view_w_px - us * 32.0;
+            let groups = ui::ribbonw::build_fitting(avail, || {
             let mut groups: Vec<ui::ribbonw::Group> = Vec::new();
             let mut cur: Vec<gpui::AnyElement> = Vec::new();
             let mut cur_w = 0.0f32;
@@ -1132,13 +1139,16 @@ impl Render for Calc {
                 add(&mut cur, &mut cur_w, el, w);
             }
             flush(&mut cur, &mut cur_w, &mut groups);
-            let avail = self.view_w_px - us * 32.0;
+            groups
+            });
             cmds = cmds.child(ui::ribbonw::card("ribbon", groups, avail, self.more_open, &chrome, us, cx,
                 |this: &mut Calc, open, _cx| this.more_open = open));
         } else {
             // The other tabs (the context tabs and the user's Python buttons): one group
             // of buttons, in the shared card. The macro buttons stand last, whatever order the
             // merged table has them in (Euro-Office's View tab ends with them)
+            let avail = self.view_w_px - us * 32.0;
+            let groups = ui::ribbonw::build_fitting(avail, || {
             let is_macro = |c: &&ribbon::Cmd| matches!(c.id, "macros" | "macros-record" | "macros-pause");
             let all: Vec<&ribbon::Cmd> = items.iter().copied().collect();
             let mut items: Vec<&ribbon::Cmd> = all.iter().copied().filter(|c| !is_macro(c)).collect();
@@ -1182,7 +1192,8 @@ impl Render for Calc {
                 i += 1;
             }
             groups.push(ui::ribbonw::Group { el: row.into_any_element(), width: rw + line_w });
-            let avail = self.view_w_px - us * 32.0;
+            groups
+            });
             cmds = cmds.child(ui::ribbonw::card("ribbon", groups, avail, self.more_open, &chrome, us, cx,
                 |this: &mut Calc, open, _cx| this.more_open = open));
         }
