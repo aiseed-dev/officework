@@ -133,13 +133,11 @@ impl Calc {
     pub(crate) fn link_view(&self, d: &LinkDlg, f: &Form, ch: &Chrome, us: f32, cx: &mut Context<Self>) -> AnyElement {
         let ch = *ch;
         let focus = f.focus;
-        let radio = |id: &'static str, text: &'static str, on: bool, internal: bool, cx: &mut Context<Self>| {
-            div().id(id).flex().flex_row().items_center().gap(px(us * 6.0)).cursor_pointer()
+        // Euro-Office's two tabs: External link | Internal data range (a button group)
+        let tab = |id: &'static str, text: &'static str, on: bool, internal: bool, cx: &mut Context<Self>| {
+            div().id(id).h(px(us * 24.0)).px(px(us * 8.0)).flex().items_center().cursor_pointer()
                 .text_size(px(us * 11.0)).text_color(ch.text)
-                .child(div().w(px(us * 14.0)).h(px(us * 14.0)).rounded_full().border_1()
-                    .border_color(if on { ch.primary } else { ch.control_border }).bg(ch.toolbar)
-                    .flex().items_center().justify_center()
-                    .children(on.then(|| div().w(px(us * 6.0)).h(px(us * 6.0)).rounded_full().bg(ch.primary))))
+                .bg(if on { ch.pressed } else { ch.toolbar })
                 .child(text)
                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -163,30 +161,31 @@ impl Calc {
                     cx.notify();
                 }))
         };
-        let mut body = div().p(px(us * 16.0)).min_h(px(us * 290.0)).flex().flex_col().gap(px(us * 8.0))
-            .child(header(&ch, us, ui::t!("lk_link_to")))
-            .child(div().flex().flex_row().gap(px(us * 24.0))
-                .child(radio("lk-ext", ui::t!("lk_external"), !d.internal, false, cx))
-                .child(radio("lk-int", ui::t!("lk_internal"), d.internal, true, cx)));
+        let mut body = div().p(px(us * 16.0)).min_h(px(us * 330.0)).flex().flex_col().gap(px(us * 8.0))
+            .child(div().flex().flex_row().child(
+                div().flex().flex_row().rounded(px(4.0)).border_1().border_color(ch.control_border).overflow_hidden()
+                    .child(tab("lk-ext", ui::t!("lk_external"), !d.internal, false, cx))
+                    .child(div().w(px(1.0)).bg(ch.control_border))
+                    .child(tab("lk-int", ui::t!("lk_internal"), d.internal, true, cx))));
         let mut sheet_y = 0.0;
         if d.internal {
             let name: SharedString = self.book.sheets.get(d.sheet).map(|s| s.name.clone()).unwrap_or_default().into();
-            sheet_y = 36.0 + 16.0 + 16.0 + 18.0 + 8.0 + 16.0 + 22.0;
-            body = body.child(header(&ch, us, ui::t!("lk_sheet")))
+            sheet_y = 36.0 + 16.0 + 24.0 + 8.0 + 16.0 + 8.0 + 22.0;
+            body = body.child(plain(&ch, us, ui::t!("lk_sheet")))
                 .child(ui::controls::combo("lk-sheet", name, focus == L_SHEET, true, &ch, us, cx, |this, _| {
                     if let Some(Form { data: FormData::Link(d), focus, .. }) = this.form.as_mut() {
                         *focus = L_SHEET;
                         d.menu = if d.menu == 1 { 0 } else { 1 };
                     }
                 }))
-                .child(header(&ch, us, ui::t!("lk_range")))
+                .child(plain(&ch, us, ui::t!("lk_range")))
                 .child(field("lk-range", L_RANGE, 1, cx));
         } else {
-            body = body.child(header(&ch, us, ui::t!("lk_link_to")))
+            body = body.child(plain(&ch, us, ui::t!("lk_link_to")))
                 .child(field("lk-url", L_URL, 0, cx));
         }
-        body = body.child(header(&ch, us, ui::t!("lk_display"))).child(field("lk-text", L_TEXT, 2, cx))
-            .child(header(&ch, us, ui::t!("rp_screen_tip"))).child(field("lk-tip", L_TIP, 3, cx));
+        body = body.child(plain(&ch, us, ui::t!("lk_display"))).child(field("lk-text", L_TEXT, 2, cx))
+            .child(plain(&ch, us, ui::t!("rp_screen_tip"))).child(field("lk-tip", L_TIP, 3, cx));
         if let Some(w) = &d.warn {
             body = body.child(div().text_size(px(us * 11.0)).text_color(ch.primary).child(SharedString::from(w.clone())));
         }
@@ -198,7 +197,7 @@ impl Calc {
             let items: Vec<(String, String)> = self.book.sheets.iter().enumerate().map(|(i, s)| (i.to_string(), s.name.clone())).collect();
             ui::picklist::panel(&look,
                 Some(&ui::picklist::Place { x: us * 17.0, at: us * sheet_y, up: false, max_h: 160.0 * us,
-                    width: ui::picklist::Width::Fixed(us * 346.0), grid: None }),
+                    width: ui::picklist::Width::Fixed(us * 316.0), grid: None }),
                 None, None, &items, d.sheet, |_| ui::picklist::Deco::default(), cx,
                 move |this: &mut Calc, key, _| {
                     if let Some(Form { data: FormData::Link(d), .. }) = this.form.as_mut() {
@@ -207,8 +206,14 @@ impl Calc {
                     }
                 }).into_any_element()
         });
-        crate::form::dialog(&ch, us, 380.0, ui::t!("lk_title"), cx, body, overlay)
+        crate::form::dialog(&ch, us, 350.0, ui::t!("lk_title"), cx, body, overlay)
     }
+}
+
+/// A label of Euro-Office's Hyperlink window: the normal weight (`.input-label`), unlike the
+/// bold headings of the other dialogs.
+fn plain(ch: &Chrome, us: f32, t: &'static str) -> gpui::Div {
+    div().h(px(us * 16.0)).flex().items_center().text_size(px(us * 11.0)).text_color(ch.text).child(t)
 }
 
 // ---- remove duplicates ----

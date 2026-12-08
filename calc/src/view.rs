@@ -3122,21 +3122,16 @@ impl Render for Calc {
             search_t.insert(cur, '|');
             // 分類は本家と同じ引き出し。開いている間は下の一覧の箱に
             // 分類を出す(重ね描きの順に頼らない)
-            let cat_head = div().id("fn-cat").flex_1().px_2().py_0p5()
-                .border_1().border_color(chrome.control_border).rounded_sm().bg(chrome.toolbar)
-                .cursor_pointer().text_size(px(us * 12.5))
-                .flex().flex_row().items_center()
-                .child(div().flex_1().child(SharedString::from(
-                    fn_group_label(FN_GROUPS[d.group.min(FN_GROUPS.len() - 1)]))))
-                .child(div().text_size(px(us * 10.0)).text_color(chrome.text2)
-                    .child(if d.open { "▲" } else { "▼" }))
-                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
+            let cat_head = ui::controls::combo(
+                "fn-cat",
+                fn_group_label(FN_GROUPS[d.group.min(FN_GROUPS.len() - 1)]),
+                d.open, true, &chrome, us, cx,
+                |this: &mut Calc, _| {
                     if let Some(d) = &mut this.fn_dlg {
                         d.open = !d.open;
                     }
-                    cx.notify();
-                }));
+                },
+            ).flex_1();
             let start = sel.saturating_sub(3);
             let mut lst = div().flex().flex_col().h(px(us * 168.0)).overflow_hidden()
                 .border_1().border_color(chrome.control_border).rounded_sm().bg(chrome.toolbar);
@@ -3172,7 +3167,9 @@ impl Render for Calc {
                 let on = i == sel;
                 lst = lst.child(div()
                     .id(SharedString::from(format!("fnr{i}")))
-                    .px_2().py_0p5().text_size(px(us * 12.5)).flex_none()
+                    .px(px(us * 6.0)).h(px(us * 23.0)).flex().items_center().flex_none()
+                    .border_b_1().border_color(chrome.divider)
+                    .text_size(px(us * 11.0))
                     .bg(if on { chrome.pressed } else { chrome.toolbar })
                     .text_color(chrome.text)
                     .cursor_pointer()
