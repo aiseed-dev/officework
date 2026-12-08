@@ -631,12 +631,14 @@ impl Writer {
                 }
                 // コメント(押すとその段落へ飛ぶ)
                 1 => {
-                    let mut items: Vec<(usize, String, String, usize)> = Vec::new();
+                    let mut items: Vec<(usize, String, String, usize, String)> = Vec::new();
                     let mut at = 0usize;
                     for (pi, p) in self.doc.paragraphs().enumerate() {
                         let len: usize = p.runs.iter().map(|r| r.text.len()).sum();
+                        // The commented text, as Euro-Office quotes it: here the start of the paragraph
+                        let quote: String = p.runs.iter().flat_map(|r| r.text.chars()).take(24).collect();
                         for c in &p.comments {
-                            items.push((pi, c.author.clone(), c.text.clone(), at));
+                            items.push((pi, c.author.clone(), c.text.clone(), at, quote.clone()));
                         }
                         at += len + 1;
                     }
@@ -653,18 +655,29 @@ impl Writer {
                         d = d.child(div().mt(px(us * 6.0)).text_size(px(us * 11.0)).text_color(c.text2)
                             .child(ui::t!("lp_no_comments")));
                     }
-                    for (i, (_, who, text, byte)) in items.into_iter().take(30).enumerate() {
+                    for (i, (_, who, text, byte, quote)) in items.into_iter().take(30).enumerate() {
                         let b = byte;
-                        // A comment is a card: the author, then the text
+                        // A comment is a card as Euro-Office draws it: the round initial and the
+                        // author, the quoted text with a bar, then the comment
+                        let initial: String = who.chars().next().map(|ch| ch.to_uppercase().collect()).unwrap_or_default();
+                        let mut head = div().flex().flex_row().items_center().gap(px(us * 8.0));
+                        if !who.is_empty() {
+                            head = head
+                                .child(div().w(px(us * 28.0)).h(px(us * 28.0)).flex_none().rounded_full().bg(rgb(0xA07FE3))
+                                    .flex().items_center().justify_center().text_size(px(us * 13.0)).font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(gpui::white()).child(SharedString::from(initial)))
+                                .child(div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text)
+                                    .child(SharedString::from(who)));
+                        }
                         d = d.child(div()
                             .id(SharedString::from(format!("navc-{i}")))
-                            .mt(px(us * 6.0)).px(px(us * 8.0)).py(px(us * 6.0)).rounded(px(us * 4.0)).cursor_pointer()
-                            .border_1().border_color(c.control_border)
+                            .mt(px(us * 6.0)).px(px(us * 8.0)).py(px(us * 8.0)).rounded(px(us * 4.0)).cursor_pointer()
                             .hover(move |st| st.bg(c.hover))
-                            .flex().flex_col().gap(px(us * 2.0))
-                            .child(div().text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text)
-                                .child(SharedString::from(who)))
-                            .child(div().text_size(px(us * 11.0)).text_color(c.text)
+                            .flex().flex_col().gap(px(us * 6.0))
+                            .child(head)
+                            .child(div().pl(px(us * 6.0)).border_l_1().border_color(c.control_border).text_size(px(us * 12.0))
+                                .italic().text_color(c.text2).child(SharedString::from(quote)))
+                            .child(div().text_size(px(us * 12.0)).text_color(c.text)
                                 .child(SharedString::from(text)))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.switch_target(Target::Body);
