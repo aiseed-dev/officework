@@ -3,7 +3,7 @@
 //! PDF: the printer is "Print to PDF", the range is all pages, and the paper, the orientation and
 //! the margins are those of the document (shown, not changed here). "Print using the system dialog"
 //! writes the PDF to a temporary file and opens it with the machine's viewer, which has the dialog.
-//! The preview draws the text of the page as the layout places it (no pictures or rules).
+//! The preview shows the page picture that the document view and the PDF are made from.
 
 use crate::rpanel::Look;
 use crate::*;
@@ -84,32 +84,39 @@ impl Writer {
         };
     }
 
-    /// The preview of one page: the paper with the text of its lines at the scale of the box
-    fn print_preview(&self, look: &Look, page: usize, box_h: f32) -> gpui::Div {
-        let us = look.us;
-        let (pw, ph) = (self.pg.w_mm.max(1.0), self.pg.h_mm.max(1.0));
-        let scale = box_h / ph; // px per mm
-        let top = self.page_offsets.get(page).copied().unwrap_or(0.0);
-        let bottom = self.page_offsets.get(page + 1).copied().unwrap_or(f32::MAX);
-        let mut paper = div().relative().w(px(pw * scale)).h(px(ph * scale)).bg(look.c.paper).border_1().border_color(look.c.control_border).overflow_hidden();
-        for l in self.page.lines.iter().filter(|l| l.y_mm >= top && l.y_mm < bottom) {
-            let Some(first) = l.cells.iter().find(|c| !c.ch.is_control()) else { continue };
-            let text: String = l.cells.iter().filter(|c| !c.ch.is_control()).map(|c| c.ch).collect();
-            if text.trim().is_empty() {
-                continue;
-            }
-            let size_mm = first.size_pt * 25.4 / 72.0;
-            let x = self.left_at(l.y_mm) + first.x_mm;
-            let y = l.y_mm - top - size_mm * 0.85;
-            paper = paper.child(div().absolute().left(px(x * scale)).top(px(y * scale)).whitespace_nowrap()
-                .text_size(px((size_mm * scale).max(1.0))).text_color(rgb(0x111111)).child(SharedString::from(text)));
+    /// The preview of one page: the picture of the page that the document view shows and the PDF
+    /// prints (`page_picture`, made from the same page leaves), scaled to the box. The box is
+    /// `room_w` x `room_h` px at most; the page keeps its shape inside it.
+    fn print_preview(&mut self, look: &Look, page: usize, room_w: f32, room_h: f32) -> gpui::Div {
+        let c = look.c;
+        let (w_mm, h_mm) = self
+            .pages_now()
+            .and_then(|l| l.get(page).and_then(|leaf| leaf.size_mm))
+            .or_else(|| self.page_papers.get(page).map(|q| (q.width_mm, q.height_mm)))
+            .unwrap_or((self.pg.w_mm, self.pg.h_mm));
+        let (w_mm, h_mm) = (w_mm.max(1.0), h_mm.max(1.0));
+        let pxmm = (room_w / w_mm).min(room_h / h_mm);
+        let mut paper = div().relative().w(px(w_mm * pxmm)).h(px(h_mm * pxmm)).bg(c.paper).border_1().border_color(c.control_border).overflow_hidden();
+        // Twice the pixels the box has, so that a high resolution screen is sharp
+        let bai = pxmm * 2.0;
+        if let Some((pic, _, _)) = self.page_picture(page, bai) {
+            paper = paper.child(gpui::img(pic).absolute().left(px(0.0)).top(px(0.0)).w(px(w_mm * pxmm)).h(px(h_mm * pxmm)));
         }
-        let _ = us;
+        // Only the page shown stays, as the document view does for its pages
+        let now = (bai * 100.0).round() as u32;
+        let drop = &mut self.pic_drop;
+        self.pic_cache.retain(|(k, b), v| {
+            let keep = *b == now && *k == page;
+            if !keep {
+                drop.push(v.clone());
+            }
+            keep
+        });
         paper
     }
 
     /// The right side of the File page when the Print view is open
-    pub(crate) fn print_pane(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(crate) fn print_pane(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let look = self.rp_look(self.dark);
         let (c, us) = (look.c, look.us);
         let pages = self.page_offsets.len().max(1);
@@ -187,9 +194,9 @@ impl Writer {
         // top, the navigation row takes 50 px), with a 1 px grey line round it
         let room_w = (self.view_w_px - 262.0 - 280.0 - 62.0).max(100.0);
         let room_h = (self.view_h_px + 136.0 - 76.0 - 50.0 - 40.0).max(100.0);
-        let box_h = (room_w * self.pg.h_mm.max(1.0) / self.pg.w_mm.max(1.0)).min(room_h);
+        let shown = self.print_preview(&look, page, us * room_w, us * room_h);
         let preview = div().flex_1().min_w(px(0.0)).h_full().flex().flex_col().bg(c.toolbar)
-            .child(div().flex_1().min_h(px(0.0)).flex().items_start().justify_center().pt(px(us * 20.0)).child(self.print_preview(&look, page, us * box_h)))
+            .child(div().flex_1().min_h(px(0.0)).flex().items_start().justify_center().pt(px(us * 20.0)).child(shown))
             .child(div().h(px(us * 50.0)).flex().flex_row().items_start().pl(px(us * 20.0)).pt(px(us * 10.0)).gap(px(us * 4.0))
                 .child(nav("pp-prev", "\u{2039}", page > 0, cx))
                 .child(nav("pp-next", "\u{203A}", page + 1 < pages, cx))
@@ -197,5 +204,33 @@ impl Writer {
                 .child(div().w(px(us * 50.0)).ml(px(us * 4.0)).child(ui::controls::field(format!("{}", page + 1), false, true, &c, us)))
                 .child(div().h(px(us * 20.0)).flex().items_center().ml(px(us * 4.0)).text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text).child(SharedString::from(ui::tf!("pp_of", pages).to_string()))));
         div().flex_1().h_full().flex().flex_row().bg(c.toolbar).child(settings).child(preview).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::*;
+
+    /// The print preview draws the page leaves the document view and the PDF are made from:
+    /// `pages_now` gives the leaves, and `page_picture` draws one of them
+    #[gpui::test]
+    fn the_print_preview_draws_the_pages_the_pdf_is_written_from(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sample/報告書.docx");
+            let bytes = std::fs::read(&path).expect("the sample report");
+            let (doc, _) = ooxml::read(std::io::Cursor::new(bytes)).expect("reads");
+            this.pg = doc.page.unwrap_or_default();
+            this.set_doc(doc);
+            this.native = false;
+            this.adopt_font();
+            this.relayout_keep();
+            let leaves = this.pages_now().expect("pages");
+            let src = this.page_src.as_ref().expect("page source");
+            assert_eq!(leaves.len(), paper::page_leaves(src).expect("leaves").len());
+            let (pic, w, h) = this.page_picture(0, 1.0).expect("the preview picture of page 1");
+            assert!(w > 1.0 && h > 1.0);
+            let _ = pic;
+        });
     }
 }

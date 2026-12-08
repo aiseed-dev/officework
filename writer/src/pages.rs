@@ -91,7 +91,7 @@ impl Writer {
     }
 
     /// The pages of the last layout, made once per layout
-    fn pages_now(&mut self) -> Option<Arc<Vec<paper::pdfw::Leaf>>> {
+    pub(crate) fn pages_now(&mut self) -> Option<Arc<Vec<paper::pdfw::Leaf>>> {
         if self.pic_gen != self.layout_gen || self.pic_leaves.is_none() {
             self.pic_gen = self.layout_gen;
             self.pic_drop.extend(self.pic_cache.drain().map(|(_, v)| v));
@@ -104,7 +104,7 @@ impl Writer {
     }
 
     /// Page `k` drawn at `bai` pixels per mm, kept until the next layout
-    fn page_picture(&mut self, k: usize, bai: f32) -> Option<(Arc<gpui::RenderImage>, f32, f32)> {
+    pub(crate) fn page_picture(&mut self, k: usize, bai: f32) -> Option<(Arc<gpui::RenderImage>, f32, f32)> {
         let leaves = self.pages_now()?;
         let leaf = leaves.get(k)?;
         let src = self.page_src.as_ref()?;
