@@ -25,6 +25,8 @@ pub mod filelist;
 pub mod tabrow;
 /// Colours and sizes of the window chrome (Euro-Office's themes)
 pub mod theme;
+/// The family the window's text is drawn in, per language and OS
+pub mod uifont;
 /// Scroll bars as Euro-Office draws them
 pub mod scrollbar;
 /// The rulers of the document editor

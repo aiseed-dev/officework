@@ -334,10 +334,8 @@ impl Writer {
             let has_bold = kumihan::font::faces(&fam.name).iter().any(|x| x.bold);
             if bold && !has_bold {
                 // The screen cannot make a face bold: a family with a bold face stands in
-                for alt in ["Noto Sans CJK JP", "BIZ UDPゴシック"] {
-                    if let Ok((a, true)) = kumihan::font::for_document(Some(alt)) {
-                        return Some(gpui::SharedString::from(a.name.clone()));
-                    }
+                if let Some(a) = ui::uifont::ui_family() {
+                    return Some(gpui::SharedString::from(a));
                 }
             }
             Some(gpui::SharedString::from(fam.name.clone()))

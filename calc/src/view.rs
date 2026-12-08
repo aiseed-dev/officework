@@ -5847,7 +5847,7 @@ impl Render for Calc {
         // The window's base font is named, so bold text (panel headings, dialog titles)
         // finds its bold face; the default system font has no bold here
         div().size_full().flex().flex_col().bg(chrome.toolbar).relative()
-            .font_family(self.font_name.clone())
+            .font_family(ui::uifont::ui_family().map(gpui::SharedString::from).unwrap_or_else(|| self.font_name.clone()))
             .key_context("jo_sheet")
             .track_focus(&self.focus)
             // **Alt を単独で押して離したらキーヒント**(本家と同じ作法)。

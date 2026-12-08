@@ -92,16 +92,10 @@ fn num(v: f32) -> String {
 
 impl Look {
     /// A section heading of the panel. The panel's own face has no bold for Chinese, Japanese
-    /// and Korean letters, so those languages name a CJK family that has one (Noto Sans CJK has
-    /// a Bold face for each); a family the machine lacks falls back to the default one.
+    /// and Korean letters, so `ui::uifont` names a family that has one; with none installed the
+    /// default family stays.
     pub(crate) fn header(&self, t: &str) -> gpui::Div {
-        let family = match ui::settings::language() {
-            "ja" => Some("Noto Sans CJK JP"),
-            "ko" => Some("Noto Sans CJK KR"),
-            "zh" => Some("Noto Sans CJK SC"),
-            "zh-tw" | "zh_tw" => Some("Noto Sans CJK TC"),
-            _ => None,
-        };
+        let family = ui::uifont::ui_family();
         div().text_size(px(self.us * 11.0)).font_weight(gpui::FontWeight::BOLD).text_color(self.c.text)
             .when_some(family, |d, f| d.font_family(f))
             .child(SharedString::from(t.to_string()))
