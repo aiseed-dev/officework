@@ -35,6 +35,11 @@ pub struct CondResolved {
     pub bar: Option<(f64, String)>,
     /// アイコン(出す字, 色 RRGGBB)
     pub icon: Option<(&'static str, &'static str)>,
+    /// The bar's lengths at its lowest and highest point, as shares of the cell's width
+    /// (`minLength` and `maxLength`); `None` is Excel's 10% and 90%
+    pub bar_lens: Option<(f64, f64)>,
+    /// A bar or an icon set that shows no value (`showValue="0"`): the cell's text is not drawn
+    pub hide_value: bool,
 }
 
 /// アイコンセットの3段の色。信号の並び(下=赤・中=黄・上=緑)。
@@ -65,7 +70,13 @@ fn icon_of(set: &str, t: f64) -> (&'static str, &'static str) {
 /// place × (maxLength − minLength), by default 10% and 90%. The screen and
 /// the paper both draw with this
 pub fn bar_share(t: f64) -> f64 {
-    0.1 + 0.8 * t.clamp(0.0, 1.0)
+    bar_share_in(t, None)
+}
+
+/// [`bar_share`] with the lengths of the rule (`minLength`, `maxLength`) when it has its own
+pub fn bar_share_in(t: f64, lens: Option<(f64, f64)>) -> f64 {
+    let (lo, hi) = lens.unwrap_or((0.1, 0.9));
+    lo + (hi - lo) * t.clamp(0.0, 1.0)
 }
 
 /// How far in from the cell's left edge, top and bottom a data bar is
@@ -103,13 +114,23 @@ pub fn resolve_cond(prep: &[(CondRule, CondAux)], p: Pos, v: &Value) -> CondReso
         // hits() は必ず false を返すので、上とは排他になっている
         if let Some(t) = rule.scalar(p, v, aux) {
             match rule.kind.visual().unwrap_or(&rule.kind) {
-                CondKind::Bar(c) => out.bar = Some((t, c.clone())),
+                CondKind::Bar(c) => {
+                    out.bar = Some((t, c.clone()));
+                    let o = &rule.look.opts;
+                    out.bar_lens = (o.min_len.is_some() || o.max_len.is_some()).then(|| o.bar_lens());
+                    out.hide_value = o.hide_value;
+                }
                 CondKind::Scale(..) => {
                     if let Some(c) = rule.scale_color(t) {
                         out.fill = Some(c);
                     }
                 }
-                CondKind::Icons(name) => out.icon = Some(icon_of(name, t)),
+                CondKind::Icons(name) => {
+                    // A reversed set puts the icons in the opposite order (reverse="1")
+                    let o = &rule.look.opts;
+                    out.icon = Some(icon_of(name, if o.reverse { 1.0 - t } else { t }));
+                    out.hide_value = o.hide_value;
+                }
                 _ => {}
             }
         }
@@ -224,6 +245,27 @@ mod tests {
         let k = CondKind::Icons("3Arrows".into()).with_vos(vec![CondVo::new(K::Num, "0"), strict, CondVo::new(K::Num, "90")]);
         let p = prep(&s, vec![rule(k, CondLook::default())]);
         assert_eq!(resolve_cond(&p, Pos::new(2, 0), &Value::Number(60.0)).icon.unwrap().0, "↓");
+    }
+
+    #[test]
+    fn a_reversed_icon_set_and_the_options_of_a_bar_change_what_is_drawn() {
+        let s = sheet_with(&[(0, 0.0), (1, 5.0), (2, 10.0)]);
+        let opts = book::CondOpts { reverse: true, hide_value: true, ..Default::default() };
+        let look = CondLook { opts, ..Default::default() };
+        let p = prep(&s, vec![rule(CondKind::Icons("3Arrows".into()), look)]);
+        let low = resolve_cond(&p, Pos::new(0, 0), &Value::Number(0.0));
+        let high = resolve_cond(&p, Pos::new(2, 0), &Value::Number(10.0));
+        assert_eq!((low.icon.unwrap().0, high.icon.unwrap().0), ("↑", "↓"));
+        assert!(low.hide_value);
+        // A bar with its own lengths hands them on; the plain one has none
+        let opts = book::CondOpts { min_len: Some(0), max_len: Some(100), ..Default::default() };
+        let p = prep(&s, vec![rule(CondKind::Bar("638EC6".into()), CondLook { opts, ..Default::default() })]);
+        let r = resolve_cond(&p, Pos::new(0, 0), &Value::Number(0.0));
+        assert_eq!(bar_share_in(0.0, r.bar_lens), 0.0);
+        assert_eq!(bar_share_in(1.0, r.bar_lens), 1.0);
+        let p = prep(&s, vec![rule(CondKind::Bar("638EC6".into()), CondLook::default())]);
+        let r = resolve_cond(&p, Pos::new(0, 0), &Value::Number(0.0));
+        assert!(r.bar_lens.is_none() && !r.hide_value);
     }
 
     #[test]

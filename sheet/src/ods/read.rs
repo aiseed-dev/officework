@@ -379,9 +379,11 @@ fn parse_body(
     // The colour and the points (`calcext:formatting-entry`) of the data bar being read
     let mut bar_now: Option<String> = None;
     let mut bar_vo: Vec<Option<book::CondVo>> = Vec::new();
+    let mut bar_look = book::CondLook::default();
     // The name and the points of the icon set being read
     let mut icon_now: Option<String> = None;
     let mut icon_vo: Vec<Option<book::CondVo>> = Vec::new();
+    let mut icon_look = book::CondLook::default();
     // Objects anchored to the page, placed on a cell once the sheet's
     // columns and rows are known
     let mut on_page: Vec<super::drawing::Capture> = Vec::new();
@@ -717,10 +719,35 @@ fn parse_body(
                     }
                     b"calcext:data-bar" => {
                         let color = attr(e, "calcext:positive-color").and_then(|c| c.strip_prefix('#').map(|h| h.to_ascii_uppercase())).unwrap_or_else(|| "638EC6".into());
+                        // What the bar holds beside its points: lengths, value shown, gradient,
+                        // negative colour and axis
+                        let hex = |k: &str| attr(e, k).and_then(|c| c.strip_prefix('#').map(|h| h.to_ascii_uppercase()));
+                        let ext = book::BarExt {
+                            solid: attr(e, "calcext:gradient").as_deref() == Some("false"),
+                            neg_fill: hex("calcext:negative-color").filter(|c| *c != color),
+                            neg_same_fill: hex("calcext:negative-color").is_none_or(|c| c == color),
+                            axis: Some(match attr(e, "calcext:axis-position").as_deref() {
+                                Some("none") => "none",
+                                Some("middle") => "middle",
+                                _ => "automatic",
+                            }.to_string()),
+                            axis_color: hex("calcext:axis-color"),
+                            ..Default::default()
+                        };
+                        bar_look = book::CondLook {
+                            opts: book::CondOpts {
+                                hide_value: attr(e, "calcext:show-value").as_deref() == Some("false"),
+                                min_len: attr(e, "calcext:min-length").and_then(|v| v.parse().ok()),
+                                max_len: attr(e, "calcext:max-length").and_then(|v| v.parse().ok()),
+                                bar: Some(Box::new(ext)),
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        };
                         if empty {
                             if let Some(sh) = sheet.as_mut() {
                                 for r in &cf_ranges {
-                                    sh.cond.push(book::CondRule { range: *r, kind: book::CondKind::Bar(color.clone()), look: Default::default() });
+                                    sh.cond.push(book::CondRule { range: *r, kind: book::CondKind::Bar(color.clone()), look: bar_look.clone() });
                                 }
                             }
                         } else {
@@ -772,10 +799,14 @@ fn parse_body(
                     }
                     b"calcext:icon-set" => {
                         let name = attr(e, "calcext:icon-set-type").unwrap_or_else(|| "3Arrows".into());
+                        icon_look = book::CondLook {
+                            opts: book::CondOpts { hide_value: attr(e, "calcext:show-value").as_deref() == Some("false"), ..Default::default() },
+                            ..Default::default()
+                        };
                         if empty {
                             if let Some(sh) = sheet.as_mut() {
                                 for r in &cf_ranges {
-                                    sh.cond.push(book::CondRule { range: *r, kind: book::CondKind::Icons(name.clone()), look: Default::default() });
+                                    sh.cond.push(book::CondRule { range: *r, kind: book::CondKind::Icons(name.clone()), look: icon_look.clone() });
                                 }
                             }
                         } else {
@@ -785,6 +816,10 @@ fn parse_body(
                         }
                     }
                     b"calcext:formatting-entry" if icon_now.is_some() => {
+                        // LibreOffice's export puts the attribute of the icon set on the first entry
+                        if attr(e, "calcext:show-value").as_deref() == Some("false") {
+                            icon_look.opts.hide_value = true;
+                        }
                         let val = attr(e, "calcext:value").unwrap_or_default();
                         let kind = match attr(e, "calcext:type").as_deref() {
                             Some("number") => Some(book::CondVoKind::Num),
@@ -886,7 +921,7 @@ fn parse_body(
                             };
                             if let Some(sh) = sheet.as_mut() {
                                 for r in &cf_ranges {
-                                    sh.cond.push(book::CondRule { range: *r, kind: kind.clone(), look: Default::default() });
+                                    sh.cond.push(book::CondRule { range: *r, kind: kind.clone(), look: bar_look.clone() });
                                 }
                             }
                         }
@@ -901,7 +936,7 @@ fn parse_body(
                             };
                             if let Some(sh) = sheet.as_mut() {
                                 for r in &cf_ranges {
-                                    sh.cond.push(book::CondRule { range: *r, kind: kind.clone(), look: Default::default() });
+                                    sh.cond.push(book::CondRule { range: *r, kind: kind.clone(), look: icon_look.clone() });
                                 }
                             }
                         }

@@ -2871,6 +2871,10 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                     } else if let Some(rest) = tag.strip_prefix("avg:") {
                         Some(CondKind::Avg(rest == "1"))
                     } else if tag == "bar" {
+                        if cf_colors.is_empty() {
+                            // A theme or indexed colour is not resolved here
+                            rep.note("条件付き書式(データバーの色が読めず、既定の色にする。保存で色が変わる)");
+                        }
                         let k = CondKind::Bar(
                             cf_colors.first().cloned().unwrap_or_else(|| "638EC6".into()),
                         );
@@ -2938,6 +2942,29 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
             let mut cf_colors: Vec<String> = Vec::new();
             let mut icon_name: Option<String> = None;
             let mut cf_vos: Vec<(String, String, bool)> = Vec::new();
+            // The options of a bar or an icon set (showValue, reverse, the lengths of a bar) and
+            // the Excel 2010 extension: a rule names its `x14:cfRule` by a GUID, and the extension
+            // comes later in the sheet (ECMA-376 18.3.1.28, 18.3.1.49; MS-XLSX x14 data bar)
+            let mut cf_opts = book::CondOpts::default();
+            let mut cf_x14id = String::new();
+            let mut in_x14id = false;
+            let mut x14_ids: std::collections::HashMap<String, (usize, usize)> = Default::default();
+            // (id, type) of the `x14:cfRule` being read, and what its children say
+            let mut x14_rule: Option<(String, String)> = None;
+            let mut x14_bar = book::BarExt::default();
+            let mut x14_lens: (Option<u32>, Option<u32>) = (None, None);
+            let is_x14 = |e: &quick_xml::events::BytesStart| e.name().as_ref().starts_with(b"x14:");
+            let flag = |e: &quick_xml::events::BytesStart, k: &str, default: bool| -> bool {
+                match attr(e, k).as_deref() {
+                    Some("1") | Some("true") => true,
+                    Some("0") | Some("false") => false,
+                    _ => default,
+                }
+            };
+            let rgb_of = |e: &quick_xml::events::BytesStart| -> Option<String> {
+                let v = attr(e, "rgb")?;
+                Some(if v.len() == 8 { v[2..].to_string() } else { v })
+            };
             loop {
                 match r.read_event_into(&mut buf) {
                     Ok(Event::Eof) | Err(_) => break,
@@ -2960,6 +2987,8 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                         cf_colors.clear();
                         cf_vos.clear();
                         icon_name = None;
+                        cf_opts = book::CondOpts::default();
+                        cf_x14id.clear();
                         // 自己閉じは End が来ない — その場で確定
                         finish_cf(&mut sh, sqref, rule.take(), &formula, &dxfs,
                             &cf_colors, icon_name.as_deref(), &cf_vos, &mut rep);
@@ -2969,6 +2998,54 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                         cf_colors.clear();
                         cf_vos.clear();
                         icon_name = None;
+                        cf_opts = book::CondOpts::default();
+                        cf_x14id.clear();
+                        if is_x14(&e) {
+                            x14_rule = Some((attr(&e, "id").unwrap_or_default(), attr(&e, "type").unwrap_or_default()));
+                            x14_bar = book::BarExt::default();
+                            x14_lens = (None, None);
+                        }
+                    }
+                    // The GUID that links a rule to its extension
+                    Ok(Event::Start(e)) if rule.is_some() && e.name().as_ref() == b"x14:id" => {
+                        in_x14id = true;
+                        cf_x14id.clear();
+                    }
+                    Ok(Event::Text(t)) if in_x14id => {
+                        cf_x14id.push_str(t.unescape().unwrap_or_default().trim());
+                    }
+                    // The options of a bar and of an icon set
+                    Ok(Event::Start(e)) | Ok(Event::Empty(e))
+                        if rule.is_some() && !is_x14(&e) && local(e.name().as_ref()) == b"dataBar" =>
+                    {
+                        cf_opts.min_len = attr(&e, "minLength").and_then(|v| v.parse().ok());
+                        cf_opts.max_len = attr(&e, "maxLength").and_then(|v| v.parse().ok());
+                        cf_opts.hide_value = !flag(&e, "showValue", true);
+                    }
+                    Ok(Event::Start(e)) | Ok(Event::Empty(e))
+                        if x14_rule.is_some() && e.name().as_ref() == b"x14:dataBar" =>
+                    {
+                        x14_lens = (
+                            Some(attr(&e, "minLength").and_then(|v| v.parse().ok()).unwrap_or(0)),
+                            Some(attr(&e, "maxLength").and_then(|v| v.parse().ok()).unwrap_or(100)),
+                        );
+                        x14_bar.solid = !flag(&e, "gradient", true);
+                        x14_bar.border = flag(&e, "border", false);
+                        x14_bar.neg_same_fill = flag(&e, "negativeBarColorSameAsPositive", false);
+                        x14_bar.neg_border_own = !flag(&e, "negativeBarBorderColorSameAsPositive", true);
+                        x14_bar.axis = attr(&e, "axisPosition").filter(|v| v == "middle" || v == "none");
+                        x14_bar.direction = attr(&e, "direction").filter(|v| v == "leftToRight" || v == "rightToLeft");
+                    }
+                    Ok(Event::Start(e)) | Ok(Event::Empty(e)) if x14_rule.is_some() && is_x14(&e) => {
+                        match e.name().as_ref() {
+                            b"x14:borderColor" => x14_bar.border_color = rgb_of(&e),
+                            b"x14:negativeFillColor" => x14_bar.neg_fill = rgb_of(&e),
+                            b"x14:negativeBorderColor" => x14_bar.neg_border_color = rgb_of(&e),
+                            b"x14:axisColor" => x14_bar.axis_color = rgb_of(&e),
+                            // Icons of one's own choice for an icon set: not kept
+                            b"x14:cfIcon" => rep.note("条件付き書式(アイコンの個別指定。保存で失われる)"),
+                            _ => {}
+                        }
                     }
                     Ok(Event::Start(e)) | Ok(Event::Empty(e))
                         if rule.is_some() && local(e.name().as_ref()) == b"cfvo" =>
@@ -2990,6 +3067,11 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                         if rule.is_some() && local(e.name().as_ref()) == b"iconSet" =>
                     {
                         icon_name = attr(&e, "iconSet").or(Some("3TrafficLights1".into()));
+                        if !is_x14(&e) {
+                            cf_opts.hide_value = !flag(&e, "showValue", true);
+                            cf_opts.reverse = flag(&e, "reverse", false);
+                            cf_opts.not_percent = !flag(&e, "percent", true);
+                        }
                     }
                     Ok(Event::Start(e)) if local(e.name().as_ref()) == b"formula" => {
                         in_formula = true;
@@ -3002,9 +3084,32 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                             in_formula = false;
                             formula.push('\u{1f}'); // 2本目との区切り(between)
                         }
+                        b"id" if in_x14id => in_x14id = false,
                         b"cfRule" => {
+                            let before = sh.cond.len();
                             finish_cf(&mut sh, sqref, rule.take(), &formula, &dxfs,
                                 &cf_colors, icon_name.as_deref(), &cf_vos, &mut rep);
+                            if let Some((id, ty)) = x14_rule.take() {
+                                // The extension of a bar: its fields go to the rules it was named by
+                                match x14_ids.get(&id).copied() {
+                                    Some((a, z)) if ty == "dataBar" => {
+                                        for rl in &mut sh.cond[a..z] {
+                                            rl.look.opts.min_len = x14_lens.0;
+                                            rl.look.opts.max_len = x14_lens.1;
+                                            rl.look.opts.bar = Some(Box::new(x14_bar.clone()));
+                                        }
+                                    }
+                                    Some(_) => {}
+                                    None => rep.note("条件付き書式(拡張部分の規則。保存で失われる)"),
+                                }
+                            } else {
+                                for rl in &mut sh.cond[before..] {
+                                    rl.look.opts = cf_opts.clone();
+                                }
+                                if !cf_x14id.is_empty() && sh.cond.len() > before {
+                                    x14_ids.insert(cf_x14id.clone(), (before, sh.cond.len()));
+                                }
+                            }
                         }
                         b"conditionalFormatting" => sqref = None,
                         _ => {}

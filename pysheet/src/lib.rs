@@ -2929,6 +2929,7 @@ impl PySheet {
             italic,
             underline,
             strike,
+            ..Default::default()
         };
         self.with(|s| {
             s.cond.push(book::CondRule { range: (a, b), kind, look });

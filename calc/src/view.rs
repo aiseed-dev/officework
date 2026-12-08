@@ -2020,9 +2020,10 @@ impl Render for Calc {
                 // top). It is drawn as the paper draws it: in from the cell's
                 // left edge, top and bottom by `kumihan::look::BAR_INSET_PT`,
                 // and from its colour on the left to white on the right
+                let bar_lens = ck.bar_lens;
                 if let Some((t, bc)) = cond_bar {
                     let inset = kumihan::look::BAR_INSET_PT as f32 * 96.0 / 72.0 * self.zoom;
-                    let bw = (self.col_px(c) * kumihan::look::bar_share(t as f64) as f32 - inset).max(0.0);
+                    let bw = (self.col_px(c) * kumihan::look::bar_share_in(t as f64, bar_lens) as f32 - inset).max(0.0);
                     let white = gpui::Rgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
                     d = d.relative().child(
                         div().absolute().left(px(inset)).top(px(inset)).bottom(px(inset))
@@ -2289,7 +2290,10 @@ impl Render for Calc {
                     self.input.text(), shown);
                 // はみ出しで描くセルは、ここでは文字を出さない(二重描き防止)。
                 // 折り返しの無いセルは改行を畳んで1行にする(発注者 2026-08-06)
-                let shown = if spill_from.contains(&p) {
+                let shown = if spill_from.contains(&p)
+                    // A bar or an icon set that shows no value; the cell being edited shows its text
+                    || (ck.hide_value && !(sel && (self.editing() || self.edit_armed)))
+                {
                     String::new()
                 } else if !f.wrap && shown.contains('\n') {
                     shown.replace('\n', " ")

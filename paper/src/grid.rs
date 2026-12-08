@@ -2073,7 +2073,7 @@ fn draw_sheet(
             if let (false, Some((t, c))) = (ghost, ck.bar.as_ref()) {
                 if let Some(rgb) = hex_rgb(c) {
                     let inset = (kumihan::look::BAR_INSET_PT * 25.4 / 72.0) as f32;
-                    let len = (cw * kumihan::look::bar_share(*t) as f32 - inset).max(0.0);
+                    let len = (cw * kumihan::look::bar_share_in(*t, ck.bar_lens) as f32 - inset).max(0.0);
                     let (x0, x1) = (x + inset, x + inset + len);
                     let (yb, yt) = (y_top - rh + inset, y_top - inset);
                     if len > 0.0 && yt > yb {
@@ -2192,7 +2192,8 @@ fn draw_sheet(
                 continue;
             }
             let mut shown = format_value(&cell.value, cell.fmt.number_format.as_deref(), date1904);
-            if shown.is_empty() {
+            // A bar or an icon set with showValue="0" prints no text
+            if shown.is_empty() || ck.hide_value {
                 continue;
             }
             // 数は右、文字は左(指定があればそちら)

@@ -1340,6 +1340,87 @@ mod link_comment_tests {
     }
 
     #[test]
+    fn the_options_of_a_bar_and_an_icon_set_round_trip() {
+        use book::{BarExt, CondKind, CondLook, CondOpts, CondRule};
+        let mut b = Book::new();
+        for (i, v) in ["-10", "20", "30", "100"].iter().enumerate() {
+            b.sheets[0].set(Pos::new(i as u32, 0), Cell::input(v));
+        }
+        let range = (Pos::new(0, 0), Pos::new(3, 0));
+        let icons = CondLook { opts: CondOpts { hide_value: true, reverse: true, not_percent: true, ..Default::default() }, ..Default::default() };
+        let short = CondLook { opts: CondOpts { min_len: Some(5), max_len: Some(80), hide_value: true, ..Default::default() }, ..Default::default() };
+        let ext = BarExt {
+            solid: true,
+            border: true,
+            border_color: Some("0070C0".into()),
+            neg_fill: Some("FF0000".into()),
+            neg_border_color: Some("C00000".into()),
+            neg_same_fill: false,
+            neg_border_own: true,
+            axis: Some("middle".into()),
+            axis_color: Some("404040".into()),
+            direction: Some("rightToLeft".into()),
+        };
+        let full = CondLook { opts: CondOpts { min_len: Some(0), max_len: Some(100), bar: Some(Box::new(ext)), ..Default::default() }, ..Default::default() };
+        for (k, look) in [
+            (CondKind::Icons("3Arrows".into()), icons.clone()),
+            (CondKind::Bar("638EC6".into()), short.clone()),
+            (CondKind::Bar("63BE7B".into()), full.clone()),
+            (CondKind::Bar("FF0000".into()), CondLook::default()),
+        ] {
+            b.sheets[0].cond.push(CondRule { range, kind: k, look });
+        }
+        let mut buf = Vec::new();
+        crate::xlsx::write(&b, std::io::Cursor::new(&mut buf)).unwrap();
+        // The extension is written once, for the bar that has one
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(&buf)).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut z.by_name("xl/worksheets/sheet1.xml").unwrap(), &mut xml).unwrap();
+        assert_eq!(xml.matches("<x14:cfRule ").count(), 1, "{xml}");
+        assert!(xml.contains(r#"showValue="0""#) && xml.contains(r#"reverse="1""#) && xml.contains(r#"percent="0""#));
+        let back = crate::xlsx::read(std::io::Cursor::new(&buf)).unwrap().0;
+        let cond = &back.sheets[0].cond;
+        assert_eq!(cond.len(), 4);
+        assert_eq!(cond[0].look.opts, icons.opts, "the options of the icon set are lost");
+        assert_eq!(cond[1].look.opts, short.opts, "the lengths of the bar are lost");
+        assert_eq!(cond[2].look.opts, full.opts, "the extension of the bar is lost");
+        assert_eq!(cond[3].look.opts, CondOpts::default());
+    }
+
+    #[test]
+    fn a_rule_that_only_the_extension_has_is_named_in_the_notes() {
+        // A rule of the Excel 2010 extension that no rule of the sheet names: it is not kept
+        let mut b = Book::new();
+        b.sheets[0].set(Pos::new(0, 0), Cell::input("1"));
+        let mut buf = Vec::new();
+        crate::xlsx::write(&b, std::io::Cursor::new(&mut buf)).unwrap();
+        let src = std::io::Cursor::new(&buf);
+        let mut z = zip::ZipArchive::new(src).unwrap();
+        let mut out = Vec::new();
+        {
+            let mut w = zip::ZipWriter::new(std::io::Cursor::new(&mut out));
+            for i in 0..z.len() {
+                let mut f = z.by_index(i).unwrap();
+                let name = f.name().to_string();
+                let mut data = Vec::new();
+                std::io::Read::read_to_end(&mut f, &mut data).unwrap();
+                if name == "xl/worksheets/sheet1.xml" {
+                    let s = String::from_utf8(data).unwrap().replace(
+                        "</worksheet>",
+                        r#"<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:conditionalFormattings><x14:conditionalFormatting><x14:cfRule type="cellIs" priority="1" operator="greaterThan" id="{11111111-1111-4111-8111-111111111111}"><xm:f>Sheet2!$A$1</xm:f></x14:cfRule><xm:sqref>A1</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst></worksheet>"#,
+                    );
+                    data = s.into_bytes();
+                }
+                w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                std::io::Write::write_all(&mut w, &data).unwrap();
+            }
+            w.finish().unwrap();
+        }
+        let (_, rep) = crate::xlsx::read(std::io::Cursor::new(&out)).unwrap();
+        assert!(rep.unsupported.iter().any(|(n, _)| n.contains("拡張部分の規則")), "{:?}", rep.unsupported);
+    }
+
+    #[test]
     fn a_column_sparkline_round_trips_as_a_column() {
         let mut b = Book::new();
         b.sheets[0].shapes_new.push(book::SheetShape {
@@ -1460,6 +1541,7 @@ mod cond_tests {
                 italic: Some(true),
                 underline: Some(false),
                 strike: None,
+                ..Default::default()
             },
         });
         let mut buf = Cursor::new(Vec::new());

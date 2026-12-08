@@ -2771,13 +2771,73 @@ pub struct CondLook {
     pub italic: Option<bool>,
     pub underline: Option<bool>,
     pub strike: Option<bool>,
+    /// What a data bar or an icon set holds besides its points. A rule of another kind has the
+    /// default; the dxf of a file never holds it.
+    pub opts: CondOpts,
 }
 
 impl CondLook {
     /// 色も塗りも飾りも無い(= dxf を書く必要が無い)
     pub fn is_empty(&self) -> bool {
-        *self == CondLook::default()
+        self.dxf_part() == CondLook::default()
     }
+
+    /// The look without the options of a bar or an icon set: what a dxf of a file can hold.
+    pub fn dxf_part(&self) -> CondLook {
+        CondLook { opts: CondOpts::default(), ..self.clone() }
+    }
+}
+
+/// The options of a data bar or an icon set, kept as the file has them. Every field is false,
+/// `None` or empty when it has its default of ECMA-376, so that `Default` is the plain rule.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CondOpts {
+    /// `showValue="0"` of a `dataBar` or an `iconSet` (18.3.1.28, 18.3.1.49): the cell shows the
+    /// bar or the icon alone, not its value
+    pub hide_value: bool,
+    /// `reverse="1"` of an `iconSet`: the icons stand in the opposite order
+    pub reverse: bool,
+    /// `percent="0"` of an `iconSet`. The file says the points are numbers; Excel decides by the
+    /// type of each point (`cfvo`), so this is kept and not used
+    pub not_percent: bool,
+    /// `minLength` of a `dataBar` (default 10) and the `x14:dataBar` one (default 0), as a
+    /// percentage of the cell's width
+    pub min_len: Option<u32>,
+    /// `maxLength` of a `dataBar` (default 90; `x14` default 100)
+    pub max_len: Option<u32>,
+    /// The `x14:dataBar` of an Excel 2010 data bar
+    pub bar: Option<Box<BarExt>>,
+}
+
+impl CondOpts {
+    /// The share of the cell's width a bar takes at its lowest and its highest point
+    pub fn bar_lens(&self) -> (f64, f64) {
+        (self.min_len.unwrap_or(10) as f64 / 100.0, self.max_len.unwrap_or(90) as f64 / 100.0)
+    }
+}
+
+/// The `x14:dataBar` of an `x14:cfRule` (the Excel 2010 extension described in MS-XLSX). The colours
+/// are RRGGBB.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BarExt {
+    /// `gradient="0"`: one colour, not fading to white
+    pub solid: bool,
+    /// `border="1"`, with the colour of `borderColor`
+    pub border: bool,
+    pub border_color: Option<String>,
+    /// `negativeFillColor`
+    pub neg_fill: Option<String>,
+    /// `negativeBorderColor`
+    pub neg_border_color: Option<String>,
+    /// `negativeBarColorSameAsPositive="1"`
+    pub neg_same_fill: bool,
+    /// `negativeBarBorderColorSameAsPositive="0"` (the default is "1")
+    pub neg_border_own: bool,
+    /// `axisPosition`: "middle" or "none" (the default is "automatic")
+    pub axis: Option<String>,
+    pub axis_color: Option<String>,
+    /// `direction`: "leftToRight" or "rightToLeft" (the default is "context")
+    pub direction: Option<String>,
 }
 
 /// 条件付き書式の1本。「範囲の値が◯◯なら、この見た目」。

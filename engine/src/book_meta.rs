@@ -489,7 +489,77 @@ fn cond_look(l: &CondLook) -> String {
             out.push(format!("{name}={x}"));
         }
     }
+    if l.opts != book::CondOpts::default() {
+        out.push(format!("opts={}", cond_opts(&l.opts)));
+    }
     out.join(" ")
+}
+
+/// The options of a bar or an icon set as one word: names and `name:value` joined by commas
+fn cond_opts(o: &book::CondOpts) -> String {
+    let mut w: Vec<String> = Vec::new();
+    for (on, name) in [(o.hide_value, "hide"), (o.reverse, "rev"), (o.not_percent, "nopct")] {
+        if on {
+            w.push(name.into());
+        }
+    }
+    if let Some(v) = o.min_len {
+        w.push(format!("min:{v}"));
+    }
+    if let Some(v) = o.max_len {
+        w.push(format!("max:{v}"));
+    }
+    if let Some(b) = &o.bar {
+        w.push("bar".into());
+        for (on, name) in [(b.solid, "solid"), (b.border, "border"), (b.neg_same_fill, "nsf"), (b.neg_border_own, "nbo")] {
+            if on {
+                w.push(name.into());
+            }
+        }
+        for (v, name) in [
+            (&b.border_color, "bc"), (&b.neg_fill, "nf"), (&b.neg_border_color, "nb"),
+            (&b.axis, "ax"), (&b.axis_color, "ac"), (&b.direction, "dir"),
+        ] {
+            if let Some(v) = v {
+                w.push(format!("{name}:{v}"));
+            }
+        }
+    }
+    w.join(",")
+}
+
+fn read_cond_opts(s: &str) -> book::CondOpts {
+    let mut o = book::CondOpts::default();
+    let mut b: Option<book::BarExt> = None;
+    for w in s.split(',') {
+        let (k, v) = w.split_once(':').map_or((w, None), |(k, v)| (k, Some(v.to_string())));
+        match k {
+            "hide" => o.hide_value = true,
+            "rev" => o.reverse = true,
+            "nopct" => o.not_percent = true,
+            "min" => o.min_len = v.and_then(|v| v.parse().ok()),
+            "max" => o.max_len = v.and_then(|v| v.parse().ok()),
+            "bar" => b = Some(book::BarExt::default()),
+            _ => {
+                let Some(b) = b.as_mut() else { continue };
+                match k {
+                    "solid" => b.solid = true,
+                    "border" => b.border = true,
+                    "nsf" => b.neg_same_fill = true,
+                    "nbo" => b.neg_border_own = true,
+                    "bc" => b.border_color = v,
+                    "nf" => b.neg_fill = v,
+                    "nb" => b.neg_border_color = v,
+                    "ax" => b.axis = v,
+                    "ac" => b.axis_color = v,
+                    "dir" => b.direction = v,
+                    _ => {}
+                }
+            }
+        }
+    }
+    o.bar = b.map(Box::new);
+    o
 }
 
 fn read_cond_look(s: &str) -> CondLook {
@@ -502,6 +572,7 @@ fn read_cond_look(s: &str) -> CondLook {
             "strike" => l.strike = Some(on(v)),
             "color" => l.color = Some(v.to_string()),
             "fill" => l.fill = Some(v.to_string()),
+            "opts" => l.opts = read_cond_opts(v),
             _ => {}
         }
     }
@@ -575,5 +646,30 @@ mod icon_point_tests {
             .with_vos(vec![CondVo::new(K::Percent, "0"), CondVo::new(K::Num, "25"), strict, CondVo::new(K::Formula, "$B$1 + 1")]);
         let text = cond_kind(&k);
         assert_eq!(read_cond_kind(&text), Some(k));
+    }
+
+    #[test]
+    fn the_options_of_a_bar_and_an_icon_set_survive_the_meta_text() {
+        let o = book::CondOpts {
+            hide_value: true,
+            reverse: true,
+            not_percent: true,
+            min_len: Some(0),
+            max_len: Some(100),
+            bar: Some(Box::new(book::BarExt {
+                solid: true,
+                border: true,
+                border_color: Some("0070C0".into()),
+                neg_fill: Some("FF0000".into()),
+                neg_border_color: Some("C00000".into()),
+                neg_same_fill: true,
+                neg_border_own: true,
+                axis: Some("middle".into()),
+                axis_color: Some("000000".into()),
+                direction: Some("rightToLeft".into()),
+            })),
+        };
+        let look = CondLook { fill: Some("FFFFFF".into()), opts: o, ..Default::default() };
+        assert_eq!(read_cond_look(&cond_look(&look)), look);
     }
 }

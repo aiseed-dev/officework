@@ -479,6 +479,58 @@ fn the_points_of_a_data_bar_and_a_colour_scale_round_trip() {
 }
 
 #[test]
+fn the_options_of_a_bar_and_an_icon_set_round_trip() {
+    use book::{BarExt, CondKind, CondLook, CondOpts, CondRule};
+    let mut b = book::Book::new();
+    for r in 0..4u32 {
+        b.sheets[0].set(Pos::new(r, 0), book::Cell::input(&format!("{}", r * 10)));
+    }
+    let range = (Pos::new(0, 0), Pos::new(3, 0));
+    let bar = CondLook {
+        opts: CondOpts {
+            min_len: Some(5),
+            max_len: Some(80),
+            hide_value: true,
+            bar: Some(Box::new(BarExt {
+                solid: true,
+                neg_fill: Some("FF0000".into()),
+                axis: Some("middle".into()),
+                axis_color: Some("404040".into()),
+                ..Default::default()
+            })),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let icons = CondLook { opts: CondOpts { hide_value: true, ..Default::default() }, ..Default::default() };
+    b.sheets[0].cond.push(CondRule { range, kind: CondKind::Bar("638EC6".into()), look: bar.clone() });
+    b.sheets[0].cond.push(CondRule { range, kind: CondKind::Icons("3Arrows".into()), look: icons.clone() });
+    let (bytes, rep) = super::write(&b);
+    assert!(rep.is_lossless(), "{:?}", rep.left_out);
+    let (back, _) = read(bytes);
+    let cond = &back.sheets[0].cond;
+    assert_eq!(cond.len(), 2);
+    assert_eq!(cond[0].look.opts, bar.opts, "the options of the data bar are lost");
+    assert_eq!(cond[1].look.opts, icons.opts, "show value of the icon set is lost");
+}
+
+#[test]
+fn what_odf_cannot_hold_of_a_bar_and_an_icon_set_is_listed() {
+    use book::{BarExt, CondKind, CondLook, CondOpts, CondRule};
+    let mut b = book::Book::new();
+    let range = (Pos::new(0, 0), Pos::new(3, 0));
+    let reversed = CondLook { opts: CondOpts { reverse: true, ..Default::default() }, ..Default::default() };
+    let bordered = CondLook {
+        opts: CondOpts { bar: Some(Box::new(BarExt { border: true, ..Default::default() })), ..Default::default() },
+        ..Default::default()
+    };
+    b.sheets[0].cond.push(CondRule { range, kind: CondKind::Icons("3Arrows".into()), look: reversed });
+    b.sheets[0].cond.push(CondRule { range, kind: CondKind::Bar("638EC6".into()), look: bordered });
+    let (_, rep) = super::write(&b);
+    assert_eq!(rep.left_out, vec![("conditional_formatting".to_string(), 2)]);
+}
+
+#[test]
 fn the_points_of_an_icon_set_round_trip() {
     use book::{CondKind, CondRule, CondVo, CondVoKind as K};
     let mut b = book::Book::new();

@@ -1021,6 +1021,55 @@ pub fn write_with_report<R: Read + Seek, W: Write + Seek>(
     Ok(rep)
 }
 
+/// The namespace of the Excel 2010 extensions of a worksheet
+const X14_NS: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+
+/// One `x14:conditionalFormatting` for a data bar with the Excel 2010 extension: the lengths,
+/// the border, the negative bars, the axis and the direction (MS-XLSX, `x14:dataBar`)
+fn x14_data_bar(id: &str, sqref: &str, o: &book::CondOpts, b: &book::BarExt, vos: &[book::CondVo]) -> String {
+    use book::CondVoKind as K;
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;");
+    let mut at = format!(
+        r#" minLength="{}" maxLength="{}""#,
+        o.min_len.unwrap_or(10),
+        o.max_len.unwrap_or(90)
+    );
+    if b.solid {
+        at.push_str(r#" gradient="0""#);
+    }
+    if b.border {
+        at.push_str(r#" border="1""#);
+    }
+    if b.neg_same_fill {
+        at.push_str(r#" negativeBarColorSameAsPositive="1""#);
+    }
+    if b.neg_border_own {
+        at.push_str(r#" negativeBarBorderColorSameAsPositive="0""#);
+    }
+    if let Some(a) = &b.axis {
+        at.push_str(&format!(r#" axisPosition="{a}""#));
+    }
+    if let Some(d) = &b.direction {
+        at.push_str(&format!(r#" direction="{d}""#));
+    }
+    let cfvo: String = vos
+        .iter()
+        .map(|v| match v.kind {
+            K::Min => r#"<x14:cfvo type="autoMin"/>"#.to_string(),
+            K::Max => r#"<x14:cfvo type="autoMax"/>"#.to_string(),
+            k => format!(r#"<x14:cfvo type="{}"><xm:f>{}</xm:f></x14:cfvo>"#, k.as_xlsx(), esc(&v.val)),
+        })
+        .collect();
+    let col = |tag: &str, c: &Option<String>| c.as_ref().map(|c| format!(r#"<x14:{tag} rgb="FF{c}"/>"#)).unwrap_or_default();
+    format!(
+        r#"<x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="dataBar" id="{id}"><x14:dataBar{at}>{cfvo}{}{}{}{}</x14:dataBar></x14:cfRule><xm:sqref>{sqref}</xm:sqref></x14:conditionalFormatting>"#,
+        col("borderColor", &b.border_color),
+        col("negativeFillColor", &b.neg_fill),
+        col("negativeBorderColor", &b.neg_border_color),
+        col("axisColor", &b.axis_color),
+    )
+}
+
 /// 保存する。`original` に開いた元のファイルを渡すと、こちらが作り直す部品
 /// (シート・共有文字列・書式)以外 — **図形・テーマ・印刷設定・文書情報** —
 /// を原本から持ち越す。渡さないと消える。
@@ -1312,8 +1361,9 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
         let mut v: Vec<book::CondLook> = Vec::new();
         for sh in &book.sheets {
             for r in &sh.cond {
-                if !v.contains(&r.look) {
-                    v.push(r.look.clone());
+                // The options of a bar or an icon set are not part of a dxf
+                if !v.contains(&r.look.dxf_part()) {
+                    v.push(r.look.dxf_part());
                 }
             }
             for f in sh.filter.iter().chain(sh.table_filters.values()) {
@@ -2301,13 +2351,17 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
         }
         w.write_event(Event::End(BytesEnd::new("worksheet"))).unwrap();
         let mut body = String::from_utf8(w.into_inner().into_inner()).unwrap();
+        // The `ext` elements of the sheet's `extLst`
+        let mut x14_ext = String::new();
         // 条件付き書式(schema では mergeCells の後・hyperlinks の前)
         if !sh.cond.is_empty() {
             let mut cf = String::new();
+            // The `x14:cfRule`s of the data bars that have the Excel 2010 extension
+            let mut x14_cf = String::new();
             for (n, r) in sh.cond.iter().enumerate() {
                 let dxf = dxf_list
                     .iter()
-                    .position(|p| *p == r.look)
+                    .position(|p| *p == r.look.dxf_part())
                     .unwrap_or(0);
                 let (a, b) = r.range;
                 let sq = if a == b {
@@ -2423,14 +2477,49 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                                 };
                                 format!(r#"<cfRule type="colorScale" priority="{}"><colorScale>{vo}{cols}</colorScale></cfRule>"#, n + 1)
                             }
-                            CondKind::Bar(color) => format!(
-                                r#"<cfRule type="dataBar" priority="{}"><dataBar>{vo}<color rgb="FF{color}"/></dataBar></cfRule>"#,
-                                n + 1
-                            ),
-                            CondKind::Icons(name) => format!(
-                                r#"<cfRule type="iconSet" priority="{}"><iconSet iconSet="{name}">{vo}</iconSet></cfRule>"#,
-                                n + 1
-                            ),
+                            CondKind::Bar(color) => {
+                                let o = &r.look.opts;
+                                let mut at = String::new();
+                                if let Some(v) = o.min_len {
+                                    at.push_str(&format!(r#" minLength="{v}""#));
+                                }
+                                if let Some(v) = o.max_len {
+                                    at.push_str(&format!(r#" maxLength="{v}""#));
+                                }
+                                if o.hide_value {
+                                    at.push_str(r#" showValue="0""#);
+                                }
+                                // The Excel 2010 extension, named by a GUID (MS-XLSX x14:dataBar)
+                                let ext = match &o.bar {
+                                    Some(b) => {
+                                        let id = format!("{{00000000-0000-4000-8000-{:012X}}}", n + 1);
+                                        x14_cf.push_str(&x14_data_bar(&id, &sq, o, b, &vos));
+                                        format!(r#"<extLst><ext uri="{{B025F937-C7B1-47D3-B67F-A62EFF666E3E}}" xmlns:x14="{X14_NS}"><x14:id>{id}</x14:id></ext></extLst>"#)
+                                    }
+                                    None => String::new(),
+                                };
+                                format!(
+                                    r#"<cfRule type="dataBar" priority="{}"><dataBar{at}>{vo}<color rgb="FF{color}"/></dataBar>{ext}</cfRule>"#,
+                                    n + 1
+                                )
+                            }
+                            CondKind::Icons(name) => {
+                                let o = &r.look.opts;
+                                let mut at = String::new();
+                                if o.hide_value {
+                                    at.push_str(r#" showValue="0""#);
+                                }
+                                if o.not_percent {
+                                    at.push_str(r#" percent="0""#);
+                                }
+                                if o.reverse {
+                                    at.push_str(r#" reverse="1""#);
+                                }
+                                format!(
+                                    r#"<cfRule type="iconSet" priority="{}"><iconSet iconSet="{name}"{at}>{vo}</iconSet></cfRule>"#,
+                                    n + 1
+                                )
+                            }
                             _ => String::new(),
                         }
                     }
@@ -2448,6 +2537,11 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
             }
             if let Some(pos) = body.rfind("</worksheet>") {
                 body.insert_str(pos, &cf);
+            }
+            if !x14_cf.is_empty() {
+                x14_ext = format!(
+                    r#"<ext uri="{{78C0D931-6437-407d-A8EE-F0AAD7539E65}}" xmlns:x14="{X14_NS}"><x14:conditionalFormattings>{x14_cf}</x14:conditionalFormattings></ext>"#
+                );
             }
         }
         // データの入力規則(schema では conditionalFormatting の後・hyperlinks の前)
@@ -2554,6 +2648,12 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
         if !sh.comments.is_empty() {
             if let Some(pos) = body.rfind("</worksheet>") {
                 body.insert_str(pos, r#"<legacyDrawing r:id="rIdVML"/>"#);
+            }
+        }
+        // The extension list is the last element of a worksheet
+        if !x14_ext.is_empty() {
+            if let Some(pos) = body.rfind("</worksheet>") {
+                body.insert_str(pos, &format!("<extLst>{x14_ext}</extLst>"));
             }
         }
         put(&format!("xl/worksheets/sheet{}.xml", i + 1),

@@ -216,6 +216,7 @@ impl CellStyles {
             italic: p.italic,
             underline: p.underline,
             strike: p.strike,
+            ..Default::default()
         }
     }
 

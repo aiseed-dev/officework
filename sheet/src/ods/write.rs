@@ -707,11 +707,33 @@ fn sheet_body(sh: &Sheet, book: &Book, st: &mut Styles, out: &mut String, rep: &
             match kind_now {
                 book::CondKind::Bar(c) => {
                     let c = c.to_ascii_lowercase();
+                    let o = &rule.look.opts;
+                    let ext = o.bar.as_deref().cloned().unwrap_or_default();
+                    // The lengths, the value, the gradient, the negative colour and the axis
+                    // have a place in ODF; the border, the direction and the colours of
+                    // the negative border have none
+                    let neg = match (&ext.neg_fill, ext.neg_same_fill) {
+                        (Some(n), false) => n.to_ascii_lowercase(),
+                        _ => c.clone(),
+                    };
+                    let axis = match ext.axis.as_deref() {
+                        Some("automatic") => String::new(),
+                        Some(a) => format!(r#" calcext:axis-position="{a}""#),
+                        None => r#" calcext:axis-position="none""#.to_string(),
+                    };
+                    let axis_color = ext.axis_color.as_deref().unwrap_or("000000").to_ascii_lowercase();
                     let _ = write!(
                         out,
-                        r##"<calcext:data-bar calcext:min-length="10" calcext:max-length="90" calcext:negative-color="#{c}" calcext:axis-position="none" calcext:positive-color="#{c}" calcext:axis-color="#000000">{}{}</calcext:data-bar>"##,
+                        r##"<calcext:data-bar{}{} calcext:min-length="{}" calcext:max-length="{}" calcext:negative-color="#{neg}"{axis} calcext:positive-color="#{c}" calcext:axis-color="#{axis_color}">{}{}</calcext:data-bar>"##,
+                        if o.hide_value { r#" calcext:show-value="false""# } else { "" },
+                        if ext.solid { r#" calcext:gradient="false""# } else { "" },
+                        o.min_len.unwrap_or(10),
+                        o.max_len.unwrap_or(90),
                         entry(vos.first(), None), entry(vos.last(), None)
                     );
+                    if ext.border || ext.border_color.is_some() || ext.neg_border_color.is_some() || ext.neg_border_own || ext.direction.is_some() {
+                        rep.note("conditional_formatting", 1);
+                    }
                 }
                 book::CondKind::Scale(lo, mid, hi) => {
                     out.push_str("<calcext:color-scale>");
@@ -724,7 +746,17 @@ fn sheet_body(sh: &Sheet, book: &Book, st: &mut Styles, out: &mut String, rep: &
                 }
                 book::CondKind::Icons(name) => {
                     // The points of the rule (Excel's even shares unless the rule has its own)
-                    let _ = write!(out, r#"<calcext:icon-set calcext:icon-set-type="{}">"#, esc(name));
+                    let o = &rule.look.opts;
+                    let _ = write!(
+                        out,
+                        r#"<calcext:icon-set calcext:icon-set-type="{}"{}>"#,
+                        esc(name),
+                        if o.hide_value { r#" calcext:show-value="false""# } else { "" }
+                    );
+                    // ODF has no reversed icon set
+                    if o.reverse {
+                        rep.note("conditional_formatting", 1);
+                    }
                     for v in &vos {
                         out.push_str(&entry(Some(v), None));
                     }
