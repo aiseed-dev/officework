@@ -1882,6 +1882,11 @@ impl Writer {
                 ("remove-header".into(), ui::t!("hf_remove_header").to_string()),
                 ("remove-footer".into(), ui::t!("hf_remove_footer").to_string()),
             ],
+            "insimage" => vec![("file".into(), ui::t!("tb_img_file").to_string())],
+            "pagenum" => vec![
+                ("current".into(), ui::t!("tb_pagenum_current").to_string()),
+                ("quantity".into(), ui::t!("tb_pagenum_count").to_string()),
+            ],
             "pagebreak" => vec![
                 ("page".into(), ui::t!("break_page").to_string()),
                 ("section".into(), ui::t!("break_section_next_page").to_string()),
@@ -1952,12 +1957,15 @@ impl Writer {
         }
     }
 
-    pub(crate) fn choose_extra_list(&mut self, kind: &str, key: &str) {
+    pub(crate) fn choose_extra_list(&mut self, kind: &str, key: &str, cx: &mut Context<Self>) {
         match kind {
             "review-accept" | "review-reject" | "review-view" => self.review_choose(kind, key),
             "img-align" => self.shape_align_doc(key),
             "prot-doc" => self.set_protection(key),
             "pagebreak" => self.insert_break(key),
+            "insimage" => self.run_cmd("insimage", cx),
+            "pagenum" => self.run_cmd(if key == "quantity" { "numpages" } else { "pagenum" }, cx),
+            "instable" => self.run_cmd("instable", cx),
             "hf-menu" => match key {
                 "edit-header" => self.open_hf(false),
                 "edit-footer" => self.open_hf(true),

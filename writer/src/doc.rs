@@ -208,6 +208,7 @@ impl Writer {
             fonts_added: Default::default(),
             thumb_fonts: Default::default(),
             wc_open: false,
+            tbl_hover: (0, 0),
             font_bytes: std::sync::Arc::new(font_data().to_vec()),
             pg: kumihan::PageSetup::default(),
             btn_box: Default::default(),

@@ -94,6 +94,7 @@ impl Writer {
     pub(crate) const MENU_IDS: &'static [&'static str] = &[
         "fontname", "fontsize", "parastyle", "inssymbol", "insshape", "inssmartart", "pagebreak",
         "pagemargins", "pageorient", "pagesize", "columns", "hyphenation", "hf-menu",
+        "instable", "insimage", "pagenum",
     ];
 
     /// **小窓が開くボタン。** リボンは … を添える(メニュー項目末尾の
@@ -140,6 +141,13 @@ impl Writer {
     /// 鍵盤の割り当て)は run_cmd 直呼びなので今のまま通る
     pub(crate) fn run_from_ribbon(&mut self, id: &'static str, cx: &mut Context<Self>) {
         if self.dialog_open() {
+            return;
+        }
+        // Buttons with a menu in Euro-Office open it; the entries run the command itself
+        if matches!(id, "instable" | "insimage" | "pagenum") {
+            let opens = self.open_list != Some(id);
+            self.open_list = opens.then_some(id);
+            self.pick_sel = 0;
             return;
         }
         self.run_cmd(id, cx);

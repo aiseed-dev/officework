@@ -1349,7 +1349,9 @@ impl Writer {
         };
 
         // 表の大きさ。**選ぶのではなく打ちます**(2026-08-25 発注者)
-        let tbl_panel = if !self.tbl_open {
+        let tbl_panel = if self.open_list == Some("instable") {
+            Some(self.table_picker(cx))
+        } else if !self.tbl_open {
             None
         } else {
             let mut t = self.tbl_ed.text().to_string();
@@ -1379,7 +1381,7 @@ impl Writer {
             .filter(|k| {
                 k.starts_with("sp-") || matches!(
                     *k,
-                    "user-font" | "img-align" | "prot-doc" | "pagebreak" | "hf-menu" | "pagemargins" | "pageorient"
+                    "user-font" | "img-align" | "prot-doc" | "pagebreak" | "hf-menu" | "pagemargins" | "pageorient" | "insimage" | "pagenum"
                         | "pagesize" | "columns" | "hyphenation" | "insshape" | "insshape-2"
                         | "inssmartart" | "inssmartart-2" | "review-accept" | "review-reject"
                         | "review-view"
@@ -1452,7 +1454,7 @@ impl Writer {
             // 日付の形。**西暦と和暦**(鍵=出す字そのもの — 訳しません)
             "datetime" => crate::cmds::date_shape(),
             k if k.starts_with("sp-") => self.extra_list_items(k),
-            "img-align" | "prot-doc" | "pagebreak" | "hf-menu" | "pagemargins" | "pageorient" | "pagesize" | "columns"
+            "img-align" | "prot-doc" | "pagebreak" | "hf-menu" | "insimage" | "pagenum" | "pagemargins" | "pageorient" | "pagesize" | "columns"
             | "hyphenation" | "insshape" | "insshape-2" | "inssmartart"
             | "inssmartart-2" | "review-accept" | "review-reject" | "review-view" => self.extra_list_items(kind),
             // **この機械の標準の書体**(2026-08-26)。中身は書体の一覧と同じ
@@ -1498,6 +1500,63 @@ impl Writer {
                 })
                 .collect(),
         }
+    }
+
+    /// Euro-Office's table menu: a grid of 10 columns and 8 rows (the cell under the pointer and
+    /// the cells above and left of it are lit, the caption says rows x columns), and the entry
+    /// for the size dialog
+    fn table_picker(&self, cx: &mut gpui::Context<Self>) -> gpui::Div {
+        let us = self.ui_scale;
+        let c = ui::theme::chrome(ui::theme::is_dark(), ui::theme::App::Doc);
+        let (bx, by, _bw, bh) = self.btn_box.borrow().get("instable").copied().unwrap_or((16.0, 8.0, 0.0, 0.0));
+        let (hr, hc) = self.tbl_hover;
+        let cell = us * 18.0;
+        let mut grid = div().flex().flex_col().gap(px(us * 2.0));
+        for r in 0..8usize {
+            let mut row = div().flex().flex_row().gap(px(us * 2.0));
+            for k in 0..10usize {
+                let lit = r < hr && k < hc;
+                row = row.child(
+                    div().id(SharedString::from(format!("tblcell-{r}-{k}")))
+                        .w(px(cell)).h(px(cell)).flex_none()
+                        .border_1().border_color(if lit { c.primary } else { c.control_border })
+                        .bg(if lit { c.hover } else { c.toolbar })
+                        .on_mouse_move(cx.listener(move |t, _, _, cx| {
+                            if t.tbl_hover != (r + 1, k + 1) {
+                                t.tbl_hover = (r + 1, k + 1);
+                                cx.notify();
+                            }
+                        }))
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |t, _, _, cx| {
+                            cx.stop_propagation();
+                            t.open_list = None;
+                            t.table_size = (r + 1, k + 1);
+                            t.tbl_hover = (0, 0);
+                            t.run_cmd("instable-go", cx);
+                            cx.notify();
+                        })),
+                );
+            }
+            grid = grid.child(row);
+        }
+        let caption = if hr > 0 { format!("{} x {}", hc, hr) } else { "0 x 0".to_string() };
+        div().absolute().left(px(us * bx)).top(px(us * (by + bh + 2.0)))
+            .p(px(us * 8.0)).flex().flex_col().gap(px(us * 6.0))
+            .rounded(px(us * 8.0)).bg(c.toolbar).border_1().border_color(c.border).shadow_md()
+            .text_size(px(us * 11.0)).text_color(c.text)
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(div().flex().justify_center().child(caption))
+            .child(grid)
+            .child(div().id("tbl-custom").h(px(us * 26.0)).flex().items_center().px(px(us * 4.0)).cursor_pointer()
+                .hover(move |s| s.bg(c.hover))
+                .child(SharedString::from(ui::t!("tb_tbl_custom").to_string()))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|t, _, _, cx| {
+                    cx.stop_propagation();
+                    t.open_list = None;
+                    t.tbl_hover = (0, 0);
+                    t.run_cmd("instable", cx);
+                    cx.notify();
+                })))
     }
 
     /// **一覧を描く**(手順2)。位置は押したボタンの真下です。
@@ -1622,8 +1681,8 @@ impl Writer {
             // 「ユーザーとしての標準設定は、HOME/~.config/ ディレクトリにおく」)
             "user-font" => self.set_user_font(key),
             k if k.starts_with("sp-") => self.choose_split_list(k, key),
-            "img-align" | "prot-doc" | "pagebreak" | "hf-menu" | "pagemargins" | "pageorient" | "pagesize" | "columns"
-            | "hyphenation" | "review-accept" | "review-reject" | "review-view" => self.choose_extra_list(kind, key),
+            "img-align" | "prot-doc" | "pagebreak" | "hf-menu" | "insimage" | "pagenum" | "pagemargins" | "pageorient" | "pagesize" | "columns"
+            | "hyphenation" | "review-accept" | "review-reject" | "review-view" => self.choose_extra_list(kind, key, cx),
             "insshape" | "insshape-2" | "inssmartart" | "inssmartart-2" => {
                 self.choose_shape_list(kind, key, cx)
             }
