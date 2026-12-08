@@ -108,6 +108,10 @@ impl Calc {
             FormData::NumFmt(d) => d.edited(&mut f.eds, i),
             FormData::Top10(d) => d.edited(&mut f.eds, i),
             FormData::Color(d) => d.edited(&mut f.eds, i),
+            FormData::CfManager(m) => {
+                let t = f.eds[0].text().to_string();
+                m.range_edited(&t);
+            }
             _ => {}
         }
     }
@@ -140,6 +144,16 @@ impl Calc {
             Some(Form { data: FormData::CfEdit(d), .. }) => self.cf_edit_cancel(d),
             Some(Form { data: FormData::NameEdit(d), .. }) => self.name_edit_cancel(d),
             Some(Form { data: FormData::HeaderFooter(d), .. }) => self.back_to_setup(d.parent),
+            // The colour window opened from the rule window gives it back
+            Some(Form { data: FormData::Color(d), .. }) => {
+                if let Some(b) = d.back {
+                    let (mut f, _) = *b;
+                    if let FormData::CfEdit(e) = &mut f.data {
+                        e.menu = 0;
+                    }
+                    self.form = Some(f);
+                }
+            }
             _ => {}
         }
     }

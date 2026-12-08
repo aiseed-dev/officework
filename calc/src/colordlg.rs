@@ -25,6 +25,8 @@ pub(crate) struct ColorDlg {
     /// The colour that is on now, `RRGGBB`
     pub(crate) current: Option<String>,
     pub(crate) picker: Rc<PickerState>,
+    /// The window this one was opened over (the rule window) and the colour list it asked from
+    pub(crate) back: Option<Box<(Form, u8)>>,
 }
 
 impl ColorDlg {
@@ -115,7 +117,7 @@ impl Calc {
         self.close_menus();
         let start = current.clone().unwrap_or_else(|| "FF0000".to_string());
         let hsb = Hsb::from_hex(&start, 0.0).unwrap_or(Hsb { h: 0.0, s: 100.0, b: 100.0 });
-        let d = ColorDlg { kind, hsb, current: current.filter(|c| Hsb::from_hex(c, 0.0).is_some()), picker: PickerState::new() };
+        let d = ColorDlg { kind, hsb, current: current.filter(|c| Hsb::from_hex(c, 0.0).is_some()), picker: PickerState::new(), back: None };
         let mut eds: Vec<Editor> = d.texts().iter().map(|t| Editor::new(t)).collect();
         for e in eds.iter_mut() {
             let n = e.text().len();
@@ -129,6 +131,16 @@ impl Calc {
         let t = eds[S_HEX].text();
         let hex = format!("{t:0>6}");
         let hex = if Hsb::from_hex(&hex, 0.0).is_some() { hex } else { d.hsb.hex() };
+        if let Some(b) = d.back {
+            let (mut f, which) = *b;
+            if let FormData::CfEdit(e) = &mut f.data {
+                e.menu = 0;
+                e.set_colour_pub(which, Some(hex.clone()));
+            }
+            self.add_recent_color(&hex);
+            self.form = Some(f);
+            return;
+        }
         self.prompt = Some((d.kind, Editor::new(&hex)));
         self.finish_prompt(cx);
     }

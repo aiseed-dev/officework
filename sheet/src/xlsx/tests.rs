@@ -1268,6 +1268,28 @@ mod link_comment_tests {
     }
 
     #[test]
+    fn the_points_of_a_bar_and_a_scale_round_trip() {
+        use book::{CondKind, CondRule, CondVo, CondVoKind as K};
+        let mut b = Book::new();
+        for (i, v) in ["10", "20", "30", "100"].iter().enumerate() {
+            b.sheets[0].set(Pos::new(i as u32, 0), Cell::input(v));
+        }
+        let range = (Pos::new(0, 0), Pos::new(3, 0));
+        let bar = CondKind::Bar("638EC6".into())
+            .with_vos(vec![CondVo::new(K::Num, "0"), CondVo::new(K::Percent, "80")]);
+        let scale = CondKind::Scale("F8696B".into(), Some("FFEB84".into()), "63BE7B".into())
+            .with_vos(vec![CondVo::new(K::Percentile, "10"), CondVo::new(K::Num, "25"), CondVo::new(K::Formula, "$B$1")]);
+        assert!(matches!(bar, CondKind::Graded(..)));
+        b.sheets[0].cond.push(CondRule { range, kind: bar.clone(), look: Default::default() });
+        b.sheets[0].cond.push(CondRule { range, kind: scale.clone(), look: Default::default() });
+        let back = roundtrip(&b);
+        let cond = &back.sheets[0].cond;
+        assert_eq!(cond.len(), 2);
+        assert_eq!(cond[0].kind, bar, "the points of the bar are lost");
+        assert_eq!(cond[1].kind, scale, "the points of the scale are lost");
+    }
+
+    #[test]
     fn a_column_sparkline_round_trips_as_a_column() {
         let mut b = Book::new();
         b.sheets[0].shapes_new.push(book::SheetShape {

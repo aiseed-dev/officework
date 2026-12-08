@@ -1687,6 +1687,10 @@ pub(crate) fn cond_kind_name(k: &book::CondKind) -> String {
         CondKind::Bar(_) => ui::t!("data_bar").to_string(),
         CondKind::Scale(..) => ui::t!("colour_scale").to_string(),
         CondKind::Icons(_) => ui::t!("icon_set").to_string(),
+        CondKind::Graded(b, _) => match **b {
+            CondKind::Bar(_) => ui::t!("data_bar").to_string(),
+            _ => ui::t!("colour_scale").to_string(),
+        },
         // 式は左上を錨にした原文。一覧では `=` を付けて見せる(編集欄と同じ形)
         CondKind::Formula(f) => ui::tf!("formula", f).to_string(),
         CondKind::More(m) => {

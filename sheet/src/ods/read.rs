@@ -375,6 +375,7 @@ fn parse_body(
     // a colour scale in it
     let mut cf_ranges: Vec<(Pos, Pos)> = Vec::new();
     let mut scale: Vec<String> = Vec::new();
+    let mut scale_vo: Vec<Option<book::CondVo>> = Vec::new();
     // Objects anchored to the page, placed on a cell once the sheet's
     // columns and rows are known
     let mut on_page: Vec<super::drawing::Capture> = Vec::new();
@@ -716,10 +717,27 @@ fn parse_body(
                             }
                         }
                     }
-                    b"calcext:color-scale" if !empty => scale.clear(),
+                    b"calcext:color-scale" if !empty => {
+                        scale.clear();
+                        scale_vo.clear();
+                    }
                     b"calcext:color-scale-entry" => {
                         if let Some(c) = attr(e, "calcext:color").and_then(|c| c.strip_prefix('#').map(|h| h.to_ascii_uppercase())) {
                             scale.push(c);
+                            let val = attr(e, "calcext:value").unwrap_or_default();
+                            let kind = match attr(e, "calcext:type").as_deref() {
+                                Some("minimum") | Some("auto-minimum") => Some(book::CondVoKind::Min),
+                                Some("maximum") | Some("auto-maximum") => Some(book::CondVoKind::Max),
+                                Some("number") => Some(book::CondVoKind::Num),
+                                Some("percent") => Some(book::CondVoKind::Percent),
+                                Some("percentile") => Some(book::CondVoKind::Percentile),
+                                Some("formula") => Some(book::CondVoKind::Formula),
+                                _ => None,
+                            };
+                            scale_vo.push(kind.map(|kind| book::CondVo {
+                                val: if matches!(kind, book::CondVoKind::Min | book::CondVoKind::Max) { String::new() } else { val },
+                                kind,
+                            }));
                         }
                     }
                     b"calcext:icon-set" => {
@@ -806,11 +824,16 @@ fn parse_body(
                         }
                     }
                     b"calcext:color-scale" => {
+                        let vos: Option<Vec<book::CondVo>> = scale_vo.iter().cloned().collect();
                         let kind = match scale.as_slice() {
                             [a, b] => Some(book::CondKind::Scale(a.clone(), None, b.clone())),
                             [a, m, b] => Some(book::CondKind::Scale(a.clone(), Some(m.clone()), b.clone())),
                             _ => None,
-                        };
+                        }
+                        .map(|k| match vos {
+                            Some(v) => k.with_vos(v),
+                            None => k,
+                        });
                         match (kind, sheet.as_mut()) {
                             (Some(kind), Some(sh)) => {
                                 for r in &cf_ranges {

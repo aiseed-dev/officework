@@ -102,7 +102,7 @@ pub fn resolve_cond(prep: &[(CondRule, CondAux)], p: Pos, v: &Value) -> CondReso
         // バー/スケール/アイコンは「当たり外れ」ではなく物差し。
         // hits() は必ず false を返すので、上とは排他になっている
         if let Some(t) = rule.scalar(p, v, aux) {
-            match &rule.kind {
+            match rule.kind.visual().unwrap_or(&rule.kind) {
                 CondKind::Bar(c) => out.bar = Some((t, c.clone())),
                 CondKind::Scale(..) => {
                     if let Some(c) = rule.scale_color(t) {
@@ -229,5 +229,18 @@ mod tests {
         )]);
         // 規則の範囲は A1:A4 — B1 は外
         assert_eq!(resolve_cond(&p, Pos::new(0, 1), &Value::Number(50.0)), CondResolved::default());
+    }
+
+    #[test]
+    fn a_bar_with_its_own_points_measures_from_them() {
+        use book::{CondVo, CondVoKind as K};
+        let s = sheet_with(&[(0, 0.0), (1, 50.0), (2, 100.0), (3, 200.0)]);
+        // From the number 0 to 50 percent of the way between the lowest and highest value (100)
+        let k = CondKind::Bar("638EC6".into()).with_vos(vec![CondVo::new(K::Num, "0"), CondVo::new(K::Percent, "50")]);
+        let p = prep(&s, vec![rule(k, CondLook::default())]);
+        let t = |r: u32, v: f64| resolve_cond(&p, Pos::new(r, 0), &Value::Number(v)).bar.map(|b| b.0).unwrap();
+        assert!((t(0, 0.0) - 0.0).abs() < 1e-9);
+        assert!((t(1, 50.0) - 0.5).abs() < 1e-9);
+        assert!((t(3, 200.0) - 1.0).abs() < 1e-9, "past the last point the bar is full");
     }
 }

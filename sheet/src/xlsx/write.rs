@@ -2398,25 +2398,36 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                         if *below { r#" aboveAverage="0""# } else { "" }
                     ),
                     // バー/スケール/アイコンは dxf を使わない(色は中身に持つ)
-                    CondKind::Bar(color) => format!(
-                        r#"<cfRule type="dataBar" priority="{}"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF{color}"/></dataBar></cfRule>"#,
-                        n + 1
-                    ),
-                    CondKind::Scale(lo, mid, hi) => {
-                        let (vo, cols) = match mid {
-                            Some(m) => (
-                                r#"<cfvo type="min"/><cfvo type="percentile" val="50"/><cfvo type="max"/>"#.to_string(),
-                                format!(r#"<color rgb="FF{lo}"/><color rgb="FF{m}"/><color rgb="FF{hi}"/>"#),
-                            ),
-                            None => (
-                                r#"<cfvo type="min"/><cfvo type="max"/>"#.to_string(),
-                                format!(r#"<color rgb="FF{lo}"/><color rgb="FF{hi}"/>"#),
-                            ),
+                    CondKind::Bar(_) | CondKind::Scale(..) | CondKind::Graded(..) => {
+                        let (base, vos) = match &r.kind {
+                            CondKind::Graded(b, v) => ((**b).clone(), v.clone()),
+                            k => (k.clone(), k.default_vos()),
                         };
-                        format!(
-                            r#"<cfRule type="colorScale" priority="{}"><colorScale>{vo}{cols}</colorScale></cfRule>"#,
-                            n + 1
-                        )
+                        let vo: String = vos
+                            .iter()
+                            .map(|v| match v.kind {
+                                book::CondVoKind::Min | book::CondVoKind::Max => format!(r#"<cfvo type="{}"/>"#, v.kind.as_xlsx()),
+                                _ => format!(
+                                    r#"<cfvo type="{}" val="{}"/>"#,
+                                    v.kind.as_xlsx(),
+                                    v.val.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;")
+                                ),
+                            })
+                            .collect();
+                        match base {
+                            CondKind::Scale(lo, mid, hi) => {
+                                let cols = match mid {
+                                    Some(m) => format!(r#"<color rgb="FF{lo}"/><color rgb="FF{m}"/><color rgb="FF{hi}"/>"#),
+                                    None => format!(r#"<color rgb="FF{lo}"/><color rgb="FF{hi}"/>"#),
+                                };
+                                format!(r#"<cfRule type="colorScale" priority="{}"><colorScale>{vo}{cols}</colorScale></cfRule>"#, n + 1)
+                            }
+                            CondKind::Bar(color) => format!(
+                                r#"<cfRule type="dataBar" priority="{}"><dataBar>{vo}<color rgb="FF{color}"/></dataBar></cfRule>"#,
+                                n + 1
+                            ),
+                            _ => String::new(),
+                        }
                     }
                     CondKind::Icons(name) => {
                         // 区切りはアイコン数で等分(3つなら 0/33/67%)

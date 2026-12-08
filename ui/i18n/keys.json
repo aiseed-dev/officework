@@ -11048,14 +11048,6 @@
     "kind": "msg"
   },
   {
-    "key": "cf_font_color",
-    "kind": "msg"
-  },
-  {
-    "key": "cf_fill_color",
-    "kind": "msg"
-  },
-  {
     "key": "cf_need_value",
     "kind": "msg"
   },
@@ -12057,6 +12049,66 @@
   },
   {
     "key": "pp_range_invalid",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_presets",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_clear",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_no_format",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_example",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_minpoint",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_midpoint",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_maxpoint",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_minimum",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_maximum",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_number",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_percent",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_formula",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_percentile",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_appearance",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_fill_colour",
     "kind": "msg"
   }
 ]

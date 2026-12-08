@@ -2830,6 +2830,89 @@ pub enum CondKind {
     /// ずらすのは**解くときだけ**で、持っている原文は書き換えない。
     /// 保存はいつも原文をそのまま返すので、評価が外れても**ファイルは減らない**。
     Formula(String),
+    /// A data bar or a colour scale whose end points are not the lowest and highest value
+    /// (and for a three colour scale the middle is not the 50th percentile): the rule the
+    /// `cfvo` elements of the file describe (ECMA-376 18.3.1.11). The first part is the
+    /// `Bar` or the `Scale`, the list is the points in the file's order (two for a bar and a
+    /// two colour scale, three for a three colour scale).
+    Graded(Box<CondKind>, Vec<CondVo>),
+}
+
+/// How a point of a data bar or a colour scale is given (ECMA-376 18.18.13 ST_CfvoType).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CondVoKind {
+    Min,
+    Max,
+    Num,
+    Percent,
+    Formula,
+    Percentile,
+}
+
+impl CondVoKind {
+    pub fn as_xlsx(self) -> &'static str {
+        match self {
+            CondVoKind::Min => "min",
+            CondVoKind::Max => "max",
+            CondVoKind::Num => "num",
+            CondVoKind::Percent => "percent",
+            CondVoKind::Formula => "formula",
+            CondVoKind::Percentile => "percentile",
+        }
+    }
+    pub fn from_xlsx(s: &str) -> Option<CondVoKind> {
+        [
+            CondVoKind::Min, CondVoKind::Max, CondVoKind::Num, CondVoKind::Percent,
+            CondVoKind::Formula, CondVoKind::Percentile,
+        ]
+        .into_iter()
+        .find(|k| k.as_xlsx() == s)
+    }
+}
+
+/// One point (`cfvo`): its kind and the value text (a number, or a formula without `=`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CondVo {
+    pub kind: CondVoKind,
+    pub val: String,
+}
+
+impl CondVo {
+    pub fn new(kind: CondVoKind, val: &str) -> CondVo {
+        CondVo { kind, val: val.to_string() }
+    }
+}
+
+impl CondKind {
+    /// The `Bar`, `Scale` or `Icons` a rule draws with, also when it is wrapped in `Graded`.
+    pub fn visual(&self) -> Option<&CondKind> {
+        match self {
+            CondKind::Bar(_) | CondKind::Scale(..) | CondKind::Icons(_) => Some(self),
+            CondKind::Graded(b, _) => b.visual(),
+            _ => None,
+        }
+    }
+
+    /// The points a bar or a scale has when the file says nothing else.
+    pub fn default_vos(&self) -> Vec<CondVo> {
+        match self {
+            CondKind::Scale(_, Some(_), _) => vec![
+                CondVo::new(CondVoKind::Min, ""),
+                CondVo::new(CondVoKind::Percentile, "50"),
+                CondVo::new(CondVoKind::Max, ""),
+            ],
+            _ => vec![CondVo::new(CondVoKind::Min, ""), CondVo::new(CondVoKind::Max, "")],
+        }
+    }
+
+    /// Wraps a bar or a scale with its points; the plain kind when they are the defaults.
+    pub fn with_vos(self, vos: Vec<CondVo>) -> CondKind {
+        if vos == self.default_vos() || vos.len() != self.default_vos().len() {
+            self
+        } else {
+            CondKind::Graded(Box::new(self), vos)
+        }
+    }
 }
 
 /// `expression` を解くセル数の上限。式は1セルずつ字句解析から解くので、
@@ -2992,6 +3075,8 @@ pub struct CondAux {
     /// 範囲の最小・最大(バー/スケール/アイコンの物差し)
     pub min: f64,
     pub max: f64,
+    /// The values of the points of a `Graded` rule, in the order of the rule
+    pub vo: Vec<f64>,
     /// 数式で指定(expression)が当たった位置。`hits()` には表が無いので、
     /// 式を解くのはここ(範囲を1回歩く)で済ませ、判定は引くだけにする
     pub hit: std::collections::HashSet<Pos>,
@@ -3003,19 +3088,52 @@ impl CondRule {
         let mut aux = CondAux::default();
         let (a, b) = self.range;
         match &self.kind {
-            CondKind::Bar(_) | CondKind::Scale(..) | CondKind::Icons(_) => {
+            CondKind::Bar(_) | CondKind::Scale(..) | CondKind::Icons(_) | CondKind::Graded(..) => {
                 let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+                let mut xs: Vec<f64> = Vec::new();
                 for r in a.row..=b.row {
                     for c in a.col..=b.col {
                         if let Value::Number(x) = s.value(Pos::new(r, c)) {
                             lo = lo.min(x);
                             hi = hi.max(x);
+                            xs.push(x);
                         }
                     }
                 }
                 if lo.is_finite() {
                     aux.min = lo;
                     aux.max = hi;
+                }
+                if let CondKind::Graded(_, vos) = &self.kind {
+                    xs.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
+                    aux.vo = vos
+                        .iter()
+                        .map(|v| {
+                            let num = v.val.trim().trim_start_matches('=').parse::<f64>().ok();
+                            match v.kind {
+                                CondVoKind::Min => aux.min,
+                                CondVoKind::Max => aux.max,
+                                CondVoKind::Num => num.unwrap_or(aux.min),
+                                CondVoKind::Percent => aux.min + (aux.max - aux.min) * num.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0,
+                                CondVoKind::Percentile => {
+                                    // As PERCENTILE: linear between the two nearest values
+                                    let q = num.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0;
+                                    if xs.is_empty() {
+                                        0.0
+                                    } else {
+                                        let at = q * (xs.len() - 1) as f64;
+                                        let (i, f) = (at.floor() as usize, at - at.floor());
+                                        let j = (i + 1).min(xs.len() - 1);
+                                        xs[i] + (xs[j] - xs[i]) * f
+                                    }
+                                }
+                                CondVoKind::Formula => match crate::calc::eval_once(s, a, v.val.trim().trim_start_matches('=')) {
+                                    Value::Number(n) => n,
+                                    _ => aux.min,
+                                },
+                            }
+                        })
+                        .collect();
                 }
             }
             CondKind::Avg(_) => {
@@ -3212,14 +3330,14 @@ impl CondRule {
             CondKind::Formula(_) => aux.hit.contains(&p),
             // バー/スケール/アイコンは「当たり外れ」ではなく物差し —
             // scalar() で 0〜1 を取り、描く側が形にする
-            CondKind::Bar(_) | CondKind::Scale(..) | CondKind::Icons(_) => false,
+            CondKind::Bar(_) | CondKind::Scale(..) | CondKind::Icons(_) | CondKind::Graded(..) => false,
         }
     }
 
     /// 範囲の中での位置(0=最小 〜 1=最大)。バー/スケール/アイコン用。
     /// 全部同じ値なら 1.0(Excel も満杯の棒を描く)
     pub fn scalar(&self, p: Pos, v: &Value, aux: &CondAux) -> Option<f64> {
-        if !matches!(self.kind, CondKind::Bar(_) | CondKind::Scale(..) | CondKind::Icons(_)) {
+        if self.kind.visual().is_none() {
             return None;
         }
         let (a, b) = self.range;
@@ -3227,6 +3345,24 @@ impl CondRule {
             return None;
         }
         let Value::Number(n) = v else { return None };
+        if let CondKind::Graded(_, _) = &self.kind {
+            // Between the first and last point; a middle point sits at 0.5
+            let (lo, hi) = (aux.vo.first().copied().unwrap_or(aux.min), aux.vo.last().copied().unwrap_or(aux.max));
+            if let (3, Some(mid)) = (aux.vo.len(), aux.vo.get(1).copied()) {
+                let t = if *n <= mid {
+                    if mid <= lo { 0.5 } else { 0.5 * (n - lo) / (mid - lo) }
+                } else if hi <= mid {
+                    1.0
+                } else {
+                    0.5 + 0.5 * (n - mid) / (hi - mid)
+                };
+                return Some(t.clamp(0.0, 1.0));
+            }
+            if hi <= lo {
+                return Some(1.0);
+            }
+            return Some(((n - lo) / (hi - lo)).clamp(0.0, 1.0));
+        }
         if aux.max <= aux.min {
             return Some(1.0);
         }
@@ -3235,7 +3371,7 @@ impl CondRule {
 
     /// カラースケールの色(0〜1 → RRGGBB)。2色は直線、3色は 0.5 で折り返し
     pub fn scale_color(&self, t: f64) -> Option<String> {
-        let CondKind::Scale(lo, mid, hi) = &self.kind else { return None };
+        let Some(CondKind::Scale(lo, mid, hi)) = self.kind.visual() else { return None };
         fn ch(s: &str, i: usize) -> f64 {
             u8::from_str_radix(s.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0) as f64
         }

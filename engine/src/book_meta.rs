@@ -388,6 +388,12 @@ fn cond_kind(k: &CondKind) -> String {
             format!("scale {a} {} {c}", b.clone().unwrap_or_else(|| "-".into()))
         }
         CondKind::Icons(s) => format!("icons {s}"),
+        // "graded <kind>:<value>|<kind>:<value>… <the bar or scale line>"
+        CondKind::Graded(base, vos) => format!(
+            "graded {} {}",
+            vos.iter().map(|v| format!("{}:{}", v.kind.as_xlsx(), v.val.replace(' ', "\\s"))).collect::<Vec<_>>().join("|"),
+            cond_kind(base)
+        ),
         CondKind::Formula(s) => format!("formula {s}"),
         CondKind::More(m) => match m {
             CondMore::Begins(t) => format!("more begins {t}"),
@@ -424,6 +430,14 @@ fn read_cond_kind(s: &str) -> Option<CondKind> {
             },
             w.get(2)?.to_string()),
         "icons" => CondKind::Icons(rest.to_string()),
+        "graded" => {
+            let (vs, base) = rest.split_once(' ')?;
+            let vos = vs.split('|').map(|v| {
+                let (k, val) = v.split_once(':')?;
+                Some(book::CondVo { kind: book::CondVoKind::from_xlsx(k)?, val: val.replace("\\s", " ") })
+            }).collect::<Option<Vec<_>>>()?;
+            CondKind::Graded(Box::new(read_cond_kind(base)?), vos)
+        }
         "formula" => CondKind::Formula(rest.to_string()),
         "more" => {
             let (kind, arg) = rest.split_once(' ').unwrap_or((rest, ""));

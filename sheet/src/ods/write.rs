@@ -678,21 +678,49 @@ fn sheet_body(sh: &Sheet, book: &Book, st: &mut Styles, out: &mut String, rep: &
                 );
             }
             let base = esc(&format!("{q}.{}", a.a1()));
-            match &rule.kind {
+            // A bar or a scale with its own points (`Graded`) writes their types
+            let (kind_now, vos) = match &rule.kind {
+                book::CondKind::Graded(b, v) => (&**b, v.clone()),
+                k => (k, k.default_vos()),
+            };
+            let entry = |v: Option<&book::CondVo>, col: Option<&str>| -> String {
+                let (ty, val) = match v {
+                    Some(v) => (
+                        match v.kind {
+                            book::CondVoKind::Min => "minimum",
+                            book::CondVoKind::Max => "maximum",
+                            book::CondVoKind::Num => "number",
+                            book::CondVoKind::Percent => "percent",
+                            book::CondVoKind::Formula => "formula",
+                            book::CondVoKind::Percentile => "percentile",
+                        },
+                        v.val.clone(),
+                    ),
+                    None => ("minimum", String::new()),
+                };
+                let val = if val.is_empty() { "0".to_string() } else { esc(&val) };
+                match col {
+                    Some(c) => format!(r##"<calcext:color-scale-entry calcext:value="{val}" calcext:type="{ty}" calcext:color="#{}"/>"##, c.to_ascii_lowercase()),
+                    None => format!(r#"<calcext:formatting-entry calcext:value="{val}" calcext:type="{ty}"/>"#),
+                }
+            };
+            match kind_now {
                 book::CondKind::Bar(c) => {
                     let c = c.to_ascii_lowercase();
                     let _ = write!(
                         out,
-                        r##"<calcext:data-bar calcext:min-length="10" calcext:max-length="90" calcext:negative-color="#{c}" calcext:axis-position="none" calcext:positive-color="#{c}" calcext:axis-color="#000000"><calcext:formatting-entry calcext:value="0" calcext:type="minimum"/><calcext:formatting-entry calcext:value="0" calcext:type="maximum"/></calcext:data-bar>"##
+                        r##"<calcext:data-bar calcext:min-length="10" calcext:max-length="90" calcext:negative-color="#{c}" calcext:axis-position="none" calcext:positive-color="#{c}" calcext:axis-color="#000000">{}{}</calcext:data-bar>"##,
+                        entry(vos.first(), None), entry(vos.last(), None)
                     );
                 }
                 book::CondKind::Scale(lo, mid, hi) => {
                     out.push_str("<calcext:color-scale>");
-                    let _ = write!(out, r##"<calcext:color-scale-entry calcext:value="0" calcext:type="minimum" calcext:color="#{}"/>"##, lo.to_ascii_lowercase());
+                    out.push_str(&entry(vos.first(), Some(lo)));
                     if let Some(m) = mid {
-                        let _ = write!(out, r##"<calcext:color-scale-entry calcext:value="50" calcext:type="percentile" calcext:color="#{}"/>"##, m.to_ascii_lowercase());
+                        out.push_str(&entry(vos.get(1), Some(m)));
                     }
-                    let _ = write!(out, r##"<calcext:color-scale-entry calcext:value="0" calcext:type="maximum" calcext:color="#{}"/></calcext:color-scale>"##, hi.to_ascii_lowercase());
+                    out.push_str(&entry(vos.last(), Some(hi)));
+                    out.push_str("</calcext:color-scale>");
                 }
                 book::CondKind::Icons(name) => {
                     // Thresholds at even shares, as Excel's defaults

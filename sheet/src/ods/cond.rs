@@ -170,7 +170,7 @@ pub(super) fn value_of(kind: &CondKind) -> Option<String> {
             let of = super::formula::to_of(f);
             format!("formula-is({})", of.strip_prefix("of:=").unwrap_or(&of))
         }
-        CondKind::Bar(_) | CondKind::Scale(..) | CondKind::Icons(_) => return None,
+        CondKind::Bar(_) | CondKind::Scale(..) | CondKind::Icons(_) | CondKind::Graded(..) => return None,
     })
 }
 

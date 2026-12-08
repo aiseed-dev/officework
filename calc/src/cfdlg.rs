@@ -7,7 +7,7 @@
 
 use crate::form::{header, with_caret, Form, FormData};
 use crate::*;
-use book::{CondKind, CondLook, CondMore, CondOp, CondPeriod, CondRule};
+use book::{CondKind, CondLook, CondMore, CondOp, CondPeriod, CondRule, CondVo, CondVoKind};
 use gpui::{div, prelude::*, px, AnyElement, Context, SharedString};
 use ui::theme::Chrome;
 
@@ -204,6 +204,7 @@ pub(crate) fn read_kind(k: &CondKind) -> (Cat, usize, String, String, Option<usi
             (if m.is_some() { Cat::Scale3 } else { Cat::Scale2 }, 0, String::new(), String::new(), None, cols)
         }
         CondKind::Icons(n) => (Cat::Icons, 0, String::new(), String::new(), ICON_SETS.iter().position(|s| s == n), cols),
+        CondKind::Graded(b, _) => read_kind(b),
         CondKind::Formula(s) => (Cat::Formula, 0, format!("={s}"), String::new(), None, cols),
         CondKind::More(m) => {
             let none = String::new;
@@ -249,6 +250,51 @@ const E_FILL: usize = 10;
 const E_C1: usize = 11;
 const E_C2: usize = 12;
 const E_C3: usize = 13;
+const E_PRESET: usize = 14;
+const E_CLEAR: usize = 15;
+/// The value boxes of the three points of a bar or a scale, then their type combo boxes
+const E_V0: usize = 16;
+const E_V1: usize = 17;
+const E_V2: usize = 18;
+const E_T0: usize = 19;
+const E_T1: usize = 20;
+const E_T2: usize = 21;
+
+/// How many text fields a rule window has: two values, three point values and a spare one
+/// that takes the keys when the focus is on something that is not a field.
+pub(crate) const EDS: usize = 6;
+
+/// Euro-Office's format presets (sdkjs `aFormatStyles`): font colour and fill colour. The sixth
+/// one of Euro-Office is a red border, which the rules here cannot hold.
+const PRESETS: [(Option<&str>, Option<&str>); 5] = [
+    (Some("9C0006"), Some("FFC7CE")),
+    (Some("9C5700"), Some("FFEB9C")),
+    (Some("006100"), Some("C6EFCE")),
+    (None, Some("FFC7CE")),
+    (Some("9C0006"), None),
+];
+
+/// The kinds a point of a bar or a scale can have, by its place (0 = first, 1 = middle,
+/// 2 = last), in Euro-Office's order.
+fn vo_kinds(i: usize) -> Vec<CondVoKind> {
+    use CondVoKind::*;
+    match i {
+        0 => vec![Min, Num, Percent, Formula, Percentile],
+        1 => vec![Num, Percent, Formula, Percentile],
+        _ => vec![Max, Num, Percent, Formula, Percentile],
+    }
+}
+
+fn vo_name(k: CondVoKind) -> &'static str {
+    match k {
+        CondVoKind::Min => ui::t!("cfe_minimum"),
+        CondVoKind::Max => ui::t!("cfe_maximum"),
+        CondVoKind::Num => ui::t!("cfe_number"),
+        CondVoKind::Percent => ui::t!("cfe_percent"),
+        CondVoKind::Formula => ui::t!("cfe_formula"),
+        CondVoKind::Percentile => ui::t!("cfe_percentile"),
+    }
+}
 
 pub(crate) struct CfEdit {
     /// The rule that is edited (None for a new one)
@@ -260,13 +306,26 @@ pub(crate) struct CfEdit {
     pub(crate) look: CondLook,
     pub(crate) colours: [String; 3],
     pub(crate) icons: usize,
+    /// The points of a bar or a scale: first, middle, last
+    pub(crate) vos: [CondVo; 3],
     /// Which list is open: 0 none, 1 category, 2 rule, 3 items/percent, 4 font colour, 5 fill
-    /// colour, 6..=8 scale colours, 9 icon set
+    /// colour, 6..=8 scale colours, 9 icon set, 10 presets, 11..=13 the type of a point
     pub(crate) menu: u8,
     /// What was said about a value that does not do
     pub(crate) warn: Option<String>,
     /// The manager this window came from, which gets the rule back
     pub(crate) parent: Option<Box<(CfManager, Vec<Editor>)>>,
+}
+
+fn default_vos() -> [CondVo; 3] {
+    [CondVo::new(CondVoKind::Min, ""), CondVo::new(CondVoKind::Percentile, "50"), CondVo::new(CondVoKind::Max, "")]
+}
+
+fn cfe(this: &mut Calc) -> Option<(&mut CfEdit, &mut usize, &mut Vec<Editor>)> {
+    match this.form.as_mut() {
+        Some(Form { data: FormData::CfEdit(d), focus, eds }) => Some((d, focus, eds)),
+        _ => None,
+    }
 }
 
 impl CfEdit {
@@ -278,7 +337,23 @@ impl CfEdit {
         match slot {
             E_R1 => 0,
             E_R2 => 1,
-            _ => 2,
+            E_V0 => 2,
+            E_V1 => 3,
+            E_V2 => 4,
+            _ => EDS - 1,
+        }
+    }
+
+    fn three(&self) -> bool {
+        self.cat() == Cat::Scale3
+    }
+
+    /// The places of the points the window shows: 0 and 2, and 1 for a three colour scale.
+    fn points(&self) -> Vec<usize> {
+        match self.cat() {
+            Cat::Scale3 => vec![0, 1, 2],
+            Cat::Scale2 | Cat::Bar => vec![0, 2],
+            _ => vec![],
         }
     }
 
@@ -290,10 +365,14 @@ impl CfEdit {
         if c == Cat::Value && self.rule >= 6 { v.push(E_R2) }
         if c == Cat::TopBottom { v.push(E_PCT) }
         if c.has_format() {
-            v.extend([E_BOLD, E_ITALIC, E_UNDER, E_STRIKE, E_FONT, E_FILL]);
+            v.extend([E_PRESET, E_BOLD, E_ITALIC, E_UNDER, E_STRIKE, E_FONT, E_FILL, E_CLEAR]);
         } else if matches!(c, Cat::Scale2 | Cat::Scale3) {
-            v.extend([E_C1, E_C3]);
+            for i in self.points() {
+                v.extend([[E_T0, E_T1, E_T2][i], [E_V0, E_V1, E_V2][i], [E_C1, E_C2, E_C3][i]]);
+            }
         } else if c == Cat::Bar {
+            v.extend([E_T0, E_V0, E_T2, E_V2, E_C1]);
+        } else if c == Cat::Icons {
             v.push(E_C1);
         }
         v
@@ -317,6 +396,72 @@ impl CfEdit {
             _ => {}
         }
     }
+
+    /// Sets the colour a palette gave (`None` clears a font or fill colour).
+    pub(crate) fn set_colour_pub(&mut self, which: u8, hex: Option<String>) {
+        self.set_colour(which, hex)
+    }
+
+    fn set_colour(&mut self, which: u8, hex: Option<String>) {
+        match which {
+            4 => self.look.color = hex,
+            5 => self.look.fill = hex,
+            6..=8 => {
+                if let Some(h) = hex {
+                    self.colours[(which - 6) as usize] = h;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn colour_of(&self, which: u8) -> Option<String> {
+        match which {
+            4 => self.look.color.clone(),
+            5 => self.look.fill.clone(),
+            6..=8 => Some(self.colours[(which - 6) as usize].clone()),
+            _ => None,
+        }
+    }
+
+    /// An item of the open list was picked.
+    fn pick(&mut self, which: u8, key: &str, eds: &mut [Editor]) {
+        let n: usize = key.parse().unwrap_or(0);
+        match which {
+            1 => {
+                self.cat = n;
+                self.rule = 0;
+            }
+            2 => self.rule = n,
+            3 => self.percent = key == "1",
+            9 => self.icons = n,
+            10 => {
+                let (c, f) = PRESETS[n.min(PRESETS.len() - 1)];
+                self.look.color = c.map(str::to_string);
+                self.look.fill = f.map(str::to_string);
+            }
+            11..=13 => {
+                let i = (which - 11) as usize;
+                if let Some(k) = vo_kinds(i).get(n).copied() {
+                    self.vos[i].kind = k;
+                    // A kind with no value box clears it; a new kind gets a usual value
+                    let v = match k {
+                        CondVoKind::Min | CondVoKind::Max => "",
+                        CondVoKind::Percentile if i == 1 => "50",
+                        CondVoKind::Percent | CondVoKind::Percentile => "50",
+                        _ => "0",
+                    };
+                    self.vos[i].val = v.to_string();
+                    let e = [2usize, 3, 4][i];
+                    if let Some(ed) = eds.get_mut(e) {
+                        *ed = Editor::new(v);
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.menu = 0;
+    }
 }
 
 impl Calc {
@@ -331,11 +476,28 @@ impl Calc {
             Some(r) => read_kind(&r.kind),
             None => (Cat::Value, 0, String::new(), String::new(), None, ["F8696B".into(), "FFEB84".into(), "63BE7B".into()]),
         };
-        let look = rule.as_ref().map(|r| r.look.clone()).unwrap_or(CondLook {
-            color: Some("9C0006".into()), fill: Some("FFC7CE".into()), ..Default::default()
-        });
+        // A new rule has no format, as in Euro-Office ("No format set")
+        let look = rule.as_ref().map(|r| r.look.clone()).unwrap_or_default();
+        let mut vos = default_vos();
+        if let Some(CondKind::Graded(_, v)) = rule.as_ref().map(|r| &r.kind) {
+            match v.as_slice() {
+                [a, b] => {
+                    vos[0] = a.clone();
+                    vos[2] = b.clone();
+                }
+                [a, m, b] => {
+                    vos[0] = a.clone();
+                    vos[1] = m.clone();
+                    vos[2] = b.clone();
+                }
+                _ => {}
+            }
+        }
+        let mut eds = vec![Editor::new(&r1), Editor::new(&r2)];
+        eds.extend(vos.iter().map(|v| Editor::new(&v.val)));
+        eds.push(Editor::new(""));
         self.form = Some(Form {
-            eds: vec![Editor::new(&r1), Editor::new(&r2), Editor::new("")],
+            eds,
             focus: E_CAT,
             data: FormData::CfEdit(CfEdit {
                 idx, range,
@@ -343,7 +505,7 @@ impl Calc {
                 rule: rl,
                 // A "top percent" rule is edited with its percent box on
                 percent: matches!(rule.as_ref().map(|r| &r.kind), Some(CondKind::More(CondMore::TopPercent(..)))),
-                look, colours: cols, icons: icons.unwrap_or(0),
+                look, colours: cols, icons: icons.unwrap_or(0), vos,
                 menu: 0, warn: None, parent,
             }),
         });
@@ -365,7 +527,31 @@ impl Calc {
 
     /// OK of the editor: puts the rule on the sheet, or back into the manager's list.
     pub(crate) fn cf_edit_ok(&mut self, mut d: CfEdit, eds: Vec<Editor>) {
-        let kind = match build_kind(d.cat(), d.rule, eds[0].text(), eds[1].text(), d.percent, d.range, &d.colours, d.icons) {
+        let kind = build_kind(d.cat(), d.rule, eds[0].text(), eds[1].text(), d.percent, d.range, &d.colours, d.icons);
+        // The points of a bar or a scale
+        let kind = kind.and_then(|k| {
+            let pts = d.points();
+            if pts.is_empty() {
+                return Ok(k);
+            }
+            let mut vos = Vec::new();
+            for i in pts {
+                let v = CondVo { kind: d.vos[i].kind, val: eds[[2usize, 3, 4][i]].text().trim().to_string() };
+                match v.kind {
+                    CondVoKind::Min | CondVoKind::Max => vos.push(CondVo { val: String::new(), ..v }),
+                    CondVoKind::Formula if v.val.is_empty() => return Err(ui::t!("cf_need_value").to_string()),
+                    CondVoKind::Formula => vos.push(CondVo { val: v.val.trim_start_matches('=').to_string(), ..v }),
+                    _ => {
+                        if v.val.replace(',', "").parse::<f64>().is_err() {
+                            return Err(ui::t!("cf_need_value").to_string());
+                        }
+                        vos.push(CondVo { val: v.val.replace(',', ""), ..v });
+                    }
+                }
+            }
+            Ok(k.with_vos(vos))
+        });
+        let kind = match kind {
             Ok(k) => k,
             Err(w) => {
                 d.warn = Some(w);
@@ -377,7 +563,7 @@ impl Calc {
         let new = CondRule { range: d.range, kind, look };
         match d.parent.take() {
             Some(p) => {
-                let (mut m, meds) = *p;
+                let (mut m, mut meds) = *p;
                 match d.idx {
                     Some(i) if i < m.rules.len() => m.rules[i] = new,
                     _ => {
@@ -385,6 +571,7 @@ impl Calc {
                         m.sel = m.rules.len() - 1;
                     }
                 }
+                m.sync_range(&mut meds);
                 self.form = Some(Form { eds: meds, focus: 0, data: FormData::CfManager(m) });
             }
             None => {
@@ -404,8 +591,23 @@ impl Calc {
     /// Cancel of the editor: the manager comes back as it was.
     pub(crate) fn cf_edit_cancel(&mut self, d: CfEdit) {
         if let Some(p) = d.parent {
-            let (m, eds) = *p;
+            let (m, mut eds) = *p;
+            m.sync_range(&mut eds);
             self.form = Some(Form { eds, focus: 0, data: FormData::CfManager(m) });
+        }
+    }
+
+    /// "More colors" of a palette in the rule window: the colour window opens over it and gives
+    /// the window back with the colour.
+    fn cf_more_colour(&mut self, which: u8) {
+        let Some(f) = self.form.take() else { return };
+        let cur = match &f.data {
+            FormData::CfEdit(d) => d.colour_of(which),
+            _ => None,
+        };
+        self.open_color_dlg("cf-colour", cur);
+        if let Some(Form { data: FormData::Color(c), .. }) = self.form.as_mut() {
+            c.back = Some(Box::new((f, which)));
         }
     }
 
@@ -413,34 +615,77 @@ impl Calc {
         let ch = *ch;
         let focus = f.focus;
         let cat = d.cat();
-        let sw = |hex: Option<&str>| -> gpui::Div {
-            let b = div().w(px(us * 14.0)).h(px(us * 14.0)).rounded(px(2.0)).border_1().border_color(ch.control_border);
-            match hex { Some(h) => b.bg(hexc(h)), None => b }
+        let look = ui::picklist::Look {
+            bg: ch.toolbar, border: ch.border, fg: ch.text, dim: ch.text2, ghost: ch.text3,
+            hover: ch.hover, accent: ch.accent, scale: us,
         };
-        let combo_of = |id: &'static str, text: SharedString, slot: usize, which: u8, w: f32, cx: &mut Context<Self>| {
-            div().w(px(us * w)).flex_none().child(ui::controls::combo(id, text, focus == slot, true, &ch, us, cx,
-                move |this, _| {
-                    if let Some(Form { data: FormData::CfEdit(d), focus, .. }) = this.form.as_mut() {
-                        *focus = slot;
+        // A combo box with its list under it
+        let dd = |id: &'static str, which: u8, text: SharedString, slot: usize, w: f32, items: Vec<(String, String)>, sel: usize, enabled: bool, cx: &mut Context<Self>| -> AnyElement {
+            let mut wrap = div().relative().w(px(us * w)).flex_none()
+                .child(ui::controls::combo(id, text, focus == slot, enabled, &ch, us, cx, move |this, _| {
+                    if let Some((d, f, _)) = cfe(this) {
+                        *f = slot;
                         d.menu = if d.menu == which { 0 } else { which };
                     }
-                }))
+                }));
+            if d.menu == which && enabled {
+                let list = ui::picklist::panel(&look, None, None, None, &items, sel, |_| ui::picklist::Deco::default(), cx,
+                    move |this: &mut Calc, key, _| {
+                        if let Some((d, _, eds)) = cfe(this) {
+                            d.pick(which, key, eds);
+                        }
+                    });
+                wrap = wrap.child(gpui::deferred(div().absolute().top(px(us * 23.0)).left(px(0.0)).w(px(us * w)).child(list)).with_priority(2));
+            }
+            wrap.into_any_element()
         };
-        let colour_combo = |id: &'static str, hex: Option<&str>, slot: usize, which: u8, cx: &mut Context<Self>| {
-            let label: SharedString = hex.map(|h| format!("#{h}")).unwrap_or_else(|| ui::t!("none").to_string()).into();
-            div().id(SharedString::from(format!("{id}-w"))).flex().flex_row().items_center().gap(px(us * 6.0))
-                .child(sw(hex)).child(combo_of(id, label, slot, which, 110.0, cx))
-        };
-        let toggle = |id: &'static str, glyph: &'static str, slot: usize, on: bool, cx: &mut Context<Self>| {
-            div().id(id).w(px(us * 28.0)).h(px(us * 22.0)).flex().items_center().justify_center().rounded(px(3.0)).cursor_pointer()
-                .border_1().border_color(if focus == slot { ch.input_focus } else { ch.control_border })
-                .text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)
-                .bg(if on { ch.hover } else { ch.toolbar }).text_color(ch.text)
-                .child(glyph)
+        let field = |id: &'static str, slot: usize, ed: usize, w: f32, enabled: bool, cx: &mut Context<Self>| {
+            div().id(id).w(px(us * w)).flex_none()
+                .child(ui::controls::field(if enabled { with_caret(&f.eds[ed], focus == slot) } else { String::new() }, focus == slot && enabled, enabled, &ch, us))
                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    if let Some(Form { data: FormData::CfEdit(d), focus, .. }) = this.form.as_mut() {
-                        *focus = slot;
+                    if let Some((d, f, _)) = cfe(this) {
+                        *f = slot;
+                        d.menu = 0;
+                    }
+                    cx.notify();
+                }))
+        };
+        // The palette under a colour button
+        let pal = |which: u8, top: Option<(SharedString, Option<String>)>, cx: &mut Context<Self>| -> AnyElement {
+            let spec = ui::palette::Spec {
+                top,
+                theme: &self.book.theme,
+                recent: &self.recent_colors,
+                selected: None,
+                extra: &[],
+                labels: ui::palette::Labels {
+                    theme: ui::t!("pal_theme_colours").into(),
+                    standard: ui::t!("pal_standard_colours").into(),
+                    recent: ui::t!("pal_recent_colours").into(),
+                    more: ui::t!("pal_more_colours").into(),
+                },
+            };
+            let p = ui::palette::palette("cfe-pal", &spec, &ch, us, cx, move |this: &mut Calc, pick, _| {
+                if let Some((d, _, _)) = cfe(this) {
+                    d.menu = 0;
+                    match pick {
+                        ui::palette::Pick::Top => d.set_colour(which, None),
+                        ui::palette::Pick::Color(ref h) => d.set_colour(which, Some(h.clone())),
+                        _ => {}
+                    }
+                }
+                if matches!(pick, ui::palette::Pick::More) {
+                    this.cf_more_colour(which);
+                }
+            });
+            gpui::deferred(div().absolute().top(px(us * 26.0)).left(px(0.0)).child(p)).with_priority(2).into_any_element()
+        };
+        let toggle = |id: &'static str, icon: &'static str, slot: usize, on: bool, cx: &mut Context<Self>| {
+            ui::ribbonw::small_button(id, Some(icon), None, false, ui::ribbonw::State { on, disabled: false }, &ch, us, cx,
+                move |this: &mut Calc, _| {
+                    if let Some((d, f, _)) = cfe(this) {
+                        *f = slot;
                         d.menu = 0;
                         match slot {
                             E_BOLD => d.look.bold = Some(!d.look.bold.unwrap_or(false)),
@@ -449,146 +694,215 @@ impl Calc {
                             _ => d.look.strike = Some(!d.look.strike.unwrap_or(false)),
                         }
                     }
-                    cx.notify();
-                }))
+                })
         };
-        let field = |id: &'static str, slot: usize, ed: usize, w: f32, cx: &mut Context<Self>| {
-            div().id(id).w(px(us * w)).flex_none()
-                .child(ui::controls::field(with_caret(&f.eds[ed], focus == slot), focus == slot, true, &ch, us))
+        // Font and fill colour: the icon applies the last colour, the arrow opens the palette
+        let split = |id: &'static str, icon: &'static str, which: u8, slot: usize, cx: &mut Context<Self>| -> gpui::Div {
+            let cur = d.colour_of(which);
+            let bar = cur.as_deref().and_then(|h| u32::from_str_radix(h, 16).ok()).map(gpui::rgb).unwrap_or(gpui::rgba(0));
+            let fallback = if which == 4 { self.last_font_color.clone().unwrap_or_else(|| "000000".into()) }
+                else { self.last_fill_color.clone().unwrap_or_else(|| "FFFF00".into()) };
+            let b = ui::ribbonw::split_button_bar(id, icon, Some(bar), ui::ribbonw::State::default(), &ch, us, cx,
+                move |this: &mut Calc, _| {
+                    if let Some((d, f, _)) = cfe(this) {
+                        *f = slot;
+                        d.menu = 0;
+                        let now = d.colour_of(which).unwrap_or_else(|| fallback.clone());
+                        d.set_colour(which, Some(now));
+                    }
+                },
+                move |this: &mut Calc, _| {
+                    if let Some((d, f, _)) = cfe(this) {
+                        *f = slot;
+                        d.menu = if d.menu == which { 0 } else { which };
+                    }
+                });
+            let mut w = div().relative().flex_none().child(b);
+            if d.menu == which {
+                let top = if which == 4 { (ui::t!("automatic").into(), Some("000000".to_string())) } else { (ui::t!("pal_no_fill").into(), None) };
+                w = w.child(pal(which, Some(top), cx));
+            }
+            w
+        };
+        // The square colour button of a point of a scale
+        let swatch_btn = |id: &'static str, which: u8, slot: usize, cx: &mut Context<Self>| -> gpui::Div {
+            let hex = d.colours[(which - 6) as usize].clone();
+            let b = div().id(id).w(px(us * 44.0)).h(px(us * 22.0)).flex_none().flex().flex_row().items_center().justify_center().gap(px(us * 4.0))
+                .rounded(px(3.0)).border_1().cursor_pointer()
+                .border_color(if focus == slot { ch.input_focus } else { ch.control_border })
+                .child(div().w(px(us * 22.0)).h(px(us * 14.0)).border_1().border_color(ch.control_border).bg(hexc(&hex)))
+                .child(ui::glyph::glyph(ui::glyph::Glyph::ChevronDown, us * 10.0, ch.icon))
                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    if let Some(Form { data: FormData::CfEdit(d), focus, .. }) = this.form.as_mut() {
-                        *focus = slot;
-                        d.menu = 0;
+                    if let Some((d, f, _)) = cfe(this) {
+                        *f = slot;
+                        d.menu = if d.menu == which { 0 } else { which };
                     }
                     cx.notify();
-                }))
+                }));
+            let mut w = div().relative().flex_none().child(b);
+            if d.menu == which {
+                w = w.child(pal(which, None, cx));
+            }
+            w
         };
+        let label = |t: &'static str| div().h(px(us * 16.0)).flex().items_center().text_size(px(us * 11.0)).text_color(ch.text).child(t);
+
         let rules = cat.rules();
-        let rule_label: SharedString = rules.get(d.rule).copied().unwrap_or("").into();
-        let mut body = div().p(px(us * 16.0)).min_h(px(us * 250.0)).flex().flex_col().gap(px(us * 8.0))
+        let rule_items: Vec<(String, String)> = rules.iter().enumerate().map(|(i, r)| (i.to_string(), r.to_string())).collect();
+        let mut body = div().px(px(us * 10.0)).pt(px(us * 8.0)).pb(px(us * 14.0)).min_h(px(us * 250.0)).flex().flex_col()
             .child(header(&ch, us, ui::t!("cf_rule")))
-            .child(combo_of("cfe-cat", cat.label().into(), E_CAT, 1, 300.0, cx));
+            .child(div().mt(px(us * 4.0)).child(dd("cfe-cat", 1, cat.label().into(), E_CAT, 150.0,
+                CATS.iter().enumerate().map(|(i, c)| (i.to_string(), c.label().to_string())).collect(), d.cat, true, cx)));
         // The condition
-        let mut cond = div().flex().flex_row().gap(px(us * 10.0)).items_center();
+        let mut cond = div().mt(px(us * 10.0)).flex().flex_row().gap(px(us * 10.0)).items_center();
         if !rules.is_empty() {
-            cond = cond.child(combo_of("cfe-rule", rule_label, E_RULE, 2, 200.0, cx));
+            cond = cond.child(dd("cfe-rule", 2, rules.get(d.rule).copied().unwrap_or("").into(), E_RULE, 150.0, rule_items, d.rule, true, cx));
         }
         match cat {
             Cat::Value => {
-                cond = cond.child(field("cfe-r1", E_R1, 0, 90.0, cx));
+                cond = cond.child(field("cfe-r1", E_R1, 0, 150.0, true, cx));
                 if d.rule >= 6 {
-                    cond = cond.child(field("cfe-r2", E_R2, 1, 90.0, cx));
+                    cond = cond.child(field("cfe-r2", E_R2, 1, 150.0, true, cx));
                 }
             }
             Cat::TopBottom => {
-                cond = cond.child(field("cfe-r1", E_R1, 0, 60.0, cx))
-                    .child(combo_of("cfe-pct", if d.percent { ui::t!("fc_percent") } else { ui::t!("fc_items") }.into(), E_PCT, 3, 90.0, cx));
+                let spin = ui::controls::spinner("cfe-rank", with_caret(&f.eds[0], focus == E_R1), focus == E_R1, &ch, us, cx, move |this: &mut Calc, up, _| {
+                    if let Some((d, f, eds)) = cfe(this) {
+                        *f = E_R1;
+                        d.menu = 0;
+                        let n = eds[0].text().trim().parse::<i64>().unwrap_or(10) + if up { 1 } else { -1 };
+                        eds[0] = Editor::new(&n.max(1).to_string());
+                    }
+                });
+                cond = cond.child(div().w(px(us * 100.0)).flex_none().child(spin))
+                    .child(dd("cfe-pct", 3, if d.percent { ui::t!("fc_percent") } else { ui::t!("fc_items") }.into(), E_PCT, 100.0,
+                        vec![("0".into(), ui::t!("fc_items").to_string()), ("1".into(), ui::t!("fc_percent").to_string())], d.percent as usize, true, cx));
             }
-            Cat::Text => cond = cond.child(field("cfe-r1", E_R1, 0, 170.0, cx)),
-            Cat::Formula => cond = cond.child(field("cfe-r1", E_R1, 0, 380.0, cx)),
+            Cat::Text => cond = cond.child(field("cfe-r1", E_R1, 0, 150.0, true, cx)),
+            Cat::Formula => cond = cond.child(field("cfe-r1", E_R1, 0, 310.0, true, cx)),
             _ => {}
         }
         body = body.child(cond);
         if cat.has_format() {
             let l = &d.look;
-            body = body.child(header(&ch, us, ui::t!("cf_format")))
-                .child(div().flex().flex_row().gap(px(us * 6.0)).items_center()
-                    .child(toggle("cfe-b", "B", E_BOLD, l.bold == Some(true), cx))
-                    .child(toggle("cfe-i", "I", E_ITALIC, l.italic == Some(true), cx))
-                    .child(toggle("cfe-u", "U", E_UNDER, l.underline == Some(true), cx))
-                    .child(toggle("cfe-s", "S", E_STRIKE, l.strike == Some(true), cx))
-                    .child(div().w(px(us * 10.0)))
-                    .child(div().text_size(px(us * 11.0)).child(ui::t!("cf_font_color")))
-                    .child(colour_combo("cfe-font", l.color.as_deref(), E_FONT, 4, cx))
-                    .child(div().text_size(px(us * 11.0)).child(ui::t!("cf_fill_color")))
-                    .child(colour_combo("cfe-fill", l.fill.as_deref(), E_FILL, 5, cx)))
-                .child(header(&ch, us, ui::t!("cf_preview")))
+            body = body.child(div().mt(px(us * 14.0)).child(header(&ch, us, ui::t!("cf_format"))))
+                .child(div().mt(px(us * 4.0)).child(self.cf_preset_combo(d, focus, &ch, us, &look, cx)))
+                .child(div().mt(px(us * 10.0)).flex().flex_row().gap(px(us * 3.0)).items_center()
+                    .child(toggle("cfe-b", "bold", E_BOLD, l.bold == Some(true), cx))
+                    .child(toggle("cfe-i", "italic", E_ITALIC, l.italic == Some(true), cx))
+                    .child(toggle("cfe-u", "underline", E_UNDER, l.underline == Some(true), cx))
+                    .child(toggle("cfe-s", "strikeout", E_STRIKE, l.strike == Some(true), cx))
+                    .child(split("cfe-font", "fontcolor", 4, E_FONT, cx))
+                    .child(split("cfe-fill", "fillparag", 5, E_FILL, cx))
+                    .child(div().w(px(us * 7.0)))
+                    .child(crate::dlg::plain(&ch, us, "cfe-clear", ui::t!("cfe_clear")).px(px(us * 12.0))
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            if let Some((d, f, _)) = cfe(this) {
+                                *f = E_CLEAR;
+                                d.menu = 0;
+                                d.look = CondLook::default();
+                            }
+                            cx.notify();
+                        }))))
+                .child(div().mt(px(us * 14.0)).child(header(&ch, us, ui::t!("cf_preview"))))
                 .child({
-                    let mut p = div().h(px(us * 40.0)).w_full().flex().items_center().justify_center()
-                        .border_1().border_color(ch.control_border).rounded(px(2.0)).text_size(px(us * 14.0))
+                    let none = l.is_empty();
+                    let mut p = div().mt(px(us * 4.0)).h(px(us * 40.0)).w(px(us * 150.0)).flex().items_center().justify_center()
+                        .border_1().border_color(ch.control_border).text_size(px(us * 14.0))
                         .text_color(l.color.as_deref().map(hexc).unwrap_or(ch.text))
                         .bg(l.fill.as_deref().map(hexc).unwrap_or(ch.toolbar));
                     if l.bold == Some(true) { p = p.font_weight(gpui::FontWeight::BOLD) }
                     if l.italic == Some(true) { p = p.italic() }
                     if l.underline == Some(true) { p = p.underline() }
                     if l.strike == Some(true) { p = p.line_through() }
-                    p.child("AaBbCcYyZz")
+                    p.child(if none { ui::t!("cfe_no_format") } else { ui::t!("cfe_example") })
                 });
-        } else if matches!(cat, Cat::Scale2 | Cat::Scale3) {
-            let mut row = div().flex().flex_row().gap(px(us * 10.0))
-                .child(colour_combo("cfe-c1", Some(&d.colours[0]), E_C1, 6, cx));
-            if cat == Cat::Scale3 {
-                row = row.child(colour_combo("cfe-c2", Some(&d.colours[1]), E_C2, 7, cx));
+        } else if matches!(cat, Cat::Scale2 | Cat::Scale3 | Cat::Bar) {
+            // The points: a column for each, with its type, its value and (for a scale) its colour
+            let titles = [
+                if cat == Cat::Bar { ui::t!("cfe_minimum") } else { ui::t!("cfe_minpoint") },
+                ui::t!("cfe_midpoint"),
+                if cat == Cat::Bar { ui::t!("cfe_maximum") } else { ui::t!("cfe_maxpoint") },
+            ];
+            let mut cols = div().mt(px(us * 14.0)).flex().flex_row().gap(px(us * 10.0)).items_start();
+            for i in d.points() {
+                let kinds = vo_kinds(i);
+                let sel = kinds.iter().position(|k| *k == d.vos[i].kind).unwrap_or(0);
+                let items: Vec<(String, String)> = kinds.iter().enumerate().map(|(n, k)| (n.to_string(), vo_name(*k).to_string())).collect();
+                let has_val = !matches!(d.vos[i].kind, CondVoKind::Min | CondVoKind::Max);
+                let which = 11 + i as u8;
+                let mut col = div().w(px(us * 150.0)).flex_none().flex().flex_col().gap(px(us * 6.0))
+                    .child(label(titles[i]))
+                    .child(dd(["cfe-t0", "cfe-t1", "cfe-t2"][i], which, vo_name(d.vos[i].kind).into(), [E_T0, E_T1, E_T2][i], 150.0, items, sel, true, cx))
+                    .child(field(["cfe-v0", "cfe-v1", "cfe-v2"][i], [E_V0, E_V1, E_V2][i], [2usize, 3, 4][i], 150.0, has_val, cx));
+                if cat != Cat::Bar {
+                    col = col.child(swatch_btn(["cfe-c1", "cfe-c2", "cfe-c3"][i], 6 + i as u8, [E_C1, E_C2, E_C3][i], cx));
+                }
+                cols = cols.child(col);
             }
-            row = row.child(colour_combo("cfe-c3", Some(&d.colours[2]), E_C3, 8, cx));
-            body = body.child(row);
-            // A strip that shows the scale
-            let strip = div().h(px(us * 20.0)).w_full().flex().flex_row().rounded(px(2.0)).overflow_hidden()
-                .children((0..24).map(|i| {
-                    let t = i as f32 / 23.0;
-                    div().flex_1().h_full().bg(scale_colour(&d.colours, cat == Cat::Scale3, t))
-                }));
-            body = body.child(header(&ch, us, ui::t!("cf_preview"))).child(strip);
-        } else if cat == Cat::Bar {
-            body = body.child(colour_combo("cfe-c1", Some(&d.colours[0]), E_C1, 6, cx));
+            body = body.child(cols);
+            if cat == Cat::Bar {
+                body = body.child(div().mt(px(us * 14.0)).child(header(&ch, us, ui::t!("cfe_appearance"))))
+                    .child(div().mt(px(us * 6.0)).flex().flex_row().items_center().gap(px(us * 10.0))
+                        .child(label(ui::t!("cfe_fill_colour")))
+                        .child(swatch_btn("cfe-c1", 6, E_C1, cx)));
+            }
+            // A strip that shows the scale, or a bar of the colour
+            let strip = if cat == Cat::Bar {
+                div().h(px(us * 20.0)).w(px(us * 150.0)).rounded(px(2.0)).border_1().border_color(ch.control_border)
+                    .child(div().h_full().w(px(us * 100.0)).bg(hexc(&d.colours[0])))
+            } else {
+                div().h(px(us * 20.0)).w_full().flex().flex_row().rounded(px(2.0)).overflow_hidden()
+                    .children((0..24).map(|i| {
+                        let t = i as f32 / 23.0;
+                        div().flex_1().h_full().bg(scale_colour(&d.colours, cat == Cat::Scale3, t))
+                    }))
+            };
+            body = body.child(div().mt(px(us * 14.0)).child(header(&ch, us, ui::t!("cf_preview")))).child(div().mt(px(us * 4.0)).child(strip));
         } else if cat == Cat::Icons {
-            body = body.child(combo_of("cfe-icons", ICON_SETS[d.icons.min(5)].into(), E_C1, 9, 200.0, cx));
+            body = body.child(div().mt(px(us * 14.0)).child(dd("cfe-icons", 9, ICON_SETS[d.icons.min(5)].into(), E_C1, 200.0,
+                ICON_SETS.iter().enumerate().map(|(i, s)| (i.to_string(), s.to_string())).collect(), d.icons, true, cx)));
         }
         if let Some(w) = &d.warn {
-            body = body.child(div().text_size(px(us * 11.0)).text_color(ch.primary).child(SharedString::from(w.clone())));
+            body = body.child(div().mt(px(us * 8.0)).text_size(px(us * 11.0)).text_color(ch.primary).child(SharedString::from(w.clone())));
         }
+        crate::form::dialog(&ch, us, 491.0, if d.idx.is_some() { ui::t!("cf_title_edit") } else { ui::t!("cf_title_new") }, cx, body, None)
+    }
 
-        let look = ui::picklist::Look {
-            bg: ch.toolbar, border: ch.border, fg: ch.text, dim: ch.text2, ghost: ch.text3,
-            hover: ch.hover, accent: ch.accent, scale: us,
-        };
-        let overlay: Option<AnyElement> = (d.menu != 0).then(|| {
-            let kind = d.menu;
-            let (items, sel, x, at, w): (Vec<(String, String)>, usize, f32, f32, f32) = match kind {
-                1 => (CATS.iter().enumerate().map(|(i, c)| (i.to_string(), c.label().to_string())).collect(), d.cat, 17.0, 36.0 + 16.0 + 16.0 + 22.0, 300.0),
-                2 => (rules.iter().enumerate().map(|(i, r)| (i.to_string(), r.to_string())).collect(), d.rule, 17.0, 36.0 + 16.0 + 16.0 + 22.0 + 8.0 + 22.0, 200.0),
-                3 => (vec![("0".into(), ui::t!("fc_items").to_string()), ("1".into(), ui::t!("fc_percent").to_string())], d.percent as usize, 17.0 + 210.0 + 70.0, 36.0 + 16.0 + 16.0 + 22.0 + 8.0 + 22.0, 90.0),
-                9 => (ICON_SETS.iter().enumerate().map(|(i, s)| (i.to_string(), s.to_string())).collect(), d.icons, 17.0, 36.0 + 16.0 + 16.0 + 22.0 + 8.0 + 22.0 + 8.0 + 22.0, 200.0),
-                _ => (
-                    std::iter::once(("n".to_string(), ui::t!("none").to_string()))
-                        .chain(PALETTE.iter().map(|c| (c.to_string(), format!("#{c}")))).collect(),
-                    usize::MAX, 17.0 + if kind == 4 { 300.0 } else { 17.0 + 220.0 }, 36.0 + 16.0 + 16.0 + 22.0 + 8.0 + 22.0 + 8.0 + 16.0 + 22.0, 120.0,
-                ),
-            };
-            ui::picklist::panel(&look,
-                Some(&ui::picklist::Place { x: us * x, at: us * at, up: false, max_h: 250.0 * us,
-                    width: ui::picklist::Width::Fixed(us * w), grid: None }),
-                None, None, &items, sel,
-                |k| if k.len() == 6 && k.chars().all(|c| c.is_ascii_hexdigit()) {
-                    ui::picklist::Deco { swatch: Some(Some(k.to_string())), font: None }
-                } else if k == "n" {
-                    ui::picklist::Deco { swatch: Some(None), font: None }
-                } else {
-                    ui::picklist::Deco::default()
-                }, cx,
-                move |this: &mut Calc, key, _| {
-                    if let Some(Form { data: FormData::CfEdit(d), .. }) = this.form.as_mut() {
-                        let hex = (key != "n" && key.len() == 6).then(|| key.to_string());
-                        match kind {
-                            1 => {
-                                d.cat = key.parse().unwrap_or(0);
-                                d.rule = 0;
+    /// The Presets combo box of the format row: its caption is "Presets" and its list shows
+    /// the examples as they look.
+    fn cf_preset_combo(&self, d: &CfEdit, focus: usize, ch: &Chrome, us: f32, _look: &ui::picklist::Look, cx: &mut Context<Self>) -> AnyElement {
+        let ch = *ch;
+        let mut wrap = div().relative().w(px(us * 150.0)).flex_none()
+            .child(ui::controls::combo("cfe-preset", ui::t!("cfe_presets"), focus == E_PRESET, true, &ch, us, cx, move |this, _| {
+                if let Some((d, f, _)) = cfe(this) {
+                    *f = E_PRESET;
+                    d.menu = if d.menu == 10 { 0 } else { 10 };
+                }
+            }));
+        if d.menu == 10 {
+            let mut list = div().w(px(us * 150.0)).bg(ch.toolbar).border_1().border_color(ch.border).rounded(px(4.0)).shadow_md().py(px(us * 4.0)).flex().flex_col()
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
+            for (i, (c, f)) in PRESETS.iter().enumerate() {
+                list = list.child(div().px(px(us * 10.0)).py(px(us * 3.0)).child(
+                    div().id(SharedString::from(format!("cfe-pre{i}"))).h(px(us * 22.0)).flex().items_center().justify_center().cursor_pointer()
+                        .text_size(px(us * 12.0))
+                        .bg(f.map(hexc).unwrap_or(gpui::rgb(0xFFFFFF)))
+                        .text_color(c.map(hexc).unwrap_or(gpui::rgba(0)))
+                        .child(if c.is_some() { ui::t!("cfe_example") } else { "" })
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if let Some((d, _, eds)) = cfe(this) {
+                                d.pick(10, &i.to_string(), eds);
                             }
-                            2 => d.rule = key.parse().unwrap_or(0),
-                            3 => d.percent = key == "1",
-                            4 => d.look.color = hex,
-                            5 => d.look.fill = hex,
-                            6 => if let Some(h) = hex { d.colours[0] = h },
-                            7 => if let Some(h) = hex { d.colours[1] = h },
-                            8 => if let Some(h) = hex { d.colours[2] = h },
-                            _ => d.icons = key.parse().unwrap_or(0),
-                        }
-                        d.menu = 0;
-                    }
-                }).into_any_element()
-        });
-        crate::form::dialog(&ch, us, 491.0, if d.idx.is_some() { ui::t!("cf_title_edit") } else { ui::t!("cf_title_new") }, cx, body, overlay)
+                            cx.notify();
+                        }))));
+            }
+            wrap = wrap.child(gpui::deferred(div().absolute().top(px(us * 23.0)).left(px(0.0)).child(list)).with_priority(2));
+        }
+        wrap.into_any_element()
     }
 }
 
@@ -636,6 +950,25 @@ impl CfManager {
         if to < self.top { self.top = to } else if to >= self.top + M_ROWS { self.top = to + 1 - M_ROWS }
     }
 
+    /// Puts the range of the chosen rule into the "Apply to" field.
+    pub(crate) fn sync_range(&self, eds: &mut [Editor]) {
+        let t = self.rules.get(self.sel).map(|r| format!("{}:{}", r.range.0.a1(), r.range.1.a1())).unwrap_or_default();
+        if let Some(e) = eds.first_mut() {
+            *e = Editor::new(&t);
+            let n = t.len();
+            e.move_to(n, false);
+        }
+    }
+
+    /// The "Apply to" field was typed in: the chosen rule takes the range when it reads.
+    pub(crate) fn range_edited(&mut self, text: &str) {
+        let t = text.trim().replace('$', "");
+        let (a, b) = t.split_once(':').unwrap_or((&t, &t));
+        if let (Some(a), Some(b), Some(r)) = (Pos::parse(a.trim()), Pos::parse(b.trim()), self.rules.get_mut(self.sel)) {
+            r.range = (Pos::new(a.row.min(b.row), a.col.min(b.col)), Pos::new(a.row.max(b.row), a.col.max(b.col)));
+        }
+    }
+
     /// Indexes of the rules the list shows.
     fn shown(&self) -> Vec<usize> {
         let (a, b) = self.selection;
@@ -660,7 +993,9 @@ impl Calc {
             m.sel = *f;
         }
         self.close_menus();
-        self.form = Some(Form { eds: vec![Editor::new("")], focus: 0, data: FormData::CfManager(m) });
+        let mut eds = vec![Editor::new("")];
+        m.sync_range(&mut eds);
+        self.form = Some(Form { eds, focus: 0, data: FormData::CfManager(m) });
     }
 
     pub(crate) fn cf_manager_ok(&mut self, m: CfManager) {
@@ -673,7 +1008,7 @@ impl Calc {
 
     /// New, Edit, Delete, Up and Down of the manager.
     pub(crate) fn cf_manager_act(&mut self, act: u8) {
-        let Some(Form { data: FormData::CfManager(m), .. }) = self.form.as_mut() else { return };
+        let Some(Form { data: FormData::CfManager(m), eds, .. }) = self.form.as_mut() else { return };
         match act {
             0 | 1 => {
                 // New (0) and Edit (1) open the editor over the manager
@@ -689,64 +1024,101 @@ impl Calc {
                     m.rules.remove(m.sel);
                     m.sel = m.sel.min(m.rules.len().saturating_sub(1));
                 }
+                m.sync_range(eds);
             }
             3 => {
                 if m.sel > 0 && m.sel < m.rules.len() {
                     m.rules.swap(m.sel, m.sel - 1);
                     m.sel -= 1;
                 }
+                m.sync_range(eds);
             }
             _ => {
                 if m.sel + 1 < m.rules.len() {
                     m.rules.swap(m.sel, m.sel + 1);
                     m.sel += 1;
                 }
+                m.sync_range(eds);
             }
         }
     }
 
-    pub(crate) fn cf_manager_view(&self, m: &CfManager, _f: &Form, ch: &Chrome, us: f32, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn cf_manager_view(&self, m: &CfManager, f: &Form, ch: &Chrome, us: f32, cx: &mut Context<Self>) -> AnyElement {
         let ch = *ch;
         let scope: SharedString = if m.selection_only { ui::t!("cf_selection") } else { ui::t!("cf_sheet") }.into();
-        let btn = |id: &'static str, label: &'static str, act: u8, cx: &mut Context<Self>| {
-            crate::dlg::plain(&ch, us, id, label).min_w(px(us * 28.0)).px(px(us * 10.0))
-                .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.cf_manager_act(act);
-                    cx.notify();
-                }))
-        };
         let shown = m.shown();
+        let at = shown.iter().position(|i| *i == m.sel);
+        let has = at.is_some();
+        // New, Edit, Delete (text) and the two arrows (chevrons); a button that cannot act is dimmed
+        let btn = |id: &'static str, label: Option<&'static str>, up: Option<bool>, act: u8, on: bool, cx: &mut Context<Self>| {
+            let mut b = crate::dlg::plain(&ch, us, id, "").min_w(px(us * 28.0)).px(px(us * 8.0))
+                .font_weight(gpui::FontWeight::NORMAL);
+            b = match (label, up) {
+                (Some(t), _) => b.child(t),
+                (None, Some(u)) => b.child(ui::glyph::glyph(if u { ui::glyph::Glyph::ChevronUp } else { ui::glyph::Glyph::ChevronDown }, us * 10.0, ch.icon)),
+                _ => b,
+            };
+            if !on {
+                return b.opacity(ch.disabled_opacity);
+            }
+            b.on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.cf_manager_act(act);
+                cx.notify();
+            }))
+        };
         let mut list = div().id("cfm-list").w_full().h(px(us * (30.0 * M_ROWS as f32 + 28.0))).flex().flex_col().overflow_hidden()
             .border_1().border_color(ch.control_border).rounded(px(4.0)).bg(ch.toolbar)
             .child(div().h(px(us * 28.0)).flex_none().flex().flex_row().items_center().px(px(us * 8.0))
                 .border_b_1().border_color(ch.divider).text_size(px(us * 11.0)).text_color(ch.text3)
-                .child(div().w(px(us * 220.0)).child(ui::t!("cf_rules")))
-                .child(div().w(px(us * 130.0)).child(ui::t!("cf_apply")))
+                .child(div().w(px(us * 198.0)).child(ui::t!("cf_rules")))
+                .child(div().w(px(us * 196.0)).child(ui::t!("cf_apply")))
                 .child(div().flex_1().child(ui::t!("cf_format"))));
-        for (n, i) in shown.iter().enumerate().skip(m.top).take(M_ROWS) {
+        for (_n, i) in shown.iter().enumerate().skip(m.top).take(M_ROWS) {
             let i = *i;
             let r = &m.rules[i];
             let on = i == m.sel;
-            let mut prev = div().w(px(us * 110.0)).h(px(us * 20.0)).flex().items_center().justify_center()
-                .border_1().border_color(ch.control_border).text_size(px(us * 11.0))
-                .bg(r.look.fill.as_deref().map(hexc).unwrap_or(ch.toolbar))
-                .text_color(r.look.color.as_deref().map(hexc).unwrap_or(ch.text));
-            if r.look.bold == Some(true) { prev = prev.font_weight(gpui::FontWeight::BOLD) }
-            if r.look.italic == Some(true) { prev = prev.italic() }
-            let _ = n;
+            // The preview: the look of the rule, or what a bar or a scale draws
+            let prev = match r.kind.visual() {
+                Some(CondKind::Scale(a, mid, b)) => {
+                    let cols = [a.clone(), mid.clone().unwrap_or_else(|| a.clone()), b.clone()];
+                    div().w(px(us * 110.0)).h(px(us * 20.0)).flex().flex_row().border_1().border_color(ch.control_border)
+                        .children((0..16).map(|k| div().flex_1().h_full().bg(scale_colour(&cols, mid.is_some(), k as f32 / 15.0))))
+                }
+                Some(CondKind::Bar(c)) => div().w(px(us * 110.0)).h(px(us * 20.0)).border_1().border_color(ch.control_border)
+                    .child(div().h_full().w(px(us * 70.0)).bg(hexc(c))),
+                Some(_) => div().w(px(us * 110.0)).h(px(us * 20.0)),
+                None => {
+                    let mut p = div().w(px(us * 110.0)).h(px(us * 20.0)).flex().items_center().justify_center()
+                        .border_1().border_color(ch.control_border).text_size(px(us * 11.0))
+                        .bg(r.look.fill.as_deref().map(hexc).unwrap_or(ch.toolbar))
+                        .text_color(r.look.color.as_deref().map(hexc).unwrap_or(ch.text));
+                    if r.look.bold == Some(true) { p = p.font_weight(gpui::FontWeight::BOLD) }
+                    if r.look.italic == Some(true) { p = p.italic() }
+                    if r.look.underline == Some(true) { p = p.underline() }
+                    if r.look.strike == Some(true) { p = p.line_through() }
+                    p.child(ui::t!("cfe_example"))
+                }
+            };
+            // "Apply to" of the chosen rule is a field that takes the keys
+            let apply: AnyElement = if on {
+                div().w(px(us * 180.0)).child(ui::controls::field(with_caret(&f.eds[0], true), true, true, &ch, us)).into_any_element()
+            } else {
+                div().w(px(us * 180.0)).child(SharedString::from(format!("{}:{}", r.range.0.a1(), r.range.1.a1()))).into_any_element()
+            };
             list = list.child(
                 div().id(SharedString::from(format!("cfm-r{i}"))).h(px(us * 30.0)).flex_none().flex().flex_row().items_center().px(px(us * 8.0))
-                    .text_size(px(us * 11.0)).cursor_pointer()
-                    .when(on, |d| d.bg(ch.primary).text_color(gpui::white()))
-                    .child(div().w(px(us * 220.0)).whitespace_nowrap().overflow_hidden().child(SharedString::from(cond_kind_name(&r.kind))))
-                    .child(div().w(px(us * 130.0)).child(SharedString::from(format!("{}:{}", r.range.0.a1(), r.range.1.a1()))))
-                    .child(prev.child("AaBbCcYyZz"))
+                    .text_size(px(us * 11.0)).cursor_pointer().border_b_1().border_color(ch.divider)
+                    .when(on, |d| d.bg(ch.pressed))
+                    .child(div().w(px(us * 198.0)).pr(px(us * 10.0)).whitespace_nowrap().overflow_hidden().child(SharedString::from(cond_kind_name(&r.kind))))
+                    .child(div().w(px(us * 196.0)).child(apply))
+                    .child(prev)
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                         cx.stop_propagation();
-                        if let Some(Form { data: FormData::CfManager(m), .. }) = this.form.as_mut() {
+                        if let Some(Form { data: FormData::CfManager(m), eds, .. }) = this.form.as_mut() {
                             m.sel = i;
                             m.menu = 0;
+                            m.sync_range(eds);
                         }
                         if e.click_count >= 2 {
                             this.cf_manager_act(1);
@@ -759,17 +1131,18 @@ impl Calc {
             .child(div().text_size(px(us * 11.0)).child(ui::t!("cf_scope")))
             .child(div().flex().flex_row().gap(px(us * 6.0)).items_center()
                 .child(div().w(px(us * 185.0)).child(ui::controls::combo("cfm-scope", scope, false, true, &ch, us, cx, |this, _| {
-                    if let Some(Form { data: FormData::CfManager(m), .. }) = this.form.as_mut() {
+                    if let Some(Form { data: FormData::CfManager(m), eds, .. }) = this.form.as_mut() {
                         m.selection_only = !m.selection_only;
                         if let Some(f) = m.shown().first() { m.sel = *f; m.top = 0 }
+                        m.sync_range(eds);
                     }
                 })))
                 .child(div().flex_1())
-                .child(btn("cfm-new", ui::t!("cf_new"), 0, cx))
-                .child(btn("cfm-edit", ui::t!("cf_edit"), 1, cx))
-                .child(btn("cfm-up", "▲", 3, cx))
-                .child(btn("cfm-down", "▼", 4, cx))
-                .child(btn("cfm-del", ui::t!("cf_delete"), 2, cx)))
+                .child(btn("cfm-new", Some(ui::t!("cf_new")), None, 0, true, cx))
+                .child(btn("cfm-edit", Some(ui::t!("cf_edit")), None, 1, has, cx))
+                .child(btn("cfm-up", None, Some(true), 3, at.is_some_and(|a| a > 0), cx))
+                .child(btn("cfm-down", None, Some(false), 4, at.is_some_and(|a| a + 1 < shown.len()), cx))
+                .child(btn("cfm-del", Some(ui::t!("cf_delete")), None, 2, has, cx)))
             .child(list);
         crate::form::dialog(&ch, us, 560.0, ui::t!("cf_title"), cx, body, None)
     }

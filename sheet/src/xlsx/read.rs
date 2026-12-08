@@ -2797,6 +2797,22 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                 formula.clear();
             }
 
+            // The points (`cfvo`) of a bar or a scale, kept when they are not the defaults
+            fn graded(k: book::CondKind, cf_vos: &[(String, String)]) -> book::CondKind {
+                let vos: Option<Vec<book::CondVo>> = cf_vos
+                    .iter()
+                    .map(|(t, v)| {
+                        let kind = book::CondVoKind::from_xlsx(t)?;
+                        let val = if matches!(kind, book::CondVoKind::Min | book::CondVoKind::Max) { String::new() } else { v.clone() };
+                        Some(book::CondVo { kind, val })
+                    })
+                    .collect();
+                match vos {
+                    Some(v) => k.with_vos(v),
+                    None => k,
+                }
+            }
+
             // 1本の cfRule を確定して sh に積む(<cfRule …/> の自己閉じは
             // End が来ない — Empty のその場でもここを通す)
             #[allow(clippy::too_many_arguments)]
@@ -2808,6 +2824,7 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                 dxfs: &[book::CondLook],
                 cf_colors: &[String],
                 icon_name: Option<&str>,
+                cf_vos: &[(String, String)],
                 rep: &mut Report,
             ) {
 
@@ -2854,15 +2871,17 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                     } else if let Some(rest) = tag.strip_prefix("avg:") {
                         Some(CondKind::Avg(rest == "1"))
                     } else if tag == "bar" {
-                        Some(CondKind::Bar(
+                        let k = CondKind::Bar(
                             cf_colors.first().cloned().unwrap_or_else(|| "638EC6".into()),
-                        ))
+                        );
+                        Some(graded(k, cf_vos))
                     } else if tag == "scale" {
                         match cf_colors {
-                            [lo, hi] => Some(CondKind::Scale(lo.clone(), None, hi.clone())),
-                            [lo, m, hi] => {
-                                Some(CondKind::Scale(lo.clone(), Some(m.clone()), hi.clone()))
-                            }
+                            [lo, hi] => Some(graded(CondKind::Scale(lo.clone(), None, hi.clone()), cf_vos)),
+                            [lo, m, hi] => Some(graded(
+                                CondKind::Scale(lo.clone(), Some(m.clone()), hi.clone()),
+                                cf_vos,
+                            )),
                             _ => {
                                 rep.note("条件付き書式(カラースケールの色が読めない。保存で失われる)");
                                 None
@@ -2919,6 +2938,7 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
             // バー/スケール/アイコンの中身(cfRule の子から拾う)
             let mut cf_colors: Vec<String> = Vec::new();
             let mut icon_name: Option<String> = None;
+            let mut cf_vos: Vec<(String, String)> = Vec::new();
             loop {
                 match r.read_event_into(&mut buf) {
                     Ok(Event::Eof) | Err(_) => break,
@@ -2939,15 +2959,22 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                     Ok(Event::Empty(e)) if local(e.name().as_ref()) == b"cfRule" => {
                         parse_cf_start(&e, &mut rule, &mut formula, &mut rep);
                         cf_colors.clear();
+                        cf_vos.clear();
                         icon_name = None;
                         // 自己閉じは End が来ない — その場で確定
                         finish_cf(&mut sh, sqref, rule.take(), &formula, &dxfs,
-                            &cf_colors, icon_name.as_deref(), &mut rep);
+                            &cf_colors, icon_name.as_deref(), &cf_vos, &mut rep);
                     }
                     Ok(Event::Start(e)) if local(e.name().as_ref()) == b"cfRule" => {
                         parse_cf_start(&e, &mut rule, &mut formula, &mut rep);
                         cf_colors.clear();
+                        cf_vos.clear();
                         icon_name = None;
+                    }
+                    Ok(Event::Start(e)) | Ok(Event::Empty(e))
+                        if rule.is_some() && local(e.name().as_ref()) == b"cfvo" =>
+                    {
+                        cf_vos.push((attr(&e, "type").unwrap_or_default(), attr(&e, "val").unwrap_or_default()));
                     }
                     // cfRule の子: <color rgb>(バー/スケール)と <iconSet iconSet=…>
                     Ok(Event::Start(e)) | Ok(Event::Empty(e))
@@ -2978,7 +3005,7 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                         }
                         b"cfRule" => {
                             finish_cf(&mut sh, sqref, rule.take(), &formula, &dxfs,
-                                &cf_colors, icon_name.as_deref(), &mut rep);
+                                &cf_colors, icon_name.as_deref(), &cf_vos, &mut rep);
                         }
                         b"conditionalFormatting" => sqref = None,
                         _ => {}
