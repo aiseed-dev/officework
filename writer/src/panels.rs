@@ -205,15 +205,17 @@ impl Writer {
                     at += len + 1;
                 }
             }
+            // The colours of the chrome, so that the card is dark in the dark theme
+            let c = self.rp_look(dk).c;
             found.map(|cs| {
                 let mut d = div().absolute().left(px(us * 16.0)).bottom(px(us * 16.0)).w(px(us * 300.0))
-                    .p_3().rounded_md().bg(rgb(0xFFF6E6))
-                    .border_1().border_color(rgb(0xE8D5A8))
+                    .p_3().rounded_md().bg(c.pane)
+                    .border_1().border_color(c.border).shadow_md()
                     .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                        .text_color(rgb(0x8A4B00))
+                        .text_color(c.text)
                         .child(ui::t!("comments_paragraph_edit_via")));
                 for (author, text) in cs {
-                    d = d.child(div().mt_1p5().text_size(px(us * 11.5)).text_color(rgb(0x5A4A28))
+                    d = d.child(div().mt_1p5().text_size(px(us * 11.5)).text_color(c.text2)
                         .child(SharedString::from(format!("{author}: {text}"))));
                 }
                 d
