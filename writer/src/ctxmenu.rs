@@ -222,7 +222,9 @@ impl Writer {
                 v.splice(at..at, [Mi::sep(), Mi::new("para-adv", ui::t!("rp_para_advanced")).icon("rp-paragraph")]);
             }
             MenuKind::Picture => {
-                v.extend(self.menu_clip().into_iter().map(|m| if matches!(m.id, "cut" | "copy") { m.on(false) } else { m }));
+                // A picture in the line can be cut and copied; one anchored on the page is not offered
+                let can = self.picked_picture().is_some();
+                v.extend(self.menu_clip().into_iter().map(|m| if matches!(m.id, "cut" | "copy") { m.on(can) } else { m }));
                 v.push(Mi::sep());
                 v.push(Mi::new("img-caption", ui::t!("rp_insert_caption")).on(false));
                 v.push(Mi::sep());

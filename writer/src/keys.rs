@@ -1380,7 +1380,43 @@ impl Writer {
         }
         cx.notify();
     }
+    /// The bytes and the format of the picture that is picked, when it stands in the line (the
+    /// engine keeps the bytes of such a picture; a picture anchored on the page is not offered)
+    pub(crate) fn picked_picture(&self) -> Option<(std::sync::Arc<Vec<u8>>, gpui::ImageFormat)> {
+        let (paper::BoxKind::Inline, i) = self.draw_sel? else { return None };
+        let info = self.doc.inline_drawings().into_iter().nth(i)?;
+        if info.kind != "picture" {
+            return None;
+        }
+        let b = &info.bytes;
+        let format = if b.starts_with(&[0x89, b'P', b'N', b'G']) {
+            gpui::ImageFormat::Png
+        } else if b.starts_with(&[0xFF, 0xD8]) {
+            gpui::ImageFormat::Jpeg
+        } else if b.starts_with(b"GIF8") {
+            gpui::ImageFormat::Gif
+        } else if b.starts_with(b"BM") {
+            gpui::ImageFormat::Bmp
+        } else {
+            return None;
+        };
+        Some((info.bytes, format))
+    }
+
+    /// Puts the picked picture on the clipboard. False when none is picked or it cannot be copied
+    pub(crate) fn copy_picked_picture(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((bytes, format)) = self.picked_picture() else { return false };
+        let image = gpui::Image::from_bytes(format, bytes.to_vec());
+        cx.write_to_clipboard(gpui::ClipboardItem::new_image(&image));
+        self.status = ui::t!("copied_2").into();
+        true
+    }
+
     pub(crate) fn copy(&mut self, _: &ui::Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if self.copy_picked_picture(cx) {
+            cx.notify();
+            return;
+        }
         // A selection across the body and table cells copies its own text
         if self.hirosa.is_some() {
             let s = self.hirosa_text();
@@ -1401,6 +1437,12 @@ impl Writer {
         cx.notify();
     }
     pub(crate) fn cut(&mut self, _: &ui::Cut, _: &mut Window, cx: &mut Context<Self>) {
+        if self.copy_picked_picture(cx) {
+            self.drawing_delete_selected();
+            self.status = ui::t!("cut_selection").into();
+            cx.notify();
+            return;
+        }
         // A selection across texts: its text to the clipboard, then away
         if self.hirosa.is_some() {
             let s = self.hirosa_text();
@@ -1423,7 +1465,38 @@ impl Writer {
         cx.notify();
     }
     pub(crate) fn paste(&mut self, _: &ui::Paste, _: &mut Window, cx: &mut Context<Self>) {
-        match cx.read_from_clipboard().and_then(|i| i.text()) {
+        // A picture on the clipboard (and no text) is inserted as a picture
+        let item = cx.read_from_clipboard();
+        if item.as_ref().and_then(|i| i.text()).is_none_or(|t| t.is_empty()) {
+            let image = item.as_ref().and_then(|i| {
+                i.entries().iter().find_map(|e| match e {
+                    gpui::ClipboardEntry::Image(im) => Some(im.clone()),
+                    _ => None,
+                })
+            });
+            if let Some(im) = image {
+                let ext = match im.format {
+                    gpui::ImageFormat::Jpeg => "jpg",
+                    gpui::ImageFormat::Gif => "gif",
+                    gpui::ImageFormat::Bmp => "bmp",
+                    _ => "png",
+                };
+                let path = std::env::temp_dir().join(format!("officework-paste.{ext}"));
+                match std::fs::write(&path, &im.bytes) {
+                    Ok(()) => {
+                        self.checkpoint(false);
+                        self.insert_image(&path);
+                        self.dirty = true;
+                        self.relayout_keep();
+                        let _ = std::fs::remove_file(&path);
+                    }
+                    Err(e) => self.status = ui::tf!("cant_write", e).into(),
+                }
+                cx.notify();
+                return;
+            }
+        }
+        match item.and_then(|i| i.text()) {
             Some(text) if !text.is_empty() => {
                 // 通常の入力と同じ道(IME の未確定があれば確定してから)
                 handler::replace(self, None, &text);
