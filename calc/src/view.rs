@@ -957,6 +957,8 @@ impl Render for Calc {
             // A toggle stays pressed while it is on; the record button too while recording
             let on_of = (cmd.kind == ribbon::Kind::Toggle && self.is_on(cmd.id))
                 || (cmd.id == "macros-record" && rec_on)
+                // Merge stays pressed while the cursor is in a merged range (Euro-Office)
+                || (cmd.id == "merge" && self.merge_of(self.cursor).is_some())
                 || Calc::fmt_is_on(cmd.id, &cur_fmt);
             let menu = marker_of(cmd.id) == Some("▾");
             let st = ui::ribbonw::State { on: on_of, disabled: !usable };

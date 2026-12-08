@@ -149,9 +149,14 @@ impl Calc {
                     cx.notify();
                 }))
         };
-        let field = |id: &'static str, slot: usize, ed: usize, cx: &mut Context<Self>| {
+        // An empty box shows its hint, as Euro-Office's boxes do
+        let field = |id: &'static str, slot: usize, ed: usize, hint: Option<&'static str>, cx: &mut Context<Self>| {
+            let shown = match hint {
+                Some(h) if f.eds[ed].text().is_empty() => SharedString::from(h),
+                _ => SharedString::from(with_caret(&f.eds[ed], focus == slot)),
+            };
             div().id(id).w_full()
-                .child(ui::controls::field(with_caret(&f.eds[ed], focus == slot), focus == slot, true, &ch, us))
+                .child(ui::controls::field(shown, focus == slot, true, &ch, us))
                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     if let Some(Form { data: FormData::Link(d), focus, .. }) = this.form.as_mut() {
@@ -179,13 +184,13 @@ impl Calc {
                     }
                 }))
                 .child(plain(&ch, us, ui::t!("lk_range")))
-                .child(field("lk-range", L_RANGE, 1, cx));
+                .child(field("lk-range", L_RANGE, 1, None, cx));
         } else {
             body = body.child(plain(&ch, us, ui::t!("lk_link_to")))
-                .child(field("lk-url", L_URL, 0, cx));
+                .child(field("lk-url", L_URL, 0, Some(ui::t!("lk_url_hint")), cx));
         }
-        body = body.child(plain(&ch, us, ui::t!("lk_display"))).child(field("lk-text", L_TEXT, 2, cx))
-            .child(plain(&ch, us, ui::t!("rp_screen_tip"))).child(field("lk-tip", L_TIP, 3, cx));
+        body = body.child(plain(&ch, us, ui::t!("lk_display"))).child(field("lk-text", L_TEXT, 2, Some(ui::t!("lk_display_hint")), cx))
+            .child(plain(&ch, us, ui::t!("rp_screen_tip"))).child(field("lk-tip", L_TIP, 3, None, cx));
         if let Some(w) = &d.warn {
             body = body.child(div().text_size(px(us * 11.0)).text_color(ch.primary).child(SharedString::from(w.clone())));
         }
