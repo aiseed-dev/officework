@@ -2021,6 +2021,24 @@ impl Calc {
         let menu_was_at = self.menu_at.take();
         self.menu_sub = None;
         self.menu_rib = None;
+        // The colour grid of the Format menu's Tab Color row: the colour is put on the tab of
+        // the shown sheet at once
+        if let Some(c) = id.strip_prefix("fm-tabcolor:") {
+            self.sheet_menu_at = Some(self.active);
+            match c {
+                "top" => self.set_tab_color("no_colour"),
+                "more" => {
+                    let cur = self.sheet().tab_color.clone().map(|h| h.trim_start_matches("FF").to_string());
+                    self.open_color_dlg("tab-color-rgb", cur);
+                }
+                hex => {
+                    self.add_recent_color(hex);
+                    self.set_tab_color(&format!("#{hex}"));
+                }
+            }
+            cx.notify();
+            return;
+        }
         match id {
             // The Format button's menu (the sheet's own commands work on the shown sheet)
             "fm-rename" | "fm-move" | "fm-tabcolor" | "fm-protect" | "fm-hide-sheet"

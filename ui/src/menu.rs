@@ -52,6 +52,20 @@ pub struct Item {
     /// A gallery instead of a row: groups of samples that are pressed one by one (the data
     /// bars, colour scales and icon sets of a Conditional Formatting menu)
     pub gallery: Vec<GalleryGroup>,
+    /// A colour grid as the submenu of the row (`ui::palette`). A press gives the view the id
+    /// `<row id>:top` (the first row), `<row id>:RRGGBB`, `<row id>:more` or `<row id>:x:<key>`.
+    pub palette: Option<PaletteSub>,
+}
+
+/// What the colour grid of a row shows (the owned form of `palette::Spec`).
+#[derive(Clone, Debug)]
+pub struct PaletteSub {
+    pub top: Option<(SharedString, Option<String>)>,
+    pub theme: Vec<String>,
+    pub recent: Vec<String>,
+    pub selected: Option<String>,
+    pub extra: Vec<(SharedString, SharedString)>,
+    pub labels: crate::palette::Labels,
 }
 
 /// A group of samples of a gallery item: an optional caption and the cells in rows of `cols`.
@@ -110,6 +124,10 @@ impl Item {
     }
     pub fn enabled(mut self, on: bool) -> Item {
         self.enabled = on;
+        self
+    }
+    pub fn palette(mut self, p: PaletteSub) -> Item {
+        self.palette = Some(p);
         self
     }
     pub fn submenu(mut self, items: Vec<Item>) -> Item {
@@ -374,7 +392,7 @@ fn rows<V: 'static>(
             col = col.child(block);
             continue;
         }
-        let (enabled, has_sub) = (it.enabled, !it.sub.is_empty());
+        let (enabled, has_sub) = (it.enabled, !it.sub.is_empty() || it.palette.is_some());
         let rid = it.id.clone();
         let mut row = div()
             .id(ElementId::Name(format!("{id}-{n}").into()))
@@ -442,7 +460,31 @@ fn rows<V: 'static>(
                 }),
             );
         // A submenu opens beside its row, 1 px into it
-        if has_sub && open_sub == Some(it.id.as_ref()) {
+        if let (Some(ps), true) = (&it.palette, open_sub == Some(it.id.as_ref())) {
+            let spec = crate::palette::Spec {
+                top: ps.top.clone(),
+                theme: &ps.theme,
+                recent: &ps.recent,
+                selected: ps.selected.as_deref(),
+                extra: &ps.extra,
+                labels: ps.labels.clone(),
+            };
+            let sw = s * crate::palette::WIDTH;
+            let left = at.is_some_and(|(x, win)| x + w + sw > win && x >= sw);
+            let rid = it.id.clone();
+            let pick = on_pick.clone();
+            let pal = crate::palette::palette_w(&format!("{id}-{n}p"), &spec, &c, s, cx, move |v, p, window, cx| {
+                let key = match p {
+                    crate::palette::Pick::Top => "top".to_string(),
+                    crate::palette::Pick::Color(h) => h,
+                    crate::palette::Pick::More => "more".to_string(),
+                    crate::palette::Pick::Extra(k) => format!("x:{k}"),
+                };
+                pick(v, &format!("{rid}:{key}"), window, cx);
+            });
+            let off = if left { -sw + 1.0 } else { w - 1.0 };
+            row = row.child(gpui::deferred(div().absolute().left(px(off)).top(px(-s * (size::PAD_Y + 1.0))).child(pal)).with_priority(2));
+        } else if has_sub && open_sub == Some(it.id.as_ref()) {
             let sw = width(&it.sub, s);
             // At the left of the row when the window has no room at the right and there is at the left
             let left = at.is_some_and(|(x, win)| x + w + sw > win && x >= sw);

@@ -169,7 +169,23 @@ impl Calc {
             if !*ready {
                 it = it.disabled();
             }
-            if matches!(*id, "cfq-bar" | "cfq-scale" | "cfq-icons") {
+            if *id == "fm-tabcolor" {
+                // The colour grid of Euro-Office's menu: the colour of the shown sheet's tab is on
+                let cur = self.sheet().tab_color.as_deref().map(|h| h.trim_start_matches("FF").to_uppercase());
+                it = it.palette(ui::menu::PaletteSub {
+                    top: Some((ui::t!("pal_no_fill").into(), None)),
+                    theme: self.book.theme.clone(),
+                    recent: self.recent_colors.clone(),
+                    selected: cur,
+                    extra: Vec::new(),
+                    labels: ui::palette::Labels {
+                        theme: ui::t!("pal_theme_colours").into(),
+                        standard: ui::t!("pal_standard_colours").into(),
+                        recent: ui::t!("pal_recent_colours").into(),
+                        more: ui::t!("pal_more_colours").into(),
+                    },
+                });
+            } else if matches!(*id, "cfq-bar" | "cfq-scale" | "cfq-icons") {
                 // The presets of Euro-Office are galleries of samples, not rows
                 it = it.submenu(vec![ui::menu::Item::gallery(format!("{id}-g"), crate::cfdlg::gallery_groups(&id[4..]))]);
             } else if *is_sub {

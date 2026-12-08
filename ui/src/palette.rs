@@ -19,7 +19,7 @@
 
 use crate::menu::size;
 use crate::theme::Chrome;
-use gpui::{div, prelude::*, px, Context, Div, ElementId, MouseButton, Rgba, SharedString};
+use gpui::{div, prelude::*, px, Context, Div, ElementId, MouseButton, Rgba, SharedString, Window};
 use std::rc::Rc;
 
 /// The standard colours of Euro-Office (sdkjs `g_oStandartColors`).
@@ -45,6 +45,7 @@ pub enum Pick {
 }
 
 /// The words of the palette (the view takes them from its translations).
+#[derive(Clone, Debug)]
 pub struct Labels {
     pub theme: SharedString,
     pub standard: SharedString,
@@ -179,7 +180,7 @@ pub fn height(spec: &Spec) -> f32 {
     h
 }
 
-type OnPick<V> = Rc<dyn Fn(&mut V, Pick, &mut Context<V>)>;
+type OnPick<V> = Rc<dyn Fn(&mut V, Pick, &mut Window, &mut Context<V>)>;
 
 #[allow(clippy::too_many_arguments)]
 fn swatch<V: 'static>(
@@ -207,9 +208,9 @@ fn swatch<V: 'static>(
         .child(div().size_full().border_1().border_color(shade).bg(colour(hex)))
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |v, _, _, cx| {
+            cx.listener(move |v, _, window, cx| {
                 cx.stop_propagation();
-                on_pick(v, Pick::Color(value.clone()), cx);
+                on_pick(v, Pick::Color(value.clone()), window, cx);
                 cx.notify();
             }),
         )
@@ -223,6 +224,18 @@ pub fn palette<V: 'static>(
     s: f32,
     cx: &mut Context<V>,
     on_pick: impl Fn(&mut V, Pick, &mut Context<V>) + 'static,
+) -> Div {
+    palette_w(id, spec, c, s, cx, move |v, p, _, cx| on_pick(v, p, cx))
+}
+
+/// [`palette`] whose callback also gets the window.
+pub fn palette_w<V: 'static>(
+    id: &str,
+    spec: &Spec,
+    c: &Chrome,
+    s: f32,
+    cx: &mut Context<V>,
+    on_pick: impl Fn(&mut V, Pick, &mut Window, &mut Context<V>) + 'static,
 ) -> Div {
     let on_pick: OnPick<V> = Rc::new(on_pick);
     let c = *c;
@@ -286,9 +299,9 @@ pub fn palette<V: 'static>(
         }
         row.child(label).on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |v, _, _, cx| {
+            cx.listener(move |v, _, window, cx| {
                 cx.stop_propagation();
-                on_pick(v, kind.clone(), cx);
+                on_pick(v, kind.clone(), window, cx);
                 cx.notify();
             }),
         )

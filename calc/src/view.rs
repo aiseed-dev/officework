@@ -5570,7 +5570,7 @@ impl Render for Calc {
                     cx.notify();
                 },
                 |this: &mut Calc, sub, cx| {
-                    const SUBS: [&str; 14] = ["rowh-sub", "colw-sub", "fm-hide", "fm-show", "cf-val", "cf-tb",
+                    const SUBS: [&str; 15] = ["rowh-sub", "colw-sub", "fm-hide", "fm-show", "fm-tabcolor", "cf-val", "cf-tb",
                         "cf-avg", "cf-txt", "cf-date", "cf-blank", "cf-dup", "cfq-bar", "cfq-scale", "cfq-icons"];
                     let next = sub.and_then(|s| SUBS.iter().find(|k| **k == s.as_ref()).copied());
                     if this.menu_sub != next {
