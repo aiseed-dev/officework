@@ -250,6 +250,10 @@ pub struct Writer {
     menu_at: Option<(f32, f32)>,
     /// The window y of the top of the area the context menu is placed in
     menu_origin_y: f32,
+    /// Colours chosen in the More colors window, newest first
+    recent_colours: Vec<String>,
+    /// What the colour picker keeps between frames
+    pal_state: std::rc::Rc<ui::colordlg::PickerState>,
     /// The item of the context menu whose submenu is open
     menu_sub: Option<SharedString>,
     /// 選んでいるリボンのタブ
@@ -1708,6 +1712,7 @@ mod search;
 mod printpage;
 mod leftpanel;
 mod ctxmenu;
+mod colours;
 pub(crate) use panels::Panels;
 mod doc;
 mod keys;

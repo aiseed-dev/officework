@@ -1568,6 +1568,9 @@ impl Writer {
         if kind == "pagebreak" {
             return self.pagebreak_menu(cx);
         }
+        if matches!(kind, "sp-fontcolor" | "sp-highlight" | "sp-paracolor") {
+            return self.colour_palette(kind, cx);
+        }
         let us = self.ui_scale;
         let items = self.list_items(kind);
         // ボタンの箱は窓の座標で控えてあります(`btn_box`)。まだ描いて

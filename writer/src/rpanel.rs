@@ -1020,29 +1020,7 @@ impl Writer {
                     })))
                 .child(look.label(label)));
         if open {
-            let mut grid = div().flex().flex_col().gap(px(us * 2.0)).p(px(us * 6.0)).border_1().border_color(c.control_border).rounded(px(2.0)).bg(c.toolbar)
-                .child(div().id(SharedString::from(format!("rpn-{id}"))).h(px(us * 20.0)).px(px(us * 4.0)).flex().items_center()
-                    .text_size(px(us * 11.0)).text_color(c.text).cursor_pointer().hover(move |s| s.bg(c.hover))
-                    .child(ui::t!("rp_no_fill"))
-                    .on_click(cx.listener(move |t, _, _, cx| {
-                        t.rp_set_colour(id, None);
-                        cx.notify()
-                    })));
-            for (r, rowc) in PALETTE.iter().enumerate() {
-                let mut row = div().flex().flex_row().gap(px(us * 2.0));
-                for (k, v) in rowc.iter().enumerate() {
-                    let v = *v;
-                    row = row.child(div().id(SharedString::from(format!("rpp-{id}-{r}-{k}"))).w(px(us * 16.0)).h(px(us * 16.0)).bg(rgb(v))
-                        .border_1().border_color(c.control_border).cursor_pointer()
-                        .hover(move |s| s.border_color(c.primary))
-                        .on_click(cx.listener(move |t, _, _, cx| {
-                            t.rp_set_colour(id, Some(v));
-                            cx.notify()
-                        })));
-                }
-                grid = grid.child(row);
-            }
-            col = col.child(grid);
+            col = col.child(self.rp_palette(cx, look, id, now.clone()));
         }
         col
     }

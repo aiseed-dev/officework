@@ -149,6 +149,8 @@ impl Writer {
             hirosa: None,
             menu_at: None,
             menu_origin_y: 0.0,
+            recent_colours: Vec::new(),
+            pal_state: ui::colordlg::PickerState::new(),
             menu_sub: None,
             tab: 1, // ファイルは全面ページなので、開きはホーム(calc と同じ)
             zoom: 1.0,

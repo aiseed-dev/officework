@@ -22,6 +22,7 @@ pub(crate) enum DlgKind {
     Hyperlink,
     TableAdv,
     ImageAdv,
+    Colour,
 }
 
 /// A dialog that is open and the values it holds
@@ -36,11 +37,19 @@ pub(crate) struct Dlg {
     /// 3 decimal) and leader (0 none, 1 dots, 2 dashes, 3 underscore)
     pub tabs: Vec<(f32, u8, u8)>,
     pub tab_sel: Option<usize>,
+    /// The list or panel button a colour window was opened from
+    pub colour_target: Option<&'static str>,
 }
 
 impl Dlg {
     fn new(kind: DlgKind) -> Self {
-        Dlg { kind, tab: 0, n: HashMap::new(), s: HashMap::new(), col: HashMap::new(), tabs: Vec::new(), tab_sel: None }
+        Dlg { kind, tab: 0, n: HashMap::new(), s: HashMap::new(), col: HashMap::new(), tabs: Vec::new(), tab_sel: None, colour_target: None }
+    }
+
+    pub(crate) fn for_colour(target: &'static str) -> Self {
+        let mut d = Dlg::new(DlgKind::Colour);
+        d.colour_target = Some(target);
+        d
     }
 }
 
@@ -339,6 +348,7 @@ impl Writer {
             DlgKind::Hyperlink => self.dlg_apply_link(&d),
             DlgKind::TableAdv => self.dlg_apply_table(&d),
             DlgKind::ImageAdv => self.dlg_apply_image(&d),
+            DlgKind::Colour => self.dlg_apply_colour(&d),
         }
     }
 
@@ -609,6 +619,14 @@ impl Writer {
         look.header(t).mt(px(look.us * 8.0)).mb(px(look.us * -5.0))
     }
 
+    pub(crate) fn dlg_labeled_pub(&self, look: &Look, label: &str, w: gpui::Div) -> gpui::Div {
+        self.dlg_labeled(look, label, w)
+    }
+
+    pub(crate) fn dlg_window_pub(&self, cx: &mut Context<Self>, look: &Look, title: &str, w: f32, h: f32, body: gpui::Div) -> gpui::Div {
+        self.dlg_window(cx, look, title, w, h, &[""], 0, body)
+    }
+
     fn dlg_two(&self, look: &Look, a: gpui::Div, b: gpui::Div) -> gpui::Div {
         let _ = look;
         div().flex().flex_row().gap(px(look.us * 8.0)).child(div().flex_1().min_w(px(0.0)).child(a)).child(div().flex_1().min_w(px(0.0)).child(b))
@@ -628,6 +646,7 @@ impl Writer {
             DlgKind::Hyperlink => self.dlg_link_window(cx, &look, dlg),
             DlgKind::TableAdv => self.dlg_table_window(cx, &look, dlg),
             DlgKind::ImageAdv => self.dlg_image_window(cx, &look, dlg),
+            DlgKind::Colour => self.dlg_colour_window(cx, &look, dlg),
         };
         let _ = us;
         let base = div().absolute().inset_0()
