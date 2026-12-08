@@ -2786,4 +2786,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ctx_sel_col", "Ganze Spalte"),
     ("ctx_sel_data", "Spaltendaten"),
     ("ctx_sel_table", "Tabelle"),
+    ("lay_ind_left", "Linker Einzug"),
+    ("lay_ind_right", "Rechter Einzug"),
+    ("lay_space_before", "Leerzeichen vor"),
+    ("lay_space_after", "Leerzeichen nach"),
 ];

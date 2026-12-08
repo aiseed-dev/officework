@@ -11734,5 +11734,21 @@
   {
     "key": "ctx_sel_table",
     "kind": "msg"
+  },
+  {
+    "key": "lay_ind_left",
+    "kind": "msg"
+  },
+  {
+    "key": "lay_ind_right",
+    "kind": "msg"
+  },
+  {
+    "key": "lay_space_before",
+    "kind": "msg"
+  },
+  {
+    "key": "lay_space_after",
+    "kind": "msg"
   }
 ]

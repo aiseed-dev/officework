@@ -45,18 +45,10 @@ pub fn text_width(text: &str, size: f32) -> f32 {
     text.chars().map(|c| if c.is_ascii() { 0.55 } else { 1.0 }).sum::<f32>() * size
 }
 
-/// The width of a large button for `label`: the longer half of the caption when it wraps
-/// onto two lines, between 44 and 84 px.
+/// The width of a large button for `label`: the caption stays on one line, between 35 and
+/// 160 px (`.x-huge .caption { max-width: 160px; white-space: pre }`, `min-width: 35px`).
 pub fn large_width(label: &str, scale: f32) -> f32 {
-    let one = text_width(label, TEXT) + 8.0;
-    let chars: Vec<char> = label.chars().collect();
-    let w = if one <= 72.0 || chars.len() < 4 {
-        one
-    } else {
-        let half: String = chars[..chars.len().div_ceil(2)].iter().collect();
-        text_width(&half, TEXT) + 8.0
-    };
-    scale * w.clamp(44.0, 84.0)
+    scale * (text_width(label, TEXT) + 8.0).clamp(35.0, 160.0)
 }
 
 /// The width of a small button as [`small_button`] lays it out: a 24 px square for an icon
@@ -701,10 +693,10 @@ mod tests {
     }
 
     #[test]
-    fn large_captions_wrap_at_a_width_between_44_and_84() {
-        assert_eq!(large_width("Cut", 1.0), 44.0);
+    fn large_captions_stay_on_one_line_between_35_and_160() {
+        assert_eq!(large_width("Cut", 1.0), 35.0);
         let w = large_width("データの入力規則", 1.0);
-        assert!((44.0..=84.0).contains(&w));
-        assert!(large_width("Paste special options", 2.0) <= 168.0);
+        assert!((100.0..=160.0).contains(&w));
+        assert!(large_width("Paste special options and more of it", 2.0) <= 320.0);
     }
 }

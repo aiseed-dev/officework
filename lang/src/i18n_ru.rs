@@ -2786,4 +2786,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ctx_sel_col", "Весь столбец"),
     ("ctx_sel_data", "Данные столбцов"),
     ("ctx_sel_table", "Таблицу"),
+    ("lay_ind_left", "Отступ слева"),
+    ("lay_ind_right", "Отступ справа"),
+    ("lay_space_before", "Интервал до"),
+    ("lay_space_after", "Интервал после"),
 ];

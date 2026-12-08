@@ -2786,4 +2786,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ctx_sel_col", "Toda la columna"),
     ("ctx_sel_data", "Datos de columna"),
     ("ctx_sel_table", "Tabla"),
+    ("lay_ind_left", "Sangría izquierda"),
+    ("lay_ind_right", "Sangría derecha"),
+    ("lay_space_before", "Espacio antes"),
+    ("lay_space_after", "Espacio después"),
 ];

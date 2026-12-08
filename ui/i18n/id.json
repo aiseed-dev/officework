@@ -2939,5 +2939,9 @@
  "ctx_sel_row": "Baris",
  "ctx_sel_col": "Seluruh Kolom",
  "ctx_sel_data": "Data kolom",
- "ctx_sel_table": "Tabel"
+ "ctx_sel_table": "Tabel",
+ "lay_ind_left": "Indentasi kiri",
+ "lay_ind_right": "Right indent",
+ "lay_space_before": "Space before",
+ "lay_space_after": "Space after"
 }

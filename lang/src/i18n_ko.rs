@@ -2786,4 +2786,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ctx_sel_col", "전체 열"),
     ("ctx_sel_data", "열 데이터"),
     ("ctx_sel_table", "테이블"),
+    ("lay_ind_left", "왼쪽 들여쓰기"),
+    ("lay_ind_right", "오른쪽 들여쓰기"),
+    ("lay_space_before", "단락 앞 간격"),
+    ("lay_space_after", "단락 뒤 간격"),
 ];

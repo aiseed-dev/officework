@@ -2786,4 +2786,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ctx_sel_col", "Tüm sütun"),
     ("ctx_sel_data", "Sütun Verisi"),
     ("ctx_sel_table", "Tablo"),
+    ("lay_ind_left", "Sol girinti"),
+    ("lay_ind_right", "Sağ girinti"),
+    ("lay_space_before", "Öncesinde boşluk"),
+    ("lay_space_after", "Sonrasında boşluk"),
 ];

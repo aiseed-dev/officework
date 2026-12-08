@@ -103,7 +103,7 @@ pub(crate) fn from_table(items: &[(&'static str, Option<&'static str>)]) -> Vec<
 impl Writer {
     /// The command `id` as the ribbon shows it: the entry of the tab's table, ready only when it
     /// can be used here, with the recording buttons changing with the recording state.
-    fn rb_cmd(&self, id: &str) -> Option<ribbon::Cmd> {
+    pub(crate) fn rb_cmd(&self, id: &str) -> Option<ribbon::Cmd> {
         let cmd = ribbon::writer_tabs()[self.tab]
             .cmds
             .iter()
@@ -253,11 +253,15 @@ impl Writer {
             Sm::Hf(kind) => Some(self.rb_hf(kind, dlg_open, ch, cx)),
             Sm::Spin(id) => {
                 let (label, v) = self.layout_spin_value(id);
-                let spin = ui::controls::spinner(format!("rb-spin-{id}"), format!("{v:.2} cm"), false, ch, us, cx, move |view: &mut Writer, up, _cx| view.layout_spin(id, up));
-                let w = us * (rw::text_width(label, rw::TEXT) + 8.0 + 84.0);
+                let _ = v;
+                let text = self.rp_value_text(match id { "il" => "p-il", "ir" => "p-ir", "sb" => "p-sb", _ => "p-sa" });
+                let spin = ui::controls::spinner(format!("rb-spin-{id}"), text, false, ch, us, cx, move |view: &mut Writer, up, _cx| view.layout_spin(id, up));
+                // The label column is as wide as the longer label of the pair, as in Euro-Office
+                let lw = if id == "il" || id == "ir" { rw::text_width(ui::t!("lay_ind_left"), rw::TEXT).max(rw::text_width(ui::t!("lay_ind_right"), rw::TEXT)) } else { rw::text_width(ui::t!("lay_space_before"), rw::TEXT).max(rw::text_width(ui::t!("lay_space_after"), rw::TEXT)) };
+                let w = us * (lw + 8.0 + 66.0);
                 let el = div().flex().flex_row().items_center().gap(px(us * 8.0)).text_size(px(us * rw::TEXT)).text_color(ch.text)
-                    .child(div().w(px(us * 36.0)).whitespace_nowrap().child(label))
-                    .child(div().w(px(us * 76.0)).child(spin));
+                    .child(div().w(px(us * lw)).whitespace_nowrap().child(label))
+                    .child(div().w(px(us * 66.0)).child(spin));
                 Some((el.into_any_element(), w + us * 4.0))
             }
             Sm::ZoomCap => {
@@ -599,7 +603,16 @@ impl Writer {
             "View" => VIEW,
             _ => return None,
         };
-        Some(from_table(t))
+        let mut g = from_table(t);
+        g.insert(0, Self::clipboard_group());
+        Some(g)
+    }
+
+    /// The group at the left of every tab of Euro-Office: copy, cut, paste and copy style
+    fn clipboard_group() -> Grp {
+        use Sm::*;
+        let b = |id| Btn(id, false);
+        vec![Cell::Rows(vec![vec![b("copy"), b("cut")], vec![b("paste"), b("copystyle")]])]
     }
 }
 
@@ -614,8 +627,7 @@ const INSERT: &[LItem] = &[
     ("inssmartart", Some("SmartArt")), ("inschart", Some("グラフ")),
     ("‖", None), ("co-addcomment", Some("コメント")), ("inshyperlink", Some("リンク")),
     // Header & Footer is one button with a menu, as in Euro-Office
-    ("‖", None), ("hf-menu", Some("ヘッダー/フッター")),
-    ("[", None), ("+pagenum", None), ("+numpages", None), ("]", None),
+    ("‖", None), ("hf-menu", Some("ヘッダー/フッター")), ("pagenum", Some("ページ番号")),
     ("‖", None), ("instext", Some("テキストボックス")), ("instextart", Some("テキストアート")),
     ("dropcap", Some("ドロップキャップ")), ("datetime", Some("日付＆時刻")),
     ("text-from-file", Some("ファイルからのテキスト")),
@@ -650,14 +662,16 @@ const FORMS: &[LItem] = &[
     ("form-radio", None), ("form-image", None), ("form-email", None), ("form-phone", None),
     ("form-complex", None), ("form-signature", None), ("‖", None), ("form-name", Some("name")),
 ];
+// Euro-Office's order: comments, then the review buttons. What this program adds (co-editing
+// mode, chat, version history) follows.
 const COLLAB: &[LItem] = &[
-    ("coauth-mode", Some("co_editing_mode")), ("‖", None),
     ("co-addcomment", Some("コメントを追加")), ("co-delcomment", Some("削除")),
-    ("co-showcomment", Some("コメントを表示")), ("‖", None), ("co-chat", Some("chat")),
-    ("‖", None), ("track-changes", Some("変更履歴")), ("review-view", Some("表示モード")),
+    ("co-showcomment", Some("コメントを表示")), ("‖", None),
+    ("track-changes", Some("変更履歴")), ("review-view", Some("表示モード")),
     ("review-prev", Some("前回の")), ("review-next", Some("次へ")),
     ("review-accept", Some("承認")), ("review-reject", Some("拒否する")),
-    ("‖", None), ("co-history", Some("version_history")),
+    ("‖", None), ("coauth-mode", Some("co_editing_mode")), ("co-chat", Some("chat")),
+    ("co-history", Some("version_history")),
 ];
 // The button that encrypts is not here (the writer saves adoc, not a zip)
 const PROT: &[LItem] = &[("prot-sign", Some("署名")), ("‖", None), ("prot-doc", Some("文書を保護する"))];
@@ -727,6 +741,7 @@ impl Writer {
     pub(crate) fn hf_groups() -> Vec<Grp> {
         use Sm::*;
         vec![
+            Self::clipboard_group(),
             vec![Cell::Large("hf-menu", "ヘッダー/フッター")],
             vec![Cell::Large("pagenum", "ページ番号"), Cell::Large("numpages", "ページ数"), Cell::Large("datetime", "日付＆時刻")],
             vec![Cell::Rows(vec![vec![Hf("top")], vec![Hf("bottom")]])],
@@ -765,10 +780,10 @@ impl Writer {
     fn layout_spin_value(&self, id: &str) -> (&'static str, f32) {
         let p = self.rp_para().unwrap_or_default();
         match id {
-            "il" => (ui::t!("rp_left"), self.rp_indent_eff(&p).0 / CM_TW),
-            "ir" => (ui::t!("rp_right"), self.rp_indent_eff(&p).1 / CM_TW),
-            "sb" => (ui::t!("rp_before"), self.rp_space_eff(&p).0 / CM_PT),
-            _ => (ui::t!("rp_after"), self.rp_space_eff(&p).1 / CM_PT),
+            "il" => (ui::t!("lay_ind_left"), self.rp_indent_eff(&p).0 / CM_TW),
+            "ir" => (ui::t!("lay_ind_right"), self.rp_indent_eff(&p).1 / CM_TW),
+            "sb" => (ui::t!("lay_space_before"), self.rp_space_eff(&p).0 / CM_PT),
+            _ => (ui::t!("lay_space_after"), self.rp_space_eff(&p).1 / CM_PT),
         }
     }
 

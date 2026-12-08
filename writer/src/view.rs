@@ -351,8 +351,8 @@ impl Render for Writer {
             .filter(|c| !c.is_whitespace())
             .count();
         // A 24 px icon button of the status bar, pressed while `on`
-        let sb_icon = |id: &'static str, icon: &str, on: bool| {
-            div().id(id).w(px(us * 24.0)).h(px(us * 24.0)).flex().items_center().justify_center()
+        let sb_icon = |id: &'static str, icon: &str, on: bool, tip: &'static str| {
+            div().id(id).tooltip(move |_, cx| cx.new(|_| Tip(tip.into(), us)).into()).w(px(us * 24.0)).h(px(us * 24.0)).flex().items_center().justify_center()
                 .rounded(px(us * 3.0)).cursor_pointer()
                 .when(on, |d| d.bg(chrome.pressed))
                 .hover(move |s| s.bg(th_qa_hover))
@@ -401,15 +401,15 @@ impl Render for Writer {
                         self.status
                     ),
                 })))
-            .child(sb_icon("sb-spell", "sb-spell", false).on_click(cx.listener(|this, _, _, cx| {
+            .child(sb_icon("sb-spell", "sb-spell", false, ui::t!("spell")).on_click(cx.listener(|this, _, _, cx| {
                 this.run_cmd("spell", cx);
                 cx.notify()
             })))
-            .child(sb_icon("sb-track", "sb-review", track_on).on_click(cx.listener(|this, _, _, cx| {
+            .child(sb_icon("sb-track", "sb-review", track_on, self.rb_cmd("track-changes").map(|c| c.label).unwrap_or("")).on_click(cx.listener(|this, _, _, cx| {
                 this.run_cmd("track-changes", cx);
                 cx.notify()
             })))
-            .child(sb_icon("sb-multipage", "multipage", self.toggled("multipage")).on_click(cx.listener(|this, _, _, cx| {
+            .child(sb_icon("sb-multipage", "multipage", self.toggled("multipage"), self.rb_cmd("multipage").map(|c| c.label).unwrap_or("")).on_click(cx.listener(|this, _, _, cx| {
                 this.run_cmd("multipage", cx);
                 cx.notify()
             })))

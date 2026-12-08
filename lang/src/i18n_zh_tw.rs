@@ -2786,4 +2786,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ctx_sel_col", "整個欄位"),
     ("ctx_sel_data", "欄資料"),
     ("ctx_sel_table", "表格"),
+    ("lay_ind_left", "左縮排"),
+    ("lay_ind_right", "右縮排"),
+    ("lay_space_before", "段前間隔"),
+    ("lay_space_after", "段後間隔"),
 ];
