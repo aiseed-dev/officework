@@ -1,0 +1,695 @@
+//! Find and Replace as Euro-Office's left search panel (`SearchPanel.js`,
+//! `SearchPanel.template`, the spreadsheet controller `Search.js`): a search box, a replace
+//! box, the number of results with the arrows to the previous and the next one, the
+//! buttons Replace and Replace All, the collapsible search options (within the sheet, the
+//! workbook or a range; by rows or by columns; look in formulas or values; match case;
+//! entire cell contents) and the table of the results (sheet, cell, value, formula), a press on
+//! a row goes to the cell.
+
+use crate::*;
+use gpui::{div, prelude::*, px, SharedString};
+
+/// One place found.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Hit {
+    pub sheet: usize,
+    pub pos: Pos,
+}
+
+/// Where to look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Within {
+    Sheet,
+    Workbook,
+    Range,
+}
+
+/// The state of the panel.
+pub(crate) struct SearchPanel {
+    pub open: bool,
+    /// The replace box and the two buttons are shown
+    pub replace: bool,
+    pub find: Editor,
+    pub repl: Editor,
+    pub range: Editor,
+    /// The field that takes the keys: 0 find, 1 replace, 2 range
+    pub field: u8,
+    pub within: Within,
+    pub by_cols: bool,
+    /// Look in values (false = formulas)
+    pub values: bool,
+    pub case: bool,
+    pub entire: bool,
+    pub options_open: bool,
+    /// The drop-down that is open: 0 within, 1 search, 2 look in
+    pub combo: Option<u8>,
+    pub hits: Vec<Hit>,
+    /// The result that the cursor is on
+    pub cur: Option<usize>,
+}
+
+impl Default for SearchPanel {
+    fn default() -> Self {
+        SearchPanel {
+            open: false,
+            replace: false,
+            find: Editor::new(""),
+            repl: Editor::new(""),
+            range: Editor::new(""),
+            field: 0,
+            within: Within::Sheet,
+            by_cols: false,
+            values: false,
+            case: false,
+            entire: false,
+            options_open: true,
+            combo: None,
+            hits: Vec::new(),
+            cur: None,
+        }
+    }
+}
+
+/// How many results the table draws (Euro-Office says that there are too many beyond this).
+const SHOWN: usize = 200;
+
+fn parse_range(t: &str) -> Option<(Pos, Pos)> {
+    let t = t.trim().replace('$', "");
+    // "Sheet1!A1:B2" is read without its sheet name
+    let t = t.rsplit('!').next().unwrap_or("").to_string();
+    let mut it = t.split(':');
+    let a = Pos::parse(it.next()?)?;
+    let b = match it.next() {
+        Some(x) => Pos::parse(x)?,
+        None => a,
+    };
+    Some((Pos::new(a.row.min(b.row), a.col.min(b.col)), Pos::new(a.row.max(b.row), a.col.max(b.col))))
+}
+
+/// Whether `hay` has `term` as the options say.
+fn matches(hay: &str, term: &str, case: bool, entire: bool) -> bool {
+    if term.is_empty() {
+        return false;
+    }
+    let (h, t) = if case { (hay.to_string(), term.to_string()) } else { (hay.to_lowercase(), term.to_lowercase()) };
+    if entire {
+        h == t
+    } else {
+        h.contains(&t)
+    }
+}
+
+/// `src` with `term` replaced by `with` (all of it for "entire cell contents").
+fn replaced(src: &str, term: &str, with: &str, case: bool, entire: bool) -> String {
+    if entire {
+        return with.to_string();
+    }
+    if case {
+        return src.replace(term, with);
+    }
+    // Without the case the places are found in the lower-case copy; the lower-casing of a char
+    // may change its length, so the copy is walked by chars
+    let low: Vec<char> = src.chars().flat_map(|c| c.to_lowercase()).collect();
+    let t: Vec<char> = term.chars().flat_map(|c| c.to_lowercase()).collect();
+    let chars: Vec<char> = src.chars().collect();
+    if low.len() != chars.len() || t.is_empty() {
+        return src.replace(term, with);
+    }
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if i + t.len() <= low.len() && low[i..i + t.len()] == t[..] {
+            out.push_str(with);
+            i += t.len();
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+impl Calc {
+    /// Opens the panel (Ctrl+F, Ctrl+H, the search icon, Home > Replace). A second press while
+    /// it is open adds the replace part; the keys cannot tell Ctrl+F from Ctrl+H.
+    pub(crate) fn sp_show(&mut self, replace: bool) {
+        if self.sp.open && !self.sp.replace {
+            self.sp.replace = true;
+        } else {
+            self.sp.replace |= replace;
+        }
+        self.sp.open = true;
+        self.left_open = true;
+        self.sp_focus = true;
+        self.sp.field = 0;
+        // The selected text of one cell, or the last term, goes into the box
+        if self.sp.find.text().is_empty() {
+            if let Some(t) = self.find_term.clone() {
+                self.sp.find = Editor::new(&t);
+            }
+        }
+        let n = self.sp.find.text().len();
+        self.sp.find.move_to(n, false);
+        self.sp_search();
+    }
+
+    pub(crate) fn sp_close(&mut self) {
+        self.sp.open = false;
+        self.sp_focus = false;
+        self.sp.combo = None;
+        self.left_open = false;
+    }
+
+    /// The editor that takes the keys of the panel.
+    pub(crate) fn sp_editor(&mut self) -> &mut Editor {
+        match self.sp.field {
+            1 => &mut self.sp.repl,
+            2 => &mut self.sp.range,
+            _ => &mut self.sp.find,
+        }
+    }
+
+    pub(crate) fn sp_editor_ref(&self) -> &Editor {
+        match self.sp.field {
+            1 => &self.sp.repl,
+            2 => &self.sp.range,
+            _ => &self.sp.find,
+        }
+    }
+
+    /// A key typed into a field changed it: the results are made again.
+    pub(crate) fn sp_edited(&mut self) {
+        if self.sp.field != 1 {
+            self.sp_search();
+        }
+    }
+
+    /// The range of the search when it is a specific range: the cells and None for a bad text.
+    fn sp_range(&self) -> Option<(Pos, Pos)> {
+        parse_range(self.sp.range.text())
+    }
+
+    /// Finds everything again with the options. The results are in the order of the search
+    /// (rows or columns). The cursor stays where it is.
+    pub(crate) fn sp_search(&mut self) {
+        self.sp.hits.clear();
+        self.sp.cur = None;
+        let term = self.sp.find.text().to_string();
+        if term.is_empty() {
+            return;
+        }
+        let sheets: Vec<usize> = match self.sp.within {
+            Within::Workbook => (0..self.book.sheets.len()).collect(),
+            _ => vec![self.active],
+        };
+        let range = if self.sp.within == Within::Range { self.sp_range() } else { None };
+        if self.sp.within == Within::Range && range.is_none() {
+            return;
+        }
+        for i in sheets {
+            let sh = &self.book.sheets[i];
+            let mut found: Vec<Pos> = sh
+                .cells
+                .iter()
+                .filter(|(p, _)| {
+                    range.is_none_or(|(a, b)| p.row >= a.row && p.row <= b.row && p.col >= a.col && p.col <= b.col)
+                })
+                .filter(|(_, c)| {
+                    let text = if self.sp.values { c.value.display() } else { c.editable() };
+                    matches(&text, &term, self.sp.case, self.sp.entire)
+                })
+                .map(|(p, _)| *p)
+                .collect();
+            if self.sp.by_cols {
+                found.sort_by_key(|p| (p.col, p.row));
+            }
+            self.sp.hits.extend(found.into_iter().map(|pos| Hit { sheet: i, pos }));
+        }
+        self.sp_sync_cur();
+    }
+
+    /// Marks the result that is under the cursor.
+    fn sp_sync_cur(&mut self) {
+        self.sp.cur = self
+            .sp
+            .hits
+            .iter()
+            .position(|h| h.sheet == self.active && h.pos == self.cursor);
+    }
+
+    /// Goes to a result.
+    pub(crate) fn sp_goto(&mut self, i: usize) {
+        let Some(h) = self.sp.hits.get(i).cloned() else { return };
+        if h.sheet != self.active {
+            self.active = h.sheet;
+            self.sheet_ui.clear();
+        }
+        self.anchor = None;
+        self.cursor = h.pos;
+        self.follow();
+        self.sync_input();
+        self.sp.cur = Some(i);
+        self.find_term = Some(self.sp.find.text().to_string());
+    }
+
+    /// The next result after the cursor, or the previous; it wraps round.
+    pub(crate) fn sp_step(&mut self, forward: bool) {
+        if self.sp.hits.is_empty() {
+            self.status = ui::t!("sp_no_text_found").into();
+            return;
+        }
+        let n = self.sp.hits.len();
+        let i = match self.sp.cur {
+            Some(c) => {
+                if forward { (c + 1) % n } else { (c + n - 1) % n }
+            }
+            None => {
+                // From the cursor: the first one after it, or the last one before it
+                let key = |h: &Hit| (h.sheet, if self.sp.by_cols { (h.pos.col, h.pos.row) } else { (h.pos.row, h.pos.col) });
+                let here = (
+                    self.active,
+                    if self.sp.by_cols { (self.cursor.col, self.cursor.row) } else { (self.cursor.row, self.cursor.col) },
+                );
+                if forward {
+                    self.sp.hits.iter().position(|h| key(h) > here).unwrap_or(0)
+                } else {
+                    self.sp.hits.iter().rposition(|h| key(h) < here).unwrap_or(n - 1)
+                }
+            }
+        };
+        self.sp_goto(i);
+    }
+
+    /// Writes the replacement into one cell. Returns whether it changed.
+    fn sp_replace_cell(&mut self, h: &Hit) -> bool {
+        let term = self.sp.find.text().to_string();
+        let with = self.sp.repl.text().to_string();
+        let sh = &self.book.sheets[h.sheet];
+        let Some(cell) = sh.get(h.pos) else { return false };
+        // A value is searched in what is shown, a formula in what was typed; either way the
+        // replacement goes into what was typed
+        let src = cell.editable();
+        let dst = if self.sp.values && !matches(&src, &term, self.sp.case, self.sp.entire) {
+            cell.value.display().replace(&term, &with)
+        } else {
+            replaced(&src, &term, &with, self.sp.case, self.sp.entire)
+        };
+        if dst == src {
+            return false;
+        }
+        let mut new = Cell::input(&dst);
+        new.fmt = cell.fmt.clone();
+        self.book.sheets[h.sheet].set(h.pos, new);
+        true
+    }
+
+    /// Replace: the result under the cursor is replaced and the next one is shown.
+    pub(crate) fn sp_replace(&mut self) {
+        if self.sheet().protected {
+            self.status = ui::t!("sheet_protected_protection_tab").into();
+            return;
+        }
+        if self.sp.hits.is_empty() {
+            self.status = ui::t!("sp_no_text_found").into();
+            return;
+        }
+        let i = match self.sp.cur {
+            Some(i) => i,
+            None => {
+                self.sp_step(true);
+                return;
+            }
+        };
+        let h = self.sp.hits[i].clone();
+        self.checkpoint();
+        if self.sp_replace_cell(&h) {
+            recalc_book(&mut self.book, self.active);
+            self.dirty = true;
+        }
+        let at = h.pos;
+        let sheet = h.sheet;
+        self.sp_search();
+        // The next result after the place that was replaced
+        let n = self.sp.hits.len();
+        if n > 0 {
+            let next = self
+                .sp
+                .hits
+                .iter()
+                .position(|x| (x.sheet, x.pos) > (sheet, at))
+                .unwrap_or(0);
+            self.sp_goto(next);
+        }
+        self.sync_input();
+    }
+
+    /// Replace All.
+    pub(crate) fn sp_replace_all(&mut self) {
+        if self.sheet().protected {
+            self.status = ui::t!("sheet_protected_protection_tab").into();
+            return;
+        }
+        if self.sp.hits.is_empty() {
+            self.status = ui::t!("sp_no_text_found").into();
+            return;
+        }
+        let hits = self.sp.hits.clone();
+        self.checkpoint();
+        let mut n = 0usize;
+        for h in &hits {
+            if self.sp_replace_cell(h) {
+                n += 1;
+            }
+        }
+        if n > 0 {
+            for i in 0..self.book.sheets.len() {
+                recalc_book(&mut self.book, i);
+            }
+            self.dirty = true;
+        }
+        self.sp_search();
+        self.sync_input();
+        self.status = ui::tf!("sp_replaced", n).into();
+    }
+
+    /// The panel as the left card shows it.
+    pub(crate) fn sp_body(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let c = ui::theme::chrome(self.dark, ui::theme::App::Sheet);
+        let s = self.ui_scale;
+        let sp = &self.sp;
+        let field = |which: u8, ed: &Editor, hint: SharedString, cx: &mut Context<Self>| {
+            let active = self.sp_focus && sp.field == which;
+            let mut text = ed.text().to_string();
+            let empty = text.is_empty();
+            if active {
+                let at = ed.cursor().min(text.len());
+                text.insert(at, '|');
+            }
+            let shown: SharedString = if empty && !active { hint } else { text.into() };
+            ui::controls::field(shown, active, true, &c, s)
+                .id(SharedString::from(format!("sp-field-{which}")))
+                .w_full()
+                .cursor_text()
+                .text_color(if empty && !active { c.text3 } else { c.text })
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.sp_focus = true;
+                    this.sp.field = which;
+                    this.sp.combo = None;
+                    cx.notify();
+                }))
+        };
+        let label = |t: SharedString| div().text_size(px(s * 11.0)).text_color(c.text).child(t);
+        let mut b = div().flex().flex_col().w_full().px(px(s * 15.0)).pt(px(s * 10.0)).gap(px(s * 8.0));
+        b = b.child(field(0, &sp.find, ui::t!("sp_find").into(), cx));
+        if sp.replace {
+            b = b.child(div().mb(px(s * 6.0)).child(field(1, &sp.repl, ui::t!("sp_replace_with").into(), cx)));
+        }
+        // The number of the results and the two arrows
+        let total = sp.hits.len();
+        let result_text: SharedString = if sp.find.text().is_empty() || total == 0 {
+            ui::t!("sp_no_results").into()
+        } else {
+            ui::tf!("sp_results", sp.cur.map(|i| i + 1).unwrap_or(0), total).into()
+        };
+        let nav = |id: &'static str, icon: &'static str, tip: &'static str, fwd: bool, cx: &mut Context<Self>| {
+            let hover = c.hover;
+            div()
+                .id(id)
+                .w(px(s * 24.0))
+                .h(px(s * 24.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(4.0))
+                .cursor_pointer()
+                .hover(move |x| x.bg(hover))
+                .child(ui::icon(icon, s * 16.0, &c))
+                .tooltip(move |_, cx| cx.new(|_| crate::view::Tip(tip.into(), s)).into())
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.sp_step(fwd);
+                    cx.notify();
+                }))
+        };
+        b = b.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .mb(px(s * 6.0))
+                .child(div().text_size(px(s * 11.0)).text_color(c.text2).child(result_text))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap(px(s * 4.0))
+                        .child(nav("sp-back", "btn-arrow-up", ui::t!("sp_prev"), false, cx))
+                        .child(nav("sp-next", "btn-arrow-down", ui::t!("sp_next"), true, cx)),
+                ),
+        );
+        if sp.replace {
+            let can = total > 0;
+            let btn = |id: &'static str, text: &'static str, w: f32, all: bool, cx: &mut Context<Self>| {
+                let hover = c.hover;
+                let d = div()
+                    .id(id)
+                    .h(px(s * 22.0))
+                    .min_w(px(s * w))
+                    .px(px(s * 10.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(4.0))
+                    .border_1()
+                    .border_color(c.control_border)
+                    .bg(c.toolbar)
+                    .text_size(px(s * 11.0))
+                    .text_color(c.text)
+                    .child(text);
+                if can {
+                    d.cursor_pointer().hover(move |x| x.bg(hover)).on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if all { this.sp_replace_all() } else { this.sp_replace() }
+                            cx.notify();
+                        }),
+                    )
+                } else {
+                    d.opacity(c.disabled_opacity)
+                }
+            };
+            b = b.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(s * 4.0))
+                    .mb(px(s * 6.0))
+                    .child(btn("sp-replace", ui::t!("sp_replace"), 62.0, false, cx))
+                    .child(btn("sp-replace-all", ui::t!("sp_replace_all"), 78.0, true, cx)),
+            );
+        }
+        // The options: a caret and the title, then the three lists
+        b = b.child(
+            div()
+                .id("sp-options")
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(s * 6.0))
+                .cursor_pointer()
+                .child(ui::glyph::glyph(if sp.options_open { ui::glyph::Glyph::Down } else { ui::glyph::Glyph::Right }, s * 8.0, c.icon))
+                .child(label(ui::t!("sp_options").into()))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.sp.options_open = !this.sp.options_open;
+                    cx.notify();
+                })),
+        );
+        if sp.options_open {
+            let combo = |id: &'static str, k: u8, text: SharedString, cx: &mut Context<Self>| {
+                ui::controls::combo(id, text, sp.combo == Some(k), true, &c, s, cx, move |this: &mut Calc, _| {
+                    this.sp.combo = if this.sp.combo == Some(k) { None } else { Some(k) };
+                })
+                .w_full()
+            };
+            let list = |k: u8, items: Vec<(&'static str, SharedString)>, cx: &mut Context<Self>| {
+                let items: Vec<(String, String)> =
+                    items.into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+                ui::picklist::panel(
+                    &ui::picklist::Look {
+                        bg: c.toolbar,
+                        border: c.border,
+                        fg: c.text,
+                        dim: c.text2,
+                        ghost: c.text3,
+                        hover: c.hover,
+                        accent: c.accent,
+                        scale: s,
+                    },
+                    None,
+                    None,
+                    None,
+                    &items,
+                    usize::MAX,
+                    |_| ui::picklist::Deco::default(),
+                    cx,
+                    move |this: &mut Calc, key, _| {
+                        match (k, key) {
+                            (0, "sheet") => this.sp.within = Within::Sheet,
+                            (0, "workbook") => this.sp.within = Within::Workbook,
+                            (0, _) => {
+                                this.sp.within = Within::Range;
+                                this.sp.field = 2;
+                                this.sp_focus = true;
+                            }
+                            (1, "rows") => this.sp.by_cols = false,
+                            (1, _) => this.sp.by_cols = true,
+                            (2, "formulas") => this.sp.values = false,
+                            _ => this.sp.values = true,
+                        }
+                        this.sp.combo = None;
+                        this.sp_search();
+                    },
+                )
+            };
+            let within = match sp.within {
+                Within::Sheet => ui::t!("sp_sheet"),
+                Within::Workbook => ui::t!("sp_workbook"),
+                Within::Range => ui::t!("sp_specific_range"),
+            };
+            b = b.child(div().flex().flex_col().gap(px(s * 6.0))
+                .child(label(ui::t!("sp_within").into()))
+                .child(combo("sp-within", 0, within.into(), cx))
+                .children((sp.combo == Some(0)).then(|| list(0, vec![
+                    ("sheet", ui::t!("sp_sheet").into()),
+                    ("workbook", ui::t!("sp_workbook").into()),
+                    ("range", ui::t!("sp_specific_range").into()),
+                ], cx))));
+            if sp.within == Within::Range {
+                let bad = !sp.range.text().is_empty() && self.sp_range().is_none();
+                b = b.child(field(2, &sp.range, ui::t!("sp_select_range").into(), cx).when(bad, |d| d.border_color(gpui::rgb(0xd25252))));
+            }
+            let by = if sp.by_cols { ui::t!("sp_by_columns") } else { ui::t!("sp_by_rows") };
+            b = b.child(div().flex().flex_col().gap(px(s * 6.0))
+                .child(label(ui::t!("sp_search").into()))
+                .child(combo("sp-by", 1, by.into(), cx))
+                .children((sp.combo == Some(1)).then(|| list(1, vec![
+                    ("rows", ui::t!("sp_by_rows").into()),
+                    ("columns", ui::t!("sp_by_columns").into()),
+                ], cx))));
+            let look = if sp.values { ui::t!("sp_values") } else { ui::t!("sp_formulas") };
+            b = b.child(div().flex().flex_col().gap(px(s * 6.0)).mb(px(s * 6.0))
+                .child(label(ui::t!("sp_look_in").into()))
+                .child(combo("sp-look", 2, look.into(), cx))
+                .children((sp.combo == Some(2)).then(|| list(2, vec![
+                    ("formulas", ui::t!("sp_formulas").into()),
+                    ("values", ui::t!("sp_values").into()),
+                ], cx))));
+        }
+        b = b.child(ui::ribbonw::check_box("sp-case", ui::t!("sp_case"), sp.case, false, &c, s, cx, |this: &mut Calc, on, _| {
+            this.sp.case = on;
+            this.sp_search();
+        }));
+        b = b.child(ui::ribbonw::check_box("sp-entire", ui::t!("sp_entire"), sp.entire, false, &c, s, cx, |this: &mut Calc, on, _| {
+            this.sp.entire = on;
+            this.sp_search();
+        }).mb(px(s * 6.0)));
+        // The table of the results
+        let mut rows = div().flex().flex_col().w_full().mt(px(s * 4.0));
+        if !sp.hits.is_empty() {
+            let cell = |t: String, w: f32, bold: bool| {
+                div().w(px(s * w)).flex_none().px(px(s * 3.0)).whitespace_nowrap().overflow_hidden()
+                    .text_size(px(s * 11.0)).text_color(c.text)
+                    .when(bold, |d| d.font_weight(gpui::FontWeight::BOLD)).child(SharedString::from(t))
+            };
+            let head = div().flex().flex_row().h(px(s * 22.0)).items_center().border_b_1().border_color(c.border)
+                .child(cell(ui::t!("sp_sheet").to_string(), 52.0, true))
+                .child(cell(ui::t!("sp_cell").to_string(), 40.0, true))
+                .child(cell(ui::t!("sp_value").to_string(), 62.0, true))
+                .child(cell(ui::t!("sp_formula").to_string(), 62.0, true));
+            rows = rows.child(head);
+            for (i, h) in sp.hits.iter().take(SHOWN).enumerate() {
+                let sh = &self.book.sheets[h.sheet];
+                let cl = sh.get(h.pos);
+                let value = cl.map(|x| x.value.display()).unwrap_or_default();
+                let formula = cl.and_then(|x| x.formula.clone()).map(|f| format!("={f}")).unwrap_or_default();
+                let hover = c.hover;
+                let on = sp.cur == Some(i);
+                rows = rows.child(
+                    div()
+                        .id(SharedString::from(format!("sp-hit-{i}")))
+                        .flex()
+                        .flex_row()
+                        .h(px(s * 22.0))
+                        .items_center()
+                        .cursor_pointer()
+                        .when(on, |d| d.bg(c.pressed))
+                        .hover(move |d| d.bg(hover))
+                        .child(cell(sh.name.clone(), 52.0, false))
+                        .child(cell(h.pos.a1(), 40.0, false))
+                        .child(cell(value, 62.0, false))
+                        .child(cell(formula, 62.0, false))
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.sp_goto(i);
+                            cx.notify();
+                        })),
+                );
+            }
+            if sp.hits.len() > SHOWN {
+                rows = rows.child(div().py(px(s * 4.0)).text_size(px(s * 11.0)).text_color(c.text2).child(ui::t!("sp_too_many")));
+            }
+        }
+        b = b.child(rows);
+        // Title row and the body that scrolls
+        let hover = c.hover;
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .h(px(s * 45.0))
+                    .flex_none()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .px(px(s * 12.0))
+                    .border_b_1()
+                    .border_color(c.border)
+                    .child(div().text_size(px(s * 12.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text).child(ui::t!("sp_title")))
+                    .child(
+                        div()
+                            .id("sp-close")
+                            .w(px(s * 24.0))
+                            .h(px(s * 24.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(4.0))
+                            .cursor_pointer()
+                            .hover(move |d| d.bg(hover))
+                            .child(ui::icon("btn-close", s * 16.0, &c))
+                            .tooltip(move |_, cx| cx.new(|_| crate::view::Tip(ui::t!("sp_close").into(), s)).into())
+                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.sp_close();
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .id("sp-scroll")
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_y_scroll()
+                    .child(b),
+            )
+            .into_any_element()
+    }
+}

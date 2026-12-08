@@ -3518,6 +3518,14 @@ impl Calc {
 
     /// Esc の中身。窓を要らないので、受け口の「押す」(`press` の id `escape`)からも呼べる
     pub fn cancel_now(&mut self, cx: &mut Context<Self>) {
+        // Esc in the search panel: an open list closes first, then the keys go back to the sheet
+        if self.sp_focus || self.sp.combo.is_some() {
+            if self.sp.combo.take().is_none() {
+                self.sp_focus = false;
+            }
+            cx.notify();
+            return;
+        }
         // **開いているドロップダウンだけ閉じる**(小窓は残す。手順3)。
         // Esc で小窓ごと消えると、打ち込んだ設定まで捨てることになります
         if self.dv_menu_esc() {
@@ -5087,52 +5095,6 @@ impl Calc {
                     at,
                 ));
                 let _ = by;
-            }
-            "find" => {
-                if text.is_empty() {
-                    self.status = ui::t!("type_search_term").into();
-                    return;
-                }
-                self.find_term = Some(text);
-                self.prompt = Some(("replace-with", Editor::new("")));
-            }
-            "replace-with" => {
-                let Some(find) = self.find_term.take() else { return };
-                if text.is_empty() {
-                    // 検索だけ
-                    self.find_next(&find);
-                    return;
-                }
-                // 全て置き換え(シート全体。式の中も)
-                let targets: Vec<(Pos, String)> = self
-                    .sheet()
-                    .cells
-                    .iter()
-                    .filter(|(_, c)| c.editable().contains(&find))
-                    .map(|(p, c)| (*p, c.editable()))
-                    .collect();
-                if targets.is_empty() {
-                    self.status = ui::tf!("not_found", find).into();
-                    self.find_term = Some(find);
-                    return;
-                }
-                self.checkpoint();
-                let mut n = 0usize;
-                for (p, src) in targets {
-                    n += src.matches(find.as_str()).count();
-                    let dst = src.replace(find.as_str(), &text);
-                    let fmt = self.sheet().get(p).map(|c| c.fmt.clone()).unwrap_or_default();
-                    let mut cell = Cell::input(&dst);
-                    cell.fmt = fmt;
-                    self.sheet_mut().set(p, cell);
-                }
-                recalc_book(&mut self.book, self.active);
-                self.dirty = true;
-                self.sync_input();
-                self.find_term = Some(find.clone());
-                self.status =
-                    ui::tf!("replacements_ctrl_z_undoes", find, text, n)
-                        .into();
             }
             "link" => {
                 let p = self.cursor;

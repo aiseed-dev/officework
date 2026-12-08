@@ -527,10 +527,11 @@ impl Calc {
             last_font_color: Some("FF0000".into()),
             last_fill_color: Some("FFFF00".into()),
             recent_colors: Vec::new(),
+            sp: Default::default(),
+            sp_focus: false,
             sheet_menu_x: 0.0,
             open_request: None,
             open_dialog_request: false,
-            find_book: false,
             embedded: false,
             part: None,
             tool: None,
@@ -1605,6 +1606,7 @@ impl Calc {
         self.border_pal = None;
         // 表を押したら会話の欄から焦点が離れる(打鍵はセルへ戻る)
         self.chat_focus = false;
+        self.sp_focus = false;
         // mouse-up を取り逃していても、新しい押下で必ず仕切り直す(自癒)
         self.size_drag = None;
         self.drag = None;

@@ -1489,8 +1489,9 @@ mod pivot_tests {
             }
             // 下限は実測。**2026-08-15 に 16 → 14 へ下げた** — AI タブを
             // 廃し、ai-table と ai-ask(どちらも小窓を開いた)が消えたぶん。
-            // 数を合わせるために印を足したのではなく、無くなった物を数え直した
-            assert!(seen >= 14, "小窓が開いた命令が {seen} 件しかない — 見張りになっていない");
+            // 数を合わせるために印を足したのではなく、無くなった物を数え直した。
+            // 13 へ下げた(2026-12-08): Replace opens the search panel, not a dialog
+            assert!(seen >= 13, "小窓が開いた命令が {seen} 件しかない — 見張りになっていない");
         });
     }
 
@@ -1639,8 +1640,8 @@ mod pivot_tests {
             assert!(this.form.is_some(), "the name manager does not open");
             close(this);
             this.run_cmd("replace", cx);
-            assert!(matches!(this.prompt, Some(("find", _))), "置換のパネルが開かない");
-            close(this);
+            assert!(this.sp.open && this.sp.replace, "the search panel does not open");
+            this.sp_close();
             // --- 行動系 ---
             this.run_cmd("copystyle", cx);
             assert!(this.brush.is_some(), "書式のコピーの刷毛が持てない");
@@ -8424,53 +8425,87 @@ mod encryption_and_saving_as_text {
 #[cfg(test)]
 mod find_scope_tests {
     use crate::*;
+    use crate::search::Within;
 
-    /// **検索の範囲は3つ**(2026-08-20 発注者)。ここは「このシート」と
-    /// 「このファイル」の2つ — フォルダ全体は `find_in_folder` の受け持ち。
-    ///
-    /// 入れた理由: ブックは複数のシートを持てるのに、検索は**いまのシートしか
-    /// 見ていなかった**。使う人からは「有るはずの物が見つからない」という
-    /// 一番たちの悪い外れ方になる
+    /// The search panel looks at the whole workbook when it is asked to, and goes to the sheet
+    /// of the result.
     #[gpui::test]
-    fn a_whole_file_search_visits_the_other_sheets_too(cx: &mut gpui::TestAppContext) {
+    fn a_workbook_search_visits_the_other_sheets_too(cx: &mut gpui::TestAppContext) {
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
         c.update(cx, |this, _cx| {
             this.book.sheets.push(book::Sheet::new("Sheet2"));
-            // 探す言葉は **2枚目にだけ** 置く
             this.book.sheets[1].set(Pos::new(3, 1), Cell::input("みかん"));
             this.active = 0;
             this.cursor = Pos::new(0, 0);
-
-            // このシートだけ → 見つからない。**他のシートがあることを言う**
-            this.find_book = false;
-            this.find_next("みかん");
-            assert_eq!(this.active, 0, "シートが動いた");
-            assert!(this.status.contains("このシート"), "案内が出ない: {}", this.status);
-
-            // このファイル → 2枚目へ連れて行く
-            this.find_book = true;
-            this.find_next("みかん");
-            assert_eq!(this.active, 1, "見つけたシートへ移らない: {}", this.status);
-            assert_eq!(this.cursor, Pos::new(3, 1), "カーソルが当たりに来ない");
+            this.sp.find = Editor::new("みかん");
+            this.sp.within = Within::Sheet;
+            this.sp_search();
+            assert!(this.sp.hits.is_empty(), "the other sheet was searched");
+            this.sp.within = Within::Workbook;
+            this.sp_search();
+            assert_eq!(this.sp.hits.len(), 1);
+            this.sp_step(true);
+            assert_eq!(this.active, 1, "does not go to the sheet of the result");
+            assert_eq!(this.cursor, Pos::new(3, 1));
         });
     }
 
-    /// 同じシートの中では今までどおり(次の当たりへ回る)
+    /// Within a sheet the next result comes after the cursor and the search wraps round; the
+    /// options (case, entire cell, columns first) change what is found and in which order.
     #[gpui::test]
-    fn a_sheet_only_search_stays_inside(cx: &mut gpui::TestAppContext) {
+    fn the_options_decide_what_is_found_and_in_what_order(cx: &mut gpui::TestAppContext) {
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
         c.update(cx, |this, _cx| {
-            this.sheet_mut().set(Pos::new(1, 0), Cell::input("りんご"));
-            this.sheet_mut().set(Pos::new(5, 0), Cell::input("りんご"));
-            this.find_book = false;
+            this.sheet_mut().set(Pos::new(1, 0), Cell::input("Apple"));
+            this.sheet_mut().set(Pos::new(5, 0), Cell::input("apple pie"));
+            this.sheet_mut().set(Pos::new(0, 3), Cell::input("apple"));
             this.cursor = Pos::new(0, 0);
-            this.find_next("りんご");
+            this.sp.find = Editor::new("apple");
+            this.sp_search();
+            assert_eq!(this.sp.hits.len(), 3);
+            this.sp_step(true);
+            assert_eq!(this.cursor, Pos::new(0, 3), "by rows, the first row comes first");
+            this.sp_step(true);
             assert_eq!(this.cursor, Pos::new(1, 0));
-            this.find_next("りんご");
-            assert_eq!(this.cursor, Pos::new(5, 0), "次の当たりへ行かない");
-            // 末尾まで行ったら頭へ戻る
-            this.find_next("りんご");
-            assert_eq!(this.cursor, Pos::new(1, 0), "一周しない");
+            this.sp_step(true);
+            this.sp_step(true);
+            assert_eq!(this.cursor, Pos::new(0, 3), "does not wrap round");
+            this.sp_step(false);
+            assert_eq!(this.cursor, Pos::new(5, 0), "the previous one");
+            this.sp.case = true;
+            this.sp_search();
+            assert_eq!(this.sp.hits.len(), 2);
+            this.sp.entire = true;
+            this.sp_search();
+            assert_eq!(this.sp.hits.len(), 1);
+            assert_eq!(this.sp.hits[0].pos, Pos::new(0, 3));
+        });
+    }
+
+    /// Replace changes the cell under the cursor and goes on, Replace All changes every result
+    /// and says how many; one undo takes it back.
+    #[gpui::test]
+    fn replace_and_replace_all_change_the_cells(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, _cx| {
+            this.sheet_mut().set(Pos::new(0, 0), Cell::input("cat and CAT"));
+            this.sheet_mut().set(Pos::new(1, 0), Cell::input("a cat"));
+            this.sheet_mut().set(Pos::new(2, 0), Cell::input("dog"));
+            this.sp.find = Editor::new("cat");
+            this.sp.repl = Editor::new("owl");
+            this.sp_search();
+            assert_eq!(this.sp.hits.len(), 2);
+            // The cursor is on the first result
+            assert_eq!(this.sp.cur, Some(0));
+            this.sp_replace();
+            assert_eq!(this.sheet().get(Pos::new(0, 0)).unwrap().value.display(), "owl and owl");
+            assert_eq!(this.cursor, Pos::new(1, 0), "does not go to the next result");
+            this.sp_replace_all();
+            assert_eq!(this.sheet().get(Pos::new(1, 0)).unwrap().value.display(), "a owl");
+            assert_eq!(this.sheet().get(Pos::new(2, 0)).unwrap().value.display(), "dog");
+            assert!(this.sp.hits.is_empty());
+            this.undo_now();
+            assert_eq!(this.sheet().get(Pos::new(1, 0)).unwrap().value.display(), "a cat");
         });
     }
 }

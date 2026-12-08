@@ -3772,7 +3772,6 @@ impl Render for Calc {
                 "cond-text" => ui::tf!("conditional_format_text_look", range),
                 "cond-top" => ui::tf!("conditional_format_top_how", range),
                 "cond-bottom" => ui::tf!("conditional_format_bottom_how", range),
-                "find" => ui::t!("find_replace_search_term").to_string(),
                 "split-delim" => ui::tf!("text_columns_split_what", range),
                 "shape-text" => ui::t!("shape_text_empty_enter").to_string(),
                 "shape-fill-rgb" => ui::t!("shape_fill_six_hex").to_string(),
@@ -3783,7 +3782,6 @@ impl Render for Calc {
                 "dt-row" => ui::t!("data_table_2_2").to_string(),
                 "goal-target" => ui::t!("goal_seek_target_cell").to_string(),
                 "goal-var" => ui::tf!("solving_which_cell_may", self.goal.map(|(p, v)| format!("{}={v}", p.a1())).unwrap_or_default()),
-                "replace-with" => ui::tf!("replace_what", self.find_term.as_deref().unwrap_or("")),
                 "chat" => ui::t!("chat_leave_message_chat").to_string(),
                 "equation" => ui::t!("equation_type_tex_typeset").to_string(),
                 "table-resize" => ui::t!("resize_table_new_range").to_string(),
@@ -3901,51 +3899,14 @@ impl Render for Calc {
                                     cx.notify()
                                 })))
                     }))
-                // **探す範囲**(2026-08-20 発注者「検索には3種類必要です」)。
-                // このシート / このファイル / フォルダ。フォルダ全体は別の道
-                // (データタブの「フォルダから探す」)なので、そう案内する
-                .when(*kind == "find", |d| {
-                    let button = |id: &'static str, label_text: &str, on: bool| {
-                        div().id(id)
-                            .px_2p5().py_0p5().rounded_sm().cursor_pointer()
-                            .border_1()
-                            .border_color(if on { chrome.accent } else { chrome.control_border })
-                            .bg(if on { chrome.hover } else { chrome.toolbar })
-                            .text_size(px(us * 11.0))
-                            .text_color(if on { chrome.accent } else { chrome.text2 })
-                            .child(SharedString::from(label_text.to_string()))
-                    };
-                    let overall = self.find_book;
-                    d.child(div().mt_1p5().flex().flex_row().items_center().gap_1()
-                        .child(div().text_size(px(us * 10.5)).text_color(chrome.text2)
-                            .child(ui::t!("search")))
-                        .child(button("sc-sheet", ui::t!("sheet_4"), !overall)
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(
-                                |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.find_book = false;
-                                    cx.notify()
-                                })))
-                        .child(button("sc-book", ui::t!("file_2"), overall)
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(
-                                |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.find_book = true;
-                                    cx.notify()
-                                })))
-                        .child(div().text_size(px(us * 10.0)).text_color(chrome.text3)
-                            .child(ui::t!("whole_folder_use_search"))))
-                })
                 .child(div().mt_1().text_size(px(us * 10.5)).text_color(chrome.text2)
                     .child(match *kind {
                         "name" => "Enter で決定 / Esc で取消。定義した名前は式の中で使えます(=単価*2)",
-                        "find" => "Enter で次へ / Esc で取消。式の中の文字も探します",
                         "split-delim" => "選択した列の文字を割って、右の列へ並べます(右は上書き)",
                         "shape-text" => "図形を選んで Enter でいつでも書き直せます",
                         "py" => "b=ブック s=シート / @edit 名前 で .py を編集 / @名前 実行 / @list 一覧 / @計算 手で計算",
                         "dt-col" | "dt-row" => "選んだ四角の左の列と上の行に入力値、上の行に式(2変数は角に式)。その時の値で埋めます",
                         "goal-target" | "goal-var" => "式のセルが目標の値になるよう、変えるセルの数を探します",
-                        "replace-with" => "Enter で全て置き換え / **空のまま Enter = 検索だけ** / Esc で取消",
                         "chat" => "生放送ではありません — ファイル越しの言伝。最近の言伝は下の状態行に",
                         "equation" => "例: \\frac{a}{b} / \\sqrt{x^2+1} / \\sum_{i=1}^n i^2 / \\int_0^1 x\\,dx(計算はしません — セルの式とは別物)",
                         "textart" => "太字+縁取り(calc の緑)で描いて、画像としてシートに浮かべます",

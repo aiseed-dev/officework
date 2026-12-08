@@ -56,14 +56,15 @@ impl Calc {
         let now = self.right_face_now();
         let open = self.right_open;
         // Left: find, comments, then the AI (ours only)
-        let find_on = matches!(self.prompt, Some(("find", _)));
+        let find_on = self.sp.open;
         let left = ui::sidestrip::strip(false, &c, s)
             .child(ui::sidestrip::button("ls-find", "rail-search", &ui::t!("side_find"), find_on, true, &c, s)
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if matches!(this.prompt, Some(("find", _))) {
-                        this.prompt = None;
+                    if this.sp.open {
+                        this.sp_close();
                     } else {
-                        this.run_cmd("replace", cx);
+                        this.commit();
+                        this.sp_show(false);
                     }
                     cx.notify()
                 })))

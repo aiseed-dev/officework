@@ -57,6 +57,7 @@ mod cmds;
 mod dlg;
 mod panels;
 mod sidebar;
+mod search;
 mod filepage;
 mod view;
 mod rib;
@@ -630,6 +631,9 @@ pub struct Calc {
     pub(crate) last_fill_color: Option<String>,
     /// Colours chosen with "More colors" (newest first, at most ten), shown in the palette
     pub(crate) recent_colors: Vec<String>,
+    /// The search panel of the left card (Find and Replace) and whether its fields take the keys
+    pub(crate) sp: crate::search::SearchPanel,
+    pub(crate) sp_focus: bool,
     /// Left edge of the open sheet tab menu (pane coordinates), where the tab colour palette goes beside it
     pub(crate) sheet_menu_x: f32,
     /// **このファイルを開いてほしい**(2026-08-19。統合の段1)。
@@ -643,13 +647,6 @@ pub struct Calc {
     /// **「開く」の窓を出してほしい**(統合の段3)。
     /// 埋め込みのときは Ctrl+O を自分で捌かず、ここに立てます
     pub open_dialog_request: bool,
-    /// **`officework` の中に埋め込まれているか**(2026-08-19。統合の段1)。
-    /// 立っていると、一覧のクリックは自分で開かず `open_request` に置きます。
-    /// 単体で起動したときは寝ているので、**単体の calc は変わりません**。
-    /// **検索の範囲**(2026-08-20 発注者「検索には3種類必要です」)。
-    /// 偽=このシートだけ / 真=このファイル(全シート)。
-    /// フォルダ全体は別の道(`find_in_folder`)です
-    pub(crate) find_book: bool,
     pub(crate) embedded: bool,
     /// Set when the view is a part of another program's window (src/part.rs):
     /// only the grid is drawn, sized by its parent. `None` in the application.
@@ -703,6 +700,13 @@ impl HasEditor for Calc {
         }
         // 会話の欄に焦点があるとき(欄を押した後)は打鍵をそこへ。
         // **旗が立っている間だけ** — 開いているだけでは表の打鍵を奪わない
+        if self.sp_focus {
+            return match self.sp.field {
+                1 => &mut self.sp.repl,
+                2 => &mut self.sp.range,
+                _ => &mut self.sp.find,
+            };
+        }
         if self.chat_focus {
             return &mut self.chat_in;
         }
@@ -741,6 +745,9 @@ impl HasEditor for Calc {
         }
         if let Some(e) = self.form_editor_ref() {
             return e;
+        }
+        if self.sp_focus {
+            return self.sp_editor_ref();
         }
         if self.chat_focus {
             return &self.chat_in;
@@ -782,8 +789,12 @@ impl HasEditor for Calc {
         if self.fn_args.is_some() {
             self.fn_args_recalc();
         }
+        // A key typed into the search panel makes the results again
+        if self.sp_focus {
+            self.sp_edited();
+        }
         // パネル・小窓・名前ボックス・コンボの検索欄への打鍵は文書を変えない
-        if self.prompt.is_none() && self.name_edit.is_none()
+        if !self.sp_focus && self.prompt.is_none() && self.name_edit.is_none()
             && self.fn_dlg.is_none() && self.fn_args.is_none()
             && self.filter_panel.is_none() && self.dv_dlg.is_none() && self.form.is_none()
             && self.pick_filter.is_none()

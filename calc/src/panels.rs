@@ -573,6 +573,15 @@ impl Calc {
         // ── 左: 会話 ──────────────────────────────────────────────
         let left = if !self.left_open {
             None
+        } else if self.sp.open {
+            // The search panel (Find and Replace), in the same card as the conversation
+            let body = self.sp_body(cx);
+            Some(div()
+                .flex_none().w(px((LEFT_CARD_W + 7.0) * us)).h_full()
+                .bg(ch.pane).pr(px(us * 7.0)).pt(px(us * 4.0)).pb(px(us * 8.0))
+                .child(div().w_full().h_full().rounded(px(ui::theme::size::RADIUS_TOOLBAR)).bg(bg)
+                    .overflow_hidden().child(body))
+                .into_any_element())
         } else {
             let mut d = div()
                 .flex_1().min_w(px(0.0)).h_full().overflow_hidden()

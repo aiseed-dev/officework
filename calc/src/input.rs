@@ -189,6 +189,7 @@ impl Calc {
             self.editor().backspace();
             self.pick_filter_edited();
         } else if self.chat_focus
+            || self.sp_focus
             || self.macro_dlg.is_some()
             || self.name_edit.is_some()
             || self.solver.is_some()
@@ -198,6 +199,9 @@ impl Calc {
         {
             // パネル・小窓の欄へ(editor() が今の宛先を知っている)
             self.editor().backspace();
+            if self.sp_focus {
+                self.sp_edited();
+            }
         } else if self.editing() || self.edit_armed {
             self.input.backspace();
             self.dirty = true;
@@ -256,6 +260,7 @@ impl Calc {
         }
         // パネル・小窓の欄が開いていれば、その欄の1文字削除(セルに流さない)
         if self.chat_focus
+            || self.sp_focus
             || self.macro_dlg.is_some()
             || self.name_edit.is_some()
             || self.fn_dlg.is_some()
@@ -268,6 +273,9 @@ impl Calc {
             self.editor().delete();
             if self.pick_filtering() {
                 self.pick_filter_edited();
+            }
+            if self.sp_focus {
+                self.sp_edited();
             }
             cx.notify();
             return;
@@ -566,6 +574,11 @@ impl Calc {
     }
 
     pub(crate) fn a_left(&mut self, _: &ui::Left, _: &mut Window, cx: &mut Context<Self>) {
+        if self.sp_focus {
+            self.sp_editor().move_char(false, false);
+            cx.notify();
+            return;
+        }
         if self.form.is_some() {
             if let Some(e) = self.form_editor() { e.move_char(false, false); }
             cx.notify();
@@ -593,6 +606,11 @@ impl Calc {
         cx.notify();
     }
     pub(crate) fn a_right(&mut self, _: &ui::Right, _: &mut Window, cx: &mut Context<Self>) {
+        if self.sp_focus {
+            self.sp_editor().move_char(true, false);
+            cx.notify();
+            return;
+        }
         if self.form.is_some() {
             if let Some(e) = self.form_editor() { e.move_char(true, false); }
             cx.notify();
@@ -894,6 +912,11 @@ impl Calc {
     /// 表ではその行の A 列へ移ります。セルの文字を打っている途中は
     /// 打ちかけの文の先頭へ動きます
     pub(crate) fn a_home(&mut self, _: &ui::Home, _: &mut Window, cx: &mut Context<Self>) {
+        if self.sp_focus {
+            self.sp_editor().move_to(0, false);
+            cx.notify();
+            return;
+        }
         if self.macro_dlg.is_some() {
             if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
                 p.home(false);
@@ -917,6 +940,12 @@ impl Calc {
     }
     /// End。表ではその行で使っている最後の列へ移ります
     pub(crate) fn a_end(&mut self, _: &ui::End, _: &mut Window, cx: &mut Context<Self>) {
+        if self.sp_focus {
+            let n = self.sp_editor_ref().text().len();
+            self.sp_editor().move_to(n, false);
+            cx.notify();
+            return;
+        }
         if self.macro_dlg.is_some() {
             if let Some(p) = self.macro_dlg.as_mut().and_then(|d| d.code_mut()) {
                 p.end(false);
@@ -1033,6 +1062,12 @@ impl Calc {
         self.sync_input();
     }
     pub(crate) fn a_tab(&mut self, _: &ui::Tab, _: &mut Window, cx: &mut Context<Self>) {
+        if self.sp_focus {
+            let max = if self.sp.replace { 1 } else { 0 };
+            self.sp.field = if self.sp.field >= max { 0 } else { self.sp.field + 1 };
+            cx.notify();
+            return;
+        }
         if self.sort_dlg.is_some() {
             self.sort_dlg_tab(false);
             cx.notify();
@@ -1312,6 +1347,17 @@ impl Calc {
     }
 
     pub(crate) fn a_enter(&mut self, _: &ui::Enter, _: &mut Window, cx: &mut Context<Self>) {
+        // Enter in the search box goes to the next result (Shift is not told apart here); in the
+        // replace box it replaces
+        if self.sp_focus {
+            match self.sp.field {
+                1 => self.sp_replace(),
+                2 => self.sp_search(),
+                _ => self.sp_step(true),
+            }
+            cx.notify();
+            return;
+        }
         if self.sort_dlg.is_some() {
             self.sort_dlg_enter();
             cx.notify();
@@ -1520,7 +1566,8 @@ impl Calc {
     /// Ctrl+F / Ctrl+H = 検索と置換のパネル。**受け口が無く、割り当てだけが
     /// あった** — 押しても何も起きない「キーの嘘」だった(2026-08-09)
     pub(crate) fn a_find(&mut self, _: &ui::Find, _: &mut Window, cx: &mut Context<Self>) {
-        self.run_cmd("replace", cx);
+        self.commit();
+        self.sp_show(false);
         cx.notify();
     }
     /// 文字飾りの割り当て(本家 Ctrl+B / I / U / 5)。リボンのボタンと同じ道

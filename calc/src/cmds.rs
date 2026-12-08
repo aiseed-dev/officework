@@ -360,7 +360,7 @@ impl Calc {
         "insert-function", "cell-format", "data-validation", "custom-sort",
         "python", "prot-encrypt", "co-chat", "instext", "insequation",
         "td-resize", "subtotal", "datatable", "forecast",
-        "co-addcomment", "text-column", "goal-seek", "replace", "inshyperlink",
+        "co-addcomment", "text-column", "goal-seek", "inshyperlink",
         "solver",
     ];
 
@@ -3353,7 +3353,11 @@ impl Calc {
             // 端末のパネル(2026-09-08 発注者「ターミナルをつくって」)
             "terminal" => self.toggle_terminal(cx),
             "show-left" => {
-                self.left_open = !self.left_open;
+                // The AI panel and the search panel share the left card
+                let was_search = self.sp.open;
+                self.sp.open = false;
+                self.sp_focus = false;
+                self.left_open = !self.left_open || was_search;
                 if self.left_open {
                     // 前の対話の記録があれば控えとして戻す(欄が空のときだけ)
                     self.agent_load_record();
@@ -3551,8 +3555,7 @@ impl Calc {
             // 検索と置換(ホーム > 置き換え)。パネルを2枚続けて使う
             "replace" => {
                 self.commit();
-                let init = self.find_term.clone().unwrap_or_default();
-                self.prompt = Some(("find", Editor::new(&init)));
+                self.sp_show(true);
             }
             // グラフ(matplotlib)と画像。挿入タブ
             "inschart" => {
