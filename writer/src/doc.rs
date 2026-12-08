@@ -207,6 +207,7 @@ impl Writer {
             fonts_pending: Vec::new(),
             fonts_added: Default::default(),
             thumb_fonts: Default::default(),
+            wc_open: false,
             font_bytes: std::sync::Arc::new(font_data().to_vec()),
             pg: kumihan::PageSetup::default(),
             btn_box: Default::default(),
@@ -2213,9 +2214,8 @@ impl Writer {
         match odt::read(std::io::Cursor::new(bytes)) {
             Ok((doc, rep)) => {
                 self.notes = rep.notes.iter().map(|n| SharedString::from(n.clone())).collect();
-                let paragraphs = doc.blocks.iter().filter(|b| matches!(b, kumihan::Block::Para(_))).count();
-                self.status = ui::tf!("paragraphs_tables", paragraphs, doc.tables().count(), p.file_name().unwrap_or_default().to_string_lossy())
-                .into();
+                // Euro-Office shows no text about the file in its status bar
+                self.status = SharedString::default();
                 self.pg = doc.page.unwrap_or_default();
                 self.opened += 1;
                 self.view_only = false;
@@ -2231,7 +2231,7 @@ impl Writer {
                 self.odt_source = true;
                 self.acquire_lock(p);
                 if let Some(who) = self.locked_by.clone() {
-                    self.status = ui::tf!("open_overwrite_save_blocked", self.status, who).into();
+                    self.status = ui::tf!("open_overwrite_save_blocked", p.file_name().unwrap_or_default().to_string_lossy(), who).into();
                 }
                 Self::note_recent(p);
                 self.path = Some(p.to_path_buf());
@@ -2954,8 +2954,6 @@ impl Writer {
         self.tmpl_path = tmpl_path;
         self.pg = self.tmpl.page.unwrap_or_default();
         self.load_text_pictures(&mut doc, p);
-        let paragraphs = doc.blocks.iter().filter(|b| matches!(b, kumihan::Block::Para(_))).count();
-        let tables = doc.tables().count();
         self.set_doc(doc);
         self.docs.clear();
         self.doc_at = 0;
@@ -2964,10 +2962,10 @@ impl Writer {
         self.view_only = false;
         self.adopt_font();
         self.path = Some(p.to_path_buf());
-        self.status = ui::tf!("paragraphs_tables", paragraphs, tables, p.file_name().unwrap_or_default().to_string_lossy()).into();
+        self.status = SharedString::default();
         self.acquire_lock(p);
         if let Some(who) = self.locked_by.clone() {
-            self.status = ui::tf!("open_overwrite_save_blocked", self.status, who).into();
+            self.status = ui::tf!("open_overwrite_save_blocked", p.file_name().unwrap_or_default().to_string_lossy(), who).into();
         }
         Self::note_recent(p);
         self.dirty = false;
@@ -4526,8 +4524,7 @@ impl Writer {
                     .iter()
                     .map(|(n, c)| SharedString::from(format!("{n} × {c}")))
                     .collect();
-                self.status = ui::tf!("paragraphs_tables", rep.paragraphs, doc.tables().count(), p.file_name().unwrap_or_default().to_string_lossy())
-                .into();
+                self.status = SharedString::default();
                 self.pg = doc.page.unwrap_or_default();
                 // An encrypted docx arrives here from the password panel,
                 // after `open` has left the split view in place
@@ -4540,7 +4537,7 @@ impl Writer {
                 // Lock the file (so a shared folder does not lose work to the last save; as calc does)
                 self.acquire_lock(&p);
                 if let Some(who) = self.locked_by.clone() {
-                    self.status = ui::tf!("open_overwrite_save_blocked", self.status, who)
+                    self.status = ui::tf!("open_overwrite_save_blocked", p.file_name().unwrap_or_default().to_string_lossy(), who)
                     .into();
                 }
                 if self.view_only {

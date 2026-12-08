@@ -108,7 +108,6 @@
  "target_differs_origin_not": "Hedef, açılan kaynaktan farklı (gönderilmiyor)",
  "sending": "Gönderiliyor…",
  "cant_send": "Gönderilemiyor: {}",
- "paragraphs_tables": "{} paragraf / {} tablo — {}",
  "open_overwrite_save_blocked": "{} — **{} bu dosyayı açmış**. Üzerine kaydetme engellendi (Farklı Kaydet'i kullanın)",
  "protected_read_only_protection_tab": "{} — salt okunur olarak korunuyor (Koruma sekmesinden kaldırılır)",
  "open_no_overwrite_saving": "{} dosyayı açık tuttuğu için üzerine yazılmıyor; başka adla kaydediliyor",
@@ -225,7 +224,6 @@
  "quit_cancelled": "Çıkış iptal edildi",
  "untitled_document": "Adsız belge",
  "page": "Sayfa {}/{}",
- "characters": "{} karakter",
  "type_url_press_enter": "Bir URL yazıp Enter'a basın (JS çalıştırmadan okur; formlar doldurulabilir)",
  "not_file_yet": "Henüz dosya değil",
  "jumped_bookmark": "\"{}\" yer işaretine gidildi",
@@ -2943,5 +2941,16 @@
  "lay_ind_right": "Sağ girinti",
  "lay_space_before": "Öncesinde boşluk",
  "lay_space_after": "Sonrasında boşluk",
- "ribbon_more": "Daha fazla"
+ "ribbon_more": "Daha fazla",
+ "pal_theme_colours": "Tema Renkleri",
+ "pal_standard_colours": "Standart Renkler",
+ "pal_recent_colours": "Recent colors",
+ "pal_more_colours": "Yeni Özel Renk Ekle",
+ "pal_no_fill": "Dolgu Yok",
+ "sb_wordcount": "Kelime sayısı",
+ "sb_pages": "Sayfalar",
+ "sb_paragraphs": "Paragraflar",
+ "sb_words": "Kelimeler",
+ "sb_symbols": "Semboller",
+ "sb_spaces": "Boşluklu semboller"
 }

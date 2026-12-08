@@ -377,6 +377,8 @@ pub struct Writer {
     fonts_added: std::collections::HashSet<String>,
     /// Faces registered for the style thumbnails of the ribbon gallery (their fonts may not
     /// be used in the document)
+    /// The word count menu of the status bar is open
+    wc_open: bool,
     thumb_fonts: std::cell::RefCell<std::collections::HashSet<String>>,
     /// 組版に使うフォントの実体。**文書の書体に従う**(開くたびに引き直す)
     font_bytes: std::sync::Arc<Vec<u8>>,

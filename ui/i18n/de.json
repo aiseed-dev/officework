@@ -108,7 +108,6 @@
  "target_differs_origin_not": "Das Ziel unterscheidet sich vom Ursprung (wird nicht gesendet)",
  "sending": "Wird gesendet…",
  "cant_send": "Senden nicht möglich: {}",
- "paragraphs_tables": "{} Absätze / {} Tabellen — {}",
  "open_overwrite_save_blocked": "{} — **{} hat es geöffnet**. Überschreiben ist blockiert (Speichern unter verwenden)",
  "protected_read_only_protection_tab": "{} — schreibgeschützt (Registerkarte Schutz hebt es auf)",
  "open_no_overwrite_saving": "{} hat es geöffnet, daher kein Überschreiben; es wird unter anderem Namen gespeichert",
@@ -225,7 +224,6 @@
  "quit_cancelled": "Beenden abgebrochen",
  "untitled_document": "Unbenanntes Dokument",
  "page": "Seite {}/{}",
- "characters": "{} Zeichen",
  "type_url_press_enter": "URL eingeben und Enter drücken (liest ohne JS; Formulare können ausgefüllt werden)",
  "not_file_yet": "Noch keine Datei",
  "jumped_bookmark": "Zur Textmarke „{}“ gesprungen",
@@ -2943,5 +2941,16 @@
  "lay_ind_right": "Rechter Einzug",
  "lay_space_before": "Leerzeichen vor",
  "lay_space_after": "Leerzeichen nach",
- "ribbon_more": "Mehr"
+ "ribbon_more": "Mehr",
+ "pal_theme_colours": "Themenfarben",
+ "pal_standard_colours": "Standardfarben",
+ "pal_recent_colours": "Kürzlich verwendete Farben",
+ "pal_more_colours": "Mehr Farben",
+ "pal_no_fill": "Ohne Füllung",
+ "sb_wordcount": "Wörter zählen",
+ "sb_pages": "Seiten",
+ "sb_paragraphs": "Absätze",
+ "sb_words": "Wörter",
+ "sb_symbols": "Zeichen",
+ "sb_spaces": "Zeichen mit Leerzeichen"
 }

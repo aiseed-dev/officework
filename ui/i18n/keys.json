@@ -436,10 +436,6 @@
     "kind": "msg"
   },
   {
-    "key": "paragraphs_tables",
-    "kind": "msg"
-  },
-  {
     "key": "open_overwrite_save_blocked",
     "kind": "msg"
   },
@@ -901,10 +897,6 @@
   },
   {
     "key": "page",
-    "kind": "msg"
-  },
-  {
-    "key": "characters",
     "kind": "msg"
   },
   {
@@ -11749,6 +11741,50 @@
   },
   {
     "key": "ribbon_more",
+    "kind": "msg"
+  },
+  {
+    "key": "pal_theme_colours",
+    "kind": "msg"
+  },
+  {
+    "key": "pal_standard_colours",
+    "kind": "msg"
+  },
+  {
+    "key": "pal_recent_colours",
+    "kind": "msg"
+  },
+  {
+    "key": "pal_more_colours",
+    "kind": "msg"
+  },
+  {
+    "key": "pal_no_fill",
+    "kind": "msg"
+  },
+  {
+    "key": "sb_wordcount",
+    "kind": "msg"
+  },
+  {
+    "key": "sb_pages",
+    "kind": "msg"
+  },
+  {
+    "key": "sb_paragraphs",
+    "kind": "msg"
+  },
+  {
+    "key": "sb_words",
+    "kind": "msg"
+  },
+  {
+    "key": "sb_symbols",
+    "kind": "msg"
+  },
+  {
+    "key": "sb_spaces",
     "kind": "msg"
   }
 ]

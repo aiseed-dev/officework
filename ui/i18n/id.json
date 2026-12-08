@@ -108,7 +108,6 @@
  "target_differs_origin_not": "Tujuan pengiriman berbeda dari asal halaman (tidak dikirim)",
  "sending": "Mengirim…",
  "cant_send": "Tidak bisa mengirim: {}",
- "paragraphs_tables": "{} paragraf / {} tabel — {}",
  "open_overwrite_save_blocked": "{} — **{} sedang membukanya**. Simpan-timpa diblokir (gunakan Simpan Sebagai)",
  "protected_read_only_protection_tab": "{} — diproteksi hanya-baca (tab Proteksi untuk melepasnya)",
  "open_no_overwrite_saving": "{} sedang membukanya, jadi tidak ditimpa; disimpan dengan nama lain",
@@ -225,7 +224,6 @@
  "quit_cancelled": "Keluar dibatalkan",
  "untitled_document": "Dokumen tanpa judul",
  "page": "Halaman {}/{}",
- "characters": "{} karakter",
  "type_url_press_enter": "Ketik URL lalu tekan Enter (membaca tanpa menjalankan JS; formulir dapat diisi)",
  "not_file_yet": "Belum menjadi file",
  "jumped_bookmark": "Melompat ke marka buku \"{}\"",
@@ -2943,5 +2941,16 @@
  "lay_ind_right": "Right indent",
  "lay_space_before": "Space before",
  "lay_space_after": "Space after",
- "ribbon_more": "Lainnya"
+ "ribbon_more": "Lainnya",
+ "pal_theme_colours": "Warna Tema",
+ "pal_standard_colours": "Warna Standar",
+ "pal_recent_colours": "Warna Terakhir",
+ "pal_more_colours": "Tambahkan warna khusus baru",
+ "pal_no_fill": "Tidak ada Isian",
+ "sb_wordcount": "Cacah kata",
+ "sb_pages": "Halaman",
+ "sb_paragraphs": "Paragraf",
+ "sb_words": "Kata",
+ "sb_symbols": "Simbol",
+ "sb_spaces": "Simbol dengan spasi"
 }

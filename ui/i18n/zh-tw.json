@@ -108,7 +108,6 @@
  "target_differs_origin_not": "傳送目標與開啟來源不同(不送出)",
  "sending": "傳送中…",
  "cant_send": "無法傳送: {}",
- "paragraphs_tables": "{} 個段落 / 表格 {} — {}",
  "open_overwrite_save_blocked": "{} — **{} 已開啟此檔**。無法覆寫儲存(請另存新檔)",
  "protected_read_only_protection_tab": "{} — 已受唯讀保護(可在保護索引標籤解除)",
  "open_no_overwrite_saving": "因 {} 已開啟此檔,不覆寫。將以其他名稱儲存",
@@ -225,7 +224,6 @@
  "quit_cancelled": "已取消結束",
  "untitled_document": "未命名文件",
  "page": "第 {}/{} 頁",
- "characters": "字元數 {}",
  "type_url_press_enter": "輸入網址後按 Enter(不執行 JS 即可閱讀，可填寫表單)",
  "not_file_yet": "尚未成為檔案",
  "jumped_bookmark": "已跳到書籤「{}」",
@@ -2943,5 +2941,16 @@
  "lay_ind_right": "右縮排",
  "lay_space_before": "段前間隔",
  "lay_space_after": "段後間隔",
- "ribbon_more": "更多"
+ "ribbon_more": "更多",
+ "pal_theme_colours": "主題顏",
+ "pal_standard_colours": "標準顏",
+ "pal_recent_colours": "最近使用的顏色",
+ "pal_more_colours": "更多顏",
+ "pal_no_fill": "無填滿",
+ "sb_wordcount": "字數統計",
+ "sb_pages": "頁數",
+ "sb_paragraphs": "段落數",
+ "sb_words": "字數",
+ "sb_symbols": "符號",
+ "sb_spaces": "帶有空格的符號"
 }

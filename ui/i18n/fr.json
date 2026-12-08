@@ -108,7 +108,6 @@
  "target_differs_origin_not": "La cible diffère de l'origine (envoi refusé)",
  "sending": "Envoi…",
  "cant_send": "Impossible d'envoyer : {}",
- "paragraphs_tables": "{} paragraphes / {} tableaux — {}",
  "open_overwrite_save_blocked": "{} — **{} l'a ouvert**. L'enregistrement par écrasement est bloqué (utilisez Enregistrer sous)",
  "protected_read_only_protection_tab": "{} — protégé en lecture seule (onglet Protection pour déverrouiller)",
  "open_no_overwrite_saving": "{} l'a ouvert, donc pas d'écrasement ; enregistrement sous un autre nom",
@@ -225,7 +224,6 @@
  "quit_cancelled": "Fermeture annulée",
  "untitled_document": "Document sans titre",
  "page": "Page {}/{}",
- "characters": "{} caractères",
  "type_url_press_enter": "Saisissez une URL et appuyez sur Entrée (lecture sans JS ; les formulaires sont remplissables)",
  "not_file_yet": "Pas encore de fichier",
  "jumped_bookmark": "Signet « {} » atteint",
@@ -2943,5 +2941,16 @@
  "lay_ind_right": "Retrait droit",
  "lay_space_before": "Espacement avant",
  "lay_space_after": "Espacement après",
- "ribbon_more": "Plus"
+ "ribbon_more": "Plus",
+ "pal_theme_colours": "Couleurs thème",
+ "pal_standard_colours": "Couleurs standard",
+ "pal_recent_colours": "Couleurs récentes",
+ "pal_more_colours": "Plus de couleurs",
+ "pal_no_fill": "Aucun remplissage",
+ "sb_wordcount": "Statistiques",
+ "sb_pages": "Pages",
+ "sb_paragraphs": "Paragraphes",
+ "sb_words": "Mots",
+ "sb_symbols": "Symboles",
+ "sb_spaces": "Symboles avec espaces"
 }

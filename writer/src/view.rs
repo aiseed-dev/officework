@@ -365,10 +365,49 @@ impl Render for Writer {
             .text_size(px(us * 12.0)).text_color(th_status)
             .child(div().pr(px(us * 12.0)).border_r_1().border_color(chrome.border).h(px(us * 24.0)).flex().items_center()
                 .child(SharedString::from(ui::tf!("page", cur_page, total_pages))))
-            .child(div().id("sb-count").flex().items_center().gap(px(us * 6.0)).cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| { this.run_cmd("wordcount", cx); cx.notify() }))
+            .child(div().id("sb-count").relative().flex().items_center().gap(px(us * 6.0)).cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| { this.wc_open = !this.wc_open; cx.notify() }))
                 .child(ui::icon("sb-wordcount", us * 16.0, &chrome))
-                .child(SharedString::from(ui::tf!("characters", nchars))))
+                .child(SharedString::from(ui::t!("sb_wordcount")))
+                .when(self.wc_open, |d| {
+                    // Euro-Office's menu: pages, paragraphs, words, symbols, symbols with spaces
+                    let text = self.ed.text();
+                    let paras = text.split('\n').filter(|l| !l.trim().is_empty()).count();
+                    let all = text.chars().filter(|c| *c != '\n').count();
+                    let ink = text.chars().filter(|c| !c.is_whitespace()).count();
+                    let mut words = 0usize;
+                    let mut in_word = false;
+                    for c in text.chars() {
+                        let cjk = kumihan::font::east_asian_slot(c, true) && !c.is_ascii();
+                        if cjk {
+                            words += 1;
+                            in_word = false;
+                        } else if c.is_alphanumeric() {
+                            if !in_word {
+                                words += 1;
+                            }
+                            in_word = true;
+                        } else {
+                            in_word = false;
+                        }
+                    }
+                    let rows = [
+                        ("pages", ui::t!("sb_pages"), total_pages),
+                        ("paras", ui::t!("sb_paragraphs"), paras),
+                        ("words", ui::t!("sb_words"), words),
+                        ("sym", ui::t!("sb_symbols"), ink),
+                        ("sp", ui::t!("sb_spaces"), all),
+                    ];
+                    let items: Vec<ui::menu::Item> = rows.iter().map(|(id, l, n)| ui::menu::Item::new(*id, *l).shortcut(n.to_string())).collect();
+                    let h = ui::menu::height(&items, us);
+                    d.child(gpui::deferred(
+                        div().absolute().left(px(0.0)).top(px(-(h + us * 6.0)))
+                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(ui::menu::menu("sb-wc-menu", &items, None, &chrome, us, cx,
+                                |v: &mut Writer, _id, _w, cx| { v.wc_open = false; cx.notify() },
+                                |_v: &mut Writer, _sub, _cx| {})),
+                    ).with_priority(3))
+                }))
             // **いまどちらの形式か。** 形式によって出来ることが違います
             // (ネイティブでは直接書式を封じてスタイルへ誘導します)。
             // それが画面のどこにも出ていませんでした(2026-08-17 発注者

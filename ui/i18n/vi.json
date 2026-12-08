@@ -108,7 +108,6 @@
  "target_differs_origin_not": "Đích gửi khác với nơi đã mở (không gửi)",
  "sending": "Đang gửi…",
  "cant_send": "Không gửi được: {}",
- "paragraphs_tables": "{} đoạn / {} bảng — {}",
  "open_overwrite_save_blocked": "{} — **{} đang mở tệp này**. Không thể lưu đè (hãy dùng Lưu với tên khác)",
  "protected_read_only_protection_tab": "{} — được bảo vệ chỉ đọc (bỏ trong tab Bảo vệ)",
  "open_no_overwrite_saving": "{} đang mở tệp nên không lưu đè; sẽ lưu bằng tên khác",
@@ -225,7 +224,6 @@
  "quit_cancelled": "Đã hủy thoát",
  "untitled_document": "Tài liệu không tên",
  "page": "Trang {}/{}",
- "characters": "{} ký tự",
  "type_url_press_enter": "Nhập URL rồi nhấn Enter (đọc mà không chạy JS; có thể điền vào biểu mẫu)",
  "not_file_yet": "Chưa phải là tệp",
  "jumped_bookmark": "Đã chuyển đến dấu trang \"{}\"",
@@ -2943,5 +2941,16 @@
  "lay_ind_right": "Right indent",
  "lay_space_before": "Space before",
  "lay_space_after": "Space after",
- "ribbon_more": "More"
+ "ribbon_more": "More",
+ "pal_theme_colours": "Màu theme",
+ "pal_standard_colours": "Màu chuẩn",
+ "pal_recent_colours": "Recent colors",
+ "pal_more_colours": "Màu tùy chỉnh",
+ "pal_no_fill": "No fill",
+ "sb_wordcount": "Word count",
+ "sb_pages": "Pages",
+ "sb_paragraphs": "Paragraphs",
+ "sb_words": "Words",
+ "sb_symbols": "Symbols",
+ "sb_spaces": "Symbols with spaces"
 }

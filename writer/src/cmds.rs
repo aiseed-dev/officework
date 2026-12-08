@@ -131,6 +131,7 @@ impl Writer {
     /// 開いている一覧(▾ の側)を畳む。**他のボタンやタブを押したら閉じ、
     /// 押した操作はそのまま効く**約束(発注者 2026-08-14)
     pub(crate) fn close_menus(&mut self) {
+        self.wc_open = false;
         self.open_list = None;
     }
 
