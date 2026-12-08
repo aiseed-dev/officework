@@ -587,7 +587,7 @@
  "solves_linear_problems_lp": "선형 문제를 LP 단순법으로 풉니다(뒤에서 scipy). 비선형은 아직 풀지 못합니다 — 그때는 거절합니다",
  "reset_all": "모두 원래대로",
  "solve": "해 찾기",
- "workbook_info": "통합 문서 정보",
+ "workbook_info": "스프레드시트 정보",
  "sheets": "시트",
  "cells_use": "사용 중인 셀",
  "formula_cells": "수식 셀",

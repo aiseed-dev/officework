@@ -172,12 +172,31 @@ impl Calc {
                         + s.images_new.len()
                 })
                 .sum();
-            pane = pane.child(div().text_size(px(us * 16.0))
-                .font_weight(gpui::FontWeight::BOLD)
-                .child(ui::t!("workbook_info")))
-                .child(div().text_size(px(us * 13.5))
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .child(ui::t!("statistics")));
+            // Euro-Office's sizes (filemenu.less, #panel-info): the header 16 px, a section title
+            // 14 px bold, the text 11 px, the label column 164 px, the fields 200 px
+            let title = |t: &'static str| div().text_size(px(us * 14.0)).font_weight(gpui::FontWeight::BOLD).child(t);
+            pane = pane.text_size(px(us * 11.0))
+                .child(div().text_size(px(us * 16.0)).mb(px(us * 18.0)).child(ui::t!("workbook_info")))
+                .child(title(ui::t!("fm_general")));
+            let general = |k: &'static str, v: SharedString| {
+                div().flex().flex_row().child(div().w(px(us * 164.0)).flex_none().text_color(dim).child(k)).child(v)
+            };
+            if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
+                pane = pane.child(general(ui::t!("fm_location"), SharedString::from(dir.display().to_string())));
+            }
+            let meta = self.path.as_ref().and_then(|p| std::fs::metadata(p).ok());
+            let stamp = |t: Option<std::time::SystemTime>| -> Option<SharedString> {
+                let secs = t?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+                let o = std::process::Command::new("date").arg("-d").arg(format!("@{secs}")).arg("+%Y/%m/%d %H:%M").output().ok()?;
+                o.status.success().then(|| SharedString::from(String::from_utf8_lossy(&o.stdout).trim().to_string()))
+            };
+            if let Some(t) = stamp(meta.as_ref().and_then(|m| m.modified().ok())) {
+                pane = pane.child(general(ui::t!("fm_modified"), t));
+            }
+            if let Some(t) = stamp(meta.as_ref().and_then(|m| m.created().ok())) {
+                pane = pane.child(general(ui::t!("fm_created"), t));
+            }
+            pane = pane.child(div().h(px(us * 12.0))).child(title(ui::t!("statistics")));
             // **印を付ける。** 見出し(「統計」)は t! に包んであるのに
             // 行の名前は裸だったので、ポルトガル語で開くと見出しだけが
             // 訳されて中身が日本語のまま並んでいた(2026-08-11、実機で
@@ -190,13 +209,10 @@ impl Calc {
                 (ui::t!("shapes_images"), shapes_n),
             ] {
                 pane = pane.child(div().flex().flex_row()
-                    .child(div().w(px(220.0)).text_color(dim).child(k))
+                    .child(div().w(px(us * 164.0)).flex_none().text_color(dim).child(k))
                     .child(SharedString::from(format!("{v}"))));
             }
-            pane = pane.child(div().h(px(6.0)))
-                .child(div().text_size(px(us * 13.5))
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .child(ui::t!("properties")));
+            pane = pane.child(div().h(px(us * 12.0))).child(title(ui::t!("properties")));
             // 著者は**何人でも**(dc:creator は `;` 区切り)。
             // 一人ずつ札にして、× で外し、「＋」で足す
             let mut authors = div().flex().flex_row().flex_wrap().gap_1();
@@ -231,7 +247,7 @@ impl Calc {
                     cx.notify()
                 })));
             pane = pane.child(div().flex().flex_row().items_center()
-                .child(div().w(px(220.0)).text_color(dim).child(ui::t!("author")))
+                .child(div().w(px(us * 164.0)).flex_none().text_color(dim).child(ui::t!("author")))
                 .child(authors));
             let pr = &self.book.props;
             for (k, v, kind) in [
@@ -243,10 +259,10 @@ impl Calc {
                 let empty = v.is_empty();
                 let init = v.clone();
                 pane = pane.child(div().flex().flex_row().items_center()
-                    .child(div().w(px(220.0)).text_color(dim).child(k))
+                    .child(div().w(px(us * 164.0)).flex_none().text_color(dim).child(k))
                     .child(div()
                         .id(SharedString::from(kind))
-                        .w(px(320.0)).px_2().py_1().rounded_sm()
+                        .w(px(us * 200.0)).px_2().py_1().rounded_sm()
                         .border_1().border_color(rgb(0xE1E6EA))
                         .cursor_pointer()
                         .hover(move |s| s.bg(item_bg))
@@ -264,10 +280,7 @@ impl Calc {
             }
             // カスタムプロパティ(docProps/custom.xml)。決まった5項目では
             // 足りないものを、名前・型・値で自分で足す
-            pane = pane.child(div().h(px(6.0)))
-                .child(div().text_size(px(us * 13.5))
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .child(ui::t!("custom_properties")));
+            pane = pane.child(div().h(px(us * 12.0))).child(title(ui::t!("custom_properties")));
             for (i, p) in self.book.props.custom.iter().enumerate() {
                 use book::CustomVal;
                 let (kind, val) = match &p.value {
@@ -281,7 +294,7 @@ impl Calc {
                 };
                 let linked = p.link.is_some();
                 pane = pane.child(div().flex().flex_row().items_center()
-                    .child(div().w(px(220.0)).text_color(dim)
+                    .child(div().w(px(us * 164.0)).flex_none().text_color(dim)
                         .whitespace_nowrap().overflow_hidden()
                         .child(SharedString::from(if linked {
                             // 内容にリンクしている札。繋ぎ直しはしないが外しもしない
@@ -310,7 +323,7 @@ impl Calc {
             }
             pane = pane.child(div()
                 .id("prop-custom-add")
-                .w(px(220.0)).px_2().py_1().rounded_sm().cursor_pointer()
+                .w(px(us * 200.0)).px_2().py_1().rounded_sm().cursor_pointer()
                 .border_1().border_color(rgb(0xE1E6EA)).text_color(gray)
                 .hover(move |s| s.bg(item_bg))
                 .child(ui::t!("add_property"))

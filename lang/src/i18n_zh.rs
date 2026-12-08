@@ -589,7 +589,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("solves_linear_problems_lp", "用 LP 单纯形法解线性问题(后台为 scipy)。非线性暂不能解 — 届时会明确拒绝"),
     ("reset_all", "全部重置"),
     ("solve", "求解"),
-    ("workbook_info", "工作簿信息"),
+    ("workbook_info", "电子表格信息"),
     ("sheets", "工作表"),
     ("cells_use", "用到的单元格"),
     ("formula_cells", "公式单元格"),

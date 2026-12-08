@@ -587,7 +587,7 @@
  "solves_linear_problems_lp": "Résout les problèmes linéaires par le simplexe LP (avec scipy en coulisses). Le non-linéaire n'est pas encore résolu — l'outil le dit quand il refuse",
  "reset_all": "Rétablir tout",
  "solve": "Résoudre",
- "workbook_info": "Informations du classeur",
+ "workbook_info": "Infos sur le classeur",
  "sheets": "Feuilles",
  "cells_use": "Cellules utilisées",
  "formula_cells": "Cellules avec formule",

@@ -587,7 +587,7 @@
  "solves_linear_problems_lp": "Löst lineare Probleme mit LP-Simplex (dahinter scipy). Nichtlineare noch nicht — dann sagt es Bescheid",
  "reset_all": "Alles zurücksetzen",
  "solve": "Lösen",
- "workbook_info": "Arbeitsmappen-Info",
+ "workbook_info": "Informationen zur Tabellenkalkulation",
  "sheets": "Blätter",
  "cells_use": "Benutzte Zellen",
  "formula_cells": "Formelzellen",

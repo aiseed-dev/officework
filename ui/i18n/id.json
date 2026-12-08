@@ -587,7 +587,7 @@
  "solves_linear_problems_lp": "Menyelesaikan masalah linear dengan LP simpleks (ditopang scipy). Nonlinear belum bisa diselesaikan — akan diberi tahu saat ditolak",
  "reset_all": "Reset semua",
  "solve": "Cari Solusi",
- "workbook_info": "Info buku kerja",
+ "workbook_info": "Info Spreadsheet",
  "sheets": "Lembar kerja",
  "cells_use": "Sel terpakai",
  "formula_cells": "Sel dengan rumus",
