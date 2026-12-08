@@ -5326,7 +5326,7 @@ impl Render for Calc {
                     }))
             };
             let title = |t: &'static str| div().text_size(px(us * 10.5))
-                .text_color(chrome.text2).mt_1p5().child(t);
+                .text_color(chrome.text2).mt_1p5().child(SharedString::from(ui::tr(t).to_string()));
             let row = || div().flex().flex_row().flex_wrap().gap_1().items_center();
 
             div().absolute().left(px(fx)).top(px(fy)).w(px(300.0))
@@ -5384,7 +5384,7 @@ impl Render for Calc {
                     .child(btn("middle", ui::t!("middle")))
                     .child(btn("bottom", ui::t!("bottom")))
                     .child(btn("wrap", ui::t!("wrap"))))
-                .child(title("number_format"))
+                .child(title("number_format_menu"))
                 .child(row()
                     .child(btn("comma", "1,000"))
                     .child(btn("currency", "¥"))
