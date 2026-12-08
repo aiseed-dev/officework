@@ -535,7 +535,7 @@ impl Writer {
     fn dlg_window(&self, cx: &mut Context<Self>, look: &Look, title: &str, w: f32, h: f32, tabs: &[&str], tab: usize, body: gpui::Div) -> gpui::Div {
         let c = look.c;
         let us = look.us;
-        let mut tab_list = div().flex_none().w(px(us * 150.0)).h_full().flex().flex_col().gap(px(us * 2.0)).p(px(us * 6.0))
+        let mut tab_list = div().flex_none().w(px(us * 161.0)).h_full().flex().flex_col().gap(px(us * 2.0)).px(px(us * 6.0)).py(px(us * 4.0))
             .border_r_1().border_color(c.divider);
         // The page that is open has a light tint of the main colour behind it, as in Euro-Office
         let tint = {
@@ -544,8 +544,8 @@ impl Writer {
         };
         for (i, t) in tabs.iter().enumerate() {
             let on = i == tab;
-            tab_list = tab_list.child(div().id(SharedString::from(format!("dlg-tab-{i}"))).min_h(px(us * 34.0)).px(px(us * 10.0)).flex().items_center()
-                .rounded(px(us * 4.0)).text_size(px(us * 11.0)).text_color(c.text).font_weight(if on { gpui::FontWeight::BOLD } else { gpui::FontWeight::NORMAL })
+            tab_list = tab_list.child(div().id(SharedString::from(format!("dlg-tab-{i}"))).h(px(us * 37.0)).px(px(us * 10.0)).flex().items_center()
+                .rounded(px(us * 4.0)).text_size(px(us * 11.0)).text_color(c.text).font_weight(gpui::FontWeight::BOLD)
                 .bg(if on { tint } else { gpui::transparent_black().into() }).cursor_pointer().hover(move |s| s.bg(if on { tint } else { c.hover }))
                 .child(SharedString::from(t.to_string()))
                 .on_click(cx.listener(move |t, _, _, cx| {
@@ -558,7 +558,7 @@ impl Writer {
                 })));
         }
         let main = div().flex().flex_row().flex_1().min_h(px(0.0)).child(if tabs.len() > 1 { tab_list } else { div() })
-            .child(div().id("dlg-body").flex_1().min_w(px(0.0)).h_full().overflow_y_scroll().p(px(us * 12.0)).child(body));
+            .child(div().id("dlg-body").flex_1().min_w(px(0.0)).h_full().overflow_y_scroll().px(px(us * 20.0)).pt(px(us * 7.0)).pb(px(us * 12.0)).child(body));
         let footer = div().flex_none().h(px(us * 54.0)).flex().flex_row().items_center().justify_center().gap(px(us * 8.0))
             .border_t_1().border_color(c.divider)
             .child(div().id("dlg-ok").w(px(us * 86.0)).h(px(us * 24.0)).flex().items_center().justify_center().rounded(px(us * 3.0))
@@ -603,13 +603,19 @@ impl Writer {
             .child(footer)
     }
 
+    /// A section title of a dialog: Euro-Office sets it 8 px lower than the row above and 5 px
+    /// closer to its own controls than the plain row gap
+    fn dlg_head(&self, look: &Look, t: &str) -> gpui::Div {
+        look.header(t).mt(px(look.us * 8.0)).mb(px(look.us * -5.0))
+    }
+
     fn dlg_two(&self, look: &Look, a: gpui::Div, b: gpui::Div) -> gpui::Div {
         let _ = look;
         div().flex().flex_row().gap(px(look.us * 8.0)).child(div().flex_1().min_w(px(0.0)).child(a)).child(div().flex_1().min_w(px(0.0)).child(b))
     }
 
     fn dlg_labeled(&self, look: &Look, label: &str, w: gpui::Div) -> gpui::Div {
-        div().flex().flex_col().gap(px(look.us * 4.0)).child(look.label(label)).child(w)
+        div().flex().flex_col().gap(px(look.us * 2.0)).child(look.label(label)).child(w)
     }
 
     /// The overlay with the dialog that is open
@@ -663,20 +669,20 @@ impl Writer {
                 b = b.child(self.dlg_two(look,
                     self.dlg_labeled(look, ui::t!("rp_alignment"), self.rp_combo_box(cx, look, "d-align", None)),
                     self.dlg_labeled(look, ui::t!("dlg_outline_level"), outline)));
-                b = b.child(look.header(ui::t!("rp_indents")));
-                b = b.child(div().flex().flex_row().gap(g)
-                    .child(self.dlg_labeled(look, ui::t!("rp_left"), self.rp_spin(cx, look, "d-il", None)).flex_1().min_w(px(0.0)))
-                    .child(self.dlg_labeled(look, ui::t!("rp_right"), self.rp_spin(cx, look, "d-ir", None)).flex_1().min_w(px(0.0)))
-                    .child(self.dlg_labeled(look, ui::t!("rp_special"), self.rp_combo_box(cx, look, "d-sp", None)).flex_1().min_w(px(0.0)))
-                    .child(self.dlg_labeled(look, "\u{00A0}", self.rp_spin(cx, look, "d-isp", None)).flex_1().min_w(px(0.0))));
-                b = b.child(look.header(ui::t!("rp_spacing")));
-                b = b.child(div().flex().flex_row().gap(g)
-                    .child(self.dlg_labeled(look, ui::t!("rp_before"), self.rp_spin(cx, look, "d-sb", None)).flex_1().min_w(px(0.0)))
-                    .child(self.dlg_labeled(look, ui::t!("rp_after"), self.rp_spin(cx, look, "d-sa", None)).flex_1().min_w(px(0.0)))
-                    .child(self.dlg_labeled(look, ui::t!("rp_line_spacing"), self.rp_combo_box(cx, look, "d-lt", None)).flex_1().min_w(px(0.0)))
-                    .child(self.dlg_labeled(look, "\u{00A0}", self.rp_spin(cx, look, "d-ls", None)).flex_1().min_w(px(0.0))));
+                b = b.child(self.dlg_head(look, ui::t!("rp_indents")));
+                b = b.child(div().flex().flex_row().gap(px(us * 4.0))
+                    .child(self.dlg_labeled(look, ui::t!("rp_left"), self.rp_spin(cx, look, "d-il", None)).w(px(us * 84.0)))
+                    .child(self.dlg_labeled(look, ui::t!("rp_right"), self.rp_spin(cx, look, "d-ir", None)).w(px(us * 84.0)))
+                    .child(self.dlg_labeled(look, ui::t!("rp_special"), self.rp_combo_box(cx, look, "d-sp", None)).w(px(us * 84.0)))
+                    .child(self.dlg_labeled(look, "\u{00A0}", self.rp_spin(cx, look, "d-isp", None)).w(px(us * 84.0))));
+                b = b.child(self.dlg_head(look, ui::t!("rp_spacing")));
+                b = b.child(div().flex().flex_row().gap(px(us * 4.0))
+                    .child(self.dlg_labeled(look, ui::t!("rp_before"), self.rp_spin(cx, look, "d-sb", None)).w(px(us * 84.0)))
+                    .child(self.dlg_labeled(look, ui::t!("rp_after"), self.rp_spin(cx, look, "d-sa", None)).w(px(us * 84.0)))
+                    .child(self.dlg_labeled(look, ui::t!("rp_line_spacing"), self.rp_combo_box(cx, look, "d-lt", None)).w(px(us * 84.0)))
+                    .child(self.dlg_labeled(look, "\u{00A0}", self.rp_spin(cx, look, "d-ls", None)).w(px(us * 84.0))));
                 b = b.child(self.rp_check(cx, look, "d-same", ui::t!("rp_same_style")));
-                b = b.child(look.header(ui::t!("rp_direction")));
+                b = b.child(self.dlg_head(look, ui::t!("rp_direction")));
                 b = b.child(div().flex().flex_row().gap(px(us * 24.0))
                     .child(self.rp_radio(cx, look, "d-dir-0", ui::t!("rp_ltr")))
                     .child(self.rp_radio(cx, look, "d-dir-1", ui::t!("rp_rtl"))));
@@ -685,7 +691,7 @@ impl Writer {
             1 => {
                 let mut b = div().flex().flex_col().gap(g);
                 b = b.child(div().flex().flex_row().gap(g)
-                    .child(div().flex().flex_col().flex_1().min_w(px(0.0)).gap(g)
+                    .child(div().flex().flex_col().w(px(us * 219.0)).flex_none().gap(g)
                         .child(self.rp_check(cx, look, "d-pbb", ui::t!("rp_break_before")))
                         .child(self.rp_check(cx, look, "d-widow", ui::t!("rp_widow"))))
                     .child(div().flex().flex_col().flex_1().min_w(px(0.0)).gap(g)
@@ -704,7 +710,7 @@ impl Writer {
                 // in the width chosen above
                 let wpx = BORDER_W.get(self.dn("d-bw") as usize).copied().unwrap_or(0.5).max(0.5) * us * 1.4;
                 let line = look.c.text;
-                let mut diagram = div().relative().w(px(us * 120.0)).h(px(us * 80.0)).bg(look.c.toolbar).border_1().border_color(look.c.control_border);
+                let mut diagram = div().relative().w(px(us * 200.0)).h(px(us * 170.0)).flex_none().bg(look.c.toolbar).border_1().border_color(look.c.control_border);
                 if on("d-bt") { diagram = diagram.child(div().absolute().top(px(us * 6.0)).left(px(us * 6.0)).right(px(us * 6.0)).h(px(wpx)).bg(line)); }
                 if on("d-bb") { diagram = diagram.child(div().absolute().bottom(px(us * 6.0)).left(px(us * 6.0)).right(px(us * 6.0)).h(px(wpx)).bg(line)); }
                 if on("d-bl") { diagram = diagram.child(div().absolute().left(px(us * 6.0)).top(px(us * 6.0)).bottom(px(us * 6.0)).w(px(wpx)).bg(line)); }
@@ -720,40 +726,46 @@ impl Writer {
                         .on_click(cx.listener(move |t, _, _, cx| { t.rp_press_pub(id); cx.notify() })));
                 }
                 let mut side = |id: &'static str, edges: [bool; 6], tip: &'static str| self.rp_tool(cx, look, id, crate::rpanel::border_glyph_pub(look, edges), on(id), tip);
-                b = b.child(div().flex().flex_row().items_center().gap(px(us * 12.0))
+                // The sample text of the preview: two blocks of grey lines, as Euro-Office draws them
+                for (top, n) in [(22.0, 6usize), (84.0, 7usize)] {
+                    for i in 0..n {
+                        diagram = diagram.child(div().absolute().left(px(us * 22.0)).right(px(us * 22.0)).top(px(us * (top + 8.0 * i as f32))).h(px(1.0)).bg(look.c.divider));
+                    }
+                }
+                b = b.child(div().flex().flex_row().items_start()
                     .child(diagram)
+                    .child(div().flex_1())
                     .child(div().flex().flex_col().gap(px(us * 6.0))
-                        .child(div().flex().flex_row().gap(px(us * 6.0))
-                            .child(side("d-bt", [true, false, false, false, false, false], ui::t!("rp_tip_top")))
-                            .child(side("d-bb", [false, false, true, false, false, false], ui::t!("rp_tip_bottom"))))
-                        .child(div().flex().flex_row().gap(px(us * 6.0))
-                            .child(side("d-bl", [false, true, false, false, false, false], ui::t!("rp_tip_left")))
-                            .child(side("d-br", [false, false, false, true, false, false], ui::t!("rp_tip_right"))))));
+                        .child(side("d-bt", [true, false, false, false, false, false], ui::t!("rp_tip_top")))
+                        .child(side("d-bl", [false, true, false, false, false, false], ui::t!("rp_tip_left")))
+                        .child(side("d-bb", [false, false, true, false, false, false], ui::t!("rp_tip_bottom")))
+                        .child(side("d-br", [false, false, false, true, false, false], ui::t!("rp_tip_right")))));
                 b = b.child(self.rp_colour_button(cx, look, "d-fill", ui::t!("rp_back_colour")));
                 b
             }
             3 => {
                 let mut b = div().flex().flex_col().gap(g);
-                b = b.child(look.header(ui::t!("rp_effects")));
+                b = b.child(self.dlg_head(look, ui::t!("rp_effects")));
                 b = b.child(div().flex().flex_row().gap(g)
-                    .child(div().flex().flex_col().flex_1().min_w(px(0.0)).gap(g)
+                    .child(div().flex().flex_col().w(px(us * 147.0)).flex_none().gap(g)
                         .child(self.rp_check(cx, look, "d-strike", ui::t!("rp_strikethrough")))
-                        .child(self.rp_check(cx, look, "d-sup", ui::t!("rp_superscript")))
-                        .child(self.rp_check(cx, look, "d-sub", ui::t!("rp_subscript"))))
+                        .child(self.rp_check(cx, look, "d-sup", ui::t!("rp_superscript"))))
                     .child(div().flex().flex_col().flex_1().min_w(px(0.0)).gap(g)
+                        .child(self.rp_check(cx, look, "d-sub", ui::t!("rp_subscript")))
                         .child(self.rp_check(cx, look, "d-caps", ui::t!("rp_all_caps")))));
-                b = b.child(self.dlg_labeled(look, ui::t!("rp_char_spacing"), self.rp_spin(cx, look, "d-cs", Some(110.0))));
+                b = b.child(self.dlg_head(look, ui::t!("rp_spacing")));
+                b = b.child(self.dlg_labeled(look, ui::t!("rp_spacing"), self.rp_spin(cx, look, "d-cs", Some(98.0))));
                 b
             }
             _ => {
                 let mut b = div().flex().flex_col().gap(g);
-                b = b.child(div().flex().flex_row().gap(g).items_end()
-                    .child(self.dlg_labeled(look, ui::t!("rp_tab_position"), self.rp_spin(cx, look, "d-tabpos", Some(110.0))))
-                    .child(self.dlg_labeled(look, ui::t!("rp_alignment"), self.rp_combo_box(cx, look, "d-tabal", Some(100.0))))
-                    .child(self.dlg_labeled(look, ui::t!("rp_leader"), self.rp_combo_box(cx, look, "d-tablead", Some(100.0)))));
+                b = b.child(div().flex().flex_row().gap(px(us * 12.0)).items_end().mt(px(us * 8.0))
+                    .child(self.dlg_labeled(look, ui::t!("rp_tab_position"), self.rp_spin(cx, look, "d-tabpos", Some(108.0))))
+                    .child(self.dlg_labeled(look, ui::t!("rp_alignment"), self.rp_combo_box(cx, look, "d-tabal", Some(108.0))))
+                    .child(self.dlg_labeled(look, ui::t!("rp_leader"), self.rp_combo_box(cx, look, "d-tablead", Some(108.0)))));
                 // The list of the stops
                 let c = look.c;
-                let mut list = div().h(px(us * 110.0)).w_full().border_1().border_color(c.control_border).rounded(px(2.0)).flex().flex_col().overflow_hidden();
+                let mut list = div().h(px(us * 116.0)).w_full().border_1().border_color(c.control_border).rounded(px(2.0)).flex().flex_col().overflow_hidden();
                 if dlg.tabs.is_empty() {
                     list = list.child(div().p(px(us * 8.0)).text_size(px(us * 11.0)).text_color(c.text3).child(ui::t!("rp_no_tabs")));
                 }
@@ -784,7 +796,7 @@ impl Writer {
                             cx.notify()
                         }))
                 };
-                b = b.child(div().flex().flex_row().gap(g)
+                b = b.child(div().flex().flex_row().gap(px(us * 12.0))
                     .child(btn("tab-add", ui::t!("rp_specify"), cx))
                     .child(btn("tab-del", ui::t!("rp_remove"), cx))
                     .child(btn("tab-clear", ui::t!("rp_remove_all"), cx)));
@@ -792,7 +804,7 @@ impl Writer {
             }
         };
         let tabs = [ui::t!("rp_tab_indents"), ui::t!("rp_tab_breaks"), ui::t!("rp_tab_borders"), ui::t!("rp_tab_font"), ui::t!("rp_tab_tabs")];
-        self.dlg_window(cx, look, ui::t!("rp_para_dialog_title"), 560.0, 420.0, &tabs, dlg.tab, body)
+        self.dlg_window(cx, look, ui::t!("rp_para_dialog_title"), 558.0, 498.0, &tabs, dlg.tab, body)
     }
 
     /// Specify / Remove / Remove all on the tab stops of the paragraph dialog
