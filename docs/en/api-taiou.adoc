@@ -80,23 +80,23 @@ package" in link:python-manual.adoc[the Python manual].
 |New |新規作成 |✅ |Doc() / Book() |docx.Document() |Workbook()
 |New from template |テンプレートから作成 | |— |docx.Document(雛形) |load_workbook(雛形)
 |Open |開く |✅ |Doc.open(径路) / Book.open(径路) |docx.Document(径路) |load_workbook(径路)
-|Open Folder |フォルダーを開く | |— |— |—
-|Open URL |URLを開く | |— |— |—
 |Recent |最近開いた | |— |— |—
-|Search a folder |フォルダから探す | |— |— |—
-|Recover |復旧 | |— |— |—
 |Save |保存 |✅ |d.save(径路) / b.save(径路) |d.save(径路) |wb.save(径路)
 |Save As |名前を付けて保存 |✅ |d.save(別の径路) |d.save(別の径路) |wb.save(別の径路)
+|Download As |名前を付けてダウンロード |✅ |d.save(径路) / b.save(径路) |d.save(径路) |wb.save(径路)
 |Print |印刷 | |— |— |—
-|Export |エクスポート |✅ |d.save(径路) / b.save(径路) |d.save(径路) |wb.save(径路)
+|Protect |保護する | |— |— |wb.security
+|Info |詳細情報 |✅ |d.core_properties |d.core_properties |wb.properties
+|Quit |終了 | |— |— |—
+|Open Folder |フォルダーを開く | |— |— |—
+|Open URL |URLを開く | |— |— |—
+|Search a folder |フォルダから探す | |— |— |—
+|Recover |復旧 | |— |— |—
 |Merge data (CSV) |データを差し込む(CSV) |✅ |mcp.doc_merge_fields() / mcp.doc_fill(1行分) |— |—
 |Export for the web (HTML) |Web の形で書き出す(HTML) | |— |— |—
-|Protect |保護する | |— |— |wb.security
 |Convert to adoc (split text and formatting) |adoc 形式にする(本文と書式を分ける) | |— |— |—
 |Formatting defaults |書式の標準 |✅ |Doc(lang=…) / d.font |d.styles["Normal"].font |—
-|Info |詳細情報 |✅ |d.core_properties |d.core_properties |wb.properties
 |Open file location |ファイルの場所を開く | |— |— |—
-|Quit |終了 | |— |— |—
 |Advanced settings |詳細設定 | |— |— |—
 |Help |ヘルプ | |— |— |—
 |Feature request |機能のリクエスト | |— |— |—
@@ -331,13 +331,13 @@ package" in link:python-manual.adoc[the Python manual].
 
 |image:../../face/icons/contents.svg[,16,16] Table of contents |目次 | |— |— |—
 |image:../../face/icons/add-text.svg[,16,16] Add Text |テキストの追加 | |— |— |—
-|image:../../face/icons/contents-update.svg[,16,16] Update table of contents |目次の更新 | |— |— |—
+|image:../../face/icons/contents-update.svg[,16,16] Update table of contents |テーブルの更新 | |*Same as References* |— |—
 |image:../../face/icons/bookmarks.svg[,16,16] Bookmark |ブックマーク | |— |— |—
 |image:../../face/icons/caption.svg[,16,16] Caption |図表番号 | |— |— |—
 |image:../../face/icons/crossref.svg[,16,16] Cross-reference |相互参照 | |— |— |—
 |image:../../face/icons/footnote.svg[,16,16] Footnote |脚注 | |— |— |—
-|image:../../face/icons/tof.svg[,16,16] Table of figures |図表目次 | |— |— |—
-|image:../../face/icons/tof-update.svg[,16,16] Update table of figures |図表目次の更新 | |— |— |—
+|image:../../face/icons/tof.svg[,16,16] Table of figures |図表 | |— |— |—
+|image:../../face/icons/tof-update.svg[,16,16] Update table of figures |テーブルの更新 | |*Same as References* |— |—
 |===
 
 == Forms
@@ -397,7 +397,7 @@ package" in link:python-manual.adoc[the Python manual].
 |===
 |Name in English |Name in Japanese |Mark |officework |python-docx |openpyxl
 
-|image:../../face/icons/nav.svg[,16,16] Navigation |ナビゲーション |❌ |左パネルの出し入れです |— |—
+|image:../../face/icons/nav.svg[,16,16] Headings |見出し |❌ |*Same as View* — 左パネルの出し入れです |— |—
 |image:../../face/icons/fit-page.svg[,16,16] Fit to page |ページに合わせる |❌ |画面の表示です。文書は変わりません |— |—
 |image:../../face/icons/fit-width.svg[,16,16] Fit to width |幅に合わせる |❌ |画面の表示です。文書は変わりません |— |—
 |image:../../face/icons/zoom100.svg[,16,16] Zoom to 100% |100%に拡大する |❌ |画面の表示です。文書は変わりません |— |—
@@ -423,7 +423,7 @@ package" in link:python-manual.adoc[the Python manual].
 |image:../../face/icons/split.svg[,16,16] Split |分割 |❌ |画面を分けて表示します。文書は変わりません |— |—
 |image:../../face/icons/formula-bar.svg[,16,16] Formula Bar |数式バー |❌ |数式バーの出し入れです |— |—
 |image:../../face/icons/show-gridlines.svg[,16,16] Gridlines |枠線表示 |✅ |s.show_gridlines |— |ws.sheet_view.showGridLines
-|image:../../face/icons/show-headings.svg[,16,16] Headings |見出し |❌ |行と列の見出しの出し入れです。画面だけの表示です |— |—
+|image:../../face/icons/show-headings.svg[,16,16] Headings |見出し |❌ |*Same as View* — 行と列の見出しの出し入れです。画面だけの表示です |— |—
 |image:../../face/icons/show-zeros.svg[,16,16] Show zeros |0を表示する |❌ |画面の表示です。0 を隠しても、xlsx には 0 が残ります |— |—
 |===
 
@@ -445,7 +445,7 @@ package" in link:python-manual.adoc[the Python manual].
 |===
 |Name in English |Name in Japanese |Mark |officework |python-docx |openpyxl
 
-|Heading |見出し |✅ |*Same as View* — p.style で拾う |p.style |—
+|heading |heading |✅ |p.style で拾う |p.style |—
 |Comment |コメント |✅ |*Same as Insert* — d.comments |d.comments |c.comment
 |Find |検索 |✅ |d.find(字) |— |—
 |Agent panel |エージェントパネル | |— |— |—
@@ -458,7 +458,7 @@ package" in link:python-manual.adoc[the Python manual].
 |Name in English |Name in Japanese |Mark |officework |python-docx |openpyxl
 
 |Settings. Applies where the cursor is |設定。カーソルのある場所に掛かります | |— |— |—
-|Page setup. Applies to the whole document |ページ設定。文書全体に掛かります |✅ |d.sections[0] |section.page_width |ws.page_setup.paperSize
+|page_settings_whole_document |page_settings_whole_document |✅ |d.sections[0] |section.page_width |ws.page_setup.paperSize
 |Styles. Edits the template |スタイル。テンプレートを直します |✅ |p.style |p.style |—
 |Project panel |プロジェクトパネル | |— |— |—
 |===
@@ -470,7 +470,7 @@ package" in link:python-manual.adoc[the Python manual].
 |Name in English |Name in Japanese |Mark |officework |python-docx |openpyxl
 
 |Page |ページ |✅ |d.page_count() |— |—
-|characters |文字数 |✅ |len(d.text) |len(d.text) |—
+|characters |characters |✅ |len(d.text) |len(d.text) |—
 |Spell |スペル |❌ |画面の表示の切り替えです |— |—
 |Zoom |ズーム |❌ |画面の表示です。文書は変わりません |— |—
 |— |ファイルの形式 |❌ |画面の表示です。径路の拡張子を見れば分かります |— |—
@@ -484,9 +484,9 @@ package" in link:python-manual.adoc[the Python manual].
 |===
 |Name in English |Name in Japanese |Mark |officework |python-docx |openpyxl
 
-|Select word |語を選択 |❌ |画面の選択です。プログラムは字を直に切り出せます |— |—
-|Select line |行を選択 |❌ |同じく画面の選択です |— |—
-|Word count |文字数を数える |✅ |len(d.text) |len(d.text) |—
+|select_word |select_word | |— |— |—
+|select_line |select_line | |— |— |—
+|word_count |word_count |✅ |len(d.text) |len(d.text) |—
 |Update field |フィールドの更新 |✅ |d.update_fields() |— |—
 |Skipped by this version |この版で読み飛ばしたもの |✅ |d.unsupported |— |—
 |— |形式を選択して貼り付け |❌ |画面の貼り付けです。プログラムは入れる値を自分で選べます |— |—
@@ -504,13 +504,13 @@ package" in link:python-manual.adoc[the Python manual].
 |Insert |挿入 |✅ |b.add_sheet(名前) |— |wb.create_sheet(名前)
 |Delete |削除 |✅ |b.remove(名前) |— |del wb[名前]
 |Rename |名前の変更 |✅ |s.title = 名前 |— |ws.title = 名前
-|Duplicate |コピーを作成 |✅ |b.copy_worksheet(名前) |— |wb.copy_worksheet(ws)
-|Move left |左へ移動 |✅ |b.move_sheet(名前, -1) |— |wb.move_sheet(名前, -1)
-|Move right |右へ移動 |✅ |b.move_sheet(名前, 1) |— |wb.move_sheet(名前, 1)
+|duplicate |duplicate |✅ |b.copy_worksheet(名前) |— |wb.copy_worksheet(ws)
+|move_left |move_left |✅ |b.move_sheet(名前, -1) |— |wb.move_sheet(名前, -1)
+|move_right |move_right |✅ |b.move_sheet(名前, 1) |— |wb.move_sheet(名前, 1)
 |Hide |非表示 | |— |— |ws.sheet_state
-|Unhide |再表示 | |— |— |ws.sheet_state
-|Tab colour |タブの色 | |— |— |ws.sheet_properties.tabColor
-|Protect the sheet |シートを保護 |✅ |s.protect() |— |ws.protection.sheet = True
+|unhide |unhide | |— |— |ws.sheet_state
+|tab_colour |tab_colour | |— |— |ws.sheet_properties.tabColor
+|protect_sheet |protect_sheet |✅ |s.protect() |— |ws.protection.sheet = True
 |===
 
 // api:taiou:end

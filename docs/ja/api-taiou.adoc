@@ -73,23 +73,23 @@ def 大文字にする(段落):
 |New |link:commands/ファイル/新規作成.adoc[新規作成] |✅ |Doc() / Book() |docx.Document() |Workbook()
 |New from template |link:commands/ファイル/テンプレートから作成.adoc[テンプレートから作成] | |— |docx.Document(雛形) |load_workbook(雛形)
 |Open |link:commands/ファイル/開く.adoc[開く] |✅ |Doc.open(径路) / Book.open(径路) |docx.Document(径路) |load_workbook(径路)
-|Open Folder |link:commands/ファイル/フォルダーを開く.adoc[フォルダーを開く] | |— |— |—
-|Open URL |link:commands/ファイル/URLを開く.adoc[URLを開く] | |— |— |—
 |Recent |link:commands/ファイル/最近開いた.adoc[最近開いた] | |— |— |—
-|Search a folder |link:commands/ファイル/フォルダから探す.adoc[フォルダから探す] | |— |— |—
-|Recover |link:commands/ファイル/復旧.adoc[復旧]・link:commands/保護/復旧.adoc[保護] | |— |— |—
 |Save |link:commands/クイックアクセス/保存.adoc[保存]・link:commands/ファイル/保存.adoc[ファイル] |✅ |d.save(径路) / b.save(径路) |d.save(径路) |wb.save(径路)
 |Save As |link:commands/ファイル/名前を付けて保存.adoc[名前を付けて保存] |✅ |d.save(別の径路) |d.save(別の径路) |wb.save(別の径路)
+|Download As |名前を付けてダウンロード |✅ |d.save(径路) / b.save(径路) |d.save(径路) |wb.save(径路)
 |Print |link:commands/クイックアクセス/印刷.adoc[印刷]・link:commands/ファイル/印刷.adoc[ファイル] | |— |— |—
-|Export |link:commands/ファイル/エクスポート.adoc[エクスポート] |✅ |d.save(径路) / b.save(径路) |d.save(径路) |wb.save(径路)
+|Protect |link:commands/ファイル/保護する.adoc[保護する] | |— |— |wb.security
+|Info |link:commands/ファイル/詳細情報.adoc[詳細情報] |✅ |d.core_properties |d.core_properties |wb.properties
+|Quit |link:commands/ファイル/終了.adoc[終了] | |— |— |—
+|Open Folder |link:commands/ファイル/フォルダーを開く.adoc[フォルダーを開く] | |— |— |—
+|Open URL |link:commands/ファイル/URLを開く.adoc[URLを開く] | |— |— |—
+|Search a folder |link:commands/ファイル/フォルダから探す.adoc[フォルダから探す] | |— |— |—
+|Recover |link:commands/ファイル/復旧.adoc[復旧]・link:commands/保護/復旧.adoc[保護] | |— |— |—
 |Merge data (CSV) |link:commands/ファイル/データを差し込む.adoc[データを差し込む(CSV)] |✅ |mcp.doc_merge_fields() / mcp.doc_fill(1行分) |— |—
 |Export for the web (HTML) |link:commands/ファイル/Web の形で書き出す.adoc[Web の形で書き出す(HTML)] | |— |— |—
-|Protect |link:commands/ファイル/保護する.adoc[保護する] | |— |— |wb.security
 |Convert to adoc (split text and formatting) |link:commands/ファイル/adoc 形式にする.adoc[adoc 形式にする(本文と書式を分ける)] | |— |— |—
 |Formatting defaults |link:commands/ファイル/書式の標準.adoc[書式の標準] |✅ |Doc(lang=…) / d.font |d.styles["Normal"].font |—
-|Info |link:commands/ファイル/詳細情報.adoc[詳細情報] |✅ |d.core_properties |d.core_properties |wb.properties
 |Open file location |link:commands/ファイル/ファイルの場所を開く.adoc[ファイルの場所を開く] | |— |— |—
-|Quit |link:commands/ファイル/終了.adoc[終了] | |— |— |—
 |Advanced settings |link:commands/ファイル/詳細設定.adoc[詳細設定] | |— |— |—
 |Help |link:commands/ファイル/ヘルプ.adoc[ヘルプ] | |— |— |—
 |Feature request |link:commands/ファイル/機能のリクエスト.adoc[機能のリクエスト] | |— |— |—
@@ -324,13 +324,13 @@ def 大文字にする(段落):
 
 |image:../../face/icons/contents.svg[,16,16] Table of contents |link:commands/参考資料/目次.adoc[目次] | |— |— |—
 |image:../../face/icons/add-text.svg[,16,16] Add Text |link:commands/参考資料/テキストの追加.adoc[テキストの追加] | |— |— |—
-|image:../../face/icons/contents-update.svg[,16,16] Update table of contents |link:commands/参考資料/目次の更新.adoc[目次の更新] | |— |— |—
+|image:../../face/icons/contents-update.svg[,16,16] Update table of contents |テーブルの更新 | |*参考資料と同じ* |— |—
 |image:../../face/icons/bookmarks.svg[,16,16] Bookmark |link:commands/参考資料/ブックマーク.adoc[ブックマーク] | |— |— |—
 |image:../../face/icons/caption.svg[,16,16] Caption |link:commands/参考資料/図表番号.adoc[図表番号] | |— |— |—
 |image:../../face/icons/crossref.svg[,16,16] Cross-reference |link:commands/参考資料/相互参照.adoc[相互参照] | |— |— |—
 |image:../../face/icons/footnote.svg[,16,16] Footnote |link:commands/参考資料/脚注.adoc[脚注] | |— |— |—
-|image:../../face/icons/tof.svg[,16,16] Table of figures |link:commands/参考資料/図表目次.adoc[図表目次] | |— |— |—
-|image:../../face/icons/tof-update.svg[,16,16] Update table of figures |link:commands/参考資料/図表目次の更新.adoc[図表目次の更新] | |— |— |—
+|image:../../face/icons/tof.svg[,16,16] Table of figures |図表 | |— |— |—
+|image:../../face/icons/tof-update.svg[,16,16] Update table of figures |テーブルの更新 | |*参考資料と同じ* |— |—
 |===
 
 == フォーム
@@ -390,7 +390,7 @@ def 大文字にする(段落):
 |===
 |英語の名前 |日本語の名前 |印 |officework |python-docx |openpyxl
 
-|image:../../face/icons/nav.svg[,16,16] Navigation |ナビゲーション |❌ |左パネルの出し入れです |— |—
+|image:../../face/icons/nav.svg[,16,16] Headings |link:commands/左パネル/見出し.adoc[見出し] |❌ |*表示と同じ* — 左パネルの出し入れです |— |—
 |image:../../face/icons/fit-page.svg[,16,16] Fit to page |ページに合わせる |❌ |画面の表示です。文書は変わりません |— |—
 |image:../../face/icons/fit-width.svg[,16,16] Fit to width |幅に合わせる |❌ |画面の表示です。文書は変わりません |— |—
 |image:../../face/icons/zoom100.svg[,16,16] Zoom to 100% |100%に拡大する |❌ |画面の表示です。文書は変わりません |— |—
@@ -416,7 +416,7 @@ def 大文字にする(段落):
 |image:../../face/icons/split.svg[,16,16] Split |分割 |❌ |画面を分けて表示します。文書は変わりません |— |—
 |image:../../face/icons/formula-bar.svg[,16,16] Formula Bar |数式バー |❌ |数式バーの出し入れです |— |—
 |image:../../face/icons/show-gridlines.svg[,16,16] Gridlines |link:commands/表示/枠線表示.adoc[枠線表示] |✅ |s.show_gridlines |— |ws.sheet_view.showGridLines
-|image:../../face/icons/show-headings.svg[,16,16] Headings |link:commands/左パネル/見出し.adoc[見出し] |❌ |行と列の見出しの出し入れです。画面だけの表示です |— |—
+|image:../../face/icons/show-headings.svg[,16,16] Headings |link:commands/左パネル/見出し.adoc[見出し] |❌ |*表示と同じ* — 行と列の見出しの出し入れです。画面だけの表示です |— |—
 |image:../../face/icons/show-zeros.svg[,16,16] Show zeros |0を表示する |❌ |画面の表示です。0 を隠しても、xlsx には 0 が残ります |— |—
 |===
 
@@ -438,7 +438,7 @@ def 大文字にする(段落):
 |===
 |英語の名前 |日本語の名前 |印 |officework |python-docx |openpyxl
 
-|Heading |link:commands/左パネル/見出し.adoc[見出し] |✅ |*表示と同じ* — p.style で拾う |p.style |—
+|heading |heading |✅ |p.style で拾う |p.style |—
 |Comment |link:commands/左パネル/コメント.adoc[コメント]・link:commands/挿入/コメント.adoc[挿入] |✅ |*挿入と同じ* — d.comments |d.comments |c.comment
 |Find |link:commands/左パネル/検索.adoc[検索] |✅ |d.find(字) |— |—
 |Agent panel |link:commands/左パネル/エージェントパネル.adoc[エージェントパネル] | |— |— |—
@@ -451,7 +451,7 @@ def 大文字にする(段落):
 |英語の名前 |日本語の名前 |印 |officework |python-docx |openpyxl
 
 |Settings. Applies where the cursor is |link:commands/右パネル/設定.adoc[設定。カーソルのある場所に掛かります] | |— |— |—
-|Page setup. Applies to the whole document |link:commands/右パネル/ページ設定.adoc[ページ設定。文書全体に掛かります] |✅ |d.sections[0] |section.page_width |ws.page_setup.paperSize
+|page_settings_whole_document |page_settings_whole_document |✅ |d.sections[0] |section.page_width |ws.page_setup.paperSize
 |Styles. Edits the template |link:commands/ピボットテーブル/スタイル.adoc[スタイル。テンプレートを直します]・link:commands/右パネル/スタイル.adoc[右パネル] |✅ |p.style |p.style |—
 |Project panel |link:commands/右パネル/プロジェクトパネル.adoc[プロジェクトパネル] | |— |— |—
 |===
@@ -463,7 +463,7 @@ def 大文字にする(段落):
 |英語の名前 |日本語の名前 |印 |officework |python-docx |openpyxl
 
 |Page |link:commands/下端/ページ.adoc[ページ] |✅ |d.page_count() |— |—
-|characters |link:commands/下端/文字数.adoc[文字数] |✅ |len(d.text) |len(d.text) |—
+|characters |characters |✅ |len(d.text) |len(d.text) |—
 |Spell |スペル |❌ |画面の表示の切り替えです |— |—
 |Zoom |ズーム |❌ |画面の表示です。文書は変わりません |— |—
 |— |ファイルの形式 |❌ |画面の表示です。径路の拡張子を見れば分かります |— |—
@@ -477,9 +477,9 @@ def 大文字にする(段落):
 |===
 |英語の名前 |日本語の名前 |印 |officework |python-docx |openpyxl
 
-|Select word |語を選択 |❌ |画面の選択です。プログラムは字を直に切り出せます |— |—
-|Select line |行を選択 |❌ |同じく画面の選択です |— |—
-|Word count |link:commands/右クリック/文字数を数える.adoc[文字数を数える] |✅ |len(d.text) |len(d.text) |—
+|select_word |select_word | |— |— |—
+|select_line |select_line | |— |— |—
+|word_count |word_count |✅ |len(d.text) |len(d.text) |—
 |Update field |link:commands/右クリック/フィールドの更新.adoc[フィールドの更新] |✅ |d.update_fields() |— |—
 |Skipped by this version |link:commands/右クリック/この版で読み飛ばしたもの.adoc[この版で読み飛ばしたもの] |✅ |d.unsupported |— |—
 |— |形式を選択して貼り付け |❌ |画面の貼り付けです。プログラムは入れる値を自分で選べます |— |—
@@ -497,13 +497,13 @@ def 大文字にする(段落):
 |Insert |link:commands/シート見出しの右クリック/挿入.adoc[挿入] |✅ |b.add_sheet(名前) |— |wb.create_sheet(名前)
 |Delete |link:commands/シート見出しの右クリック/削除.adoc[削除] |✅ |b.remove(名前) |— |del wb[名前]
 |Rename |link:commands/シート見出しの右クリック/名前の変更.adoc[名前の変更] |✅ |s.title = 名前 |— |ws.title = 名前
-|Duplicate |link:commands/シート見出しの右クリック/コピーを作成.adoc[コピーを作成] |✅ |b.copy_worksheet(名前) |— |wb.copy_worksheet(ws)
-|Move left |link:commands/シート見出しの右クリック/左へ移動.adoc[左へ移動] |✅ |b.move_sheet(名前, -1) |— |wb.move_sheet(名前, -1)
-|Move right |link:commands/シート見出しの右クリック/右へ移動.adoc[右へ移動] |✅ |b.move_sheet(名前, 1) |— |wb.move_sheet(名前, 1)
+|duplicate |duplicate |✅ |b.copy_worksheet(名前) |— |wb.copy_worksheet(ws)
+|move_left |move_left |✅ |b.move_sheet(名前, -1) |— |wb.move_sheet(名前, -1)
+|move_right |move_right |✅ |b.move_sheet(名前, 1) |— |wb.move_sheet(名前, 1)
 |Hide |link:commands/シート見出しの右クリック/非表示.adoc[非表示] | |— |— |ws.sheet_state
-|Unhide |link:commands/シート見出しの右クリック/再表示.adoc[再表示] | |— |— |ws.sheet_state
-|Tab colour |link:commands/シート見出しの右クリック/タブの色.adoc[タブの色] | |— |— |ws.sheet_properties.tabColor
-|Protect the sheet |link:commands/シート見出しの右クリック/シートを保護.adoc[シートを保護] |✅ |s.protect() |— |ws.protection.sheet = True
+|unhide |unhide | |— |— |ws.sheet_state
+|tab_colour |tab_colour | |— |— |ws.sheet_properties.tabColor
+|protect_sheet |protect_sheet |✅ |s.protect() |— |ws.protection.sheet = True
 |===
 
 // api:taiou:end
