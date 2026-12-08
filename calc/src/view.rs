@@ -419,6 +419,7 @@ impl Calc {
 
 impl Render for Calc {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.set_dialog_shift();
         // The macros dialog's code follows a caret that moved
         if let Some(d) = self.macro_dlg.as_mut() {
             d.settle();
@@ -3216,7 +3217,7 @@ impl Render for Calc {
                 div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)
                     .text_color(chrome.text).child(t)
             };
-            div().absolute().inset_0().flex().items_center().justify_center()
+            self.dialog_overlay()
                 .child(crate::dlg::frame(&chrome, us, 375.0, ui::t!("ctx_insert_function"), close_x)
                     .child(crate::dlg::body(us)
                         .child(crate::dlg::field(&chrome, us, true)
@@ -3317,7 +3318,7 @@ impl Render for Calc {
                     });
                     cx.notify();
                 }));
-            div().absolute().inset_0().flex().items_center().justify_center()
+            self.dialog_overlay()
                 .child(crate::dlg::frame(&chrome, us, 520.0, ui::t!("function_arguments"), close_x)
                     .child(crate::dlg::body(us)
                         .child(div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)
@@ -3348,7 +3349,7 @@ impl Render for Calc {
                     .cursor_pointer()
                     .child(SharedString::from(label))
             };
-            div().absolute().inset_0().flex().items_center().justify_center()
+            self.dialog_overlay()
                 .child(div().w(px(us * 420.0)).p_3().rounded_md().bg(chrome.toolbar)
                     .border_1().border_color(chrome.divider).rounded(px(8.0)).shadow_lg()
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -3895,7 +3896,7 @@ impl Render for Calc {
                     this.cancel_now(cx);
                     cx.notify();
                 }));
-            div().absolute().inset_0().flex().items_center().justify_center()
+            self.dialog_overlay()
                 .child(crate::dlg::frame(&chrome, us, 380.0, head_title.clone(), close_x)
                 .child(crate::dlg::body(us)
                 .children(show_label.then(|| div().text_size(px(us * 12.0)).text_color(chrome.text2)
@@ -4205,7 +4206,7 @@ impl Render for Calc {
                     this.status = ui::t!("validation_cancelled").into();
                     cx.notify();
                 }));
-            div().absolute().inset_0().flex().items_center().justify_center()
+            self.dialog_overlay()
                 .child(crate::dlg::frame(&chrome, us, 540.0, ui::t!("data_validation"), close_x)
                     // The body: the tabs at the left, the settings at the right
                     .child(div().flex().flex_row().items_stretch().p_2().gap_2()
@@ -4312,7 +4313,7 @@ impl Render for Calc {
                 this.solver = None;
                 cx.notify();
             }));
-            div().absolute().inset_0().flex().items_center().justify_center()
+            self.dialog_overlay()
                 .child(crate::dlg::frame(&chrome, us, 470.0 / us.max(0.01), ui::t!("solver_parameters"), close_x)
                 .child(crate::dlg::body(us).gap_1()
                 .child(label("目的を設定"))

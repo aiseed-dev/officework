@@ -4,6 +4,7 @@
 //! the dialogs' less): a header with the title centred and a close mark at the right, a
 //! thin line under it, a body with 15 px around it, and a footer with the primary button
 //! (OK) and the plain one (Cancel) side by side. The colours come from `ui::theme`.
+use crate::Calc;
 use gpui::prelude::*;
 use gpui::{div, px, Div, SharedString, Stateful};
 use ui::theme::Chrome;
@@ -68,4 +69,39 @@ pub(crate) fn plain(ch: &Chrome, us: f32, id: &'static str, label: impl Into<Sha
 pub(crate) fn footer(us: f32, ok: Stateful<Div>, cancel: Stateful<Div>) -> Div {
     div().pb(px(us * 15.0)).px(px(us * 15.0)).flex().flex_row().justify_center().gap(px(us * 8.0))
         .child(ok).child(cancel)
+}
+
+thread_local! {
+    /// How far the centre of the dialog layer must move to be the centre of the window
+    /// (set at the start of every render of the sheet, read by the free dialog functions).
+    static SHIFT: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
+}
+
+/// The layer a dialog stands in. Euro-Office centres its windows in the whole editor window
+/// (`Common.UI.Window`: left = (width - window width) / 2, top = (height - window height) / 2),
+/// not in the area under the ribbon; the layer is the pane, so it is padded on the side that
+/// makes the centre of the dialog the centre of the window.
+pub(crate) fn overlay() -> gpui::Div {
+    let (dx, dy) = SHIFT.with(|s| s.get());
+    let d = gpui::div().absolute().inset_0().flex().items_center().justify_center();
+    // A padding of 2 * shift moves the centre of the content by the shift
+    let d = if dy >= 0.0 { d.pt(gpui::px(2.0 * dy)) } else { d.pb(gpui::px(-2.0 * dy)) };
+    if dx >= 0.0 { d.pl(gpui::px(2.0 * dx)) } else { d.pr(gpui::px(-2.0 * dx)) }
+}
+
+impl Calc {
+    /// Call at the start of the render: the dialogs of this frame are centred in the window.
+    pub(crate) fn set_dialog_shift(&self) {
+        let (px0, py0, pw, ph) = self.pane_box.get();
+        let shift = if pw > 0.0 && ph > 0.0 && self.view_w_px > 0.0 && self.view_h_px > 0.0 {
+            (self.view_w_px / 2.0 - (px0 + pw / 2.0), self.view_h_px / 2.0 - (py0 + ph / 2.0))
+        } else {
+            (0.0, 0.0)
+        };
+        SHIFT.with(|s| s.set(shift));
+    }
+
+    pub(crate) fn dialog_overlay(&self) -> gpui::Div {
+        overlay()
+    }
 }

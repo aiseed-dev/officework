@@ -328,7 +328,7 @@ pub(crate) fn dialog(
             this.form_cancel();
             cx.notify();
         }));
-    div().absolute().inset_0().flex().items_center().justify_center()
+    crate::dlg::overlay()
         .child(crate::dlg::frame(&ch, us, width, title, close_x).relative()
             .child(body)
             .child(crate::dlg::footer(us, ok, cancel))

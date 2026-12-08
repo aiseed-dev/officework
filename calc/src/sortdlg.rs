@@ -372,7 +372,7 @@ impl Calc {
                 }).into_any_element()
         });
         Some(
-            div().absolute().inset_0().flex().items_center().justify_center()
+            self.dialog_overlay()
                 .child(crate::dlg::frame(&chrome, us, 480.0, ui::t!("sd_title"), close_x).relative()
                     .child(crate::dlg::body(us)
                         .child(div().text_size(px(us * 12.0)).text_color(chrome.text).child(ui::t!("sd_levels")))
