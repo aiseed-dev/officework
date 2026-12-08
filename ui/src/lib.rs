@@ -241,8 +241,19 @@ pub fn icon_has_colour(name: &str) -> bool {
             || s.contains("icon-stroke-gray-secondary")
             || s.contains("icon-fill-gray-secondary")
             || s.contains("icon-blue-primary")
+            // Icons copied with the light theme's accent colours fixed in them
+            || FIXED_ACCENTS.iter().any(|(light, _)| s.contains(light))
     })
 }
+
+/// The accent colours that icons copied from Euro-Office carry as fixed values (theme-white),
+/// and the colour each has in theme-night.
+const FIXED_ACCENTS: [(&str, &str); 4] = [
+    ("#446eca", "#92b7f0"),
+    ("#ef4444", "#fca5a5"),
+    ("#2e8b57", "#78b588"),
+    ("#dce7fa", "#b7cff5"),
+];
 
 /// The icon's SVG with Euro-Office's colour classes turned into a style sheet (the values of
 /// `--icon-*` in colors-table-white / -night).
@@ -266,7 +277,12 @@ fn colour_icon(svg: &[u8], dark: bool) -> Vec<u8> {
             ".icon-stroke-{n}{{fill:none;stroke:{c}}}.icon-fill-{n}{{fill:{c};stroke:none}}.icon-{n}{{fill:{c};stroke:{c}}}"
         );
     }
-    let s = String::from_utf8_lossy(svg);
+    let mut s = String::from_utf8_lossy(svg).into_owned();
+    if dark {
+        for (light, night) in FIXED_ACCENTS {
+            s = s.replace(light, night);
+        }
+    }
     match s.find('>') {
         Some(i) => format!("{}><style>{}</style>{}", &s[..i], css, &s[i + 1..]).into_bytes(),
         None => svg.to_vec(),
