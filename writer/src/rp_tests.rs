@@ -176,6 +176,9 @@ fn the_hyperlink_dialog_links_the_text(cx: &mut gpui::TestAppContext) {
         this.ed.move_to(4, false);
         this.ed.move_to(8, true);
         this.dlg_open_link();
+        // The address box has the focus when the window opens
+        assert_eq!(this.rp_field, Some("s-url"));
+        this.rp_commit();
         assert_eq!(this.dlg_text_value("s-disp"), "here");
         this.dlg_set_text("s-url", "https://example.com/".into());
         this.dlg_set_text("s-tip", "Example".into());
