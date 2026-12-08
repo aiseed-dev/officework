@@ -2025,7 +2025,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ai_only_one_destination", "AI 目标只有 {} 一个(没有可切换的对象)"),
     ("start_recording_changes", "开始记录"),
     ("shapes_selected_n", "已选择 {} 个形状(Ctrl+单击可添加或移除)"),
-    ("drawing_shape_python", "正在用 Python(matplotlib)绘制{}…"),
     ("drawing_smartart_python", "正在用 Python(matplotlib)根据项目符号条目绘制{}({} 项)…"),
     ("smartart_sample_three", "未选择项目符号条目,因此用 3 个示例条目绘制{}"),
     ("item_n", "项目 {}"),

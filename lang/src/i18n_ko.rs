@@ -2025,7 +2025,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ai_only_one_destination", "AI 대상은 {} 하나뿐입니다(바꿀 대상이 없습니다)"),
     ("start_recording_changes", "기록 시작"),
     ("shapes_selected_n", "도형 {}개를 선택했습니다(Ctrl+클릭으로 추가·제외)"),
-    ("drawing_shape_python", "{}을(를) Python(matplotlib)으로 그리는 중…"),
     ("drawing_smartart_python", "{}을(를) 글머리 기호 {}개 항목으로 Python(matplotlib)으로 그리는 중…"),
     ("smartart_sample_three", "글머리 기호 항목을 선택하지 않았으므로 {}을(를) 견본 3개 항목으로 그립니다"),
     ("item_n", "항목 {}"),

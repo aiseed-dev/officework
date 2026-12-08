@@ -2025,7 +2025,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ai_only_one_destination", "{} — единственный адрес ИИ (переключаться не на что)"),
     ("start_recording_changes", "Начать запись"),
     ("shapes_selected_n", "Выбрано фигур: {} (Ctrl+щелчок добавляет или убирает одну)"),
-    ("drawing_shape_python", "Рисуем {} с помощью Python (matplotlib)…"),
     ("drawing_smartart_python", "Рисуем {} из {} пунктов списка с помощью Python (matplotlib)…"),
     ("smartart_sample_three", "Пункты списка не выбраны, поэтому {} рисуется с тремя примерами"),
     ("item_n", "Пункт {}"),

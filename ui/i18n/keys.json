@@ -8668,10 +8668,6 @@
     "kind": "msg"
   },
   {
-    "key": "drawing_shape_python",
-    "kind": "msg"
-  },
-  {
     "key": "drawing_smartart_python",
     "kind": "msg"
   },

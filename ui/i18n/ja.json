@@ -2173,7 +2173,6 @@
  "ai_only_one_destination": "AI の宛先は {} の1つだけです(替える先がありません)",
  "start_recording_changes": "記録を始める",
  "shapes_selected_n": "図形を{}つ選んでいます(Ctrl+クリックで足す・外す)",
- "drawing_shape_python": "{}を Python(matplotlib)で描いています…",
  "drawing_smartart_python": "{}を箇条書きの{}項目から Python(matplotlib)で描いています…",
  "smartart_sample_three": "箇条書きを選んでいないので、{}を見本の3項目で描きます",
  "item_n": "項目 {}",

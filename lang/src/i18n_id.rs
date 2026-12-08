@@ -2025,7 +2025,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ai_only_one_destination", "{} adalah satu-satunya tujuan AI (tidak ada tujuan lain untuk diganti)"),
     ("start_recording_changes", "Mulai mencatat"),
     ("shapes_selected_n", "{} bentuk dipilih (Ctrl+klik menambah atau menghapus satu)"),
-    ("drawing_shape_python", "Menggambar {} dengan Python (matplotlib)…"),
     ("drawing_smartart_python", "Menggambar {} dari {} butir daftar dengan Python (matplotlib)…"),
     ("smartart_sample_three", "Tidak ada butir daftar yang dipilih, jadi {} digambar dengan tiga butir contoh"),
     ("item_n", "Butir {}"),

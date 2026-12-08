@@ -2173,7 +2173,6 @@
  "ai_only_one_destination": "{} ist das einzige KI-Ziel (nichts zum Wechseln)",
  "start_recording_changes": "Aufzeichnung starten",
  "shapes_selected_n": "{} Formen ausgewählt (Strg+Klick fügt eine hinzu oder entfernt sie)",
- "drawing_shape_python": "{} wird mit Python (matplotlib) gezeichnet …",
  "drawing_smartart_python": "{} wird aus {} Listenpunkten mit Python (matplotlib) gezeichnet …",
  "smartart_sample_three": "Keine Listenpunkte ausgewählt, daher wird {} mit drei Beispielpunkten gezeichnet",
  "item_n": "Punkt {}",

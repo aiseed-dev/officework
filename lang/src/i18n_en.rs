@@ -2025,7 +2025,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ai_only_one_destination", "{} is the only AI destination (nothing to switch to)"),
     ("start_recording_changes", "Start recording"),
     ("shapes_selected_n", "{} shapes selected (Ctrl+click adds or removes one)"),
-    ("drawing_shape_python", "Drawing {} with Python (matplotlib)…"),
     ("drawing_smartart_python", "Drawing {} from {} bullet items with Python (matplotlib)…"),
     ("smartart_sample_three", "No bullet items are selected, so {} is drawn with three sample items"),
     ("item_n", "Item {}"),

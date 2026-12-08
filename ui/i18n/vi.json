@@ -2173,7 +2173,6 @@
  "ai_only_one_destination": "{} là đích AI duy nhất (không có đích khác để chuyển)",
  "start_recording_changes": "Bắt đầu ghi",
  "shapes_selected_n": "Đã chọn {} hình (Ctrl+bấm để thêm hoặc bỏ một hình)",
- "drawing_shape_python": "Đang vẽ {} bằng Python (matplotlib)…",
  "drawing_smartart_python": "Đang vẽ {} từ {} mục của danh sách bằng Python (matplotlib)…",
  "smartart_sample_three": "Chưa chọn mục danh sách nào nên {} được vẽ với ba mục mẫu",
  "item_n": "Mục {}",

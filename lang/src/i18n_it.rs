@@ -2025,7 +2025,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ai_only_one_destination", "{} è l'unica destinazione IA (nessun'altra a cui passare)"),
     ("start_recording_changes", "Avvia la registrazione"),
     ("shapes_selected_n", "{} forme selezionate (Ctrl+clic ne aggiunge o ne toglie una)"),
-    ("drawing_shape_python", "Disegno di {} con Python (matplotlib)…"),
     ("drawing_smartart_python", "Disegno di {} da {} voci dell'elenco con Python (matplotlib)…"),
     ("smartart_sample_three", "Nessuna voce dell'elenco è selezionata, quindi {} viene disegnato con tre voci di esempio"),
     ("item_n", "Voce {}"),
