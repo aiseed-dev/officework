@@ -232,9 +232,9 @@ impl Writer {
         } else {
             ui::tf!("lp_results", now.map(|i| i + 1).unwrap_or(0), all.len()).to_string()
         };
-        let nav = |id: &'static str, glyph: &'static str, tip: &'static str, cx: &mut Context<Self>| {
+        let nav = |id: &'static str, glyph: ui::glyph::Glyph, tip: &'static str, cx: &mut Context<Self>| {
             div().id(id).w(px(us * 22.0)).h(px(us * 22.0)).flex().items_center().justify_center().rounded(px(us * 3.0)).cursor_pointer()
-                .text_size(px(us * 9.0)).text_color(c.text2).hover(move |s| s.bg(c.hover)).child(glyph)
+                .hover(move |s| s.bg(c.hover)).child(ui::glyph::glyph(glyph, us * 16.0, c.text2))
                 .tooltip(move |_, cx| cx.new(|_| crate::view::Tip(tip.into(), us)).into())
                 .on_click(cx.listener(move |t, _, _, cx| {
                     if id == "lp-prev" { t.find_prev() } else { t.find_next() }
@@ -243,7 +243,7 @@ impl Writer {
         };
         b = b.child(div().flex().flex_row().items_center().justify_between()
             .child(div().text_size(px(us * 11.0)).text_color(c.text).child(SharedString::from(label)))
-            .child(div().flex().flex_row().child(nav("lp-prev", "\u{25B2}", ui::t!("lp_prev"), cx)).child(nav("lp-next", "\u{25BC}", ui::t!("lp_next"), cx))));
+            .child(div().flex().flex_row().child(nav("lp-prev", ui::glyph::Glyph::ChevronUp, ui::t!("lp_prev"), cx)).child(nav("lp-next", ui::glyph::Glyph::ChevronDown, ui::t!("lp_next"), cx))));
         // Both buttons are dimmed while there is nothing to replace, as in Euro-Office
         let can = !all.is_empty();
         let btn = |id: &'static str, label: &str, cx: &mut Context<Self>| {
@@ -301,16 +301,22 @@ impl Writer {
             .child(scope("lp-s-dir", ui::t!("folder_3"), false, cx)));
         // The places found, as lines of the text; a press goes there
         let mut list = div().flex().flex_col().mt(px(us * 4.0));
-        for (i, (s, _)) in all.iter().take(60).enumerate() {
+        for (i, (s, e)) in all.iter().take(60).enumerate() {
             let b0 = *s;
             let s0 = text[..b0].rfind('\n').map(|x| x + 1).unwrap_or(0);
             let e0 = text[b0..].find('\n').map(|x| b0 + x).unwrap_or(text.len());
+            // The found text is bold and italic in the line, as in Euro-Office's results
             let line: String = text[s0..e0].chars().take(40).collect();
+            let (m0, m1) = ((*s - s0).min(line.len()), (*e - s0).min(e0 - s0).min(line.len()));
+            let (m0, m1) = if line.is_char_boundary(m0) && line.is_char_boundary(m1) { (m0, m1) } else { (0, 0) };
+            let (pre, hit, post) = (line[..m0].to_string(), line[m0..m1].to_string(), line[m1..].to_string());
             list = list.child(div().id(SharedString::from(format!("navf-{i}"))).min_h(px(us * 24.0)).px(px(us * 6.0)).flex().items_center().rounded(px(us * 3.0))
                 .text_size(px(us * 11.0)).text_color(c.text).cursor_pointer().whitespace_nowrap().overflow_hidden()
                 .bg(if now == Some(i) { c.pressed } else { gpui::transparent_black().into() })
                 .hover(move |s| s.bg(c.hover))
-                .child(SharedString::from(line))
+                .child(SharedString::from(pre))
+                .child(div().font_weight(gpui::FontWeight::BOLD).italic().child(SharedString::from(hit)))
+                .child(SharedString::from(post))
                 .on_click(cx.listener(move |t, _, _, cx| {
                     t.switch_target(Target::Body);
                     t.ed.move_to(b0, false);
