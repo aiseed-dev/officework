@@ -130,6 +130,26 @@ pub fn panel_arrows<V: gpui::Render>(
     cx: &mut gpui::Context<V>,
     on_pick: impl Fn(&mut V, &str, &mut gpui::Context<V>) + Clone + 'static,
 ) -> Stateful<Div> {
+    panel_icons(look, place, note, filter, items, sel, deco, arrows, |_| None, cx, on_pick)
+}
+
+/// `panel_arrows` where `icon(key)` may name an icon of the ribbon's set that is drawn at the
+/// left of the row (Euro-Office's list of text orientations). `Deco` has no icon field so that
+/// the callers that build it with a struct literal keep compiling.
+#[allow(clippy::too_many_arguments)]
+pub fn panel_icons<V: gpui::Render>(
+    look: &Look,
+    place: Option<&Place>,
+    note: Option<SharedString>,
+    filter: Option<(String, bool)>,
+    items: &[(String, String)],
+    sel: usize,
+    deco: impl Fn(&str) -> Deco,
+    arrows: &[&str],
+    icon: impl Fn(&str) -> Option<&'static str>,
+    cx: &mut gpui::Context<V>,
+    on_pick: impl Fn(&mut V, &str, &mut gpui::Context<V>) + Clone + 'static,
+) -> Stateful<Div> {
     let s = look.scale;
     let mut p = div().id("pick-list");
     // **`None` は流れの中に置きます。** 小窓の中のドロップダウンは、
@@ -273,6 +293,24 @@ pub fn panel_arrows<V: gpui::Render>(
             })
             .whitespace_nowrap()
             .overflow_hidden()
+            .children(icon(key).map(|name| {
+                if crate::icon_has_colour(name) {
+                    // An icon with accents is a picture; the folder follows the list's ground
+                    let dark = look.bg.r + look.bg.g + look.bg.b < 1.5;
+                    let dir = if dark { "cd" } else { "cl" };
+                    gpui::img(SharedString::from(format!("icons/{dir}/{name}.svg")))
+                        .size(px(s * 20.0))
+                        .flex_none()
+                        .into_any_element()
+                } else {
+                    gpui::svg()
+                        .path(SharedString::from(format!("icons/{name}.svg")))
+                        .size(px(s * 20.0))
+                        .flex_none()
+                        .text_color(look.fg)
+                        .into_any_element()
+                }
+            }))
             .children(d.swatch.map(|hx| {
                 let q = div().w(px(14.0)).h(px(14.0)).rounded_sm().border_1().border_color(border);
                 match hx {

@@ -5710,7 +5710,7 @@ impl Render for Calc {
             });
             // **描くのは ui::picklist**(2026-08-20。SEKKEI の手順1)。
             // 文章の画面の4つも同じ物へ乗せ替えます
-            ui::picklist::panel_arrows(
+            ui::picklist::panel_icons(
                 &ui::picklist::Look {
                     bg: chrome.toolbar,
                     border: chrome.border,
@@ -5729,6 +5729,21 @@ impl Render for Calc {
                 deco,
                 // Tab color opens the list of colours
                 if self.pick_kind == "sheet-menu" { &["tab_colour"] } else { &[] },
+                // Euro-Office's icons of the text orientation list
+                move |key: &str| {
+                    if kind != "orient-pick" {
+                        return None;
+                    }
+                    match key {
+                        "no_rotation" => Some("text-orient-hor"),
+                        "rotate_up_45" => Some("text-orient-ccw"),
+                        "rotate_down_45" => Some("text-orient-cw"),
+                        "vertical_stack_one_character" => Some("text-orient-vertical"),
+                        "rotate_up_90" => Some("text-orient-rup"),
+                        "rotate_down_90" => Some("text-orient-rdown"),
+                        _ => None,
+                    }
+                },
                 cx,
                 |this: &mut Calc, key, cx| {
                     this.close_pick();
