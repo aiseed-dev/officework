@@ -72,6 +72,21 @@ impl Calc {
                 ("", "", "", false, false),
                 ("insert-function", ui::t!("ctx_insert_function"), "", true, false),
             ],
+            // Euro-Office's Fill menu: Down, Right, Up, Left (it also has Series, which
+            // calc lacks)
+            Some("fill-menu") => vec![
+                ("fill-down", ui::t!("fill_dn"), "Ctrl+D", true, false),
+                ("fill-right", ui::t!("fill_rt"), "Ctrl+R", true, false),
+                ("fill-up", ui::t!("fill_up"), "", true, false),
+                ("fill-left", ui::t!("fill_lt"), "", true, false),
+            ],
+            // Euro-Office's text direction menu (it also has Context, which calc lacks)
+            Some("dir-menu") => vec![
+                ("dir-ltr", ui::t!("dir_ltr"), "", true, false),
+                ("dir-rtl", ui::t!("dir_rtl"), "", true, false),
+                ("", "", "", false, false),
+                ("dir-sheet", ui::t!("dir_rtl_sheet"), "", true, false),
+            ],
             _ => self.format_menu_entries(),
         }
     }

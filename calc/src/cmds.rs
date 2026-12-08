@@ -129,6 +129,7 @@ impl Calc {
         "comma", "currency", "percents", "digit-inc", "digit-dec", "clear",
         "strikeout", "top", "middle", "bottom", "wrap", "incfont", "decfont",
         "cell-ins", "cell-del", "insrow", "inscol", "format-menu", "paste-menu", "sum-menu",
+        "fill-menu", "dir-menu", "fill-up", "fill-left",
         "merge", "custom-sort", "sort-asc", "sort-desc",
         "rem-duplicates", "setfilter", "clear-filter",
         "fill-num", "freeze", "show-formulas", "show-gridlines",
@@ -1255,6 +1256,65 @@ impl Calc {
                     };
                 }
             }
+            // Fill Up and Fill Left (the Fill menu of the Home tab, as in Euro-Office). With
+            // several rows (columns) selected the last row (column) is copied to the ones
+            // above (to the left); with one the row below (column to the right) is copied.
+            // Relative references move by the distance and `$` ones stay, as in Fill Down.
+            "fill-up" | "fill-left" => {
+                let up = id == "fill-up";
+                let (a, b) = self.sel_rect();
+                let span = if up { b.row - a.row } else { b.col - a.col };
+                self.commit();
+                self.checkpoint();
+                let sh = &mut self.book.sheets[self.active];
+                // (source line, first target line, last target line)
+                let (src_line, first, last) = if span == 0 {
+                    let from = if up { a.row + 1 } else { a.col + 1 };
+                    (from, if up { a.row } else { a.col }, if up { a.row } else { a.col })
+                } else if up {
+                    (b.row, a.row, b.row - 1)
+                } else {
+                    (b.col, a.col, b.col - 1)
+                };
+                let (c0, c1) = if up { (a.col, b.col) } else { (a.row, b.row) };
+                for cross in c0..=c1 {
+                    let at = |line: u32| {
+                        if up { Pos::new(line, cross) } else { Pos::new(cross, line) }
+                    };
+                    let src = sh.get(at(src_line)).cloned();
+                    for line in first..=last {
+                        let p = at(line);
+                        let mut cell = match &src {
+                            Some(s) => s.clone(),
+                            None => {
+                                let fmt = sh.get(p).map(|c| c.fmt.clone()).unwrap_or_default();
+                                Cell { formula: None, value: Value::Empty, fmt }
+                            }
+                        };
+                        if let Some(f) = src.as_ref().and_then(|s| s.formula.as_ref()) {
+                            let d = line as i64 - src_line as i64;
+                            cell.formula = Some(if up {
+                                book::offset_refs(f, d, 0)
+                            } else {
+                                book::offset_refs(f, 0, d)
+                            });
+                        }
+                        sh.set(p, cell);
+                    }
+                }
+                recalc_book(&mut self.book, self.active);
+                self.dirty = true;
+                self.sync_input();
+                self.status = ui::tf!(
+                    "copied_3",
+                    Self::range_label(
+                        if up { Pos::new(src_line, a.col) } else { Pos::new(a.row, src_line) },
+                        if up { Pos::new(src_line, b.col) } else { Pos::new(b.row, src_line) }
+                    ),
+                    Self::range_label(a, b)
+                )
+                .into();
+            }
             // 右へコピー(Ctrl+R)。リボンには無い — 鍵盤の道だけ。
             // fill-num(下へ)の姉妹で、先頭列を右へ写す。式は相対参照が
             // 列方向にずれ、$ は止まる(offset_refs が同じ規則で見る)
@@ -2267,9 +2327,9 @@ impl Calc {
                     (ui::item!("no_rotation"), 0i32),
                     (ui::item!("rotate_up_45"), 45),
                     (ui::item!("rotate_down_45"), 135),
+                    (ui::item!("vertical_stack_one_character"), 255),
                     (ui::item!("rotate_up_90"), 90),
                     (ui::item!("rotate_down_90"), 180),
-                    (ui::item!("vertical_stack_one_character"), 255),
                 ]
                 .iter()
                 .map(|((k, l), deg)| {
@@ -3697,7 +3757,7 @@ impl Calc {
             }
             // The Home tab's large Format button (Euro-Office: rows, columns and sheet
             // options). It opens under the button; "cell-format" is the dialog's own command
-            "format-menu" | "paste-menu" | "sum-menu" => {
+            "format-menu" | "paste-menu" | "sum-menu" | "fill-menu" | "dir-menu" => {
                 self.commit();
                 // Under the button, in the window's coordinates
                 self.menu_rib_at = self
@@ -3716,6 +3776,8 @@ impl Calc {
                 self.menu_rib = Some(match id {
                     "paste-menu" => "paste-menu",
                     "sum-menu" => "sum-menu",
+                    "fill-menu" => "fill-menu",
+                    "dir-menu" => "dir-menu",
                     _ => "format-menu",
                 });
             }

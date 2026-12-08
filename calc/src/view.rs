@@ -748,7 +748,7 @@ impl Render for Calc {
         // ボタンの印は3値: ▾=一覧が真下に開く / …=小窓が開く / 無印=すぐ効く。
         // id からの導出(リボンの表は触らない)— 開かない物に開く印を出さない
         let marker_of = |id: &'static str| -> Option<&'static str> {
-            if Calc::MENU_IDS.contains(&id) {
+            if Calc::MENU_IDS.contains(&id) || id == "fill-num" || id == "direction" {
                 Some("▾")
             } else if Calc::DIALOG_IDS.contains(&id) {
                 Some("…")
@@ -781,7 +781,13 @@ impl Render for Calc {
                 _ => (cmd.label, cmd.icon),
             };
             // The large Format button opens its menu; "cell-format" itself is the dialog
-            let cid = if cmd.id == "cell-format" { "format-menu" } else { cmd.id };
+            let cid = match cmd.id {
+                "cell-format" => "format-menu",
+                // Euro-Office's Fill and text direction buttons open a menu
+                "fill-num" => "fill-menu",
+                "direction" => "dir-menu",
+                other => other,
+            };
             // The element key must be unique in the row, not the icon name: two buttons
             // with the same icon would lose the press of the later one
             let key = SharedString::from(format!(

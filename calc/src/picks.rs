@@ -1886,6 +1886,13 @@ impl Calc {
             "sh-b-sub" => self.shapes_boolean(book::BoolOp::Subtract),
             "sh-al-l" | "sh-al-c" | "sh-al-r" | "sh-al-t" | "sh-al-m" | "sh-al-b"
             | "sh-dist-h" | "sh-dist-v" => self.shape_align(id),
+            "fill-down" | "fill-right" | "fill-up" | "fill-left" => self.run_cmd(id, cx),
+            "dir-ltr" | "dir-rtl" => {
+                let rtl = id == "dir-rtl";
+                self.fmt(|f| f.rtl_text = rtl);
+                self.status = ui::t!("right_left_text_cell").into();
+            }
+            "dir-sheet" => self.run_cmd("rtl-sheet", cx),
             "ps-dialog" => self.open_paste_special(),
             "ps-values" => self.paste_special("values", cx),
             "ps-formulas" => self.paste_special("formulas", cx),

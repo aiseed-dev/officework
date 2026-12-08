@@ -7251,6 +7251,33 @@ mod boolean_tests {
     }
 
     #[gpui::test]
+    fn filling_up_and_left_copies_the_last_line_back(cx: &mut gpui::TestAppContext) {
+        // The Fill menu of the Home tab: Up copies the last row of the selection to the
+        // rows above it, Left the last column to the columns on its left; references move.
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            this.book.sheets[0].set(Pos::new(5, 1), book::Cell::input("7"));
+            this.book.sheets[0].set(Pos::new(8, 3), book::Cell::input("5"));
+            recalc_book(&mut this.book, 0);
+            assert_eq!(this.book.sheets[0].value(Pos::new(5, 1)), book::Value::Number(7.0), "src");
+            this.anchor = Some(Pos::new(3, 1));
+            this.cursor = Pos::new(5, 1);
+            this.sync_input();
+            this.run_cmd("fill-up", cx);
+            for row in [3u32, 4] {
+                assert_eq!(this.book.sheets[0].value(Pos::new(row, 1)), book::Value::Number(7.0));
+            }
+            this.anchor = Some(Pos::new(8, 1));
+            this.cursor = Pos::new(8, 3);
+            this.sync_input();
+            this.run_cmd("fill-left", cx);
+            for col in [1u32, 2] {
+                assert_eq!(this.book.sheets[0].value(Pos::new(8, col)), book::Value::Number(5.0));
+            }
+        });
+    }
+
+    #[gpui::test]
     fn selecting_whole_columns_and_rows(cx: &mut gpui::TestAppContext) {
         // Ctrl+Space / Shift+Space の実体。使われている大きさまで選ぶ
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));

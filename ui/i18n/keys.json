@@ -11946,5 +11946,33 @@
   {
     "key": "mc_spreadsheet",
     "kind": "msg"
+  },
+  {
+    "key": "fill_dn",
+    "kind": "msg"
+  },
+  {
+    "key": "fill_rt",
+    "kind": "msg"
+  },
+  {
+    "key": "fill_up",
+    "kind": "msg"
+  },
+  {
+    "key": "fill_lt",
+    "kind": "msg"
+  },
+  {
+    "key": "dir_ltr",
+    "kind": "msg"
+  },
+  {
+    "key": "dir_rtl",
+    "kind": "msg"
+  },
+  {
+    "key": "dir_rtl_sheet",
+    "kind": "msg"
   }
 ]
