@@ -927,10 +927,75 @@ def i18n_text(target: str) -> dict[str, str]:
     needed = set(OVERRIDES["en"])
     out = {}
     for symbol, english_word in english.items():
-        if english_word in needed and translation.get(symbol):
+        # The same English word is the text of several symbols (the cell
+        # panel's "Fill", a context menu's "Format cells"...) and each
+        # symbol may be translated differently. The ribbon takes the FIRST
+        # symbol in en.json, so keys that are appended later never change
+        # the ribbon labels; a label that needs another word goes to
+        # OVERRIDES[<language>].
+        if english_word in needed and english_word not in out \
+                and translation.get(symbol):
             out[english_word] = translation[symbol]
     return out
 
+
+# Labels whose word is decided by hand, per language. These win over the
+# i18n overlay and OVERRIDES. They record the words that were reviewed and
+# committed (2026-12-08) where the lookup cannot decide: the same English
+# word is the text of several i18n symbols with different translations, or
+# the vendor word differs from the reviewed one. A word equal to the label
+# stands for "no translation". Review these before removing one.
+PINS = {
+    "ja": {
+        "Insert function": "関数の挿入",
+        "Text orientation": "文字の向き",
+    },
+    "fr": {
+        "Protect sheet": "Protéger la feuille",
+    },
+    "es": {
+        "Justified": "Justificar",
+    },
+    "it": {
+        "Show comments": "Mostra i commenti",
+    },
+    "pt": {
+        "Decrease indent": "Diminuir o avanço",
+        "Fit to width": "Ajustar à largura",
+        "Gridlines": "Linhas da grelha",
+        "Increase indent": "Aumentar avanço",
+        "Page number": "Numeração de páginas",
+        "Update": "Atualizar",
+        "Update all": "Atualizar tudo",
+    },
+    "pt-br": {
+        "Gridlines": "Linhas de grade",
+    },
+    "ru": {
+        "Insert function": "Вставка функции",
+        "Text orientation": "Направление текста",
+        "Underline": "Underline",
+    },
+    "tr": {
+        "Insert function": "İşlev ekle",
+        "Text orientation": "Metin yönü",
+    },
+    "vi": {
+        "Insert function": "Chèn hàm",
+        "Text orientation": "Hướng chữ",
+    },
+    "id": {
+        "Insert function": "Sisipkan fungsi",
+        "Text orientation": "Arah teks",
+    },
+    "ko": {
+        "Justified": "양쪽 맞춤",
+        "Text orientation": "글자 방향",
+    },
+    "zh": {
+        "Text orientation": "文字方向",
+    },
+}
 
 def main():
     if len(sys.argv) != 2:
@@ -938,7 +1003,8 @@ def main():
     target = sys.argv[1]
     # **その言語だけの穴埋め**を土台に、`ui/i18n` の訳を重ねます。
     # 重ねる順は gen_lang.py と同じ — 2つの道が同じ物を出すためです
-    over = {**OVERRIDES.get(target, {}), **i18n_text(target)}
+    over = {**OVERRIDES.get(target, {}), **i18n_text(target),
+            **PINS.get(target, {})}
     doc_map = build_map(["documenteditor", "spreadsheeteditor"], target)
     cell_map = build_map(["spreadsheeteditor", "documenteditor"], target)
     tabs_of = tables_or_die(RIBBON)

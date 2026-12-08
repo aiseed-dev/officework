@@ -296,6 +296,32 @@ def load_translations(loc):
     return mat, got
 
 
+def ribbon_text(loc):
+    """What gen_ribbon_locale.py writes for face/src/ribbon_<loc>.rs."""
+    import io
+    from contextlib import redirect_stdout, redirect_stderr
+    old_argv = sys.argv
+    sys.argv = ["gen_ribbon_locale.py", loc]
+    buf = io.StringIO()
+    try:
+        with redirect_stdout(buf), redirect_stderr(io.StringIO()):
+            grl.main()
+    finally:
+        sys.argv = old_argv
+    return buf.getvalue()
+
+
+def check_ribbon(loc):
+    """Fail when the committed ribbon table differs from the generator's."""
+    p = ROOT / f"face/src/ribbon_{mod_name(loc)}.rs"
+    if not p.exists():
+        return
+    if p.read_text(encoding="utf-8") != ribbon_text(loc):
+        sys.exit(f"{p.relative_to(ROOT)} differs from what the generator writes: "
+                 f"run python3 ui/gen_lang.py {loc} (a word that must differ "
+                 "goes into PINS in ui/gen_ribbon_locale.py)")
+
+
 def generate(loc):
     mat, got = load_translations(loc)
 
@@ -327,17 +353,7 @@ def generate(loc):
     #
     # いまは `grl.i18n_の訳()` が `ui/i18n/<言語>.json` を直に読みます。
     # ここは呼ぶだけです。
-    old_argv = sys.argv
-    import io
-    from contextlib import redirect_stdout
-    sys.argv = ["gen_ribbon_locale.py", loc]
-    buf = io.StringIO()
-    try:
-        with redirect_stdout(buf):
-            grl.main()
-    finally:
-        sys.argv = old_argv
-    (ROOT / f"face/src/ribbon_{m}.rs").write_text(buf.getvalue(), encoding="utf-8")
+    (ROOT / f"face/src/ribbon_{m}.rs").write_text(ribbon_text(loc), encoding="utf-8")
 
     write_registries()
     n = check_table(loc)
@@ -366,6 +382,7 @@ def main():
     if "--check" in sys.argv:
         for l in ["en"] + [l for l in registered() if l != "en"]:
             n = check_table(l)
+            check_ribbon(l)
             print(f"{l}: OK({n} 句)")
         return
     locs = [locales.canonical(a) for a in sys.argv[1:] if not a.startswith("-")]
