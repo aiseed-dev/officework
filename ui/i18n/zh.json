@@ -2908,5 +2908,21 @@
  "nav_large": "大",
  "nav_wrap": "换行长标题",
  "nav_close": "关闭标题",
- "lp_no_results": "没有搜索结果"
+ "lp_no_results": "没有搜索结果",
+ "eo_st_normal": "正文",
+ "eo_st_nospacing": "无间距",
+ "eo_st_h1": "标题 1",
+ "eo_st_h2": "标题 2",
+ "eo_st_h3": "标题 3",
+ "eo_st_h4": "标题 4",
+ "eo_st_h5": "标题 5",
+ "eo_st_h6": "标题 6",
+ "eo_st_h7": "标题 7",
+ "eo_st_h8": "标题 8",
+ "eo_st_h9": "标题 9",
+ "eo_st_title": "标题",
+ "eo_st_subtitle": "副标题",
+ "eo_st_quote": "引用",
+ "eo_st_intense": "强调引用",
+ "eo_st_listpara": "段落列表"
 }

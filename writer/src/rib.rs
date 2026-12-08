@@ -315,21 +315,92 @@ impl Writer {
         let hex = |c: &str| u32::from_str_radix(c.trim_start_matches('#'), 16).ok().map(gpui::rgb);
         // A colour that would vanish on the ribbon's background gives way to the text colour
         let lum = |c: gpui::Rgba| 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
+        // On the night theme a style colour that is dark or mid-tone is lightened, as Euro-Office
+        // does, so that blue and grey names stay readable on the dark ribbon
         let fit = |c: Option<gpui::Rgba>| match c {
-            Some(c) if ch.dark == (lum(c) > 0.45) || (!ch.dark && lum(c) < 0.8) => c,
+            Some(c) if ch.dark => {
+                let k = if lum(c) < 0.75 { 0.55 } else { 0.0 };
+                gpui::Rgba { r: c.r + (1.0 - c.r) * k, g: c.g + (1.0 - c.g) * k, b: c.b + (1.0 - c.b) * k, a: 1.0 }
+            }
+            Some(c) if lum(c) < 0.8 => c,
             _ => ch.text,
         };
-        let mut items = Vec::new();
-        let mut looks = Vec::new();
-        let role_names = [
-            "normal", "standard", "default paragraph style", "title", "quote", "heading 1", "heading 2", "heading 3", "heading 4",
-            "heading 5", "text body", "body text",
+        let mut items: Vec<rw::Sample> = Vec::new();
+        let mut looks: Vec<rw::SampleLook> = Vec::new();
+        let all_styles = || self.doc.styles.iter().chain(self.doc.styles_new.iter());
+        let find_doc = |names: &[&str]| all_styles().find(|s| s.kind == "paragraph" && !s.hidden && names.contains(&s.name.to_lowercase().as_str()));
+        // Euro-Office's order and names: Normal, No Spacing, Heading 1-9, Title, Subtitle, Quote,
+        // Intense Quote, List Paragraph. Each is drawn with the look the document gives the
+        // style (its chain of base styles), else the look of this program's template. The
+        // label is the built-in name in the language of the screen (`txtStyle_*` of the editor).
+        // (id, English names in a document, label, template key)
+        let canon: Vec<(String, Vec<&str>, String, &str)> = vec![
+            ("r0".into(), vec!["normal", "standard"], ui::t!("eo_st_normal").to_string(), "本文"),
+            ("n:行間詰め".into(), vec!["no spacing"], ui::t!("eo_st_nospacing").to_string(), "行間詰め"),
+            ("r1".into(), vec!["heading 1"], ui::t!("eo_st_h1").to_string(), "見出し1"),
+            ("r2".into(), vec!["heading 2"], ui::t!("eo_st_h2").to_string(), "見出し2"),
+            ("r3".into(), vec!["heading 3"], ui::t!("eo_st_h3").to_string(), "見出し3"),
+            ("r4".into(), vec!["heading 4"], ui::t!("eo_st_h4").to_string(), "見出し4"),
+            ("r5".into(), vec!["heading 5"], ui::t!("eo_st_h5").to_string(), "見出し5"),
+            ("n:h6".into(), vec!["heading 6"], ui::t!("eo_st_h6").to_string(), ""),
+            ("n:h7".into(), vec!["heading 7"], ui::t!("eo_st_h7").to_string(), ""),
+            ("n:h8".into(), vec!["heading 8"], ui::t!("eo_st_h8").to_string(), ""),
+            ("n:h9".into(), vec!["heading 9"], ui::t!("eo_st_h9").to_string(), ""),
+            ("rt".into(), vec!["title"], ui::t!("eo_st_title").to_string(), "表題"),
+            ("n:副題".into(), vec!["subtitle"], ui::t!("eo_st_subtitle").to_string(), "副題"),
+            ("rq".into(), vec!["quote"], ui::t!("eo_st_quote").to_string(), "引用"),
+            ("n:明確な引用".into(), vec!["intense quote"], ui::t!("eo_st_intense").to_string(), "明確な引用"),
+            ("n:リスト段落".into(), vec!["list paragraph"], ui::t!("eo_st_listpara").to_string(), "リスト段落"),
         ];
-        for st in self.doc.styles.iter().chain(self.doc.styles_new.iter()) {
-            if st.kind != "paragraph" || st.hidden || !st.quick_style || st.default {
+        let mut taken: Vec<String> = Vec::new();
+        for (id, names, label, key) in canon {
+            let doc_st = find_doc(&names);
+            // A style outside the six of the ids above that the document does not have is not shown
+            let is_r = id.starts_with('r');
+            let is_extra = matches!(id.as_str(), "n:h6" | "n:h7" | "n:h8" | "n:h9");
+            if is_extra && doc_st.is_none() {
                 continue;
             }
-            if role_names.contains(&st.name.to_lowercase().as_str()) || items.iter().any(|i: &rw::Sample| i.id == format!("n:{}", st.id)) {
+            // The document's style that is not in the quick style list gives way to the default
+            if !is_r && !is_extra && doc_st.is_some_and(|s| !s.quick_style) {
+                continue;
+            }
+            let id = match (doc_st, is_r) {
+                (Some(s), false) => format!("n:{}", s.id),
+                _ => id,
+            };
+            if let Some(s) = doc_st {
+                taken.push(s.id.clone());
+            }
+            let chain = doc_st.and_then(|s| self.doc.style_chain(&s.id));
+            let def = th.style(key);
+            let (color, size, bold, italic, underline, font) = match &chain {
+                Some((lk, _)) if lk.color.is_some() || lk.size_pt.is_some() || lk.bold.is_some() || lk.italic.is_some() || doc_st.is_some() && def.is_none() => (
+                    fit(lk.color.as_deref().and_then(hex)),
+                    lk.size_pt.unwrap_or(11.0),
+                    lk.bold.unwrap_or(false),
+                    lk.italic.unwrap_or(false),
+                    lk.underline.unwrap_or(false),
+                    lk.font.clone(),
+                ),
+                _ => (
+                    fit(def.and_then(|d| d.color.as_deref()).and_then(hex)),
+                    def.and_then(|d| d.size_pt).unwrap_or(11.0),
+                    def.map(|d| d.bold).unwrap_or(false),
+                    def.map(|d| d.italic).unwrap_or(false),
+                    def.map(|d| d.underline).unwrap_or(false),
+                    def.and_then(|d| d.font.clone()),
+                ),
+            };
+            items.push(rw::Sample { id: id.into(), label: label.into(), bg: None, fg: color, size: size.clamp(11.0, 18.0), bold, border: None });
+            looks.push(rw::SampleLook { italic, underline, font: font.map(Into::into) });
+        }
+        // The document's own styles follow, in the document's order
+        for st in all_styles() {
+            if st.kind != "paragraph" || st.hidden || !st.quick_style || st.default || taken.contains(&st.id) {
+                continue;
+            }
+            if items.iter().any(|i: &rw::Sample| i.id == format!("n:{}", st.id)) {
                 continue;
             }
             let Some((lk, _)) = self.doc.style_chain(&st.id) else { continue };
@@ -343,49 +414,6 @@ impl Writer {
                 border: None,
             });
             looks.push(rw::SampleLook { italic: lk.italic.unwrap_or(false), underline: lk.underline.unwrap_or(false), font: lk.font.clone().map(Into::into) });
-        }
-        // Euro-Office's order: Normal, No Spacing, the headings, Title, Subtitle, Quote, Intense
-        // Quote, List Paragraph. A style of the document with the same English name stands in
-        // for the default of this program.
-        let in_doc = |en: &str| self.doc.styles.iter().chain(self.doc.styles_new.iter()).any(|s| s.kind == "paragraph" && !s.hidden && s.quick_style && s.name.eq_ignore_ascii_case(en));
-        let mut defaults: Vec<(&str, String, &str)> = vec![
-            ("r0", ui::t!("normal").to_string(), "本文"),
-            ("n:行間詰め", ui::t!("style_no_spacing").to_string(), "行間詰め"),
-            ("r1", ui::t!("heading_1").to_string(), "見出し1"),
-            ("r2", ui::t!("heading_2").to_string(), "見出し2"),
-            ("r3", ui::t!("heading_3").to_string(), "見出し3"),
-            ("r4", ui::t!("heading_4").to_string(), "見出し4"),
-            ("r5", ui::t!("heading_5").to_string(), "見出し5"),
-            ("rt", ui::t!("title").to_string(), "表題"),
-            ("n:副題", ui::t!("style_subtitle").to_string(), "副題"),
-            ("rq", ui::t!("quote").to_string(), "引用"),
-            ("n:明確な引用", ui::t!("style_intense_quote").to_string(), "明確な引用"),
-            ("n:リスト段落", ui::t!("style_list_paragraph").to_string(), "リスト段落"),
-        ];
-        defaults.retain(|(id, _, _)| match *id {
-            "n:行間詰め" => !in_doc("No Spacing"),
-            "n:副題" => !in_doc("Subtitle"),
-            "n:明確な引用" => !in_doc("Intense Quote"),
-            "n:リスト段落" => !in_doc("List Paragraph"),
-            _ => true,
-        });
-        for (id, label, key) in defaults {
-            let def = th.style(key);
-            let at = if id == "r0" { 0 } else { items.len() };
-            items.insert(at, rw::Sample {
-                id: id.into(),
-                label: label.into(),
-                bg: None,
-                fg: fit(def.and_then(|d| d.color.as_deref()).and_then(hex)),
-                size: def.and_then(|d| d.size_pt).unwrap_or(11.0).clamp(11.0, 18.0),
-                bold: def.map(|d| d.bold).unwrap_or(false),
-                border: None,
-            });
-            looks.insert(at, rw::SampleLook {
-                italic: def.map(|d| d.italic).unwrap_or(false),
-                underline: def.map(|d| d.underline).unwrap_or(false),
-                font: def.and_then(|d| d.font.clone()).map(Into::into),
-            });
         }
         (items, looks)
     }
@@ -503,15 +531,15 @@ impl Writer {
         vec![
             vec![Cell::Rows(vec![vec![b("copy"), b("cut")], vec![b("paste"), b("copystyle")]])],
             vec![Cell::Rows(vec![
-                vec![Font, Size, b("incfont"), b("decfont"), b("changecase"), b("ruby"), b("ai-furigana")],
+                vec![Font, Size, b("incfont"), b("decfont"), b("changecase")],
                 vec![b("bold"), b("italic"), b("underline"), b("strikeout"), b("superscript"), b("subscript"), b("highlight"), b("fontcolor"), b("clearstyle")],
             ])],
             vec![Cell::Rows(vec![
                 vec![b("markers"), b("numbering"), b("multilevels"), b("decoffset"), b("incoffset"), b("linespace"), b("direction")],
-                vec![b("align-left"), b("align-center"), b("align-right"), b("align-just"), b("align-dist"), b("hidenchars"), b("paracolor"), b("borders")],
+                vec![b("align-left"), b("align-center"), b("align-right"), b("align-just"), b("hidenchars"), b("paracolor"), b("borders")],
             ])],
             // Cell buttons: they act inside a table and are grey outside
-            vec![Cell::Rows(vec![vec![b("top"), b("middle"), b("bottom")], vec![b("fillparag")]])],
+            vec![Cell::Rows(vec![vec![b("top"), b("middle"), b("bottom"), b("ruby"), b("ai-furigana")], vec![b("fillparag"), b("align-dist")]])],
             vec![Cell::Gallery],
             vec![Cell::Rows(vec![vec![b("replace")], vec![b("selectall")]])],
         ]
@@ -552,7 +580,9 @@ impl Writer {
                 out.push(rw::Group { el: row.into_any_element(), width: w });
             }
         }
-        rw::card("rb-card", out, available, self.more_open, ch, us, cx, |v: &mut Writer, open, _cx| v.more_open = open)
+        // The groups Euro-Office does not have (cell alignment) give way before the gallery
+        let low: Vec<usize> = groups.iter().enumerate().filter(|(_, g)| g.iter().any(|c| matches!(c, Cell::Rows(r) if r.iter().flatten().any(|b| matches!(b, Sm::Btn("fillparag", _)))))).map(|(i, _)| i).collect();
+        rw::card_with_low("rb-card", out, &low, available, self.more_open, ch, us, cx, |v: &mut Writer, open, _cx| v.more_open = open)
     }
 
     /// The groups of the tab `name`, `None` for a tab this ribbon does not lay out

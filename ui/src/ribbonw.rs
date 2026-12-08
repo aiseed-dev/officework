@@ -534,17 +534,61 @@ pub fn card<V: 'static>(
     cx: &mut Context<V>,
     on_more: impl Fn(&mut V, bool, &mut Context<V>) + 'static,
 ) -> Div {
+    card_with_low(id, groups, &[], available, more_open, c, scale, cx, on_more)
+}
+
+/// [`card`] where the groups at the indexes `low` give way first: when the row is too wide they
+/// go to the panel (last of them first) before any other group does, so that the group Euro-Office
+/// keeps longest (the styles gallery) stays in the row.
+#[allow(clippy::too_many_arguments)]
+pub fn card_with_low<V: 'static>(
+    id: impl Into<SharedString>,
+    groups: Vec<Group>,
+    low: &[usize],
+    available: f32,
+    more_open: bool,
+    c: &Chrome,
+    scale: f32,
+    cx: &mut Context<V>,
+    on_more: impl Fn(&mut V, bool, &mut Context<V>) + 'static,
+) -> Div {
     let (c, s) = (*c, scale);
     let id: SharedString = id.into();
-    let widths: Vec<f32> = groups.iter().map(|g| g.width).collect();
-    let sp = split(&widths, available);
+    // The groups that stay in the row, in order; the others wait for the panel
+    let mut keep: Vec<bool> = vec![true; groups.len()];
+    let total: f32 = groups.iter().map(|g| g.width).sum();
+    let mut used = total;
+    if total > available {
+        for &i in low.iter().rev() {
+            if used + MORE_W <= available {
+                break;
+            }
+            if i < keep.len() && keep[i] {
+                keep[i] = false;
+                used -= groups[i].width;
+            }
+        }
+    }
+    let kept_idx: Vec<usize> = (0..groups.len()).filter(|&i| keep[i]).collect();
+    let widths: Vec<f32> = kept_idx.iter().map(|&i| groups[i].width).collect();
+    let any_low_out = keep.iter().any(|k| !k);
+    let mut sp = split(&widths, available - if any_low_out { MORE_W } else { 0.0 });
+    if any_low_out {
+        sp.more = true;
+    }
     let mut row = div().relative().flex().flex_row().items_center().h(px(s * GROUP_H)).w_full();
     let mut rest = Vec::new();
+    let mut pos = 0usize;
     for (i, g) in groups.into_iter().enumerate() {
-        if i < sp.visible {
-            row = row.child(g.el);
-        } else {
+        if !keep[i] {
             rest.push(g.el);
+        } else {
+            if pos < sp.visible {
+                row = row.child(g.el);
+            } else {
+                rest.push(g.el);
+            }
+            pos += 1;
         }
     }
     if sp.more {

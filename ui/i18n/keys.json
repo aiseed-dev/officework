@@ -11610,5 +11610,69 @@
   {
     "key": "lp_no_results",
     "kind": "msg"
+  },
+  {
+    "key": "eo_st_normal",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_nospacing",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_h1",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_h2",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_h3",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_h4",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_h5",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_h6",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_h7",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_h8",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_h9",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_title",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_subtitle",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_quote",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_intense",
+    "kind": "msg"
+  },
+  {
+    "key": "eo_st_listpara",
+    "kind": "msg"
   }
 ]

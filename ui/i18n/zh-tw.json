@@ -2908,5 +2908,21 @@
  "nav_large": "大號",
  "nav_wrap": "折行長標題",
  "nav_close": "關閉標題",
- "lp_no_results": "無搜索结果"
+ "lp_no_results": "無搜索结果",
+ "eo_st_normal": "一般",
+ "eo_st_nospacing": "無間距",
+ "eo_st_h1": "標題 1",
+ "eo_st_h2": "標題 2",
+ "eo_st_h3": "標題 3",
+ "eo_st_h4": "標題 4",
+ "eo_st_h5": "標題 5",
+ "eo_st_h6": "標題 6",
+ "eo_st_h7": "標題 7",
+ "eo_st_h8": "標題 8",
+ "eo_st_h9": "標題 9",
+ "eo_st_title": "標題",
+ "eo_st_subtitle": "副標題",
+ "eo_st_quote": "引用",
+ "eo_st_intense": "強調引文",
+ "eo_st_listpara": "段落列表"
 }

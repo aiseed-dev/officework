@@ -2908,5 +2908,21 @@
  "nav_large": "Large",
  "nav_wrap": "Wrap long headings",
  "nav_close": "Close headings",
- "lp_no_results": "No search results"
+ "lp_no_results": "No search results",
+ "eo_st_normal": "Normal",
+ "eo_st_nospacing": "No spacing",
+ "eo_st_h1": "Heading 1",
+ "eo_st_h2": "Heading 2",
+ "eo_st_h3": "Heading 3",
+ "eo_st_h4": "Heading 4",
+ "eo_st_h5": "Heading 5",
+ "eo_st_h6": "Heading 6",
+ "eo_st_h7": "Heading 7",
+ "eo_st_h8": "Heading 8",
+ "eo_st_h9": "Heading 9",
+ "eo_st_title": "Title",
+ "eo_st_subtitle": "Subtitle",
+ "eo_st_quote": "Quote",
+ "eo_st_intense": "Intense quote",
+ "eo_st_listpara": "List paragraph"
 }

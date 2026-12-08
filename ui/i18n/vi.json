@@ -2908,5 +2908,21 @@
  "nav_large": "Large",
  "nav_wrap": "Wrap long headings",
  "nav_close": "Đóng đầu đề",
- "lp_no_results": "No search results"
+ "lp_no_results": "No search results",
+ "eo_st_normal": "Thường",
+ "eo_st_nospacing": "Không cách",
+ "eo_st_h1": "Tiêu đề 1",
+ "eo_st_h2": "Tiêu đề 2",
+ "eo_st_h3": "Tiêu đề 3",
+ "eo_st_h4": "Tiêu đề 4",
+ "eo_st_h5": "Tiêu đề 5",
+ "eo_st_h6": "Tiêu đề 6",
+ "eo_st_h7": "Tiêu đề 7",
+ "eo_st_h8": "Tiêu đề 8",
+ "eo_st_h9": "Tiêu đề 9",
+ "eo_st_title": "Tiêu đề",
+ "eo_st_subtitle": "Phụ đề",
+ "eo_st_quote": "Trích dẫn",
+ "eo_st_intense": "Trích dẫn mạnh mẽ",
+ "eo_st_listpara": "Đoạn danh sách"
 }
