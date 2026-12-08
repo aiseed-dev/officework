@@ -180,6 +180,12 @@ impl Writer {
             MenuKind::Table => {
                 v.extend(self.menu_clip());
                 v.push(Mi::sep());
+                v.push(Mi::new("t-select", ui::t!("rp_select")).sub(vec![
+                    Mi::new("sel-row", ui::t!("rp_select_row")),
+                    Mi::new("sel-col", ui::t!("rp_select_col")),
+                    Mi::new("sel-cell", ui::t!("rp_select_cell")),
+                    Mi::new("sel-table", ui::t!("rp_select_table")),
+                ]));
                 v.push(Mi::new("t-insert", ui::t!("rp_insert")).icon("ctx-addcell").sub(vec![
                     Mi::new("t-col-left", ui::t!("rp_insert_col_left")),
                     Mi::new("t-col-right", ui::t!("rp_insert_col_right")),
@@ -286,54 +292,215 @@ impl Writer {
         }
     }
 
-    /// A cell can be merged with the one on its right when there is one
-    pub(crate) fn cell_can_merge(&self) -> bool {
-        let Some((t, row, col)) = self.rp_table_pub() else { return false };
-        let Some(r) = t.rows.get(row) else { return false };
-        let at: usize = r.iter().take(col).map(|c| c.col_span.max(1) as usize).sum();
-        let _ = at;
-        col + 1 < r.len() && r[col + 1].row_pad.is_none()
-    }
-
-    pub(crate) fn cell_can_split(&self) -> bool {
-        let Some((t, row, col)) = self.rp_table_pub() else { return false };
-        t.rows.get(row).and_then(|r| r.get(col)).is_some_and(|c| c.col_span > 1)
-    }
-
-    /// Merges the cell with the one on its right: the cell spans both columns and holds both texts
-    pub(crate) fn cell_merge(&mut self) {
-        let Some((_, row, col)) = self.rp_table_pub().map(|(t, r, c)| (t.rows.len(), r, c)) else { return };
-        self.table_edit_pub(move |t| {
-            let Some(r) = t.rows.get_mut(row) else { return };
-            if col + 1 >= r.len() {
-                return;
+    /// The block of cells that is selected (more than one cell) when it can be merged: no cell in
+    /// it is merged down already, and every row of it starts at the same grid column and covers the
+    /// same number of grid columns, as Euro-Office merges only a selection of several cells
+    fn merge_rect(&self) -> Option<(usize, usize, usize, usize, usize)> {
+        let (t, r0, r1, c0, c1) = self.hani()?.cells?;
+        if r0 == r1 && c0 == c1 {
+            return None;
+        }
+        let tb = self.doc.tables().nth(t)?;
+        let span = |c: &kumihan::Cellbox| c.col_span.max(1) as usize;
+        let (mut start, mut width) = (None, None);
+        for r in r0..=r1 {
+            let row = tb.rows.get(r)?;
+            if c1 >= row.len() || row[c0..=c1].iter().any(|c| c.v_merge != kumihan::VMerge::None || c.row_pad.is_some()) {
+                return None;
             }
-            let next = r.remove(col + 1);
-            let c = &mut r[col];
-            c.col_span = c.col_span.max(1) + next.col_span.max(1);
-            for p in next.paragraphs {
-                let empty = p.runs.iter().all(|r| r.text.is_empty());
-                if !empty {
-                    c.paragraphs.push(p);
+            let (before, wide) = (row[..c0].iter().map(span).sum::<usize>(), row[c0..=c1].iter().map(span).sum::<usize>());
+            if *start.get_or_insert(before) != before || *width.get_or_insert(wide) != wide {
+                return None;
+            }
+        }
+        Some((t, r0, r1, c0, c1))
+    }
+
+    /// "Merge cells" is offered while several cells are selected
+    pub(crate) fn cell_can_merge(&self) -> bool {
+        self.merge_rect().is_some()
+    }
+
+    /// Merges the selected block of cells into one cell: it spans the columns of the block, is
+    /// merged down over its rows, and holds the texts of all of them in reading order
+    pub(crate) fn cell_merge(&mut self) {
+        let Some((_, r0, r1, c0, c1)) = self.merge_rect() else { return };
+        let table = self.merge_rect().map(|m| m.0).unwrap_or(0);
+        self.hirosa = None;
+        self.table_edit_pub(move |t| {
+            let text_of = |c: &kumihan::Cellbox| -> Vec<kumihan::Paragraph> {
+                c.paragraphs.iter().filter(|p| !p.runs.iter().all(|r| r.text.is_empty())).cloned().collect()
+            };
+            let mut gathered: Vec<kumihan::Paragraph> = Vec::new();
+            for r in r0..=r1 {
+                let row = &mut t.rows[r];
+                let sum: u8 = row[c0..=c1].iter().map(|c| c.col_span.max(1)).sum();
+                for c in &row[c0..=c1] {
+                    if r > r0 || !std::ptr::eq(c, &row[c0]) {
+                        gathered.extend(text_of(c));
+                    }
+                }
+                row.drain(c0 + 1..=c1);
+                row[c0].col_span = sum;
+                if r > r0 {
+                    row[c0].v_merge = kumihan::VMerge::Continue;
+                    row[c0].paragraphs = vec![kumihan::Paragraph {
+                        runs: vec![kumihan::Run { text: String::new(), size_pt: None, font: None, fmt: Default::default() }],
+                        ..Default::default()
+                    }];
                 }
             }
+            let first = &mut t.rows[r0][c0];
+            if r1 > r0 {
+                first.v_merge = kumihan::VMerge::Start;
+            }
+            first.paragraphs.retain(|p| !p.runs.iter().all(|r| r.text.is_empty()));
+            first.paragraphs.extend(gathered);
+            if first.paragraphs.is_empty() {
+                first.paragraphs.push(kumihan::Paragraph {
+                    runs: vec![kumihan::Run { text: String::new(), size_pt: None, font: None, fmt: Default::default() }],
+                    ..Default::default()
+                });
+            }
         });
-        self.retarget_fresh(Target::Cell { table: self.cursor_table().map(|t| t.0).unwrap_or(0), row, col });
+        self.retarget_fresh(Target::Cell { table, row: r0, col: c0 });
     }
 
-    /// Splits a merged cell: one column comes off its right as an empty cell
-    pub(crate) fn cell_split(&mut self) {
+    /// Selects a cell, a row, a column or the whole table around the caret (Euro-Office's "Select"
+    /// submenu): the cell as its text, the others as the block of cells
+    pub(crate) fn select_in_table(&mut self, id: &str) {
+        let Some((ti, row, col, rows, cols)) = self.cursor_table() else { return };
+        if id == "sel-cell" {
+            self.hirosa = None;
+            self.ed.select_all();
+            return;
+        }
+        let (r0, r1, c0, c1) = match id {
+            "sel-row" => (row, row, 0, self.doc.tables().nth(ti).and_then(|t| t.rows.get(row)).map_or(0, |r| r.len().saturating_sub(1))),
+            "sel-col" => (0, rows.saturating_sub(1), col, col),
+            _ => (0, rows.saturating_sub(1), 0, cols.saturating_sub(1)),
+        };
+        let len = |t: &Self, r: usize, c: usize| t.ten_no_text(Some((ti, r, c))).len();
+        let end_c = c1;
+        let a = Ten { cell: Some((ti, r0, c0)), byte: 0 };
+        let b = Ten { cell: Some((ti, r1, end_c)), byte: len(self, r1, end_c) };
+        self.hirosa = Some((a, b));
+    }
+
+    /// Whether the table has no merged cell, no vertical merge and no padding cell: a grid in
+    /// which a cell can be split without touching what is merged
+    fn table_is_plain(t: &kumihan::Table) -> bool {
+        t.rows.iter().all(|r| r.iter().all(|c| c.col_span <= 1 && c.v_merge == kumihan::VMerge::None && c.row_pad.is_none()))
+    }
+
+    /// "Split cell..." is offered for any one cell of a table that has no merged cells, and for a
+    /// merged cell (which can be split along its columns). A cell in a table that has merges
+    /// elsewhere and is not merged itself cannot be split without moving them, so the entry is
+    /// dimmed there
+    pub(crate) fn cell_can_split(&self) -> bool {
+        let Some((t, row, col)) = self.rp_table_pub() else { return false };
+        let Some(c) = t.rows.get(row).and_then(|r| r.get(col)) else { return false };
+        c.row_pad.is_none() && c.v_merge == kumihan::VMerge::None && (c.col_span > 1 || Self::table_is_plain(t))
+    }
+
+    /// The most columns and rows the split window offers for the cell: a merged cell splits along
+    /// its columns only, a cell of a plain table into up to 63 columns and 100 rows
+    pub(crate) fn cell_split_limits(&self) -> (usize, usize) {
+        match self.rp_table_pub() {
+            Some((t, row, col)) => {
+                let span = t.rows.get(row).and_then(|r| r.get(col)).map_or(1, |c| c.col_span.max(1) as usize);
+                if span > 1 { (span, 1) } else { (63, 100) }
+            }
+            None => (1, 1),
+        }
+    }
+
+    /// Splits the cell into `c` columns and `r` rows. The grid of the table grows (the cells of the
+    /// other rows span the new columns, the other cells of the row are merged down), so that what
+    /// is saved as gridSpan and vMerge (odt: spans) keeps the table as it was
+    pub(crate) fn cell_split_to(&mut self, c: usize, r: usize) {
         let Some((_, row, col)) = self.rp_table_pub().map(|(t, r, c)| (t.rows.len(), r, c)) else { return };
+        let (max_c, max_r) = self.cell_split_limits();
+        let (c, r) = (c.clamp(1, max_c), r.clamp(1, max_r));
+        if (c <= 1 && r <= 1) || !self.cell_can_split() {
+            return;
+        }
         self.table_edit_pub(move |t| {
-            let Some(r) = t.rows.get_mut(row) else { return };
-            let Some(c) = r.get_mut(col) else { return };
-            if c.col_span <= 1 {
+            let blank = |from: &kumihan::Cellbox| {
+                let mut n = from.clone();
+                n.paragraphs = vec![kumihan::Paragraph {
+                    runs: vec![kumihan::Run { text: String::new(), size_pt: None, font: None, fmt: Default::default() }],
+                    ..Default::default()
+                }];
+                n
+            };
+            let Some(orig) = t.rows.get(row).and_then(|x| x.get(col)).cloned() else { return };
+            let span = orig.col_span.max(1) as usize;
+            if span > 1 {
+                // A merged cell: its columns are shared among the new cells
+                let c = c.min(span);
+                let (base, extra) = (span / c, span % c);
+                let at = |i: usize| (base + usize::from(i < extra)) as u8;
+                t.rows[row][col].col_span = at(0);
+                for i in 1..c {
+                    let mut n = blank(&orig);
+                    n.col_span = at(i);
+                    t.rows[row].insert(col + i, n);
+                }
                 return;
             }
-            c.col_span -= 1;
-            let mut fresh = kumihan::Cellbox::default();
-            fresh.paragraphs = vec![kumihan::Paragraph { runs: vec![kumihan::Run { text: String::new(), size_pt: None, font: None, fmt: Default::default() }], ..Default::default() }];
-            r.insert(col + 1, fresh);
+            if c > 1 {
+                for (ri, rw) in t.rows.iter_mut().enumerate() {
+                    if ri == row {
+                        for i in 1..c {
+                            rw.insert(col + i, blank(&orig));
+                        }
+                    } else if let Some(x) = rw.get_mut(col) {
+                        x.col_span = c as u8;
+                    }
+                }
+                for _ in 1..c {
+                    t.marks_col_inserted(col + 1);
+                }
+                for w in [&mut t.col_mm, &mut t.col_ratio] {
+                    if let Some(v) = w.get(col).copied() {
+                        w[col] = v / c as f32;
+                        for _ in 1..c {
+                            w.insert(col + 1, v / c as f32);
+                        }
+                    }
+                }
+            }
+            if r > 1 {
+                let base = t.rows[row].clone();
+                for cell in t.rows[row].iter_mut().enumerate().filter(|(i, _)| *i < col || *i >= col + c).map(|(_, x)| x) {
+                    cell.v_merge = kumihan::VMerge::Start;
+                }
+                for k in 1..r {
+                    let fresh: Vec<kumihan::Cellbox> = base.iter().enumerate().map(|(i, x)| {
+                        let mut n = blank(x);
+                        if i < col || i >= col + c {
+                            n.v_merge = kumihan::VMerge::Continue;
+                        }
+                        n
+                    }).collect();
+                    t.rows.insert(row + k, fresh);
+                    t.marks_row_inserted(row + k);
+                }
+                if let Some(h) = t.row_mm.get(row).copied() {
+                    t.row_mm[row] = h / r as f32;
+                    for _ in 1..r {
+                        t.row_mm.insert(row + 1, h / r as f32);
+                    }
+                }
+                for v in [&mut t.row_exact, &mut t.row_keep] {
+                    if let Some(x) = v.get(row).copied() {
+                        for _ in 1..r {
+                            v.insert(row + 1, x);
+                        }
+                    }
+                }
+            }
         });
         self.retarget_fresh(Target::Cell { table: self.cursor_table().map(|t| t.0).unwrap_or(0), row, col });
     }
@@ -424,7 +591,8 @@ impl Writer {
                 self.rp_press_pub(id);
             }
             "cell-merge" => self.cell_merge(),
-            "cell-split" => self.cell_split(),
+            "cell-split" => self.dlg_open_split(),
+            "sel-row" | "sel-col" | "sel-cell" | "sel-table" => self.select_in_table(id),
             "cell-top" => self.run_cmd("top", cx),
             "cell-middle" => self.run_cmd("middle", cx),
             "cell-bottom" => self.run_cmd("bottom", cx),

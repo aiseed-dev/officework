@@ -25,6 +25,7 @@ pub(crate) enum DlgKind {
     Colour,
     PageSize,
     PageMargins,
+    SplitCells,
 }
 
 /// A dialog that is open and the values it holds
@@ -85,6 +86,9 @@ impl Writer {
             // Page size and margins, in cm (PageSizeDialog.js and PageMarginsDialog.js)
             "d-pw" | "d-ph" => (0.1, 0.0, 118.9),
             "d-gt" | "d-gb" | "d-gl" | "d-gr" => (0.1, 0.0, 55.88),
+            // Columns and rows of the split cell window (InsertTableDialog.js)
+            "d-sc" => (1.0, 1.0, 63.0),
+            "d-sr" => (1.0, 1.0, 100.0),
             _ => (0.1, 0.0, 55.87),
         }
     }
@@ -102,7 +106,7 @@ impl Writer {
             "d-pct" => "%",
             _ => ui::t!("rp_cm"),
         };
-        if id == "d-ls" && plain {
+        if id == "d-ls" && plain || id == "d-sc" || id == "d-sr" {
             return crate::rpanel::num_text(v);
         }
         format!("{} {}", crate::rpanel::num_text(v), unit)
@@ -118,6 +122,13 @@ impl Writer {
             "d-gt" | "d-gb" => hi = hi.min((self.dn("d-gh") - 0.26).max(0.0)),
             "d-gl" | "d-gr" => hi = hi.min((self.dn("d-gw") - 1.27).max(0.0)),
             _ => {}
+        }
+        // The split window counts whole columns and rows, up to what the cell can take
+        let v = if matches!(id, "d-sc" | "d-sr") { v.round() } else { v };
+        if id == "d-sc" {
+            hi = hi.min(self.cell_split_limits().0 as f32);
+        } else if id == "d-sr" {
+            hi = hi.min(self.cell_split_limits().1 as f32);
         }
         self.dset(id, v.clamp(lo, hi.max(lo)));
         // A typed size is no preset any more
@@ -453,6 +464,18 @@ impl Writer {
         self.dlg_show(d);
     }
 
+    /// "Split cell": the number of columns and rows the cell at the caret is split into
+    pub(crate) fn dlg_open_split(&mut self) {
+        if !self.cell_can_split() {
+            return;
+        }
+        let (mc, mr) = self.cell_split_limits();
+        let mut d = Dlg::new(DlgKind::SplitCells);
+        d.n.insert("d-sc", 2.0f32.min(mc as f32));
+        d.n.insert("d-sr", 2.0f32.min(mr as f32));
+        self.dlg_show(d);
+    }
+
     // ---- OK ------------------------------------------------------------------------------
 
     pub(crate) fn dlg_ok(&mut self) {
@@ -472,6 +495,7 @@ impl Writer {
                     pg.h_mm = h;
                 });
             }
+            DlgKind::SplitCells => self.cell_split_to(d.n["d-sc"] as usize, d.n["d-sr"] as usize),
             DlgKind::PageMargins => {
                 let m = |k: &str| r2(d.n[k] * 10.0);
                 let (top, bottom, left, right) = (m("d-gt"), m("d-gb"), m("d-gl"), m("d-gr"));
@@ -839,6 +863,7 @@ impl Writer {
             DlgKind::Colour => self.dlg_colour_window(cx, &look, dlg),
             DlgKind::PageSize => self.dlg_pagesize_window(cx, &look),
             DlgKind::PageMargins => self.dlg_margins_window(cx, &look),
+            DlgKind::SplitCells => self.dlg_split_window(cx, &look),
         };
         let _ = us;
         let base = div().absolute().inset_0()
@@ -1147,6 +1172,20 @@ impl Writer {
         b = b.child(self.rp_check(cx, look, "d-keep", ui::t!("rp_keep_ratio")));
         let tabs = [ui::t!("rp_tab_size")];
         self.dlg_window(cx, look, ui::t!("rp_image_dialog_title"), 380.0, 260.0, &tabs, 0, b)
+    }
+
+    /// The split cell window (InsertTableDialog.js with split): the columns and the rows
+    fn dlg_split_window(&self, cx: &mut Context<Self>, look: &Look) -> gpui::Div {
+        let us = look.us;
+        let row = |this: &Self, cx: &mut Context<Self>, label: &str, id: &'static str| {
+            div().flex().flex_row().items_center().justify_between()
+                .child(div().w(px(us * 130.0)).child(look.label(label)))
+                .child(this.rp_spin(cx, look, id, Some(64.0)))
+        };
+        let b = div().flex().flex_col().gap(px(us * 10.0)).pt(px(us * 8.0))
+            .child(row(self, cx, ui::t!("dlg_col_count"), "d-sc"))
+            .child(row(self, cx, ui::t!("dlg_row_count"), "d-sr"));
+        self.dlg_window_scroll(cx, look, ui::t!("dlg_split_cell"), 230.0, 178.0, &[""], 0, b, false)
     }
 
     /// The page size dialog (PageSizeDialog.js): the preset, the width and the height

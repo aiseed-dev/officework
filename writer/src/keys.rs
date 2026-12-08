@@ -2847,7 +2847,7 @@ impl Writer {
     }
 
     /// The whole text of the body or of one cell, as it stands now
-    fn ten_no_text(&self, cell: Option<(usize, usize, usize)>) -> String {
+    pub(crate) fn ten_no_text(&self, cell: Option<(usize, usize, usize)>) -> String {
         let ima = match self.target {
             Target::Body => None,
             Target::Cell { table, row, col } => Some((table, row, col)),

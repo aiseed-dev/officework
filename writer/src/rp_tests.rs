@@ -248,14 +248,29 @@ fn the_context_menu_follows_what_is_under_the_pointer(cx: &mut gpui::TestAppCont
         for id in ["t-insert", "t-delete", "cell-merge", "cell-split", "t-dist-rows", "cell-align", "cell-dir", "table-caption", "table-adv", "para-adv"] {
             assert!(t.contains(&id), "the table menu has no {id}");
         }
-        // Merge the cell with the one on its right and split it again
-        assert!(this.cell_can_merge());
-        this.cell_merge();
-        assert_eq!(this.doc.tables().next().unwrap().rows[0].len(), 2);
-        assert_eq!(this.doc.tables().next().unwrap().rows[0][0].col_span, 2);
+        // One cell cannot be merged; split it into columns and rows: the grid grows and the
+        // other cells of the row are merged down
+        assert!(!this.cell_can_merge());
         assert!(this.cell_can_split());
-        this.cell_split();
-        assert_eq!(this.doc.tables().next().unwrap().rows[0].len(), 3);
+        let cols0 = this.doc.tables().next().unwrap().rows[0].len();
+        let rows0 = this.doc.tables().next().unwrap().rows.len();
+        this.cell_split_to(2, 2);
+        let t = this.doc.tables().next().unwrap();
+        assert_eq!(t.rows.len(), rows0 + 1);
+        assert_eq!(t.rows[0].len(), cols0 + 1);
+        assert_eq!(t.rows[2][0].col_span, 2, "the cell of the other row spans the new columns");
+        assert_eq!(t.rows[0][2].v_merge, kumihan::VMerge::Start);
+        assert_eq!(t.rows[1][2].v_merge, kumihan::VMerge::Continue);
+        let grid = |r: &Vec<kumihan::Cellbox>| r.iter().map(|c| c.col_span.max(1) as usize).sum::<usize>();
+        assert!(t.rows.iter().all(|r| grid(r) == grid(&t.rows[0])), "the grid must stay rectangular");
+        // The split survives a save as docx (gridSpan, vMerge)
+        let mut buf = std::io::Cursor::new(Vec::new());
+        ooxml::write(&this.doc, &mut buf).expect("write");
+        buf.set_position(0);
+        let (back, _) = ooxml::read(buf).expect("read");
+        let b = back.tables().next().unwrap();
+        let shape = |t: &kumihan::Table| t.rows.iter().map(|r| r.iter().map(|c| (c.col_span.max(1), c.v_merge)).collect::<Vec<_>>()).collect::<Vec<_>>();
+        assert_eq!(shape(b), shape(t), "the split table changes on a round trip");
     });
 }
 

@@ -12786,5 +12786,109 @@
   {
     "key": "cfe_bar_only",
     "kind": "msg"
+  },
+  {
+    "key": "rp_select",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_select_row",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_select_col",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_select_cell",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_select_table",
+    "kind": "msg"
+  },
+  {
+    "key": "dlg_split_cell",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_sheet_title",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_wb_title",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_sheet_desc",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_wb_desc",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_password",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_optional",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_repeat",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_warning",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_allow",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_protect",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_allow_ranges",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_mismatch",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_wrong",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_unprot_sheet_title",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_unprot_sheet_desc",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_unprot_wb_title",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_unprot_wb_desc",
+    "kind": "msg"
+  },
+  {
+    "key": "pw_cannot_check",
+    "kind": "msg"
+  },
+  {
+    "key": "dlg_col_count",
+    "kind": "msg"
+  },
+  {
+    "key": "dlg_row_count",
+    "kind": "msg"
   }
 ]
