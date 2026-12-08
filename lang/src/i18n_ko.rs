@@ -2996,4 +2996,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ps_formulas_colwidths", "수식 및 열 너비"),
     ("ps_values_formats", "값 및 형식"),
     ("cap_cell_lock", "셀 잠금"),
+    ("cap_cell_hide_formula", "수식 숨기기"),
+    ("lay_set_print_area", "인쇄영역 설정"),
+    ("lay_add_print_area", "인쇄 영역에 추가"),
+    ("lay_clear_print_area", "인쇄 영역 해제"),
 ];

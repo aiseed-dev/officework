@@ -121,6 +121,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Header & Footer", "頁首及頁尾"),
     ("Header row", "頁首列"),
     ("Headings", "標題"),
+    ("Hidden Formulas", "隱藏公式"),
     ("Hide detail", "隱藏詳細資料"),
     ("Highlight colour", "文字醒目提示色彩"),
     ("Highlighter", "螢光筆"),

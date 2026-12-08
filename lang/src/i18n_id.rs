@@ -2996,4 +2996,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ps_formulas_colwidths", "Formula & lebar kolom"),
     ("ps_values_formats", "Nilai & Pemformatan"),
     ("cap_cell_lock", "Sel terkunci"),
+    ("cap_cell_hide_formula", "Formula tersembunyi"),
+    ("lay_set_print_area", "Atur Area Print"),
+    ("lay_add_print_area", "Tambah ke area cetak"),
+    ("lay_clear_print_area", "Bersihkan area cetak"),
 ];

@@ -119,6 +119,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Header & Footer", "Üst/Alt Bilgi"),
     ("Header row", "Üst bilgi satırı"),
     ("Headings", "Başlıklar"),
+    ("Hidden Formulas", "Gizlenmiş Formüller"),
     ("Hide detail", "Ayrıntıyı gizle"),
     ("Highlight colour", "Vurgu Rengi"),
     ("Highlighter", "Vurgulayıcı"),

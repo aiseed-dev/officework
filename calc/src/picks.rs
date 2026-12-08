@@ -536,6 +536,39 @@ impl Calc {
                 }
                 self.pick_paths.clear();
             }
+            // The Layout tab's lists
+            "lay-margins" | "lay-orient" | "lay-size" | "lay-area" => {
+                let kind = self.pick_kind;
+                self.close_pick();
+                if v == "custom" {
+                    self.open_page_setup();
+                } else if kind == "lay-area" {
+                    match v {
+                        "set" if self.anchor.is_some() => self.run_cmd("printarea", cx),
+                        "set" => self.status = ui::t!("select_print_area_shift").into(),
+                        "add" => self.run_cmd("printarea-add", cx),
+                        _ => {
+                            self.checkpoint();
+                            self.sheet_mut().print_areas.clear();
+                            self.dirty = true;
+                            self.status = ui::t!("print_area_cleared_everything").into();
+                        }
+                    }
+                } else if let Some((k, n)) = v.split_once(':').and_then(|(k, n)| Some((k, n.parse::<u32>().ok()?))) {
+                    self.checkpoint();
+                    let sh = self.sheet_mut();
+                    match k {
+                        "m" => {
+                            if let Some(m) = Self::MARGIN_SETS.get(n as usize) {
+                                sh.margins_mm = Some(*m);
+                            }
+                        }
+                        "o" => sh.landscape = n == 1,
+                        _ => sh.paper_size = (n != 9).then_some(n),
+                    }
+                    self.dirty = true;
+                }
+            }
             "freeze" => {
                 match v {
                     "unfreeze" => {

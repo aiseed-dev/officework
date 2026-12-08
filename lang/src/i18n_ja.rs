@@ -2996,4 +2996,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ps_formulas_colwidths", "数式と列幅"),
     ("ps_values_formats", "値と書式"),
     ("cap_cell_lock", "ロックされたセル"),
+    ("cap_cell_hide_formula", "非表示の数式"),
+    ("lay_set_print_area", "印刷範囲を設定する"),
+    ("lay_add_print_area", "印刷範囲に追加"),
+    ("lay_clear_print_area", "印刷範囲を解除"),
 ];

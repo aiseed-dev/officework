@@ -3149,5 +3149,9 @@
  "ps_formulas_formats": "公式和格式",
  "ps_formulas_colwidths": "公式和列宽",
  "ps_values_formats": "值和格式",
- "cap_cell_lock": "锁定单元格"
+ "cap_cell_lock": "锁定单元格",
+ "cap_cell_hide_formula": "隐藏的公式",
+ "lay_set_print_area": "设置打印区域",
+ "lay_add_print_area": "添加到打印区域",
+ "lay_clear_print_area": "取消打印区域"
 }

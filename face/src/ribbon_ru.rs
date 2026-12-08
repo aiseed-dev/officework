@@ -121,6 +121,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Header & Footer", "Колонтитулы"),
     ("Header row", "Строка заголовка"),
     ("Headings", "Заголовки"),
+    ("Hidden Formulas", "Скрытые формулы"),
     ("Hide detail", "Скрыть детали"),
     ("Highlight colour", "Цвет выделения"),
     ("Highlighter", "Маркер"),

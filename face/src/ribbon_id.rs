@@ -110,6 +110,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Group", "Grup"),
     ("Header row", "Baris header"),
     ("Headings", "Tajuk"),
+    ("Hidden Formulas", "Formula tersembunyi"),
     ("Hide detail", "Sembunyikan rincian"),
     ("Highlight colour", "Warna Sorot"),
     ("Highlighter", "Penyorot"),

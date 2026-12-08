@@ -3149,5 +3149,9 @@
  "ps_formulas_formats": "Formules et mise en forme",
  "ps_formulas_colwidths": "Formules et largeur de colonnes",
  "ps_values_formats": "Valeurs et mise en forme",
- "cap_cell_lock": "Cellule verrouillée"
+ "cap_cell_lock": "Cellule verrouillée",
+ "cap_cell_hide_formula": "Formules masquées",
+ "lay_set_print_area": "Selectionner la zone d'impression",
+ "lay_add_print_area": "Ajouter à la zone d'impression",
+ "lay_clear_print_area": "Effacer la zone d'impression"
 }

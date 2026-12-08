@@ -501,6 +501,7 @@ OVERRIDES = {
         # 2026-08-10 に足した21語(台帳の消し込みで増えたボタン)
         "CSV format": "CSV format",
         "Cell lock": "Cell lock",
+        "Hidden Formulas": "Hidden Formulas",
         "Data table": "Data table",
         "Fill by example": "Fill by example",
         # py-list(マクロの一覧)。入力規則の「リスト」(List)と

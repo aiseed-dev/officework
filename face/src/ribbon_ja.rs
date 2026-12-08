@@ -121,6 +121,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Header & Footer", "ヘッダー/フッター"),
     ("Header row", "ヘッダー行"),
     ("Headings", "見出し"),
+    ("Hidden Formulas", "非表示の数式"),
     ("Hide detail", "詳細の非表示"),
     ("Highlight colour", "ハイライトの色"),
     ("Highlighter", "蛍光ペン"),

@@ -2996,4 +2996,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ps_formulas_colwidths", "公式與欄寬"),
     ("ps_values_formats", "值和格式"),
     ("cap_cell_lock", "已鎖定的儲存格"),
+    ("cap_cell_hide_formula", "隱藏公式"),
+    ("lay_set_print_area", "設定列印範圍"),
+    ("lay_add_print_area", "新增至列印範圍"),
+    ("lay_clear_print_area", "清除列印範圍"),
 ];

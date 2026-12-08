@@ -130,6 +130,7 @@ impl Calc {
         "strikeout", "top", "middle", "bottom", "wrap", "incfont", "decfont",
         "cell-ins", "cell-del", "insrow", "inscol", "format-menu", "paste-menu", "sum-menu",
         "fill-menu", "dir-menu", "fill-up", "fill-left",
+        "margins-menu", "orient-menu", "size-menu", "area-menu",
         "merge", "custom-sort", "sort-asc", "sort-desc",
         "rem-duplicates", "setfilter", "clear-filter",
         "fill-num", "freeze", "show-formulas", "show-gridlines",
@@ -170,7 +171,7 @@ impl Calc {
         "colorschemas", "darkmode",
         "ai-where",
         "insert-function", "cell-styles", "sheet-view", "watch", "edit-header",
-        "cell-lock", "prot-allow", "recover", "recover-every", "csv-kind",
+        "cell-lock", "cell-hide-formula", "prot-allow", "recover", "recover-every", "csv-kind",
         "autofit-col", "autofit-row", "paste-name", "flash-fill",
         "read-only-rec",
         "pen", "highlighter", "eraser", "draw-select",
@@ -348,6 +349,8 @@ impl Calc {
         "clear", "cell-ins", "cell-del",
         // 推奨グラフは種類の一覧が真下に開く
         "insrecommend",
+        // Layout tab: lists of margins, orientation, size and print area
+        "pagemargins", "pageorient", "pagesize", "printarea",
     ];
 
     /// **小窓が開くボタン。** リボンは … を添える(メニュー項目末尾の
@@ -980,7 +983,7 @@ impl Calc {
                 _ if self.part_ro() => false,
                 // ロックの掛け外しは**保護を解いてから**。保護中に許すと
                 // 「保護されたシートで自分のロックを外して書く」ができる
-                "cell-lock" => false,
+                "cell-lock" | "cell-hide-formula" => false,
                 _ if Self::FORMAT_CMDS.contains(&id) => a.format_cells,
                 "colw" | "hide-col" | "show-col" | "autofit-col" => a.format_cols,
                 "rowh" | "hide-row" | "show-row" | "autofit-row" => a.format_rows,
@@ -1495,6 +1498,51 @@ impl Calc {
                 self.status = ui::tf!("paper_b_sizes_jis", name).into();
             }
             "pagemargins" => self.open_page_setup(),
+            // The Layout tab's lists (Euro-Office: Margins, Orientation, Size and Print
+            // area open a list under the button). The commands above stay the direct
+            // actions that Python and the keyboard use.
+            "margins-menu" | "orient-menu" | "size-menu" | "area-menu" => {
+                self.commit();
+                let at = self.pop_anchor();
+                let sh = self.sheet();
+                let mark = |on: bool, l: &str| if on { format!("✓ {l}") } else { l.to_string() };
+                let mut items: Vec<(String, String)> = Vec::new();
+                match id {
+                    "margins-menu" => {
+                        let now = sh.margins_mm.unwrap_or((20.0, 20.0, 20.0, 20.0));
+                        let same = |a: (f32, f32, f32, f32)| {
+                            (a.0 - now.0).abs() < 0.2 && (a.1 - now.1).abs() < 0.2
+                                && (a.2 - now.2).abs() < 0.2 && (a.3 - now.3).abs() < 0.2
+                        };
+                        let names = [ui::t!("cp_margins_normal"), ui::t!("cp_margins_narrow"), ui::t!("cp_margins_wide")];
+                        for (i, m) in Self::MARGIN_SETS.iter().enumerate() {
+                            items.push((format!("m:{i}"), mark(same(*m), names[i])));
+                        }
+                        items.push(("custom".into(), ui::t!("pg_custom_margins").to_string()));
+                        self.pick_kind = "lay-margins";
+                    }
+                    "orient-menu" => {
+                        items.push(("o:0".into(), mark(!sh.landscape, ui::t!("cp_portrait"))));
+                        items.push(("o:1".into(), mark(sh.landscape, ui::t!("cp_landscape"))));
+                        self.pick_kind = "lay-orient";
+                    }
+                    "size-menu" => {
+                        let now = sh.paper_size.unwrap_or(9);
+                        for (c, t) in crate::util::paper_rows() {
+                            items.push((format!("s:{c}"), mark(c == now, &t)));
+                        }
+                        items.push(("custom".into(), ui::t!("pg_custom_size").to_string()));
+                        self.pick_kind = "lay-size";
+                    }
+                    _ => {
+                        items.push(("set".into(), ui::t!("lay_set_print_area").to_string()));
+                        items.push(("clear".into(), ui::t!("lay_clear_print_area").to_string()));
+                        items.push(("add".into(), ui::t!("lay_add_print_area").to_string()));
+                        self.pick_kind = "lay-area";
+                    }
+                }
+                self.pick = Some((items, at));
+            }
             "printarea" => {
                 self.commit();
                 if self.anchor.is_some() {

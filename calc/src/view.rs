@@ -72,6 +72,7 @@ fn eo_caption(id: &str) -> Option<&'static str> {
         "view-pagebreak" => ui::t!("cap_view_pagebreak"),
         "print-gridlines" => ui::t!("cap_print_gridlines"),
         "cell-lock" => ui::t!("cap_cell_lock"),
+        "cell-hide-formula" => ui::t!("cap_cell_hide_formula"),
         "print-headings" => ui::t!("cap_print_headings"),
         "formula-bar" => ui::t!("cap_formula_bar"),
         "show-headings" => ui::t!("cap_show_headings"),
@@ -801,7 +802,7 @@ impl Render for Calc {
             ]),
             ("Protection", &[
                 "prot-encrypt", "prot-sign", "‖", "prot-book", "prot-doc", "prot-range",
-                "‖", "[", "+cell-lock", "]",
+                "‖", "[", "+cell-lock", "+cell-hide-formula", "]",
             ]),
             ("View", &[
                 "sheet-view", "‖", "view-normal", "view-pagebreak", "‖",
@@ -883,6 +884,10 @@ impl Render for Calc {
                 // Euro-Office's Fill and text direction buttons open a menu
                 "fill-num" => "fill-menu",
                 "direction" => "dir-menu",
+                "pagemargins" => "margins-menu",
+                "pageorient" => "orient-menu",
+                "pagesize" => "size-menu",
+                "printarea" => "area-menu",
                 other => other,
             };
             // The element key must be unique in the row, not the icon name: two buttons
@@ -922,7 +927,7 @@ impl Render for Calc {
             }
             // The View tab's switches are check boxes (Euro-Office: Formula bar, Headings,
             // Gridlines, Zeros, Toolbar, Status bar, Left and Right panel)
-            if cap && matches!(cmd.id, "formula-bar" | "show-toolbar" | "print-gridlines" | "print-headings" | "cell-lock" | "show-headings" | "show-gridlines" | "show-zeros"
+            if cap && matches!(cmd.id, "formula-bar" | "show-toolbar" | "print-gridlines" | "print-headings" | "cell-lock" | "cell-hide-formula" | "show-headings" | "show-gridlines" | "show-zeros"
                 | "show-left" | "show-right")
             {
                 let on = self.is_on(cmd.id);

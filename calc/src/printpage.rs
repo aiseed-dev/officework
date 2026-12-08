@@ -363,7 +363,7 @@ impl Calc {
 
     /// The margins of Euro-Office's list (FileMenuPanels.js cmbPaperMargins), as
     /// (left, right, top, bottom) in millimetres.
-    const MARGIN_SETS: [(f32, f32, f32, f32); 3] = [
+    pub(crate) const MARGIN_SETS: [(f32, f32, f32, f32); 3] = [
         (17.8, 17.8, 19.1, 19.1),
         (6.4, 6.4, 19.1, 19.1),
         (25.4, 25.4, 25.4, 25.4),

@@ -121,6 +121,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Header & Footer", "머리말/꼬리말"),
     ("Header row", "머리글 행"),
     ("Headings", "제목"),
+    ("Hidden Formulas", "수식 숨기기"),
     ("Hide detail", "하위 수준 숨기기"),
     ("Highlight colour", "색상 강조 표시"),
     ("Highlighter", "하이라이터"),

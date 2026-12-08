@@ -2996,4 +2996,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ps_formulas_colwidths", "Формулы и ширина столбцов"),
     ("ps_values_formats", "Значения и форматирование"),
     ("cap_cell_lock", "Заблокированная ячейка"),
+    ("cap_cell_hide_formula", "Скрытые формулы"),
+    ("lay_set_print_area", "Задать область печати"),
+    ("lay_add_print_area", "Добавить в область печати"),
+    ("lay_clear_print_area", "Очистить область печати"),
 ];

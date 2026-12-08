@@ -203,11 +203,12 @@ pub fn tab_of(id: &str) -> Option<&'static str> {
     base().iter().find(|t| t.cmds.iter().any(|c| c.id == id)).map(|t| t.name)
 }
 
-/// 段の並び(15。SEKKEI の決め)。文章の並びを軸に、表だけの段を
-/// レイアウトの後ろへ入れ、文脈タブ(ピボット・表のデザイン)は共同編集の前
+/// The tab order (15). It follows the document order, with the tabs only a sheet
+/// has after Layout. The context tabs (Pivot Table, Table Design) stand last, as
+/// Euro-Office appends them after View when they show.
 pub const TAB_ORDER: &[&str] = &[
     "File", "Home", "Insert", "Draw", "Layout", "Formula", "Data", "References", "Forms",
-    "Pivot Table", "Table Design", "Collaboration", "Protection", "View", "Plugins",
+    "Collaboration", "Protection", "View", "Plugins", "Pivot Table", "Table Design",
 ];
 
 /// 同じボタンか。id があれば id、灰色(id 無し)は絵と札で見る
@@ -939,6 +940,7 @@ pub const CALC: &[Tab] = &[
         c("prot-range", "Protect Range", "protect-range"),
         c("prot-sign", "Add digital signature", "prot-sign"),
         c("cell-lock", "Cell lock", "cell-lock"),
+        c("cell-hide-formula", "Hidden Formulas", "cell-lock"),
         c("prot-allow", "Allowed actions", "prot-allow"),
         c("recover", "Recover", "recover"),
         c("recover-every", "Backup interval", "recover-every"),

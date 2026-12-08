@@ -114,6 +114,8 @@ impl Calc {
             "print-gridlines" => self.sheet().print_gridlines,
             // Locked cell: the cell under the cursor is locked (the default) unless it was released
             "cell-lock" => !self.sheet().get(self.cursor).is_some_and(|c| c.fmt.unlocked),
+            // Hidden formulas: the cell under the cursor has its formula hidden
+            "cell-hide-formula" => self.sheet().get(self.cursor).is_some_and(|c| c.fmt.formula_hidden),
             "print-headings" => self.sheet().print_headings,
             "show-zeros" => self.show_zeros,
             "show-gridlines" => self.gridlines,

@@ -12574,5 +12574,21 @@
   {
     "key": "cap_cell_lock",
     "kind": "msg"
+  },
+  {
+    "key": "cap_cell_hide_formula",
+    "kind": "msg"
+  },
+  {
+    "key": "lay_set_print_area",
+    "kind": "msg"
+  },
+  {
+    "key": "lay_add_print_area",
+    "kind": "msg"
+  },
+  {
+    "key": "lay_clear_print_area",
+    "kind": "msg"
   }
 ]

@@ -2996,4 +2996,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ps_formulas_colwidths", "Formüller ve sütun genişlikleri"),
     ("ps_values_formats", "Değerler ve biçimlendirme"),
     ("cap_cell_lock", "Kilitli Hücre"),
+    ("cap_cell_hide_formula", "Gizlenmiş Formüller"),
+    ("lay_set_print_area", "Yazdırma Alanını Ayarla"),
+    ("lay_add_print_area", "Yazdırma Alanına Ekle"),
+    ("lay_clear_print_area", "Yazdırma Alanını Temizle"),
 ];

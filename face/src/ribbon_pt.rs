@@ -120,6 +120,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Header & Footer", "Cabeçalho/rodapé"),
     ("Header row", "Linha de cabeçalho"),
     ("Headings", "Títulos"),
+    ("Hidden Formulas", "Fórmulas ocultas"),
     ("Hide detail", "Ocultar detalhes"),
     ("Highlight colour", "Cor de destaque"),
     ("Highlighter", "Marcador"),

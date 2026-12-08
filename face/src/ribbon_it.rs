@@ -117,6 +117,7 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Header & Footer", "Intestazione e piè di pagina"),
     ("Header row", "Riga di intestazione"),
     ("Headings", "Intestazioni"),
+    ("Hidden Formulas", "Formule nascoste"),
     ("Hide detail", "Nascondi dettaglio"),
     ("Highlight colour", "Colore evidenziatore"),
     ("Highlighter", "Evidenziatore"),
