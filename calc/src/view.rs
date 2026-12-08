@@ -2339,10 +2339,17 @@ impl Render for Calc {
                     let rev: String = shown.chars().rev().collect();
                     row = row.child(d.justify_end().child(SharedString::from(rev)));
                 } else if let Some((glyph, gc)) = cond_icon {
-                    row = row.child(
-                        d.child(cond_icon_element(glyph, gc, cell_font_px(f.size_c, self.zoom) * 0.95))
-                        .child(SharedString::from(shown)),
-                    );
+                    // The icon stands at the left edge of the cell, as on paper
+                    // (`paper::grid`); left and centred text keeps clear of it
+                    let isz = cell_font_px(f.size_c, self.zoom) * 0.95;
+                    let right_al = f.align == HAlign::Right || (f.align == HAlign::General && is_num);
+                    let icon = cond_icon_element(glyph, gc, isz)
+                        .absolute().left(px(self.zoom * 2.0)).top(px((rh - isz) / 2.0));
+                    let mut d = d.relative().child(icon);
+                    if !right_al && f.align != HAlign::Center {
+                        d = d.pl(px(isz + 6.0 + 2.0));
+                    }
+                    row = row.child(d.child(SharedString::from(shown)));
                 } else if f.align == HAlign::Distribute {
                     // 均等割付: 1字ずつ子にすると、上で入れた justify_between が
                     // 字の間を等しく開けてくれる(回転のセルと同じ組み方)
@@ -6488,7 +6495,7 @@ impl Calc {
 /// The icon of an icon-set rule: the polygons of `kumihan::look::icon_polys`, painted in the
 /// colour of the level in a square as high as the text. The paper draws the same polygons.
 fn cond_icon_element(glyph: &'static str, colour: gpui::Rgba, size: f32) -> gpui::Div {
-    div().w(px(size)).h(px(size)).mr_1().flex_none().child(
+    div().w(px(size)).h(px(size)).flex_none().child(
         gpui::canvas(
             |_, _, _| {},
             move |b: gpui::Bounds<gpui::Pixels>, _, window, _| {

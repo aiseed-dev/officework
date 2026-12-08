@@ -89,7 +89,7 @@ pub fn icon_level(set: &str, level: usize) -> (&'static str, &'static str) {
         "3Flags" => pick(&["⚑"], &[ICON_RED, ICON_YELLOW, ICON_GREEN]),
         "3Stars" => pick(&["☆", "★", "★"], &[ICON_GREY, "F2C46D", ICON_YELLOW]),
         "3Triangles" => pick(&["▼", "▬", "▲"], &[ICON_RED, ICON_YELLOW, ICON_GREEN]),
-        "4Rating" => pick(&["▁", "▃", "▅", "▇"], &[ICON_DARK]),
+        "4Rating" => pick(&["▂", "▃", "▅", "▇"], &[ICON_DARK]),
         "5Rating" => pick(&["▁", "▂", "▄", "▆", "█"], &[ICON_DARK]),
         "5Quarters" => pick(&["○", "◔", "◑", "◕", "●"], &[ICON_DARK]),
         "5Boxes" => pick(&["□", "◰", "◧", "◪", "■"], &[ICON_DARK]),
@@ -148,14 +148,19 @@ pub fn icon_polys(glyph: &str) -> Vec<Vec<(f32, f32)>> {
         "◰" => vec![rect(0.1, 0.1, 0.9, 0.2), rect(0.1, 0.8, 0.9, 0.9), rect(0.1, 0.2, 0.2, 0.8), rect(0.8, 0.2, 0.9, 0.8), rect(0.2, 0.2, 0.5, 0.5)],
         "◧" => vec![rect(0.1, 0.1, 0.9, 0.2), rect(0.1, 0.8, 0.9, 0.9), rect(0.1, 0.2, 0.2, 0.8), rect(0.8, 0.2, 0.9, 0.8), rect(0.2, 0.2, 0.5, 0.8)],
         "◪" => vec![rect(0.1, 0.1, 0.9, 0.2), rect(0.1, 0.8, 0.9, 0.9), rect(0.1, 0.2, 0.2, 0.8), rect(0.8, 0.2, 0.9, 0.8), rect(0.2, 0.2, 0.8, 0.5)],
-        "▁" => vec![rect(0.15, 0.85, 0.85, 0.95)],
-        "▂" => vec![rect(0.15, 0.7, 0.85, 0.95)],
-        "▃" => vec![rect(0.15, 0.62, 0.85, 0.95)],
-        "▄" => vec![rect(0.15, 0.5, 0.85, 0.95)],
-        "▅" => vec![rect(0.15, 0.4, 0.85, 0.95)],
-        "▆" => vec![rect(0.15, 0.28, 0.85, 0.95)],
-        "▇" => vec![rect(0.15, 0.16, 0.85, 0.95)],
-        "█" => vec![rect(0.15, 0.05, 0.85, 0.95)],
+        // Signal bars as Excel draws the rating sets: four bars of rising height, the first
+        // `n` filled. A bar that is not filled shrinks to a stub (one colour per icon only).
+        // 5Rating shows 0 to 4 bars, 4Rating 1 to 4.
+        "▁" | "▂" | "▃" | "▄" | "▅" | "▆" | "▇" | "█" => {
+            let n = match glyph { "▁" => 0, "▂" => 1, "▃" | "▄" => 2, "▅" | "▆" => 3, _ => 4 };
+            let tops = [0.62, 0.45, 0.28, 0.08];
+            (0..4)
+                .map(|i| {
+                    let x = 0.1 + 0.2 * i as f32;
+                    rect(x, if i < n { tops[i] } else { 0.88 }, x + 0.15, 0.95)
+                })
+                .collect()
+        }
         "✔" => vec![vec![(0.1, 0.55), (0.25, 0.4), (0.42, 0.6), (0.78, 0.15), (0.92, 0.3), (0.42, 0.88)]],
         "✖" => vec![
             vec![(0.15, 0.28), (0.28, 0.15), (0.85, 0.72), (0.72, 0.85)],
