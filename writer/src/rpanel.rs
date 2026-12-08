@@ -36,12 +36,12 @@ impl RpKind {
 
     fn icon(self) -> &'static str {
         match self {
-            RpKind::Paragraph => "format",
-            RpKind::Table => "instable",
-            RpKind::Image => "insimage-c",
-            RpKind::Shape => "insshape",
-            RpKind::Chart => "inschart",
-            RpKind::TextArt => "instextart",
+            RpKind::Paragraph => "rp-paragraph",
+            RpKind::Table => "rp-table",
+            RpKind::Image => "rp-image",
+            RpKind::Shape => "rp-shape",
+            RpKind::Chart => "rp-chart",
+            RpKind::TextArt => "rp-textart",
         }
     }
 
