@@ -2419,15 +2419,8 @@ impl Render for Calc {
                     .border_1().border_color(chrome.border).rounded(px(8.0)).shadow_lg()
                     .text_size(px(us * 12.0)).text_color(chrome.text)
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
-                let checkbox = |on: bool| {
-                    div().flex_none().w(px(us * 14.0)).h(px(us * 14.0)).rounded(px(2.0))
-                        .border_1()
-                        .border_color(if on { chrome.primary } else { chrome.control_border })
-                        .bg(if on { chrome.primary } else { chrome.toolbar })
-                        .flex().items_center().justify_center()
-                        .text_size(px(us * 9.0)).text_color(gpui::white())
-                        .children(on.then_some("✓"))
-                };
+                // The check box of every Euro-Office window: a white box and a dark check mark
+                let checkbox = |on: bool| ui::controls::check_box(on, true, &chrome, us);
                 let mut left = div().flex_1().p(px(us * 15.0)).flex().flex_col().gap(px(us * 8.0));
                 // The search field (what is typed goes here while the window is open)
                 left = left.child(crate::dlg::field(&chrome, us, true)
