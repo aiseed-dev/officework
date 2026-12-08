@@ -2012,6 +2012,52 @@ impl Writer {
     /// they can edit (docx `wps:wsp` with `a:prstGeom`, odt `draw:custom-shape`). `name` is the
     /// title shown in the status bar. It is picked after it is put, so it can be moved at once.
     pub(crate) fn shape_image(&mut self, kind: &str, name: &str, _cx: &mut Context<Self>) {
+        self.shape_put(kind, name, None);
+    }
+
+    /// Insert > Shape: the pointer waits for the page. A drag draws the shape from corner to
+    /// corner, a plain click puts it in Euro-Office's default size, Esc cancels
+    pub(crate) fn shape_draw_start(&mut self, kind: &str, name: &str) {
+        if self.code.is_some() {
+            self.status = ui::t!("code_view_not_here").into();
+            return;
+        }
+        if self.view_only {
+            self.status = self.protection_message().into();
+            return;
+        }
+        self.shape_draw = Some((kind.to_string(), name.to_string()));
+        self.shape_draw_rect = None;
+        self.status = name.to_string().into();
+    }
+
+    pub(crate) fn shape_draw_press(&mut self, x: f32, y_roll: f32) {
+        let (page, y) = self.page_of_roll(y_roll);
+        self.shape_draw_rect = Some((page, x, y, x, y, y_roll - y));
+    }
+
+    pub(crate) fn shape_draw_move(&mut self, x: f32, y_roll: f32) {
+        if let Some(r) = self.shape_draw_rect.as_mut() {
+            r.3 = x;
+            r.4 = y_roll - r.5;
+        }
+    }
+
+    /// The press is let go: the shape is put where it was drawn (a click is a drag of nothing)
+    pub(crate) fn shape_draw_release(&mut self) {
+        let (Some((kind, name)), Some((page, x0, y0, x1, y1, _))) = (self.shape_draw.take(), self.shape_draw_rect.take()) else { return };
+        let (w, h) = ((x1 - x0).abs(), (y1 - y0).abs());
+        let rect = if w < 2.0 && h < 2.0 {
+            let (w, h) = crate::shapedefaults::clicked_size(&kind);
+            (page, x0, y0, w, h)
+        } else {
+            (page, x0.min(x1), y0.min(y1), w, h)
+        };
+        self.shape_put(&kind, &name, Some(rect));
+    }
+
+    /// Puts the shape; `rect` is (page, x, y, w, h) in mm, else 50 x 30 mm at the caret
+    fn shape_put(&mut self, kind: &str, name: &str, rect: Option<(usize, f32, f32, f32, f32)>) {
         if self.code.is_some() {
             self.status = ui::t!("code_view_not_here").into();
             return;
@@ -2021,18 +2067,25 @@ impl Writer {
             return;
         }
         self.checkpoint(false);
-        let (x, y, _) = self.caret_xy();
-        let page = self.page_offsets.iter().rposition(|o| y + 0.01 >= *o).unwrap_or(0);
-        let oy = self.page_offsets.get(page).copied().unwrap_or(0.0);
-        let paper = self.page_papers.get(page).copied().unwrap_or(paper::Paper::from_page(&self.pg));
-        // A line has no height; any other shape is 50 x 30 mm
+        let (page, x_mm, y_mm, w, h) = match rect {
+            Some(r) => r,
+            None => {
+                let (x, y, _) = self.caret_xy();
+                let page = self.page_offsets.iter().rposition(|o| y + 0.01 >= *o).unwrap_or(0);
+                let oy = self.page_offsets.get(page).copied().unwrap_or(0.0);
+                let paper = self.page_papers.get(page).copied().unwrap_or(paper::Paper::from_page(&self.pg));
+                // A line has no height; any other shape is 50 x 30 mm
+                let line = matches!(kind, "line" | "straightConnector1");
+                let (w, h) = (50.0f32, if line { 0.0 } else { 30.0 });
+                (page, x.min(paper.width_mm - w - 5.0).max(0.0), (y - oy + 6.0).min(paper.height_mm - h - 5.0).max(0.0), w, h)
+            }
+        };
         let line = matches!(kind, "line" | "straightConnector1");
-        let (w, h) = (50.0f32, if line { 0.0 } else { 30.0 });
         let accent = self.doc.theme_colors.get(4).cloned().unwrap_or_else(|| "4472C4".to_string());
         let sp = kumihan::DocShape {
             page,
-            x_mm: x.min(paper.width_mm - w - 5.0).max(0.0),
-            y_mm: (y - oy + 6.0).min(paper.height_mm - h - 5.0).max(0.0),
+            x_mm,
+            y_mm,
             w_mm: w,
             h_mm: h,
             look: book::SheetShape {

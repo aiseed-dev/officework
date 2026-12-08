@@ -72,7 +72,7 @@ impl Writer {
                             cx.stop_propagation();
                             t.open_list = None;
                             t.remember_shape(key);
-                            t.shape_image(prst, label, cx);
+                            t.shape_draw_start(prst, label);
                             cx.notify();
                         })),
                 );

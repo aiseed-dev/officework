@@ -1389,6 +1389,15 @@ impl Render for Writer {
             }
         }
 
+        // The outline of the shape that is being drawn
+        if let Some((_, x0, y0, x1, y1, oy)) = self.shape_draw_rect {
+            paper = paper.child(
+                div().absolute().left(px(x0.min(x1) * pxmm)).top(px((y0.min(y1) + oy) * pxmm))
+                    .w(px((x1 - x0).abs() * pxmm)).h(px((y1 - y0).abs() * pxmm))
+                    .border_1().border_color(crate::dk::lc(0x165E83)),
+            );
+        }
+
         // 手描きの線。gpui の Path は「塗り」なので、折れ線を
         // 幅のある四角形の連なりとして塗る(画面も紙も同じ座標)
         {
@@ -1864,7 +1873,7 @@ impl IntoElement for InputSink {
 
 impl gpui::Element for InputSink {
     type RequestLayoutState = ();
-    type PrepaintState = ();
+    type PrepaintState = Option<gpui::Hitbox>;
 
     fn id(&self) -> Option<gpui::ElementId> { None }
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> { None }
@@ -1886,11 +1895,14 @@ impl gpui::Element for InputSink {
         &mut self,
         _: Option<&gpui::GlobalElementId>,
         _: Option<&gpui::InspectorElementId>,
-        _: Bounds<gpui::Pixels>,
+        bounds: Bounds<gpui::Pixels>,
         _: &mut (),
-        _: &mut Window,
-        _: &mut App,
-    ) {}
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<gpui::Hitbox> {
+        // A shape waits to be drawn: the pointer is a cross over the page
+        self.view.read(cx).shape_draw.is_some().then(|| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal))
+    }
 
     fn paint(
         &mut self,
@@ -1898,10 +1910,13 @@ impl gpui::Element for InputSink {
         _: Option<&gpui::InspectorElementId>,
         bounds: Bounds<gpui::Pixels>,
         _: &mut (),
-        _: &mut (),
+        hit: &mut Option<gpui::Hitbox>,
         window: &mut Window,
         cx: &mut App,
     ) {
+        if let Some(hit) = hit {
+            window.set_cursor_style(gpui::CursorStyle::Crosshair, hit);
+        }
         let focus = self.view.read(cx).focus.clone();
         // The pane the pages are drawn in; a part takes its size from it
         self.view.read(cx).pane_box.set((
@@ -1915,6 +1930,7 @@ impl gpui::Element for InputSink {
             ElementInputHandler::new(bounds, self.view.clone()),
             cx,
         );
+
         // Tell the platform where the candidate window goes, only when the
         // caret moved or the view got the keyboard (an unfocused view has no
         // input handler to ask)
@@ -1946,6 +1962,14 @@ impl gpui::Element for InputSink {
                     return;
                 }
                 w.menu_at = None;
+                if w.shape_draw.is_some() {
+                    // A shape is being drawn: the press is its first corner
+                    let pb = w.page_box();
+                    let (x, y) = (pb.mm_x(f32::from(rel.x)), pb.mm_y(f32::from(rel.y)));
+                    w.shape_draw_press(x, y);
+                    cx.notify();
+                    return;
+                }
                 if w.tool.is_some() {
                     // 道具の間、マウスは筆になる(文字は選ばない)
                     let pb = w.page_box();
@@ -1995,6 +2019,13 @@ impl gpui::Element for InputSink {
             }
             let rel = e.position - bounds.origin;
             view.update(cx, |w, cx| {
+                if w.shape_draw_rect.is_some() {
+                    let pb = w.page_box();
+                    let (x, y) = (pb.mm_x(f32::from(rel.x)), pb.mm_y(f32::from(rel.y)));
+                    w.shape_draw_move(x, y);
+                    cx.notify();
+                    return;
+                }
                 if w.tool.is_some() {
                     let pb = w.page_box();
                     let x = pb.mm_x(f32::from(rel.x));
@@ -2046,6 +2077,12 @@ impl gpui::Element for InputSink {
                 return;
             }
             view.update(cx, |w, cx| {
+                if w.shape_draw_rect.is_some() {
+                    w.shape_draw_release();
+                    w.lay();
+                    cx.notify();
+                    return;
+                }
                 if w.tool.is_some() {
                     w.ink_end();
                     cx.notify();

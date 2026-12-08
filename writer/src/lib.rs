@@ -744,6 +744,11 @@ pub struct Writer {
     /// いま選んでいる図形(`doc.shapes` の番号)。複数選んでいるときは主
     /// (最後に押した図形)です
     shape_sel: Option<usize>,
+    /// Insert > Shape waits for the page: the shape (preset, title) a press and drag will draw
+    shape_draw: Option<(String, String)>,
+    /// The drag that draws it: page, start and end in mm on that page, and the top of the page in
+    /// the rolled out view
+    shape_draw_rect: Option<(usize, f32, f32, f32, f32, f32)>,
     /// Ctrl+クリックで選んだ図形の番号(選んだ順)。1つだけのときも入ります。
     /// 2つ以上あるとき、配置・グループ化・結合の相手はこの図形です
     shape_pick: Vec<usize>,
@@ -1722,6 +1727,7 @@ mod rpanel;
 mod dialogs;
 mod search;
 mod printpage;
+mod shapedefaults;
 mod leftpanel;
 mod ctxmenu;
 mod colours;

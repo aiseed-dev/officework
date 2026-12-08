@@ -469,6 +469,41 @@ mod tests {
         });
     }
 
+    /// A shape chosen in the gallery waits for the page: a drag draws it from corner to corner, a click
+    /// puts it in the default size, Esc cancels
+    #[gpui::test]
+    fn a_shape_is_drawn_by_dragging_on_the_page(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            this.shape_draw_start("rect", "Rectangle");
+            assert!(this.doc.shapes.is_empty(), "nothing is put before the drag");
+            this.shape_draw_press(30.0, 40.0);
+            this.shape_draw_move(70.0, 65.0);
+            this.shape_draw_release();
+            assert!(this.shape_draw.is_none());
+            let s = &this.doc.shapes[0];
+            assert_eq!((s.x_mm, s.y_mm, s.w_mm, s.h_mm), (30.0, 40.0, 40.0, 25.0));
+            assert_eq!(this.shape_sel, Some(0));
+            // Dragging up and to the left draws the same kind of box
+            this.shape_draw_start("ellipse", "Oval");
+            this.shape_draw_press(100.0, 100.0);
+            this.shape_draw_move(80.0, 90.0);
+            this.shape_draw_release();
+            let s = &this.doc.shapes[1];
+            assert_eq!((s.x_mm, s.y_mm, s.w_mm, s.h_mm), (80.0, 90.0, 20.0, 10.0));
+            // A click is Euro-Office's default size (25.4 mm square for most shapes)
+            this.shape_draw_start("rect", "Rectangle");
+            this.shape_draw_press(50.0, 50.0);
+            this.shape_draw_release();
+            let s = &this.doc.shapes[2];
+            assert_eq!((s.w_mm, s.h_mm), (25.4, 25.4));
+            // Esc drops the waiting shape
+            this.shape_draw_start("rect", "Rectangle");
+            this.cancel_now(cx);
+            assert!(this.shape_draw.is_none() && this.doc.shapes.len() == 3);
+        });
+    }
+
     #[test]
     fn the_typed_pages_are_read_as_a_range() {
         assert_eq!(super::parse_pages("1-3, 5", 6), Some(vec![0, 1, 2, 4]));

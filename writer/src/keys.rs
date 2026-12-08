@@ -785,6 +785,13 @@ impl Writer {
             cx.notify();
             return;
         }
+        // A shape waits to be drawn: Esc drops it
+        if self.shape_draw.take().is_some() {
+            self.shape_draw_rect = None;
+            self.status = ui::t!("back_text_editing").into();
+            cx.notify();
+            return;
+        }
         // 道具 → メニュー → 検索のパネル → ヘッダーのパネル → 一覧のパネル、の順で戻す
         if self.tool.take().is_some() {
             self.ink_cur = None;
@@ -2125,7 +2132,8 @@ impl Writer {
             }
             "insshape-2" => {
                 let (prst, name) = shape_kind(key);
-                self.shape_image(prst, name, cx);
+                let _ = cx;
+                self.shape_draw_start(prst, name);
             }
             "inssmartart" => {
                 let Some((cat, label, _)) = smartart().into_iter().find(|(k, _, _)| *k == key)

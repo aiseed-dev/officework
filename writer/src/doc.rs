@@ -370,6 +370,8 @@ impl Writer {
             page_offsets: vec![0.0],
             shape_cache: Default::default(),
             shape_sel: None,
+            shape_draw: None,
+            shape_draw_rect: None,
             shape_pick: Vec::new(),
             list_cat: "basic_shapes",
             merge_op: 2,
