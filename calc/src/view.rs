@@ -777,7 +777,7 @@ impl Render for Calc {
                 "‖", "img-movefrwd", "img-movebkwd", "img-align", "img-group",
                 "shapes-merge", "‖", "colorschemas",
                 // Buttons of this program that Euro-Office does not have
-                "‖", "[", "+fit-pages", "+printarea-add", "]", "[", "+show-breaks", "]",
+                "§", "[", "+fit-pages", "+printarea-add", "]", "[", "+show-breaks", "]",
             ]),
             ("Formula", &[
                 "insert-function", "‖", "sum", "fn-recent", "fn-financial", "fn-logical",
@@ -787,7 +787,7 @@ impl Render for Calc {
                 "[", "+remove-arrows", "+show-formulas", "]",
                 "‖", "watch", "‖", "calc-mode",
                 // Buttons of this program that Euro-Office does not have
-                "‖", "[", "+paste-name", "]",
+                "§", "[", "+paste-name", "]",
             ]),
             ("Data", &[
                 "data-from-text", "‖", "data-external-links", "‖",
@@ -812,8 +812,8 @@ impl Render for Calc {
                 "[", "+show-gridlines", "+show-zeros", "]",
                 "‖", "[", "+show-toolbar", "]", "[", "+show-left", "+show-right", "]",
                 // Buttons of this program that Euro-Office does not have
-                "‖", "[", "ui-bigger", "ui-smaller", "]", "terminal",
                 "‖", "macros", "[", "+macros-record", "+macros-pause", "]",
+                "§", "[", "ui-bigger", "ui-smaller", "]", "terminal",
             ]),
         ];
         let th_cmd_border = th_line;
@@ -1201,14 +1201,22 @@ impl Render for Calc {
             // Groups end at each separator; they go to the shared card, and those that do
             // not fit move into its "more" panel. A group's width is the sum of its buttons'
             let avail = self.view_w_px - us * 32.0;
-            let groups = ui::ribbonw::build_fitting(avail, || {
+            // "§" in a table row ends the buttons Euro-Office has: the buttons after it are
+            // this program's own and give way first (they go to the more panel before any
+            // Euro-Office group loses its caption)
+            let (main_toks, extra_toks): (&[&'static str], &[&'static str]) =
+                match toks.iter().position(|t| *t == "§") {
+                    Some(i) => (&toks[..i], &toks[i + 1..]),
+                    None => (toks, &[]),
+                };
+            let used: std::cell::RefCell<std::collections::HashSet<&str>> = Default::default();
+            let btn_gap = us * ui::ribbonw::BTN_GAP;
+            let line_w = us * (1.0 + 2.0 * ui::ribbonw::GROUP_PAD);
+            let run = |toks: &[&'static str], cx: &mut Context<Self>| -> Vec<ui::ribbonw::Group> {
             let mut groups: Vec<ui::ribbonw::Group> = Vec::new();
             let mut cur: Vec<gpui::AnyElement> = Vec::new();
             let mut cur_w = 0.0f32;
             let mut stack: Option<(Vec<gpui::AnyElement>, f32)> = None;
-            let mut used: std::collections::HashSet<&str> = Default::default();
-            let btn_gap = us * ui::ribbonw::BTN_GAP;
-            let line_w = us * (1.0 + 2.0 * ui::ribbonw::GROUP_PAD);
             let flush = |cur: &mut Vec<gpui::AnyElement>, w: &mut f32, groups: &mut Vec<ui::ribbonw::Group>| {
                 if !cur.is_empty() {
                     let el = div().flex().flex_row().items_center().gap(px(btn_gap))
@@ -1222,7 +1230,7 @@ impl Render for Calc {
                 *w += bw + if cur.is_empty() { 0.0 } else { btn_gap };
                 cur.push(el);
             };
-            for &tok in *toks {
+            for &tok in toks {
                 match tok {
                     "‖" => flush(&mut cur, &mut cur_w, &mut groups),
                     "[" => stack = Some((Vec::new(), 0.0)),
@@ -1238,7 +1246,7 @@ impl Render for Calc {
                             None => (tok, false),
                         };
                         if let Some(cmd) = items.iter().find(|c| c.id == id) {
-                            used.insert(cmd.id);
+                            used.borrow_mut().insert(cmd.id);
                             let (el, w) = mk_btn_ex(cmd, cap, stack.is_some(), cx);
                             match stack.as_mut() {
                                 Some((v, sw)) => {
@@ -1252,22 +1260,38 @@ impl Render for Calc {
                 }
             }
             flush(&mut cur, &mut cur_w, &mut groups);
+            groups
+            };
+            let mut groups = ui::ribbonw::build_fitting(avail, || {
+                let mut g = run(main_toks, cx);
+                g.splice(0..0, clip_group(cx));
+                g
+            });
+            let n_main = groups.len();
+            let mut extra = run(extra_toks, cx);
             // Buttons the table does not name (the user's own buttons too) stand last
             // (the buttons of the document screen that this screen does not handle are left out)
             let rest: Vec<&&ribbon::Cmd> = items
                 .iter()
-                .filter(|c| !used.contains(c.id))
+                .filter(|c| !used.borrow().contains(c.id))
                 .filter(|c| c.id.starts_with(ribbon::USER_PREFIX) || Calc::HANDLED.contains(&c.id))
                 .collect();
-            for cmd in rest {
-                let (el, w) = mk_btn(cmd, cx);
-                add(&mut cur, &mut cur_w, el, w);
+            if !rest.is_empty() {
+                let mut row = div().flex().flex_row().items_center().gap(px(btn_gap));
+                let mut w = 0.0f32;
+                for (n, cmd) in rest.into_iter().enumerate() {
+                    let (el, bw) = mk_btn(cmd, cx);
+                    row = row.child(el);
+                    w += bw + if n > 0 { btn_gap } else { 0.0 };
+                }
+                extra.push(ui::ribbonw::Group {
+                    el: row.child(ui::ribbonw::group_gap(&chrome, us)).into_any_element(),
+                    width: w + line_w,
+                });
             }
-            flush(&mut cur, &mut cur_w, &mut groups);
-            groups.splice(0..0, clip_group(cx));
-            groups
-            });
-            cmds = cmds.child(ui::ribbonw::card("ribbon", groups, avail, self.more_open, &chrome, us, cx,
+            let low: Vec<usize> = (n_main..n_main + extra.len()).collect();
+            groups.extend(extra);
+            cmds = cmds.child(ui::ribbonw::card_with_low("ribbon", groups, &low, avail, self.more_open, &chrome, us, cx,
                 |this: &mut Calc, open, _cx| this.more_open = open));
         } else {
             // The other tabs (the context tabs and the user's Python buttons): one group
