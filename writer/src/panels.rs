@@ -1565,6 +1565,9 @@ impl Writer {
         kind: &'static str,
         cx: &mut gpui::Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
+        if kind == "pagebreak" {
+            return self.pagebreak_menu(cx);
+        }
         let us = self.ui_scale;
         let items = self.list_items(kind);
         // ボタンの箱は窓の座標で控えてあります(`btn_box`)。まだ描いて

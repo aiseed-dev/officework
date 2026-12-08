@@ -9792,10 +9792,6 @@
     "kind": "msg"
   },
   {
-    "key": "rp_char_spacing",
-    "kind": "msg"
-  },
-  {
     "key": "rp_chart_settings",
     "kind": "msg"
   },
@@ -10005,10 +10001,6 @@
   },
   {
     "key": "rp_link_settings",
-    "kind": "msg"
-  },
-  {
-    "key": "rp_link_to",
     "kind": "msg"
   },
   {
@@ -11905,6 +11897,54 @@
   },
   {
     "key": "cd_add",
+    "kind": "msg"
+  },
+  {
+    "key": "break_ins_page",
+    "kind": "msg"
+  },
+  {
+    "key": "break_ins_section",
+    "kind": "msg"
+  },
+  {
+    "key": "break_next",
+    "kind": "msg"
+  },
+  {
+    "key": "break_cont",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_filter",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_filter_all",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_filter_names",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_filter_sheet",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_filter_workbook",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_filter_tables",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_close",
+    "kind": "msg"
+  },
+  {
+    "key": "nm_no_match",
     "kind": "msg"
   }
 ]
