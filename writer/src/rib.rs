@@ -440,7 +440,7 @@ impl Writer {
     /// Builds one group: the elements side by side with the group's divider after it
     fn rb_group(&self, cells: &Grp, dlg_open: bool, gallery_cols: usize, last: bool, ch: &ui::theme::Chrome, cx: &mut Context<Self>) -> Option<rw::Group> {
         let us = self.ui_scale;
-        let mut row = div().flex().flex_row().items_center().gap(px(us * 2.0));
+        let mut row = div().flex().flex_row().items_center().gap(px(us * rw::BTN_GAP));
         let mut width = 0.0f32;
         let mut any = false;
         for cell in cells {
@@ -448,7 +448,7 @@ impl Writer {
                 Cell::Large(id, ja) => {
                     if let Some((el, w)) = self.rb_large(id, ja, dlg_open, ch, cx) {
                         row = row.child(el);
-                        width += w + us * 2.0;
+                        width += w + us * rw::BTN_GAP;
                         any = true;
                     }
                 }
@@ -457,13 +457,13 @@ impl Writer {
                     let mut wmax = 0.0f32;
                     let mut n = 0;
                     for r in rows {
-                        let mut line = div().flex().flex_row().items_center().gap(px(us * 2.0));
+                        let mut line = div().flex().flex_row().items_center().gap(px(us * rw::BTN_GAP));
                         let mut lw = 0.0;
                         let mut k = 0;
                         for sm in r {
                             if let Some((el, w)) = self.rb_small(*sm, dlg_open, ch, cx) {
                                 line = line.child(el);
-                                lw += w + us * 2.0;
+                                lw += w + us * rw::BTN_GAP;
                                 k += 1;
                             }
                         }
@@ -562,7 +562,7 @@ impl Writer {
                 .map(|g| g.width)
                 .sum();
             let room = available - others - us * (2.0 * rw::GROUP_PAD + 1.0) - rw::MORE_W * us;
-            cols = ((room / (us * 110.0)) as usize).clamp(3, 6);
+            cols = ((room / (us * 110.0)) as usize).clamp(2, 6);
         }
         let total = groups.len();
         let mut out: Vec<rw::Group> = Vec::new();
@@ -574,11 +574,11 @@ impl Writer {
         // Buttons the user's settings file adds follow the built-in ones
         if !user.is_empty() {
             {
-                let mut row = div().flex().flex_row().items_center().gap(px(us * 2.0));
+                let mut row = div().flex().flex_row().items_center().gap(px(us * rw::BTN_GAP));
                 let mut w = 0.0;
                 for cmd in &user {
                     let id = cmd.id;
-                    w += rw::small_width(false, Some(cmd.label), false, us) + us * 2.0;
+                    w += rw::small_width(false, Some(cmd.label), false, us) + us * rw::BTN_GAP;
                     row = row.child(rw::small_button(format!("rb-user-{id}"), None, Some(cmd.label), false, rw::State { on: false, disabled: dlg_open }, ch, us, cx, move |v: &mut Writer, cx| v.run_from_ribbon(id, cx)));
                 }
                 out.push(rw::Group { el: row.into_any_element(), width: w });

@@ -37,7 +37,10 @@ pub const ICON: f32 = 24.0;
 pub const ROW_GAP: f32 = 12.0;
 pub const GROUP_H: f32 = SMALL_H * 2.0 + ROW_GAP;
 /// Space left of a group and at each side of a group line (`.group`, `.separator`).
-pub const GROUP_PAD: f32 = 6.0;
+pub const GROUP_PAD: f32 = 8.0;
+/// The gap between two buttons of a row. Euro-Office's buttons stand 28 px apart (24 px and a
+/// 4 px margin), measured on a live window; groups are 8 px from their divider.
+pub const BTN_GAP: f32 = 4.0;
 
 /// A rough width of `text` at the ribbon's size: a full-width character is one em, any other
 /// 0.55 em.
@@ -621,21 +624,26 @@ pub fn card_with_low<V: 'static>(
         row = row.child(
             div()
                 .id(ElementId::Name(format!("{id}-more").into()))
-                .w(px(s * 40.0))
+                .w(px(s * MORE_W))
                 .h(px(s * GROUP_H))
                 .flex_none()
                 .flex()
+                .flex_col()
                 .items_center()
-                .justify_center()
+                .pt(px(s * 4.0))
+                .text_size(px(s * TEXT))
+                .line_height(px(s * 14.0))
+                .text_color(c.text)
                 .rounded(px(3.0))
                 .cursor_pointer()
                 .when(more_open, |d| d.bg(c.pressed))
                 .hover(move |x| x.bg(c.hover))
                 .active(move |x| x.bg(c.pressed))
                 .child(
-                    // Euro-Office's "more" icon: three dots
-                    div().flex().flex_row().gap(px(s * 3.0)).children((0..3).map(|_| div().w(px(s * 3.0)).h(px(s * 3.0)).rounded_full().bg(c.icon))),
+                    // Euro-Office's "more" icon: three dots in the 28 px icon cell, caption below
+                    div().h(px(s * 28.0)).flex().flex_row().items_center().gap(px(s * 3.0)).children((0..3).map(|_| div().w(px(s * 3.0)).h(px(s * 3.0)).rounded_full().bg(c.icon))),
                 )
+                .child(div().mt(px(s * 4.0)).child(SharedString::from(crate::t!("ribbon_more"))))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |v, _, _, cx| {
                     cx.stop_propagation();
                     on_more(v, !more_open, cx);

@@ -2790,4 +2790,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("lay_ind_right", "Sağ girinti"),
     ("lay_space_before", "Öncesinde boşluk"),
     ("lay_space_after", "Sonrasında boşluk"),
+    ("ribbon_more", "Daha fazla"),
 ];

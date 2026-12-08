@@ -2790,4 +2790,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("lay_ind_right", "右缩进"),
     ("lay_space_before", "段前间距"),
     ("lay_space_after", "段后间距"),
+    ("ribbon_more", "更多"),
 ];

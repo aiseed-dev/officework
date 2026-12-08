@@ -2790,4 +2790,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("lay_ind_right", "右字下げ"),
     ("lay_space_before", "前にスペースを空ける"),
     ("lay_space_after", "後にスペースを空ける"),
+    ("ribbon_more", "もっと"),
 ];

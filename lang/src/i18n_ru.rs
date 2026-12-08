@@ -2790,4 +2790,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("lay_ind_right", "Отступ справа"),
     ("lay_space_before", "Интервал до"),
     ("lay_space_after", "Интервал после"),
+    ("ribbon_more", "Ещё"),
 ];

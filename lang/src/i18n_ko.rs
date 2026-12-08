@@ -2790,4 +2790,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("lay_ind_right", "오른쪽 들여쓰기"),
     ("lay_space_before", "단락 앞 간격"),
     ("lay_space_after", "단락 뒤 간격"),
+    ("ribbon_more", "더"),
 ];

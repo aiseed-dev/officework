@@ -11750,5 +11750,9 @@
   {
     "key": "lay_space_after",
     "kind": "msg"
+  },
+  {
+    "key": "ribbon_more",
+    "kind": "msg"
   }
 ]

@@ -2790,4 +2790,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("lay_ind_right", "Rechter Einzug"),
     ("lay_space_before", "Leerzeichen vor"),
     ("lay_space_after", "Leerzeichen nach"),
+    ("ribbon_more", "Mehr"),
 ];
