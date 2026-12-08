@@ -28,6 +28,22 @@ fn colour(s: &str) -> Rgba {
     Rgba { r: n(0), g: n(1), b: n(2), a: 1.0 }
 }
 
+/// The scroll state of one open list, kept by the caller so that the arrow keys can bring the
+/// selected row into view (the wheel scrolls without it). `reset` goes back to the top; call it
+/// while no list is open so that the next list starts at its top.
+#[derive(Default)]
+pub struct Scroll {
+    handle: gpui::ScrollHandle,
+    last_sel: std::cell::Cell<Option<usize>>,
+}
+
+impl Scroll {
+    pub fn reset(&self) {
+        self.handle.set_offset(gpui::point(px(0.0), px(0.0)));
+        self.last_sel.set(None);
+    }
+}
+
 /// 一覧の色と大きさ。**画面のテーマから受け取ります**(ここでは決めない)。
 pub struct Look {
     /// 一覧の地
@@ -153,6 +169,27 @@ pub fn panel_icons<V: gpui::Render>(
     panel_marks(look, place, note, filter, items, sel, deco, arrows, icon, &[], &[], cx, on_pick)
 }
 
+/// `panel_marks` that keeps the selected row in view when `sel` changes (the arrow keys).
+#[allow(clippy::too_many_arguments)]
+pub fn panel_marks_scroll<V: gpui::Render>(
+    look: &Look,
+    place: Option<&Place>,
+    note: Option<SharedString>,
+    filter: Option<(String, bool)>,
+    items: &[(String, String)],
+    sel: usize,
+    deco: impl Fn(&str) -> Deco,
+    arrows: &[&str],
+    icon: impl Fn(&str) -> Option<&'static str>,
+    checked: &[&str],
+    separators: &[&str],
+    scroll: &Scroll,
+    cx: &mut gpui::Context<V>,
+    on_pick: impl Fn(&mut V, &str, &mut gpui::Context<V>) + Clone + 'static,
+) -> Stateful<Div> {
+    panel_inner(look, place, note, filter, items, sel, deco, arrows, icon, checked, separators, Some(scroll), cx, on_pick)
+}
+
 /// `panel_icons` with Euro-Office's marks: the rows whose keys are in `checked` show a check mark
 /// at the left (the current value), the rows in `separators` have a separator line above them
 /// (the "custom" entry). A label with a line break is drawn as two lines: the name and, dimmed
@@ -170,6 +207,26 @@ pub fn panel_marks<V: gpui::Render>(
     icon: impl Fn(&str) -> Option<&'static str>,
     checked: &[&str],
     separators: &[&str],
+    cx: &mut gpui::Context<V>,
+    on_pick: impl Fn(&mut V, &str, &mut gpui::Context<V>) + Clone + 'static,
+) -> Stateful<Div> {
+    panel_inner(look, place, note, filter, items, sel, deco, arrows, icon, checked, separators, None, cx, on_pick)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn panel_inner<V: gpui::Render>(
+    look: &Look,
+    place: Option<&Place>,
+    note: Option<SharedString>,
+    filter: Option<(String, bool)>,
+    items: &[(String, String)],
+    sel: usize,
+    deco: impl Fn(&str) -> Deco,
+    arrows: &[&str],
+    icon: impl Fn(&str) -> Option<&'static str>,
+    checked: &[&str],
+    separators: &[&str],
+    scroll: Option<&Scroll>,
     cx: &mut gpui::Context<V>,
     on_pick: impl Fn(&mut V, &str, &mut gpui::Context<V>) + Clone + 'static,
 ) -> Stateful<Div> {
@@ -201,10 +258,14 @@ pub fn panel_marks<V: gpui::Render>(
         .border_color(look.border)
         .shadow_lg()
         // 一覧の中を押しても、下の画面には届かせません
-        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        // The wheel scrolls the list only; it never reaches the page under an open list
+        .occlude();
 
     // 題(いま何を選んでいるか)。ピボットの段の案内など
+    let mut head = 0usize; // children of `p` before the rows (the scroll target index)
     if let Some(note) = note {
+        head += 1;
         p = p.child(
             div()
                 .px_2()
@@ -223,6 +284,7 @@ pub fn panel_marks<V: gpui::Render>(
 
     // 絞り込みつきの一覧は、頭に検索欄を出します(打鍵はここへ流れます)
     if let Some((text, empty)) = &filter {
+        head += 1;
         p = p.child(
             div()
                 .px_2()
@@ -243,6 +305,7 @@ pub fn panel_marks<V: gpui::Render>(
         );
     }
     if items.is_empty() && filter.is_some() {
+        head += 1;
         p = p.child(
             div()
                 .px_2()
@@ -256,11 +319,10 @@ pub fn panel_marks<V: gpui::Render>(
     // セルの並び(パレット)か、縦の一覧か。同じ器で並べ方だけ変えます
     let grid = place.and_then(|pl| pl.grid);
     let any_check = grid.is_none() && items.iter().any(|(k, _)| checked.contains(&k.as_str()));
-    let mut list = if grid.is_some() {
-        div().flex().flex_row().flex_wrap().gap_1()
-    } else {
-        div().flex().flex_col()
-    };
+    let mut list = div().flex().flex_row().flex_wrap().gap_1();
+    // The rows of a vertical list are children of the scrolling panel itself, so that
+    // `ScrollHandle::scroll_to_item` can address them
+    let mut rows: Vec<gpui::AnyElement> = Vec::new();
     for (i, (key, label)) in items.iter().enumerate() {
         let on = i == sel; // ↑↓ の選択(絞り込み後の並びの添字)
         if let Some(g) = grid {
@@ -365,7 +427,7 @@ pub fn panel_marks<V: gpui::Render>(
         } else {
             SharedString::from(label.clone()).into_any_element()
         };
-        list = list.child(row.child(body)
+        rows.push(row.child(body)
             .when(arrow, |r| r.justify_between().child(
                 crate::glyph::glyph(crate::glyph::Glyph::Right, s * 10.0, arrow_colour)))
             .on_mouse_down(
@@ -375,7 +437,19 @@ pub fn panel_marks<V: gpui::Render>(
                 on_pick(v, &key, cx);
                 cx.notify();
             }),
-        ));
+        ).into_any_element());
     }
-    p.child(list)
+    if let Some(sc) = scroll {
+        p = p.track_scroll(&sc.handle);
+        if grid.is_none() && sc.last_sel.get() != Some(sel) {
+            // A change of the selection (the arrow keys) scrolls the row into view
+            sc.handle.scroll_to_item(head + sel);
+            sc.last_sel.set(Some(sel));
+        }
+    }
+    if grid.is_some() {
+        p.child(list)
+    } else {
+        p.children(rows)
+    }
 }

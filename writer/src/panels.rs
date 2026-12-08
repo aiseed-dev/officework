@@ -1308,6 +1308,10 @@ impl Writer {
         // 高さぶん下から始まっていました。窓の根へ移して、ボタンの箱
         // (`btn_box`。窓の座標)をそのまま使えるようにします
         // **開いているのは多くて1つ。**鍵をそのまま渡します(2026-08-22)
+        // No list open: the next one starts at its top
+        if self.open_list.is_none() {
+            self.list_scroll.reset();
+        }
         let font_panel = (self.open_list == Some("fontname"))
             .then(|| self.draw_list("fontname", cx));
         let size_panel = (self.open_list == Some("fontsize"))
@@ -1628,7 +1632,7 @@ impl Writer {
         });
         let draw_with_font = kind == "fontname";
         let (checked, separators): (Vec<&str>, Vec<&str>) = (checked.iter().map(|k| k.as_str()).collect(), separators.iter().map(|k| k.as_str()).collect());
-        ui::picklist::panel_marks(
+        ui::picklist::panel_marks_scroll(
             &ui::picklist::Look {
                 bg: crate::dk::lc(0xFFFFFF),
                 border: crate::dk::lc(0xC6CDD3),
@@ -1683,6 +1687,7 @@ impl Writer {
             |_| None,
             &checked,
             &separators,
+            &self.list_scroll,
             cx,
             move |this: &mut Writer, key, cx| this.choose_list(kind, key, cx),
         )

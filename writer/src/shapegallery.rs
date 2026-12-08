@@ -52,7 +52,7 @@ impl Writer {
         let want_h = rows as f32 * CELL_H + groups.len() as f32 * 26.0 + 20.0;
         let (up, at, max_h) = ui::combo::pop_place(by, by + bh, want_h, self.view_h_px);
         let x = ui::combo::pop_x_w(bx, self.view_w_px, width / us);
-        let mut p = div().id("shape-gallery").absolute().left(px(x)).w(px(width)).max_h(px(max_h)).overflow_y_scroll()
+        let mut p = div().id("shape-gallery").absolute().left(px(x)).w(px(width)).max_h(px(max_h)).overflow_y_scroll().occlude()
             .p(px(us * 10.0)).flex().flex_col().gap(px(us * 4.0))
             .rounded(px(us * 8.0)).bg(c.toolbar).border_1().border_color(c.border).shadow_md()
             .text_size(px(us * 11.0)).text_color(c.text)

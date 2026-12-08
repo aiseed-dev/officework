@@ -320,6 +320,8 @@ pub struct Writer {
     open_list: Option<&'static str>,
     /// **一覧の中で選んでいる位置**(↑↓ の相手)。表の画面と同じ持ち方です
     pick_sel: usize,
+    /// Scroll state of the open drop-down list (arrow keys keep the selected row in view)
+    list_scroll: ui::picklist::Scroll,
     /// 挿す表の大きさ(行, 列)。打った数がここに入ります
     table_size: (usize, usize),
     /// **書体の一覧の絞り込み。** 打つほど減ります。表の画面に前からある形で、
