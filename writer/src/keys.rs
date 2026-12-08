@@ -75,6 +75,9 @@ impl Writer {
                     self.shape_pick = vec![i];
                 }
                 self.shape_sel = Some(i);
+                // A page shape and an anchored drawing are never selected together
+                self.draw_sel = None;
+                self.draw_drag = None;
                 // A docx shown only: a shape can be picked, not moved
                 if self.view_only {
                     return;

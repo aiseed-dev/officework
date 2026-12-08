@@ -1579,7 +1579,6 @@
  "there_no_kanji_words": "Okunuş eklenecek kanji sözcüğü yok",
  "added_readings_places_them": "{} yere okunuş eklendi; bunlardan {} tanesinin birden fazla okunuşu var (lütfen kontrol edin. Ctrl+Z tek adımda geri alır)",
  "anonymous": "(adsız)",
- "comments": "{} yorum",
  "sorted": "{} ölçütüne göre sıralandı",
  "workbook_no_comments_add": "Bu çalışma kitabında yorum yok (sağ tık menüsündeki “Yorum ekle” ile eklenir)",
  "replies": "{} yanıt",
@@ -3155,5 +3154,12 @@
  "lay_add_print_area": "Yazdırma Alanına Ekle",
  "lay_clear_print_area": "Yazdırma Alanını Temizle",
  "cap_comment": "Yorum yap",
- "cap_zoom": "Büyüt"
+ "cap_zoom": "Büyüt",
+ "rp_shape_fill": "Doldur",
+ "rp_shape_line": "Çizgi",
+ "rp_order": "Düzenle",
+ "rp_order_forward": "İleri Taşı",
+ "rp_order_backward": "Geri Gönder",
+ "lk_url_hint": "Enter the web address or select a file",
+ "lk_display_hint": "Selected range"
 }

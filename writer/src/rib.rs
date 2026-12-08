@@ -756,7 +756,7 @@ impl Writer {
                 } else {
                     (ui::t!("hf_footer_bottom"), self.pg.footer_mm)
                 };
-                let spin = ui::controls::spinner(format!("rb-hf-{kind}"), format!("{:.2} cm", mm / 10.0), false, ch, us, cx, move |v: &mut Writer, up, _cx| v.hf_distance(kind == "top", if up { 1.0 } else { -1.0 }));
+                let spin = ui::controls::spinner(format!("rb-hf-{kind}"), format!("{:.2} {}", mm / 10.0, ui::t!("rp_cm")), false, ch, us, cx, move |v: &mut Writer, up, _cx| v.hf_distance(kind == "top", if up { 1.0 } else { -1.0 }));
                 let w = us * (rw::text_width(label, rw::TEXT) + 8.0 + 84.0);
                 let el = div().flex().flex_row().items_center().gap(px(us * 8.0)).text_size(px(us * rw::TEXT)).text_color(ch.text)
                     .child(div().whitespace_nowrap().child(label))

@@ -1579,7 +1579,6 @@
  "there_no_kanji_words": "Não há palavras em kanji às quais adicionar leitura",
  "added_readings_places_them": "Leituras adicionadas em {} locais; {} deles têm mais do que uma leitura possível (verifique. Ctrl+Z anula de uma vez)",
  "anonymous": "(anónimo)",
- "comments": "{} comentários",
  "sorted": "Ordenado por {}",
  "workbook_no_comments_add": "Este livro não tem comentários (adicione um com «Adicionar comentário» no menu do botão direito)",
  "replies": "{} respostas",
@@ -3155,5 +3154,12 @@
  "lay_add_print_area": "Adicionar à área de impressão",
  "lay_clear_print_area": "Limpar Área de impressão",
  "cap_comment": "Comentário",
- "cap_zoom": "Ampliação"
+ "cap_zoom": "Ampliação",
+ "rp_shape_fill": "Preencher",
+ "rp_shape_line": "Linha",
+ "rp_order": "Dispor",
+ "rp_order_forward": "Mover para frente",
+ "rp_order_backward": "Mover para trás",
+ "lk_url_hint": "Enter the web address or select a file",
+ "lk_display_hint": "Intervalo selecionado"
 }

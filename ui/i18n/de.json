@@ -1579,7 +1579,6 @@
  "there_no_kanji_words": "Es gibt keine Kanji-Wörter, die eine Lesehilfe brauchen",
  "added_readings_places_them": "Lesehilfen an {} Stellen hinzugefügt; {} davon haben mehrere mögliche Lesungen (bitte prüfen. Strg+Z macht es in einem Schritt rückgängig)",
  "anonymous": "(anonym)",
- "comments": "{} Kommentare",
  "sorted": "Nach {} sortiert",
  "workbook_no_comments_add": "Diese Arbeitsmappe enthält keine Kommentare (mit „Kommentar hinzufügen“ im Rechtsklickmenü hinzufügen)",
  "replies": "{} Antworten",
@@ -3155,5 +3154,12 @@
  "lay_add_print_area": "Zur Druckauswahl hinzufügen",
  "lay_clear_print_area": "Druckauswahl aufheben",
  "cap_comment": "Kommentar",
- "cap_zoom": "Zoom"
+ "cap_zoom": "Zoom",
+ "rp_shape_fill": "Füllung",
+ "rp_shape_line": "Strich",
+ "rp_order": "Anordnen",
+ "rp_order_forward": "Vorwärts bringen",
+ "rp_order_backward": "Eine Ebene nach hinten",
+ "lk_url_hint": "Geben Sie die Webadresse ein oder wählen Sie eine Datei aus",
+ "lk_display_hint": "Gewählter Bereich"
 }

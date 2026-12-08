@@ -1985,6 +1985,14 @@ impl gpui::Element for InputSink {
                 match clicks {
                     // 二度押しは語、三度押しは行を選ぶ
                     2 => {
+                        // Euro-Office: a double click in the header or footer band of a page
+                        // opens it for editing
+                        let band = w.hf_band_at(w.page_box().mm_y(f32::from(rel.y)));
+                        if let Some(footer) = band.filter(|f| w.hf_edit != Some(*f) && w.code.is_none() && !w.view_only) {
+                            w.open_hf(footer);
+                            cx.notify();
+                            return;
+                        }
                         w.click_at(f32::from(rel.x), f32::from(rel.y), false);
                         w.select_word();
                         w.drag_select = false;

@@ -1579,7 +1579,6 @@
  "there_no_kanji_words": "ふりがなを振る漢字の語がありません",
  "added_readings_places_them": "ふりがなを {} 箇所に振りました。うち {} 箇所は読みが割れます(確かめてください。Ctrl+Z で1手で戻せます)",
  "anonymous": "(名前を付けない)",
- "comments": "コメント {} 件",
  "sorted": "{} の順に並べました",
  "workbook_no_comments_add": "このブックにコメントはありません(右クリックの「コメントを追加」で付きます)",
  "replies": "返信 {}",
@@ -2562,7 +2561,7 @@
  "rp_para_dialog_title": "段落 - 詳細設定",
  "rp_table_dialog_title": "テーブル - 詳細設定",
  "rp_image_dialog_title": "画像 - 詳細設定",
- "rp_add_comment": "コメントを追加",
+ "rp_add_comment": "コメントの追加",
  "lp_find_replace": "検索して置換する",
  "lp_find": "検索する",
  "lp_replace_with": "置換後の文字列",
@@ -3155,5 +3154,12 @@
  "lay_add_print_area": "印刷範囲に追加",
  "lay_clear_print_area": "印刷範囲を解除",
  "cap_comment": "コメント",
- "cap_zoom": "ズーム"
+ "cap_zoom": "ズーム",
+ "rp_shape_fill": "塗りつぶし",
+ "rp_shape_line": "線",
+ "rp_order": "順序",
+ "rp_order_forward": "前面へ移動",
+ "rp_order_backward": "背面へ移動",
+ "lk_url_hint": "ウェブアドレスを入力するか、ファイルを選択してください",
+ "lk_display_hint": "選択されたデータ範囲"
 }

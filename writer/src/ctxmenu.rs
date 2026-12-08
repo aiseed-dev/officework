@@ -101,6 +101,9 @@ impl Writer {
         if let Some((kind, index)) = self.draw_sel {
             return if self.drawing_is_picture(kind, index) { MenuKind::Picture } else { MenuKind::Shape };
         }
+        if self.shape_sel.is_some_and(|i| i < self.doc.shapes.len()) {
+            return MenuKind::Shape;
+        }
         if let Some((_, y)) = self.menu_at {
             if let Some(footer) = self.hf_zone_at(y) {
                 return MenuKind::Header(footer);
@@ -236,7 +239,15 @@ impl Writer {
             MenuKind::Shape => {
                 v.extend(self.menu_clip().into_iter().map(|m| if matches!(m.id, "cut" | "copy") { m.on(false) } else { m }));
                 v.push(Mi::sep());
-                v.push(Mi::new("img-adv", ui::t!("rp_shape_advanced")).icon("insshape"));
+                if self.draw_sel.is_none() {
+                    // A page-anchored shape: its order among the shapes
+                    v.push(Mi::new("order", ui::t!("rp_order")).sub(vec![
+                        Mi::new("img-movefrwd", ui::t!("rp_order_forward")),
+                        Mi::new("img-movebkwd", ui::t!("rp_order_backward")),
+                    ]));
+                } else {
+                    v.push(Mi::new("img-adv", ui::t!("rp_shape_advanced")).icon("insshape"));
+                }
             }
             MenuKind::Header(footer) => {
                 v.push(Mi::new(if footer { "edit-footer" } else { "edit-header" }, if footer { ui::t!("rp_edit_footer") } else { ui::t!("rp_edit_header") }).icon("edit-header"));
@@ -439,6 +450,7 @@ impl Writer {
             "table-caption" => self.table_caption(),
             "table-adv" => self.dlg_open_table(),
             "img-adv" => self.dlg_open_image(),
+            "img-movefrwd" | "img-movebkwd" => self.run_cmd(id, cx),
             "img-fit" => self.rp_press_pub("i-fit"),
             "edit-header" => self.open_hf(false),
             "edit-footer" => self.open_hf(true),

@@ -6380,10 +6380,6 @@
     "kind": "msg"
   },
   {
-    "key": "comments",
-    "kind": "msg"
-  },
-  {
     "key": "sorted",
     "kind": "msg"
   },
@@ -12597,6 +12593,34 @@
   },
   {
     "key": "cap_zoom",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_shape_fill",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_shape_line",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_order",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_order_forward",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_order_backward",
+    "kind": "msg"
+  },
+  {
+    "key": "lk_url_hint",
+    "kind": "msg"
+  },
+  {
+    "key": "lk_display_hint",
     "kind": "msg"
   }
 ]

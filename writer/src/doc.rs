@@ -1451,6 +1451,21 @@ impl Writer {
         (top, bottom)
     }
 
+    /// Whether the roll position `y` (mm) lies in the header band (`Some(false)`) or the footer
+    /// band (`Some(true)`) of its page, outside the body
+    pub(crate) fn hf_band_at(&self, y: f32) -> Option<bool> {
+        let (k, local) = self.page_of_roll(y);
+        let h = self.page_papers.get(k).map(|q| q.height_mm).unwrap_or(self.pg.h_mm);
+        let (top, bottom) = self.hf_band(k);
+        if local >= 0.0 && local < top {
+            Some(false)
+        } else if local > bottom && local <= h {
+            Some(true)
+        } else {
+            None
+        }
+    }
+
     /// The corner of page `k` in the roll and the paper it is made on: (x of the left edge, y of
     /// the top edge, paper). The pages are stacked (the left edge is 0) or, in the spread, side by
     /// side; what the page draws outside the sheet (header, footer, notes and the marks of the

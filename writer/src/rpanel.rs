@@ -181,6 +181,9 @@ impl Writer {
         if let Some((kind, index)) = self.draw_sel {
             return if self.drawing_is_picture(kind, index) { RpKind::Image } else { RpKind::Shape };
         }
+        if self.shape_sel.is_some_and(|i| i < self.doc.shapes.len()) {
+            return RpKind::Shape;
+        }
         if self.cursor_table().is_some() {
             return RpKind::Table;
         }
@@ -193,7 +196,10 @@ impl Writer {
             RpKind::Paragraph => true,
             RpKind::Table => self.cursor_table().is_some(),
             RpKind::Image => self.draw_sel.is_some_and(|(kind, i)| self.drawing_is_picture(kind, i)),
-            RpKind::Shape => self.draw_sel.is_some_and(|(kind, i)| !self.drawing_is_picture(kind, i)),
+            RpKind::Shape => {
+                self.draw_sel.is_some_and(|(kind, i)| !self.drawing_is_picture(kind, i))
+                    || self.shape_sel.is_some_and(|i| i < self.doc.shapes.len())
+            }
             RpKind::Chart | RpKind::TextArt => false,
         }
     }
@@ -231,6 +237,7 @@ impl Writer {
             "p-isp" => (0.1, 0.0, 55.87),
             "t-h" | "t-w" => (0.1, 0.1, 55.87),
             "t-bw" => (0.25, 0.25, 6.0),
+            "sh-lw" => (0.25, 0.0, 100.0),
             "i-w" | "i-h" => (0.1, 0.1, 55.87),
             _ => (0.1, 0.0, 100.0),
         }
@@ -327,7 +334,13 @@ impl Writer {
                 }
             };
         }
+        if id == "sh-lw" {
+            return self.shape_sel.and_then(|i| self.doc.shapes.get(i)).map(|sp| sp.look.line_w).unwrap_or(0.0);
+        }
         if id == "i-w" || id == "i-h" {
+            if let Some(sp) = self.shape_sel.and_then(|i| self.doc.shapes.get(i)) {
+                return if id == "i-w" { sp.w_mm } else { sp.h_mm } / 10.0;
+            }
             return self.selection_box().map(|b| if id == "i-w" { b.w_mm } else { b.h_mm } / 10.0).unwrap_or(0.0);
         }
         let Some(p) = self.rp_para() else { return 0.0 };
@@ -351,7 +364,7 @@ impl Writer {
             return self.dlg_text(id);
         }
         let v = self.rp_value_num(id);
-        if id == "t-bw" {
+        if id == "t-bw" || id == "sh-lw" {
             return format!("{} pt", num(v));
         }
         let multiple = id == "p-ls" && self.rp_para().is_some_and(|p| self.rp_line_eff(&p).0.is_none());
@@ -424,7 +437,25 @@ impl Writer {
                 }
             }
             "t-bw" => self.table_edit(move |t| t.borders.pt = [v; 6]),
+            "sh-lw" => {
+                if let Some(i) = self.shape_sel.filter(|&i| i < self.doc.shapes.len()) {
+                    self.checkpoint(false);
+                    self.doc.shapes[i].look.line_w = v;
+                    self.dirty = true;
+                }
+            }
             // A picture keeps its proportions, as Euro-Office's "Keep proportions" does
+            "i-w" | "i-h" if self.shape_sel.is_some_and(|i| i < self.doc.shapes.len()) => {
+                // A page-anchored shape: set its size directly
+                let i = self.shape_sel.unwrap_or(0);
+                self.checkpoint(false);
+                let sp = &mut self.doc.shapes[i];
+                if id == "i-w" {
+                    sp.w_mm = (v * 10.0).max(1.0);
+                } else {
+                    sp.h_mm = (v * 10.0).max(1.0);
+                }
+            }
             "i-w" | "i-h" => {
                 let Some(b) = self.selection_box() else { return };
                 let keep = self.draw_sel.is_some_and(|(k, i)| self.drawing_is_picture(k, i)) && b.w_mm > 0.0 && b.h_mm > 0.0;
@@ -655,6 +686,11 @@ impl Writer {
         if id.starts_with("d-") {
             return self.dlg_colour(id).map(hex);
         }
+        if id == "sh-fill" || id == "sh-line" {
+            let sp = self.shape_sel.and_then(|i| self.doc.shapes.get(i))?;
+            let c = if id == "sh-fill" { &sp.look.fill } else { &sp.look.line };
+            return c.clone().map(|h| h.trim_start_matches('#').to_uppercase());
+        }
         if id == "t-bc" {
             let (t, _, _) = self.rp_table()?;
             return t.borders.rgb[0].map(|c| format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2]));
@@ -671,6 +707,19 @@ impl Writer {
         self.rp_combo = None;
         if id.starts_with("d-") {
             self.dlg_set_colour(id, colour);
+            return;
+        }
+        if id == "sh-fill" || id == "sh-line" {
+            if let Some(i) = self.shape_sel.filter(|&i| i < self.doc.shapes.len()) {
+                self.checkpoint(false);
+                let v = colour.map(hex);
+                if id == "sh-fill" {
+                    self.doc.shapes[i].look.fill = v;
+                } else {
+                    self.doc.shapes[i].look.line = v;
+                }
+                self.dirty = true;
+            }
             return;
         }
         if id == "t-bc" {
@@ -1141,9 +1190,9 @@ impl Writer {
         let c = look.c;
         let menu_open = self.rp_combo == Some("t-edit");
         d = d.child(div().flex().flex_col().gap(px(us * 2.0))
-            .child(div().id("rpb-t-edit").h(px(us * 22.0)).px(px(us * 8.0)).flex().items_center().justify_between()
-                .border_1().border_color(if menu_open { c.primary } else { c.control_border }).rounded(px(2.0))
+            .child(div().id("rpb-t-edit").h(px(us * 24.0)).px(px(us * 2.0)).flex().items_center().gap(px(us * 6.0))
                 .text_size(px(us * 11.0)).text_color(c.text).cursor_pointer().hover(move |s| s.bg(c.hover))
+                .child(border_glyph(look, [true; 6]))
                 .child(ui::t!("rp_rows_columns"))
                 .child(div().text_size(px(us * 8.0)).text_color(c.text2).child("\u{25BE}"))
                 .on_click(cx.listener(|t, _, _, cx| {
@@ -1228,8 +1277,24 @@ impl Writer {
 
     pub(crate) fn rp_shape_panel(&self, cx: &mut Context<Self>, look: &Look) -> gpui::Div {
         let mut d = self.rp_drawing_size(cx, look);
-        d = d.child(look.sep());
-        d = d.child(self.rp_advanced_link(cx, look, "adv-i"));
+        let us = look.us;
+        if self.draw_sel.is_none() && self.shape_sel.is_some() {
+            // A page-anchored shape: fill and line, as Euro-Office's shape settings
+            d = d.child(look.sep());
+            d = d.child(look.header(ui::t!("rp_shape_fill")));
+            d = d.child(self.rp_colour_button(cx, look, "sh-fill", ui::t!("rp_border_colour")));
+            d = d.child(look.sep());
+            d = d.child(look.header(ui::t!("rp_shape_line")));
+            d = d.child(div().flex().flex_row().items_center().gap(px(us * 6.0))
+                .child(div().flex_1().min_w(px(0.0)).child(look.label(ui::t!("rp_size"))))
+                .child(self.rp_spin(cx, look, "sh-lw", Some(84.0))));
+            d = d.child(self.rp_colour_button(cx, look, "sh-line", ui::t!("rp_border_colour")));
+        }
+        // The advanced dialog works on anchored drawings only, not on page-anchored shapes
+        if self.draw_sel.is_some() {
+            d = d.child(look.sep());
+            d = d.child(self.rp_advanced_link(cx, look, "adv-i"));
+        }
         d
     }
 

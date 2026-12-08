@@ -1579,7 +1579,6 @@
  "there_no_kanji_words": "Non ci sono parole in kanji a cui aggiungere la lettura",
  "added_readings_places_them": "Letture aggiunte in {} punti; {} hanno più di una lettura possibile (da verificare. Ctrl+Z annulla in un passo)",
  "anonymous": "(anonimo)",
- "comments": "{} commenti",
  "sorted": "Ordinato per {}",
  "workbook_no_comments_add": "Questa cartella di lavoro non ha commenti (aggiungine uno con «Aggiungi commento» nel menu contestuale)",
  "replies": "{} risposte",
@@ -3155,5 +3154,12 @@
  "lay_add_print_area": "Aggiungi all'area di stampa",
  "lay_clear_print_area": "Pulisci area di stampa",
  "cap_comment": "Commento",
- "cap_zoom": "Zoom"
+ "cap_zoom": "Zoom",
+ "rp_shape_fill": "Riempi",
+ "rp_shape_line": "Linea",
+ "rp_order": "Disponi",
+ "rp_order_forward": "Porta avanti",
+ "rp_order_backward": "Porta indietro",
+ "lk_url_hint": "Inserisci l'indirizzo web o seleziona un file",
+ "lk_display_hint": "Intervallo selezionato"
 }
