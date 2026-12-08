@@ -959,25 +959,47 @@ impl Render for Calc {
                             rows.push(r);
                         }
                         let by_column = topr.first() == Some(&"copy") && rows.iter().all(|r| r.len() == 2);
+                        // Euro-Office's slot widths (toolbar.less `.btn-slot`): a plain button
+                        // 24 px, a split button 40, `split-small` 30, `split-large` 41; slots
+                        // stand side by side with no gap. The font group keeps the margin
+                        // that `.font-attr` gives (4 px, 2 px after a split button)
+                        let slot_rows = topr.first() == Some(&"top")
+                            || topr.first() == Some(&"format")
+                            || by_column;
+                        let slot_w = |id: &str, w: f32| -> f32 {
+                            us * match id {
+                                "top" | "middle" | "bottom" | "wrap" | "align-left" | "align-center"
+                                | "align-right" | "align-just" | "percents" | "comma" | "digit-dec" => 30.0,
+                                "currency" => 41.0,
+                                _ => return w,
+                            }
+                        };
                         let col_w: Vec<f32> = if by_column {
                             (0..2).map(|i| rows.iter().map(|r| r[i].1).fold(0.0, f32::max)).collect()
                         } else {
                             Vec::new()
                         };
                         let mut cw = 0.0f32;
-                        for r in rows {
-                            let mut row = div().flex().flex_row().items_center().gap(px(btn_gap))
+                        for (ri, r) in rows.into_iter().enumerate() {
+                            let ids = if ri == 0 { *topr } else { *botr };
+                            let gap = if by_column { us * 10.0 } else if slot_rows { 0.0 } else { btn_gap };
+                            let mut row = div().flex().flex_row().items_center().gap(px(gap))
                                 .h(px(us * ui::ribbonw::SMALL_H));
                             let (mut rw, mut n) = (0.0f32, 0usize);
+                            // The ids that were found stand in the order of the row
+                            let found: Vec<&str> = ids.iter().copied()
+                                .filter(|id| items.iter().any(|c| c.id == *id)).collect();
                             for (i, (el, w)) in r.into_iter().enumerate() {
-                                if by_column {
-                                    row = row.child(div().w(px(col_w[i])).flex().justify_center().child(el));
-                                    rw += col_w[i];
+                                let sw = if by_column { col_w[i] } else if slot_rows {
+                                    slot_w(found.get(i).copied().unwrap_or(""), w)
+                                } else { w };
+                                if by_column || slot_rows {
+                                    // The button stands at the left of its slot
+                                    row = row.child(div().w(px(sw)).flex_none().flex().justify_start().child(el));
                                 } else {
                                     row = row.child(el);
-                                    rw += w;
                                 }
-                                rw += if n > 0 { btn_gap } else { 0.0 };
+                                rw += sw + if n > 0 { gap } else { 0.0 };
                                 n += 1;
                             }
                             cw = cw.max(rw);
