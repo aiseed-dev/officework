@@ -59,6 +59,33 @@ impl Writer {
                 }
                 (checked, vec!["advanced".to_string()])
             }
+            "pageorient" => (vec![if self.pg.w_mm > self.pg.h_mm { "landscape" } else { "portrait" }.to_string()], Vec::new()),
+            "columns" => (vec![self.page_at_caret_columns().to_string()], Vec::new()),
+            "sp-linespace" => {
+                let now = self.rp_para().and_then(|p| match self.rp_line_eff(&p) {
+                    (None, m) => Some(m),
+                    _ => None,
+                });
+                let checked = items
+                    .iter()
+                    .find(|(k, _)| k.parse::<f32>().ok().zip(now).is_some_and(|(a, b)| (a - b).abs() < 0.005))
+                    .map(|(k, _)| vec![k.clone()])
+                    .unwrap_or_default();
+                (checked, vec!["opts".to_string()])
+            }
+            "sp-borders" => {
+                let b = self.rp_para().map(|p| p.border).unwrap_or_default();
+                let mut checked = Vec::new();
+                for (k, on) in [("bottom", b.bottom), ("top", b.top), ("left", b.left), ("right", b.right), ("between", b.between)] {
+                    if on {
+                        checked.push(k.to_string());
+                    }
+                }
+                if !(b.top || b.bottom || b.left || b.right || b.between) {
+                    checked.push("none".to_string());
+                }
+                (checked, vec!["none".to_string()])
+            }
             _ => (Vec::new(), Vec::new()),
         }
     }

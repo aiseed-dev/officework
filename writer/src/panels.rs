@@ -1381,7 +1381,7 @@ impl Writer {
             .filter(|k| {
                 k.starts_with("sp-") || matches!(
                     *k,
-                    "user-font" | "img-align" | "prot-doc" | "pagebreak" | "hf-menu" | "pagemargins" | "pageorient" | "insimage" | "pagenum"
+                    "user-font" | "img-align" | "prot-doc" | "pagebreak" | "casemenu" | "hf-menu" | "pagemargins" | "pageorient" | "insimage" | "pagenum"
                         | "pagesize" | "columns" | "hyphenation" | "insshape" | "insshape-2"
                         | "inssmartart" | "inssmartart-2" | "review-accept" | "review-reject"
                         | "review-view"
@@ -1456,7 +1456,7 @@ impl Writer {
             k if k.starts_with("sp-") => self.extra_list_items(k),
             "img-align" | "prot-doc" | "pagebreak" | "hf-menu" | "insimage" | "pagenum" | "pagemargins" | "pageorient" | "pagesize" | "columns"
             | "hyphenation" | "insshape" | "insshape-2" | "inssmartart"
-            | "inssmartart-2" | "review-accept" | "review-reject" | "review-view" => self.extra_list_items(kind),
+            | "inssmartart-2" | "review-accept" | "review-reject" | "review-view" | "casemenu" => self.extra_list_items(kind),
             // **この機械の標準の書体**(2026-08-26)。中身は書体の一覧と同じ
             "user-font" => self.list_items("fontname"),
             "fontname" => {
@@ -1582,7 +1582,7 @@ impl Writer {
         // ボタンの箱は窓の座標で控えてあります(`btn_box`)。まだ描いて
         // いなければ左上へ逃がします — 黙って消えるよりは出すほうがよい
         // 2段目の一覧(`-2`)は、1段目と同じボタンの下に重ねます
-        let btn = kind.trim_end_matches("-2");
+        let btn = if kind == "casemenu" { "changecase" } else { kind.trim_end_matches("-2") };
         let btn = btn.strip_prefix("sp-").unwrap_or(btn);
         let (bx, by, bw, bh) = self.btn_box.borrow().get(btn).copied().unwrap_or((16.0, 8.0, 0.0, 0.0));
         // 記号はマス目の並び(1行10個)なので、高さは行の数で見積もります
@@ -1603,7 +1603,7 @@ impl Writer {
         };
         let widths = match kind {
             "fontname" => ui::picklist::Width::Range(200.0, ui::combo::POP_W),
-            "fontsize" => ui::picklist::Width::Range(bw.max(96.0), 140.0),
+            "fontsize" => ui::picklist::Width::Range(bw.max(48.0), 96.0),
             "inssymbol" => ui::picklist::Width::Fixed(SYM_W),
             _ => ui::picklist::Width::Range(bw.max(160.0), 240.0),
         };
@@ -1699,7 +1699,7 @@ impl Writer {
             // 「ユーザーとしての標準設定は、HOME/~.config/ ディレクトリにおく」)
             "user-font" => self.set_user_font(key),
             k if k.starts_with("sp-") => self.choose_split_list(k, key),
-            "img-align" | "prot-doc" | "pagebreak" | "hf-menu" | "insimage" | "pagenum" | "pagemargins" | "pageorient" | "pagesize" | "columns"
+            "img-align" | "prot-doc" | "pagebreak" | "casemenu" | "hf-menu" | "insimage" | "pagenum" | "pagemargins" | "pageorient" | "pagesize" | "columns"
             | "hyphenation" | "review-accept" | "review-reject" | "review-view" => self.choose_extra_list(kind, key, cx),
             "insshape" | "insshape-2" | "inssmartart" | "inssmartart-2" => {
                 self.choose_shape_list(kind, key, cx)

@@ -1943,14 +1943,37 @@ impl Writer {
             d.into_iter().map(|(a, b, n)| ((if light { b } else { a }).to_string(), n)).collect()
         };
         match kind {
+            "casemenu" => vec![
+                ("sentence".into(), ui::t!("case_sentence").to_string()),
+                ("lower".into(), ui::t!("case_lower").to_string()),
+                ("upper".into(), ui::t!("case_upper").to_string()),
+                ("words".into(), ui::t!("case_words").to_string()),
+                ("toggle".into(), ui::t!("case_toggle").to_string()),
+            ],
             "sp-zoom" => ui::zoom::STEPS.iter().map(|v| (v.to_string(), format!("{v}%"))).collect(),
-            "sp-linespace" => ["1.0", "1.15", "1.5", "2.0", "2.5", "3.0"].iter().map(|v| (v.to_string(), v.to_string())).collect(),
+            "sp-linespace" => {
+                let mut v: Vec<(String, String)> = ["1.0", "1.15", "1.5", "2.0", "2.5", "3.0"].iter().map(|v| (v.to_string(), v.to_string())).collect();
+                // Euro-Office: the options dialog, and the two space toggles that name what they will do
+                let (before, after) = self.rp_para().map(|p| self.rp_space_eff(&p)).unwrap_or((0.0, 0.0));
+                v.push(("opts".into(), ui::t!("tb_line_options").to_string()));
+                v.push(("sp-before".into(), if before > 0.001 { ui::t!("tb_rem_before") } else { ui::t!("tb_add_before") }.to_string()));
+                v.push(("sp-after".into(), if after > 0.001 { ui::t!("tb_rem_after") } else { ui::t!("tb_add_after") }.to_string()));
+                v
+            }
             "sp-markers" | "sp-multilevels" => vec![
                 ("none".into(), ui::t!("none").to_string()),
                 ("on".into(), ui::t!("bullets").to_string()),
             ],
             "sp-numbering" => vec![("none".into(), ui::t!("none").to_string()), ("on".into(), "1. 2. 3.".to_string())],
-            "sp-borders" => vec![("none".into(), ui::t!("none").to_string()), ("on".into(), "\u{25A1}".to_string())],
+            "sp-borders" => vec![
+                ("bottom".into(), ui::t!("bd_bottom").to_string()),
+                ("top".into(), ui::t!("bd_top").to_string()),
+                ("left".into(), ui::t!("bd_left").to_string()),
+                ("right".into(), ui::t!("bd_right").to_string()),
+                ("none".into(), ui::t!("bd_none").to_string()),
+                ("all".into(), ui::t!("bd_all").to_string()),
+                ("between".into(), ui::t!("bd_inside_h").to_string()),
+            ],
             "sp-fontcolor" => {
                 let mut v = vec![("auto".to_string(), ui::t!("automatic").to_string())];
                 v.extend(colours(false));
@@ -2006,8 +2029,8 @@ impl Writer {
                 .chain([("advanced".to_string(), ui::t!("pg_custom_margins").to_string())])
                 .collect(),
             "pageorient" => vec![
-                ("portrait".into(), ui::t!("orient_portrait").to_string()),
-                ("landscape".into(), ui::t!("orient_landscape").to_string()),
+                ("portrait".into(), ui::t!("ori_portrait").to_string()),
+                ("landscape".into(), ui::t!("ori_landscape").to_string()),
             ],
             "pagesize" => ui::papers::labels().into_iter().chain([("advanced".to_string(), ui::t!("pg_custom_size").to_string())]).collect(),
             "columns" => vec![
@@ -2060,11 +2083,33 @@ impl Writer {
                     self.zoom = (v as f32 / 100.0).clamp(0.25, 5.0);
                 }
             }
-            "sp-linespace" => {
-                if let Ok(v) = key.parse::<f32>() {
-                    self.para(move |p| p.line_spacing = v);
+            "sp-linespace" => match key.as_str() {
+                "opts" => self.dlg_open_para(),
+                "sp-before" | "sp-after" => {
+                    let before = key == "sp-before";
+                    let Some(p) = self.rp_para() else { return };
+                    let (b, a) = self.rp_space_eff(&p);
+                    // As Euro-Office: remove the space when there is some, else add 12 pt
+                    let have = if before { b } else { a } > 0.001;
+                    let v = if have { 0.0 } else { 12.0 };
+                    self.para(move |p| {
+                        if before {
+                            p.space_before_pt = v;
+                            p.before_itta = true;
+                            p.auto_before = Some(false);
+                        } else {
+                            p.space_after_pt = v;
+                            p.after_itta = true;
+                            p.auto_after = Some(false);
+                        }
+                    });
                 }
-            }
+                _ => {
+                    if let Ok(v) = key.parse::<f32>() {
+                        self.para(move |p| p.line_spacing = v);
+                    }
+                }
+            },
             "sp-markers" | "sp-multilevels" => {
                 let on = key == "on";
                 self.para(move |p| p.list = if on { ListKind::Bullet } else { ListKind::None });
@@ -2074,15 +2119,29 @@ impl Writer {
                 self.para(move |p| p.list = if on { ListKind::Number } else { ListKind::None });
             }
             "sp-borders" => {
-                let on = key == "on";
                 self.para(move |p| {
-                    if on {
-                        p.border = kumihan::ParaBorder { w_pt: 0.5, space_pt: 0.0, ..kumihan::ParaBorder::kakomi() };
-                        p.boxed = true;
-                    } else {
-                        p.border = Default::default();
-                        p.boxed = false;
+                    let mut bd = p.border;
+                    if bd.w_pt <= 0.0 {
+                        bd.w_pt = 0.5;
                     }
+                    match key.as_str() {
+                        "bottom" => bd.bottom = !bd.bottom,
+                        "top" => bd.top = !bd.top,
+                        "left" => bd.left = !bd.left,
+                        "right" => bd.right = !bd.right,
+                        "between" => bd.between = !bd.between,
+                        "all" => {
+                            bd.top = true;
+                            bd.bottom = true;
+                            bd.left = true;
+                            bd.right = true;
+                        }
+                        _ => bd = Default::default(),
+                    }
+                    // The pens of the file no longer describe the sides
+                    bd.pens = [None; 5];
+                    p.boxed = bd.top && bd.bottom && bd.left && bd.right;
+                    p.border = bd;
                     p.border_itta = true;
                 });
             }
@@ -2102,9 +2161,60 @@ impl Writer {
         }
     }
 
+    /// Changes the case of the selected text (Euro-Office's Change case list)
+    pub(crate) fn change_case(&mut self, how: &str) {
+        let sel = self.ed.selection();
+        let Some(t) = self.ed.text().get(sel.clone()).map(|t| t.to_string()) else { return };
+        let new = match how {
+            "lower" => t.to_lowercase(),
+            "upper" => t.to_uppercase(),
+            "toggle" => t.chars().map(|c| if c.is_uppercase() { c.to_lowercase().collect::<String>() } else { c.to_uppercase().collect() }).collect(),
+            "words" => {
+                let mut out = String::new();
+                let mut start = true;
+                for c in t.chars() {
+                    if start && c.is_alphabetic() {
+                        out.extend(c.to_uppercase());
+                        start = false;
+                    } else {
+                        out.extend(c.to_lowercase());
+                        start = !c.is_alphanumeric() && c != '\'';
+                    }
+                }
+                out
+            }
+            _ => {
+                // Sentence case: the first letter of each sentence is upper case, the rest lower
+                let mut out = String::new();
+                let mut start = true;
+                for c in t.chars() {
+                    if start && c.is_alphabetic() {
+                        out.extend(c.to_uppercase());
+                        start = false;
+                    } else {
+                        out.extend(c.to_lowercase());
+                        if matches!(c, '.' | '!' | '?' | '\u{3002}' | '\n') {
+                            start = true;
+                        }
+                    }
+                }
+                out
+            }
+        };
+        let start = sel.start;
+        let n = new.len();
+        self.checkpoint(false);
+        self.ed.insert(&new);
+        // Keep the selection so that another choice can follow
+        self.ed.move_to(start, false);
+        self.ed.move_to(start + n, true);
+        self.on_edited();
+    }
+
     pub(crate) fn choose_extra_list(&mut self, kind: &str, key: &str, cx: &mut Context<Self>) {
         match kind {
             "review-accept" | "review-reject" | "review-view" => self.review_choose(kind, key),
+            "casemenu" => self.change_case(key),
             "img-align" => self.shape_align_doc(key),
             "prot-doc" => self.set_protection(key),
             "pagebreak" => self.insert_break(key),

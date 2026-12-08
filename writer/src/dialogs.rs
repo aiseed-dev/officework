@@ -390,6 +390,11 @@ impl Writer {
         self.dlg = Some(d);
     }
 
+    /// The number of columns of the section the caret is in
+    pub(crate) fn page_at_caret_columns(&self) -> u8 {
+        self.page_at_caret().columns.max(1)
+    }
+
     /// The page setup of the section the caret is in
     fn page_at_caret(&self) -> kumihan::PageSetup {
         let (pi, _) = self.cursor_para();

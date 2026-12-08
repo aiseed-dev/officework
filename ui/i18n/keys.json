@@ -12622,5 +12622,105 @@
   {
     "key": "lk_display_hint",
     "kind": "msg"
+  },
+  {
+    "key": "tb_line_options",
+    "kind": "msg"
+  },
+  {
+    "key": "tb_add_before",
+    "kind": "msg"
+  },
+  {
+    "key": "tb_rem_before",
+    "kind": "msg"
+  },
+  {
+    "key": "tb_add_after",
+    "kind": "msg"
+  },
+  {
+    "key": "tb_rem_after",
+    "kind": "msg"
+  },
+  {
+    "key": "bd_bottom",
+    "kind": "msg"
+  },
+  {
+    "key": "bd_top",
+    "kind": "msg"
+  },
+  {
+    "key": "bd_left",
+    "kind": "msg"
+  },
+  {
+    "key": "bd_right",
+    "kind": "msg"
+  },
+  {
+    "key": "bd_none",
+    "kind": "msg"
+  },
+  {
+    "key": "bd_all",
+    "kind": "msg"
+  },
+  {
+    "key": "bd_inside_h",
+    "kind": "msg"
+  },
+  {
+    "key": "fn_cat_last10",
+    "kind": "msg"
+  },
+  {
+    "key": "case_sentence",
+    "kind": "msg"
+  },
+  {
+    "key": "case_lower",
+    "kind": "msg"
+  },
+  {
+    "key": "case_upper",
+    "kind": "msg"
+  },
+  {
+    "key": "case_words",
+    "kind": "msg"
+  },
+  {
+    "key": "case_toggle",
+    "kind": "msg"
+  },
+  {
+    "key": "mg_title",
+    "kind": "msg"
+  },
+  {
+    "key": "mg_center",
+    "kind": "msg"
+  },
+  {
+    "key": "mg_horizontally",
+    "kind": "msg"
+  },
+  {
+    "key": "mg_vertically",
+    "kind": "msg"
+  },
+  {
+    "key": "mg_incorrect",
+    "kind": "msg"
+  },
+  {
+    "key": "ori_portrait",
+    "kind": "msg"
+  },
+  {
+    "key": "ori_landscape",
+    "kind": "msg"
   }
 ]

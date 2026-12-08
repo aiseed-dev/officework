@@ -796,20 +796,14 @@ impl Writer {
             }
             // 大文字小文字。選択の英字を 全部大文字 ⇄ 全部小文字 で切り替える
             // (小文字が混ざっていれば大文字へ。1手で戻せる)
+            // Change case: a list under the button, as Euro-Office's
             "changecase" => {
-                let sel = self.ed.selection();
-                if sel.is_empty() {
+                if self.ed.selection().is_empty() {
                     self.status = ui::t!("select_text_change").into();
-                } else if let Some(t) = self.ed.text().get(sel.clone()) {
-                    let up = t.chars().any(|c| c.is_lowercase());
-                    let new = if up { t.to_uppercase() } else { t.to_lowercase() };
-                    let start = sel.start;
-                    let n = new.len();
-                    self.ed.insert(&new);
-                    // 選択を保つ(続けてもう一度押せるように)
-                    self.ed.move_to(start, false);
-                    self.ed.move_to(start + n, true);
-                    self.on_edited();
+                } else {
+                    let opens = self.open_list != Some("casemenu");
+                    self.open_list = opens.then_some("casemenu");
+                    self.pick_sel = 0;
                 }
             }
             // 空白ページの挿入 = 段落を切って、新しい段落を次の頁の頭から
