@@ -24,10 +24,38 @@
 /// `HOME` だけを見ているので、ここだけ XDG を見ると、設定と
 /// マクロが別の場所に分かれます(2026-08-30)。
 pub fn settings_path() -> std::path::PathBuf {
-    std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("."))
-        .join(".config/officework/settings.toml")
+    home().join(".config/officework/settings.toml")
+}
+
+/// The home folder that every settings path hangs off.
+///
+/// A test binary (cargo puts those in a `deps` folder) must never see the
+/// user's real settings: a test that changes the theme or notes a recent file
+/// would change the real ones. Here is the one place that all settings paths
+/// go through (`pyrun::config_dir` and everything under it), so the guard
+/// sits here and a new test cannot forget it: in a test binary, a `HOME`
+/// that is not inside the temp folder is replaced by a per-process temp
+/// folder. Tests that set their own `HOME` in the temp folder keep working.
+pub fn home() -> std::path::PathBuf {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    if is_test_binary() {
+        let tmp = std::env::temp_dir();
+        return match home {
+            Some(h) if h.starts_with(&tmp) => h,
+            _ => tmp.join(format!("ow-test-home-{}", std::process::id())),
+        };
+    }
+    home.unwrap_or_else(|| std::path::PathBuf::from("."))
+}
+
+/// Whether this process is a cargo test binary (`target/<profile>/deps/<name>`).
+fn is_test_binary() -> bool {
+    static YES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *YES.get_or_init(|| {
+        std::env::current_exe().ok().is_some_and(|exe| {
+            exe.parent().and_then(|d| d.file_name()).is_some_and(|n| n == "deps")
+        })
+    })
 }
 
 /// 設定ファイルから1つ読む。無ければ `None`
@@ -155,6 +183,16 @@ pub fn decide(akashi: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// No test may resolve the settings folder under the user's real home.
+    /// Every crate's tests reach the folder through `settings_path`, so this
+    /// one check covers them all.
+    #[test]
+    fn the_settings_folder_is_in_the_temp_folder_during_tests() {
+        let tmp = std::env::temp_dir();
+        assert!(super::settings_path().starts_with(&tmp), "{:?}", super::settings_path());
+        assert!(super::home().starts_with(&tmp));
+    }
+
     /// **札に直す。** 国で分けている物だけ国まで見ます
     #[test]
     fn a_posix_locale_becomes_our_tag() {
