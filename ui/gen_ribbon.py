@@ -760,6 +760,9 @@ EXTRA_CMDS = {
         ("View", 'show-right', "macros", "Macros", "macros", "c"),
         ("View", 'macros', "macros-record", "Record macro", "macros-record", "c"),
         ("View", 'macros-record', "macros-pause", "Pause recording", "macros-pause", "c"),
+        # The Header & Footer drop-down (edit / remove header and footer) was added to the Insert
+        # tab by hand in round 8; Euro-Office has only the two edit buttons after Text from File
+        ("Insert", 'text-from-file', "hf-menu", "Header & Footer", "editheader", "c"),
     ],
     "calc": [
         # (The checkbox button was added here by hand; the template has its slot now.)
