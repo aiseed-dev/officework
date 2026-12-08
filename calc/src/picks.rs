@@ -1952,6 +1952,10 @@ impl Calc {
                 self.pick_plain(id, cx);
             }
             id if id.starts_with("cfp-") => self.pick_plain(id, cx),
+            "sort-custom" => {
+                self.commit();
+                self.open_sort_dlg();
+            }
             "ps-dialog" => self.open_paste_special(),
             "ps-values" => self.paste_special("values", cx),
             "ps-formulas" => self.paste_special("formulas", cx),
@@ -2369,8 +2373,8 @@ impl Calc {
                     ("sort-desc", ui::t!("ctx_desc"), true),
                     ("sort-fill-top", ui::t!("ctx_sort_cell_color"), f.fill.is_some()),
                     ("sort-font-top", ui::t!("ctx_sort_font_color"), f.color.is_some()),
-                    // Euro-Office's custom sort opens the Sort dialog, which we do not have
-                    ("sort-custom", ui::t!("ctx_custom_sort"), false),
+                    // Euro-Office's custom sort opens the Sort window
+                    ("sort-custom", ui::t!("ctx_custom_sort"), true),
                 ]
             }
             "filter" => vec![
