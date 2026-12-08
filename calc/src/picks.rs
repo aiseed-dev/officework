@@ -742,6 +742,11 @@ impl Calc {
                     self.prompt = Some(("border-color-rgb", Editor::new("")));
                     return; // パネルの確定まで pick_kind を戻さない
                 }
+                if let Some(hx) = v.strip_prefix('#') {
+                    self.pen_color = u32::from_str_radix(hx, 16).ok();
+                    self.status = ui::tf!("line_colour_applies_when", format!("#{hx}")).into();
+                    return;
+                }
                 if let Some((_, label, hx)) = font_colors().iter().find(|(k, _, _)| *k == v) {
                     self.pen_color =
                         hx.and_then(|h| u32::from_str_radix(h, 16).ok());
@@ -1497,6 +1502,14 @@ impl Calc {
                     self.prompt = Some(("font-color-rgb", Editor::new("")));
                     return; // パネルの確定まで
                 }
+                // A colour of the palette
+                if let Some(hx) = v.strip_prefix('#') {
+                    let c = Some(hx.to_string());
+                    self.last_font_color = c.clone();
+                    self.fmt(move |f| f.color = c.clone());
+                    self.status = ui::tf!("font_colour_set", format!("#{hx}")).into();
+                    return;
+                }
                 if let Some((_, label, hx)) = font_colors().iter().find(|(k, _, _)| *k == v) {
                     let c = hx.map(|h| h.to_string());
                     self.last_font_color = c.clone();
@@ -1513,6 +1526,19 @@ impl Calc {
                 if v.starts_with("other") {
                     self.prompt = Some(("fill-color-rgb", Editor::new("")));
                     return; // パネルの確定まで
+                }
+                // A colour of the palette: a solid fill (a pattern or a gradient goes away)
+                if let Some(hx) = v.strip_prefix('#') {
+                    let c = Some(hx.to_string());
+                    self.last_fill_color = c.clone();
+                    self.fmt(move |f| {
+                        f.fill = c.clone();
+                        f.fill_pattern = None;
+                        f.fill_bg = None;
+                        f.fill_grad = None;
+                    });
+                    self.status = ui::tf!("fill_set", format!("#{hx}")).into();
+                    return;
                 }
                 // 2段目へ(柄・グラデーション)。1段目と同じ場所に重ねる
                 if v == "apply_pattern" || v == "gradient" {
@@ -1641,7 +1667,13 @@ impl Calc {
                     return; // 2段目(色・改名・再表示)へ。pick_kind を戻さない
                 }
             }
-            "tab-color" => self.set_tab_color(v),
+            "tab-color" => {
+                if v.starts_with("other") {
+                    self.prompt = Some(("tab-color-rgb", Editor::new("")));
+                    return; // the sheet stays chosen until the colour is typed
+                }
+                self.set_tab_color(v)
+            }
             "history" | "plugin" => {
                 let plugin = self.pick_kind == "plugin";
                 let hit = self.pick_paths.iter().find(|(n, _)| n == v).cloned();
@@ -3903,6 +3935,7 @@ impl Calc {
                         self.status = ui::t!("fill_removed").into();
                     }
                 } else if t.len() == 6 && u32::from_str_radix(&t, 16).is_ok() {
+                    self.add_recent_color(&t);
                     let c = Some(t.clone());
                     if is_font {
                         self.last_font_color = c.clone();
@@ -4006,6 +4039,19 @@ impl Calc {
                     }
                 }
             }
+            // The colour of a sheet tab typed as RRGGBB. Empty = no colour
+            "tab-color-rgb" => {
+                let t = text.trim().trim_start_matches('#').to_uppercase();
+                if t.is_empty() {
+                    self.set_tab_color("no_colour");
+                } else if t.len() == 6 && u32::from_str_radix(&t, 16).is_ok() {
+                    self.add_recent_color(&t);
+                    self.set_tab_color(&format!("#{t}"));
+                } else {
+                    self.status = ui::t!("cant_read_colour_6").into();
+                    self.prompt = Some((kind, Editor::new(&t)));
+                }
+            }
             // 罫線の色の直指定(RRGGBB)。空 Enter = 自動(黒)
             "border-color-rgb" => {
                 let t = text.trim().trim_start_matches('#').to_string();
@@ -4014,6 +4060,7 @@ impl Calc {
                     self.status = ui::t!("line_colour_automatic_black").into();
                 } else if t.len() == 6 {
                     if let Ok(v) = u32::from_str_radix(&t, 16) {
+                        self.add_recent_color(&t.to_uppercase());
                         self.pen_color = Some(v);
                         self.status = ui::tf!("line_colour_applies_when_draw", t.to_uppercase()).into();
                     } else {
@@ -5284,6 +5331,7 @@ impl Calc {
         self.sheet_menu_at = Some(i);
         self.pick_kind = "sheet-menu";
         let at = self.status_pop(x, 190.0);
+        self.sheet_menu_x = at.0;
         // 保護は**そのシートの今の状態で言い分を変える**。
         // 「保護する/解除する」が分かれていないと、押すまで
         // どちらになるか分からない
@@ -5659,7 +5707,10 @@ impl Calc {
             }
             "tab_colour" => {
                 self.pick_kind = "tab-color";
-                let at = self.status_pop(self.head_w_full() + 24.0, 190.0);
+                // The palette opens to the right of the sheet menu, which is 190 px wide
+                let (px, _, _, _) = self.pane_box.get();
+                let mx = self.sheet_menu_x + px;
+                let at = self.status_pop(mx + 190.0 * self.ui_scale, 190.0);
                 self.pick = Some((
                     menu(&[
                         ui::item!("no_colour"),
@@ -5680,6 +5731,92 @@ impl Calc {
         self.sheet_menu_at = None;
     }
 
+    /// The palette of Euro-Office for the colour lists (font, fill, border and tab colour),
+    /// placed where the list would go. A press goes through `apply_pick` with `#RRGGBB`, the
+    /// key of the first row, `other` for "More colors" or the key of an extra row.
+    pub(crate) fn palette_panel(
+        &self,
+        vx: f32,
+        vy: f32,
+        c: &ui::theme::Chrome,
+        us: f32,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let kind = self.pick_kind;
+        let cell_fmt = self.sheet().get(self.cursor).map(|x| x.fmt.clone());
+        let (top, selected, extra): (_, Option<String>, Vec<(gpui::SharedString, gpui::SharedString)>) = match kind {
+            "font-color" => (
+                (ui::t!("automatic").into(), Some("000000".to_string())),
+                cell_fmt.and_then(|f| f.color),
+                vec![],
+            ),
+            "fill-color" => (
+                (ui::t!("pal_no_fill").into(), None),
+                cell_fmt.and_then(|f| f.fill),
+                [ui::item!("apply_pattern"), ui::item!("gradient"), ui::item!("pattern_background_colour")]
+                    .iter()
+                    .map(|(k, l)| (k.to_string().into(), l.to_string().into()))
+                    .collect(),
+            ),
+            "border-color-pick" => (
+                (ui::t!("automatic").into(), Some("000000".to_string())),
+                self.pen_color.map(|v| format!("{v:06X}")),
+                vec![],
+            ),
+            _ => (
+                (ui::t!("pal_no_fill").into(), None),
+                self.book.sheets.get(self.sheet_menu_at.unwrap_or(self.active))
+                    .and_then(|s| s.tab_color.clone())
+                    .map(|h| h.trim_start_matches("FF").to_string()),
+                vec![],
+            ),
+        };
+        let top_key = if kind == "fill-color" || kind == "tab-color" {
+            fill_colors()[0].0
+        } else {
+            font_colors()[0].0
+        };
+        let more_key = ui::item!("other_type_rrggbb").0;
+        let spec = ui::palette::Spec {
+            top: Some(top),
+            theme: &self.book.theme,
+            recent: &self.recent_colors,
+            selected: selected.as_deref(),
+            extra: &extra,
+            labels: ui::palette::Labels {
+                theme: ui::t!("pal_theme_colours").into(),
+                standard: ui::t!("pal_standard_colours").into(),
+                recent: ui::t!("pal_recent_colours").into(),
+                more: ui::t!("pal_more_colours").into(),
+            },
+        };
+        let (pane_x, pane_y, _, _) = self.pane_box.get();
+        let w = us * ui::palette::WIDTH;
+        let wx = (vx + pane_x).min(self.view_w_px - w - 8.0).max(0.0);
+        let (up, at, _) =
+            pop_place(self.pop_top.get() + pane_y, vy + pane_y, us * ui::palette::height(&spec), self.view_h_px);
+        let pal = ui::palette::palette("pick-palette", &spec, c, us, cx, move |this: &mut Calc, pick, cx| {
+            let key = match pick {
+                ui::palette::Pick::Top => top_key.to_string(),
+                ui::palette::Pick::Color(h) => format!("#{h}"),
+                ui::palette::Pick::More => more_key.to_string(),
+                ui::palette::Pick::Extra(k) => k,
+            };
+            this.close_pick();
+            this.apply_pick(&key, cx);
+        });
+        let el = div().absolute().left(px(wx)).child(pal);
+        if up { el.bottom(px(at)) } else { el.top(px(at)) }.into_any_element()
+    }
+
+    /// Keeps a colour chosen with "More colors" for the palette (newest first, ten at most).
+    pub(crate) fn add_recent_color(&mut self, hex: &str) {
+        let h = hex.trim_start_matches('#').to_uppercase();
+        self.recent_colors.retain(|x| *x != h);
+        self.recent_colors.insert(0, h);
+        self.recent_colors.truncate(10);
+    }
+
     /// シート見出しの色の決定(タブの色の2段目)
     pub(crate) fn set_tab_color(&mut self, v: &str) {
         let Some(t) = self.sheet_menu_at.take() else { return };
@@ -5687,7 +5824,9 @@ impl Calc {
             return;
         }
         // **鍵をそのまま文に差し込まない。** 見出しを一緒に持って回る
+        let custom = v.strip_prefix('#').map(|h| (format!("FF{h}"), format!("#{h}")));
         let (hex, label) = match v {
+            _ if custom.is_some() => (None, ""),
             "red" => (Some("FFC00000"), ui::t!("red")),
             "orange" => (Some("FFED7D31"), ui::t!("orange")),
             "yellow" => (Some("FFFFC000"), ui::t!("yellow")),
@@ -5700,7 +5839,9 @@ impl Calc {
         // 1手で戻せる(シート見出しの色もシートの中身 — checkpoint と同じ作法で番号つき)
         self.undo_stack.push(vec![crate::Hikae::Marugoto(t, Box::new(self.book.sheets[t].clone()))]);
         self.redo_stack.clear();
-        self.book.sheets[t].tab_color = hex.map(|h| h.to_string());
+        let hex = hex.map(|h| h.to_string()).or(custom.as_ref().map(|c| c.0.clone()));
+        let label = custom.map(|c| c.1).unwrap_or_else(|| label.to_string());
+        self.book.sheets[t].tab_color = hex.clone();
         self.dirty = true;
         self.status = if hex.is_some() {
             ui::tf!("tab_colour_set_kept", label).into()

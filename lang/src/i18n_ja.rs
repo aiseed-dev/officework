@@ -2799,4 +2799,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sb_words", "単語"),
     ("sb_symbols", "記号"),
     ("sb_spaces", "スペースを含む記号"),
+    ("tb_img_file", "ファイルから画像"),
+    ("tb_tbl_custom", "ユーザー設定​​の表の挿入"),
+    ("tb_pagenum_current", "現在の場所へ"),
+    ("tb_pagenum_count", "ページ数"),
 ];

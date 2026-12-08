@@ -10214,4 +10214,33 @@ mod move_copy_tests {
             assert!(now[3].starts_with(&first[1]));
         });
     }
+
+    #[gpui::test]
+    fn a_palette_colour_sets_font_fill_and_tab_colour_and_more_colours_is_kept(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            let a1 = Pos::parse("A1").unwrap();
+            this.cursor = a1;
+            this.sync_input();
+            this.input.insert("x");
+            assert!(this.commit());
+            this.pick_kind = "font-color";
+            this.apply_pick("#4EA72E", cx);
+            assert_eq!(this.sheet().get(a1).unwrap().fmt.color.as_deref(), Some("4EA72E"));
+            this.pick_kind = "fill-color";
+            this.apply_pick("#F2F2F2", cx);
+            assert_eq!(this.sheet().get(a1).unwrap().fmt.fill.as_deref(), Some("F2F2F2"));
+            this.sheet_menu_at = Some(0);
+            this.pick_kind = "tab-color";
+            this.apply_pick("#E97132", cx);
+            assert_eq!(this.book.sheets[0].tab_color.as_deref(), Some("FFE97132"));
+            // Colours typed under "More colors" come back as the recent colours, newest first
+            this.add_recent_color("112233");
+            this.add_recent_color("445566");
+            this.add_recent_color("112233");
+            assert_eq!(this.recent_colors, vec!["112233".to_string(), "445566".to_string()]);
+        });
+    }
 }

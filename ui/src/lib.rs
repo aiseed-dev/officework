@@ -41,6 +41,8 @@ pub mod sidestrip;
 pub mod controls;
 /// The tab bar of the open documents and the title row
 pub mod winbar;
+/// The colour palette of Euro-Office: theme colours with tints, standard colours, recent colours
+pub mod palette;
 /// Ribbon widgets: large and small buttons, check box, styles gallery, collapsing card
 pub mod ribbonw;
 pub use lang::ai;

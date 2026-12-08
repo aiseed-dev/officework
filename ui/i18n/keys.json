@@ -11786,5 +11786,21 @@
   {
     "key": "sb_spaces",
     "kind": "msg"
+  },
+  {
+    "key": "tb_img_file",
+    "kind": "msg"
+  },
+  {
+    "key": "tb_tbl_custom",
+    "kind": "msg"
+  },
+  {
+    "key": "tb_pagenum_current",
+    "kind": "msg"
+  },
+  {
+    "key": "tb_pagenum_count",
+    "kind": "msg"
   }
 ]

@@ -2799,4 +2799,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sb_words", "Kelimeler"),
     ("sb_symbols", "Semboller"),
     ("sb_spaces", "Boşluklu semboller"),
+    ("tb_img_file", "Dosyadan resim"),
+    ("tb_tbl_custom", "Özel Tablo Ekle"),
+    ("tb_pagenum_current", "To current position"),
+    ("tb_pagenum_count", "Number of pages"),
 ];

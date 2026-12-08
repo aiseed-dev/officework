@@ -628,6 +628,10 @@ pub struct Calc {
     /// The colours of the font colour and fill colour buttons: the last one chosen (None = automatic or no fill)
     pub(crate) last_font_color: Option<String>,
     pub(crate) last_fill_color: Option<String>,
+    /// Colours chosen with "More colors" (newest first, at most ten), shown in the palette
+    pub(crate) recent_colors: Vec<String>,
+    /// Left edge of the open sheet tab menu (pane coordinates), where the tab colour palette goes beside it
+    pub(crate) sheet_menu_x: f32,
     /// **このファイルを開いてほしい**(2026-08-19。統合の段1)。
     ///
     /// 一覧でファイルを押されたときにここへ入れます。`officework` が毎回見て、

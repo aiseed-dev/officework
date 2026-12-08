@@ -2799,4 +2799,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sb_words", "Kata"),
     ("sb_symbols", "Simbol"),
     ("sb_spaces", "Simbol dengan spasi"),
+    ("tb_img_file", "Image from File"),
+    ("tb_tbl_custom", "Sisipkan Tabel Khusus"),
+    ("tb_pagenum_current", "To current position"),
+    ("tb_pagenum_count", "Number of pages"),
 ];

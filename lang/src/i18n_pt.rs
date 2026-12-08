@@ -2799,4 +2799,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sb_words", "Palavras"),
     ("sb_symbols", "Símbolos"),
     ("sb_spaces", "Symbols with spaces"),
+    ("tb_img_file", "Imagem de um ficheiro"),
+    ("tb_tbl_custom", "Inserir tabela personalizada"),
+    ("tb_pagenum_current", "To current position"),
+    ("tb_pagenum_count", "Number of pages"),
 ];

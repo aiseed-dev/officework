@@ -2952,5 +2952,9 @@
  "sb_paragraphs": "단락",
  "sb_words": "단어",
  "sb_symbols": "기호",
- "sb_spaces": "공백이 있는 기호"
+ "sb_spaces": "공백이 있는 기호",
+ "tb_img_file": "파일에서 이미지 삽입",
+ "tb_tbl_custom": "사용자 정의 테이블 삽입",
+ "tb_pagenum_current": "현재 위치로",
+ "tb_pagenum_count": "페이지 수"
 }

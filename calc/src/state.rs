@@ -526,6 +526,8 @@ impl Calc {
             right_face: 0,
             last_font_color: Some("FF0000".into()),
             last_fill_color: Some("FFFF00".into()),
+            recent_colors: Vec::new(),
+            sheet_menu_x: 0.0,
             open_request: None,
             open_dialog_request: false,
             find_book: false,

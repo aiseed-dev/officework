@@ -2799,4 +2799,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sb_words", "单词"),
     ("sb_symbols", "符号"),
     ("sb_spaces", "含空格的符号"),
+    ("tb_img_file", "图片文件"),
+    ("tb_tbl_custom", "插入自定义表格"),
+    ("tb_pagenum_current", "到当前位置"),
+    ("tb_pagenum_count", "页数"),
 ];

@@ -5648,6 +5648,9 @@ impl Render for Calc {
         };
         let pick_panel = self.pick.as_ref().map(|(_, (vx, vy))| {
             let (vx, vy) = (*vx, *vy);
+            if matches!(self.pick_kind, "font-color" | "fill-color" | "tab-color" | "border-color-pick") {
+                return self.palette_panel(vx, vy, &chrome, us, cx);
+            }
             // 絞り込みつきなら、いま出すのは**絞り込み後**の並び(打つほど減る)
             let filtering = self.pick_filter.is_some();
             let vals = self.pick_visible();
@@ -5739,6 +5742,7 @@ impl Render for Calc {
                     this.apply_pick(key, cx);
                 },
             )
+            .into_any_element()
         });
 
         // The menu a ribbon button opens (the Format button) goes at the root, in the
