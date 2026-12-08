@@ -42,6 +42,7 @@ pub mod zoom;
 pub mod sidestrip;
 /// Fields, combo boxes and spinners of the dialogs
 pub mod controls;
+pub mod slider;
 /// The tab bar of the open documents and the title row
 pub mod winbar;
 /// The colour palette of Euro-Office: theme colours with tints, standard colours, recent colours

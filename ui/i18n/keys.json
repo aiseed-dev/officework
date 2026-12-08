@@ -4336,18 +4336,6 @@
   "kind": "msg"
  },
  {
-  "key": "shape_settings",
-  "kind": "msg"
- },
- {
-  "key": "fill_color",
-  "kind": "msg"
- },
- {
-  "key": "colour_2",
-  "kind": "msg"
- },
- {
   "key": "line_border",
   "kind": "msg"
  },
@@ -4369,18 +4357,6 @@
  },
  {
   "key": "rotation_2",
-  "kind": "msg"
- },
- {
-  "key": "flip_horizontally",
-  "kind": "msg"
- },
- {
-  "key": "flip_vertically",
-  "kind": "msg"
- },
- {
-  "key": "angle",
   "kind": "msg"
  },
  {
@@ -5553,10 +5529,6 @@
  },
  {
   "key": "bullets",
-  "kind": "msg"
- },
- {
-  "key": "orientation",
   "kind": "msg"
  },
  {
@@ -6737,46 +6709,6 @@
  },
  {
   "key": "editing_equation_enter_re",
-  "kind": "msg"
- },
- {
-  "key": "stacking",
-  "kind": "msg"
- },
- {
-  "key": "bring_front",
-  "kind": "msg"
- },
- {
-  "key": "bring_forward",
-  "kind": "msg"
- },
- {
-  "key": "send_backward",
-  "kind": "msg"
- },
- {
-  "key": "send_back",
-  "kind": "msg"
- },
- {
-  "key": "rotate_left",
-  "kind": "msg"
- },
- {
-  "key": "rotate_right",
-  "kind": "msg"
- },
- {
-  "key": "other_2",
-  "kind": "msg"
- },
- {
-  "key": "shape_selected",
-  "kind": "msg"
- },
- {
-  "key": "picture_selected",
   "kind": "msg"
  },
  {
@@ -12889,6 +12821,50 @@
  },
  {
   "key": "tb_hidden_borders",
+  "kind": "msg"
+ },
+ {
+  "key": "rp_no_line",
+  "kind": "msg"
+ },
+ {
+  "key": "rp_line_type",
+  "kind": "msg"
+ },
+ {
+  "key": "rp_rotate_90",
+  "kind": "msg"
+ },
+ {
+  "key": "rp_flip",
+  "kind": "msg"
+ },
+ {
+  "key": "rp_image_width",
+  "kind": "msg"
+ },
+ {
+  "key": "rp_image_height",
+  "kind": "msg"
+ },
+ {
+  "key": "shape_draw_hint",
+  "kind": "msg"
+ },
+ {
+  "key": "rp_no_shadow",
+  "kind": "msg"
+ },
+ {
+  "key": "rp_shadow_bottom_right",
+  "kind": "msg"
+ },
+ {
+  "key": "rp_image_size_cm",
+  "kind": "msg"
+ },
+ {
+  "key": "shape_alpha_percent",
   "kind": "msg"
  }
 ]

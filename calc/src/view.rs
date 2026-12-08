@@ -2974,7 +2974,8 @@ impl Render for Calc {
                 ("sh-paste", ui::t!("paste"), "", self.shape_clip.is_some(), false),
                 ("", "", "", false, false),
                 ("sh-order", ui::t!("ctx_arrange"), "", true, true),
-                ("sh-align", ui::t!("ctx_align"), "", true, true),
+                // Aligning needs two or more shapes chosen
+                ("sh-align", ui::t!("ctx_align"), "", self.shape_sel.is_some() && !self.shape_multi.is_empty(), true),
                 // Merging needs two shapes chosen
                 ("sh-bool", ui::t!("ctx_merge"), "",
                     self.shape_sel.is_some() && !self.shape_multi.is_empty(), true),
@@ -2984,6 +2985,7 @@ impl Render for Calc {
                 ("sh-save", ui::t!("ctx_save_picture"), "", true, false),
                 ("", "", "", false, false),
                 ("sh-link", ui::t!("ctx_link"), "", false, false),
+                ("", "", "", false, false),
                 // Only for shapes made of points (a preset shape has no points to grab)
                 ("sh-points",
                     if self.point_edit.is_some() { ui::t!("stop_edit_points") } else { ui::t!("ctx_edit_points") },
@@ -4039,6 +4041,8 @@ impl Render for Calc {
                 "shape-fill-rgb" => ui::t!("shape_fill_six_hex").to_string(),
                 "shape-line-rgb" => ui::t!("shape_line_six_hex").to_string(),
                 "shape-rot" => ui::t!("shape_rotation_angle_degrees").to_string(),
+                "shape-alpha" => ui::t!("shape_alpha_percent").to_string(),
+                "img-w" | "img-h" => ui::t!("rp_image_size_cm").to_string(),
                 "py" => ui::t!("python_one_line_code").to_string(),
                 "dt-col" => ui::t!("data_table_1_2").to_string(),
                 "dt-row" => ui::t!("data_table_2_2").to_string(),
@@ -5413,7 +5417,7 @@ impl Render for Calc {
         };
         let pick_panel = self.pick.as_ref().map(|(_, (vx, vy))| {
             let (vx, vy) = (*vx, *vy);
-            if matches!(self.pick_kind, "font-color" | "fill-color" | "tab-color" | "border-color-pick") {
+            if matches!(self.pick_kind, "font-color" | "fill-color" | "tab-color" | "border-color-pick" | "shape-fill-color" | "shape-line-color") {
                 return self.palette_panel(vx, vy, &chrome, us, cx);
             }
             // 絞り込みつきなら、いま出すのは**絞り込み後**の並び(打つほど減る)
@@ -6322,7 +6326,10 @@ pub(crate) fn menu_icon(id: &str, heading: bool) -> Option<&'static str> {
         "filter" => "setfilter",
         "co-addcomment" => "ctx-comment",
         "insert-function" => "ctx-function",
-        "hyperlink" => "inshyperlink",
+        "hyperlink" | "sh-link" => "inshyperlink",
+        "sh-bool" => "shapes-merge",
+        "sh-points" => "btn-edit-points",
+        "sh-settings" => "btn-menu-shape",
         // The Format menu of the Home tab
         "fm-lock" => "cell-lock",
         "fm-cells" => "cell-format",

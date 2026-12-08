@@ -329,6 +329,8 @@ impl Calc {
     }
 
     pub fn new(path: Option<PathBuf>, cx: &mut Context<Self>) -> Calc {
+        #[cfg(test)]
+        crate::tests::scratch_home();
         let mut c = Calc {
             press: None,
             focus: cx.focus_handle(),

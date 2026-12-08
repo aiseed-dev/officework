@@ -317,6 +317,38 @@ impl Calc {
         }
     }
 
+    /// Puts the selected picture back to the size of its pixels (Euro-Office's "Actual Size").
+    pub(crate) fn image_actual_size(&mut self) {
+        let Some(i) = self.img_sel else { return };
+        let Some(im) = self.sheet().images_new.get(i) else { return };
+        let Some((w, h)) = ops::image_px(&im.data) else {
+            self.status = ui::t!("cant_read_image_choose").into();
+            return;
+        };
+        self.checkpoint();
+        let im = &mut self.sheet_mut().images_new[i];
+        im.width_px = w as f32;
+        im.height_px = h as f32;
+        self.dirty = true;
+        self.status = ui::t!("rp_image_settings_set").into();
+    }
+
+    /// Sets the width (or the height) of the selected picture in centimetres and keeps its
+    /// proportions (Euro-Office's picture panel keeps them while the chain is on). One undo step.
+    pub(crate) fn image_resize(&mut self, width: bool, cm: f32) {
+        let Some(i) = self.img_sel else { return };
+        let Some(im) = self.sheet().images_new.get(i) else { return };
+        let px_ = (cm * 96.0 / 2.54).clamp(8.0, 4000.0);
+        let (w, h) = (im.width_px.max(1.0), im.height_px.max(1.0));
+        let (nw, nh) = if width { (px_, h * px_ / w) } else { (w * px_ / h, px_) };
+        self.checkpoint();
+        let im = &mut self.sheet_mut().images_new[i];
+        im.width_px = nw;
+        im.height_px = nh;
+        self.dirty = true;
+        self.status = ui::t!("rp_image_settings_set").into();
+    }
+
     /// 選択中の図形に手を入れる(undo 1手ぶんを刻んで)。設定パネルが使う
     pub(crate) fn shape_edit(&mut self, f: impl FnOnce(&mut book::SheetShape)) {
         let Some(i) = self.shape_sel else { return };

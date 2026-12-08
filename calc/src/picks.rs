@@ -770,6 +770,65 @@ impl Calc {
                     }
                 }
             }
+            // The lists and colour grids of the shape settings in the right panel
+            "shape-fill-type" => {
+                let keep = self.shape_sel.and_then(|i| self.sheet().shapes_new.get(i)).and_then(|sp| sp.fill.clone());
+                if v == "none" {
+                    self.shape_edit(|sp| { sp.fill = None; sp.fill_grad = None; });
+                    self.status = ui::t!("fill_removed").into();
+                } else {
+                    let c = keep.unwrap_or_else(|| "4472C4".to_string());
+                    self.shape_edit(move |sp| sp.fill = Some(c));
+                    self.status = ui::tf!("fill_set", "").into();
+                }
+            }
+            "shape-fill-color" | "shape-line-color" => {
+                let fill = self.pick_kind == "shape-fill-color";
+                if v.starts_with("other") {
+                    let cur = self.shape_sel.and_then(|i| self.sheet().shapes_new.get(i)).and_then(|sp| {
+                        if fill { sp.fill.clone() } else { sp.line.clone() }
+                    }).unwrap_or_default();
+                    self.prompt = Some((if fill { "shape-fill-rgb" } else { "shape-line-rgb" }, Editor::new(&cur)));
+                } else {
+                    let c = v.strip_prefix('#').map(|h| h.to_uppercase());
+                    // The first row: no fill for the fill, "automatic" (black) for the line
+                    let c = c.or_else(|| (!fill).then(|| "000000".to_string()));
+                    let tag = c.clone().unwrap_or_default();
+                    self.shape_edit(move |sp| {
+                        if fill { sp.fill = c; sp.fill_grad = None; } else { sp.line = c; }
+                    });
+                    if !tag.is_empty() { self.add_recent_color(&tag); }
+                    self.status = if fill {
+                        if tag.is_empty() { ui::t!("fill_removed").into() } else { ui::tf!("fill_set", format!("#{tag}")).into() }
+                    } else {
+                        ui::tf!("made_line", format!("#{tag}")).into()
+                    };
+                }
+            }
+            "shape-line-size" => {
+                if v == "none" {
+                    self.shape_edit(|sp| sp.line = None);
+                    self.status = ui::t!("removed_line").into();
+                } else if let Ok(w) = v.parse::<f32>() {
+                    self.shape_edit(move |sp| {
+                        sp.line_w = w;
+                        if sp.line.is_none() { sp.line = Some("000000".into()); }
+                    });
+                    self.status = ui::tf!("line_width_pt", format!("{w}")).into();
+                }
+            }
+            "shape-line-type" => {
+                let d = (v != "solid").then(|| v.to_string());
+                self.shape_edit(move |sp| {
+                    sp.dash = d;
+                    if sp.line.is_none() { sp.line = Some("000000".into()); }
+                });
+            }
+            "shape-shadow" => {
+                let on = v == "on";
+                self.shape_edit(move |sp| sp.shadow = on);
+                self.status = if on { ui::t!("added_shadow").into() } else { ui::t!("removed_shadow").into() };
+            }
             "border-style-pick" => {
                 if let Some((_, label, b)) = border_styles().iter().find(|(k, _, _)| *k == v) {
                     self.pen_style = *b;
@@ -3254,6 +3313,53 @@ impl Calc {
         self.pick = Some((items, at));
     }
 
+    /// Opens one of the lists of the shape settings in the right panel (the kind says which):
+    /// the type of fill, the line size, the line type, the shadow, or the colour grids of the
+    /// fill and the line. The caller has set the place with `panel_anchor`.
+    pub(crate) fn open_shape_pick(&mut self, kind: &'static str) {
+        let at = self.pop_anchor();
+        let Some(sp) = self.shape_sel.and_then(|i| self.sheet().shapes_new.get(i)).cloned() else { return };
+        let mark = |on: bool, l: String| if on { format!("✓ {l}") } else { l };
+        let items: Vec<(String, String)> = match kind {
+            "shape-fill-type" => vec![
+                ("none".into(), mark(sp.fill.is_none(), ui::t!("cs_no_fill").to_string())),
+                ("color".into(), mark(sp.fill.is_some(), ui::t!("cs_color_fill").to_string())),
+            ],
+            "shape-line-size" => {
+                let mut v = vec![("none".to_string(), mark(sp.line.is_none(), ui::t!("rp_no_line").to_string()))];
+                for w in [0.5f32, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0] {
+                    let on = sp.line.is_some() && (sp.line_w - w).abs() < 0.05;
+                    v.push((format!("{w}"), mark(on, format!("{w} pt"))));
+                }
+                v
+            }
+            "shape-line-type" => {
+                let cur = sp.dash.clone().unwrap_or_else(|| "solid".into());
+                [
+                    ("solid", "──────────"),
+                    ("sysDot", ". . . . . . . ."),
+                    ("sysDash", "╌╌╌╌╌╌╌╌╌╌"),
+                    ("dash", "── ── ── ──"),
+                    ("dashDot", "── . ── . ──"),
+                    ("lgDash", "───── ─────"),
+                    ("lgDashDot", "───── . ─────"),
+                    ("lgDashDotDot", "──── . . ────"),
+                ]
+                .iter()
+                .map(|(k, l)| (k.to_string(), mark(*k == cur, l.to_string())))
+                .collect()
+            }
+            "shape-shadow" => vec![
+                ("off".into(), mark(!sp.shadow, ui::t!("rp_no_shadow").to_string())),
+                ("on".into(), mark(sp.shadow, ui::t!("rp_shadow_bottom_right").to_string())),
+            ],
+            _ => font_colors().iter().map(|(k, l, _)| (k.to_string(), l.to_string())).collect(),
+        };
+        self.pick_note = None;
+        self.pick_kind = kind;
+        self.pick = Some((items, at));
+    }
+
     /// 線の色のパネル(ペンに入る)。罫線パレットからも来る
     pub(crate) fn open_border_color_pick(&mut self) {
         let at = self.pop_anchor();
@@ -4803,6 +4909,26 @@ impl Calc {
                     self.prompt = Some((kind, Editor::new(&t)));
                 }
             }
+            // The size of the selected picture typed into its spin box (centimetres)
+            "img-w" | "img-h" => match text.trim().replace(',', ".").parse::<f32>() {
+                Ok(v) if v.is_finite() && v > 0.0 => self.image_resize(kind == "img-w", v),
+                _ => {
+                    self.status = ui::t!("rp_image_size_cm").into();
+                    self.prompt = Some((kind, Editor::new(text.trim())));
+                }
+            },
+            // The opacity of the shape typed into the spin box (per cent)
+            "shape-alpha" => match text.trim().trim_end_matches('%').trim().parse::<f32>() {
+                Ok(p) if p.is_finite() => {
+                    let a = (p.clamp(0.0, 100.0)) / 100.0;
+                    self.shape_edit(move |sp| sp.alpha = a);
+                    self.status = ui::tf!("opacity_2", format!("{:.0}", a * 100.0)).into();
+                }
+                _ => {
+                    self.status = ui::t!("shape_alpha_percent").into();
+                    self.prompt = Some(("shape-alpha", Editor::new(text.trim())));
+                }
+            },
             // 図形の回転の直指定(度・時計回り)。空 Enter = 0 に戻す
             "shape-rot" => {
                 let t = text.trim().replace('°', "");
@@ -5878,6 +6004,16 @@ impl Calc {
                 self.pen_color.map(|v| format!("{v:06X}")),
                 vec![],
             ),
+            "shape-fill-color" => (
+                (ui::t!("pal_no_fill").into(), None),
+                self.shape_sel.and_then(|i| self.sheet().shapes_new.get(i)).and_then(|sp| sp.fill.clone()),
+                vec![],
+            ),
+            "shape-line-color" => (
+                (ui::t!("automatic").into(), Some("000000".to_string())),
+                self.shape_sel.and_then(|i| self.sheet().shapes_new.get(i)).and_then(|sp| sp.line.clone()),
+                vec![],
+            ),
             _ => (
                 (ui::t!("pal_no_fill").into(), None),
                 self.book.sheets.get(self.sheet_menu_at.unwrap_or(self.active))
@@ -5886,7 +6022,7 @@ impl Calc {
                 vec![],
             ),
         };
-        let top_key = if kind == "fill-color" || kind == "tab-color" {
+        let top_key = if kind == "fill-color" || kind == "tab-color" || kind == "shape-fill-color" {
             fill_colors()[0].0
         } else {
             font_colors()[0].0

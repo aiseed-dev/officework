@@ -13,14 +13,27 @@
 //! かったためです。2026-08-30 に設定と OS を見るようにし、どれも無ければ
 //! en にしました。CI も同じ環境変数を渡しています。
 
-/// The Python that the tests that really run a macro use: `JO_PYTHON`, or the
-/// `.venv` of the repository. Where there is none, it writes that the test did
-/// **not run** straight to stderr (the test harness keeps `eprintln!` of a
-/// passing test, this stays visible) and returns None.
+/// The tests run with a HOME of their own: the app keeps its settings, the list of recent
+/// files and the recovery copies under `$HOME/.config/officework`, and a test that changes the
+/// theme or the folder must not change the user's real ones. `Calc::new` calls this first.
+pub(crate) fn scratch_home() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let home = std::env::temp_dir().join(format!("ow-calc-test-home-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let _ = std::fs::create_dir_all(&home);
+        unsafe { std::env::set_var("HOME", &home) };
+    });
+}
+
 /// The tests that set the process-wide binder (`pyrun::set_work_dir`) take this
 /// lock, so that they do not see each other's folder.
 pub(crate) static BINDER_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// The Python that the tests that really run a macro use: `JO_PYTHON`, or the
+/// `.venv` of the repository. Where there is none, it writes that the test did
+/// **not run** straight to stderr (the test harness keeps `eprintln!` of a
+/// passing test, this stays visible) and returns None.
 pub(crate) fn test_python(test: &str) -> Option<std::path::PathBuf> {
     let found = std::env::var_os("JO_PYTHON")
         .map(std::path::PathBuf::from)
@@ -4213,6 +4226,10 @@ mod menu_run_tests {
 
     #[gpui::test]
     fn every_button_runs_without_panicking(cx: &mut gpui::TestAppContext) {
+        // "Record macro" writes a macro into the process-wide binder: no other test may
+        // hold a binder while this one runs, and none is left behind
+        let _g = crate::tests::BINDER_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        pyrun::set_work_dir(None);
         // AI の宛先は覚える設定なので、試験で変えたら戻す
         let keep_ai = ui::ai::backend();
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
@@ -4234,6 +4251,7 @@ mod menu_run_tests {
             }
         }
         ui::ai::set_backend(keep_ai);
+        pyrun::set_work_dir(None);
     }
 
     /// **タイトルバーの4つも動く。** この4つ(保存・PDF・元に戻す・やり直し)は
@@ -4408,6 +4426,10 @@ mod menu_run_tests {
     /// 追跡している見本の隣を汚さない
     #[gpui::test]
     fn every_button_runs_on_the_sample_files_too(cx: &mut gpui::TestAppContext) {
+        // Opening a document sets the process-wide binder to its folder and "Record macro"
+        // writes into it: take the binder lock and leave no binder behind
+        let _g = crate::tests::BINDER_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        pyrun::set_work_dir(None);
         let dir = std::path::Path::new("../sample");
         let dir = if dir.exists() {
             dir.to_path_buf()
@@ -4452,6 +4474,7 @@ mod menu_run_tests {
             c.update(cx, |this, _| this.release_lock());
         }
         ui::ai::set_backend(keep_ai);
+        pyrun::set_work_dir(None);
         let _ = std::fs::remove_dir_all(&work);
     }
 }
