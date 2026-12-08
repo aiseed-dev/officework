@@ -649,7 +649,71 @@ pub(super) fn parse_table(xml: &str) -> Option<book::TableDef> {
         first_col: on("showFirstColumn"),
         last_col: on("showLastColumn"),
         filter: xml.contains("<autoFilter"),
+        total_keep: Vec::new(),
     })
+    .map(|mut t| {
+        // Excel keeps the function and the label of a column while the total row is off
+        // (18.5.1.3 `totalsRowFunction`, `totalsRowLabel`, `totalsRowFormula`): they are held
+        // so that showing the row again puts them back
+        if !t.totals {
+            t.total_keep = table_total_defaults(xml, &t);
+        }
+        t
+    })
+}
+
+/// SUBTOTAL function number of a `totalsRowFunction` (ST_TotalsRowFunction)
+pub(super) fn total_fn_code(name: &str) -> Option<u32> {
+    Some(match name {
+        "sum" => 109,
+        "average" => 101,
+        "count" => 103,
+        "countNums" => 102,
+        "max" => 104,
+        "min" => 105,
+        "stdDev" => 107,
+        "var" => 110,
+        _ => return None,
+    })
+}
+
+/// What each column of the table puts in its total row, from the `tableColumn` elements
+fn table_total_defaults(xml: &str, t: &book::TableDef) -> Vec<Option<String>> {
+    let mut out: Vec<Option<String>> = Vec::new();
+    let from = t.a.row + u32::from(t.header);
+    let mut rest = xml;
+    let mut ci = 0u32;
+    while let Some(i) = rest.find("<tableColumn ") {
+        let r = &rest[i..];
+        let Some(e) = r.find('>') else { break };
+        let tag = &r[..e];
+        let self_closed = tag.ends_with('/');
+        let body_end = if self_closed { e } else { r.find("</tableColumn>").unwrap_or(r.len()) };
+        let body = &r[e..body_end.max(e)];
+        let get = |k: &str| -> Option<String> {
+            let key = format!(" {k}=\"");
+            let a = tag.find(&key)? + key.len();
+            let b = tag[a..].find('"')? + a;
+            Some(unesc(&tag[a..b]))
+        };
+        let col = Pos::new(from, t.a.col + ci).a1();
+        let col_letters: String = col.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+        let range = format!("{col_letters}{}:{col_letters}{}", from + 1, t.b.row + 1);
+        let item = match (get("totalsRowFunction").as_deref(), get("totalsRowLabel")) {
+            (Some("custom"), _) => body
+                .find("<totalsRowFormula")
+                .and_then(|a| body[a..].find('>').map(|g| a + g + 1))
+                .and_then(|a| body[a..].find("</totalsRowFormula>").map(|b| unesc(&body[a..a + b])))
+                .map(|f| format!("={}", f.trim_start_matches('='))),
+            (Some(f), _) if total_fn_code(f).is_some() => Some(format!("=SUBTOTAL({},{range})", total_fn_code(f).unwrap_or(109))),
+            (_, Some(l)) if !l.is_empty() => Some(l),
+            _ => None,
+        };
+        out.push(item);
+        ci += 1;
+        rest = &r[e..];
+    }
+    if out.iter().all(|x| x.is_none()) { Vec::new() } else { out }
 }
 
 /// xlsx `customFilter@operator` / ECMA-376 18.18.31 ST_FilterOperator, with the `*` patterns

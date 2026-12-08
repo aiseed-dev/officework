@@ -803,7 +803,7 @@ mod table_design_tests {
     use crate::*;
 
     #[test]
-    fn the_total_row_skips_the_header_and_sums_only_numeric_columns() {
+    fn the_total_row_skips_the_header_and_subtotals_the_last_column() {
         let mut s = book::Sheet { name: "表".into(), ..Default::default() };
         s.set(Pos::new(0, 0), Cell::input("品名"));
         s.set(Pos::new(0, 1), Cell::input("金額"));
@@ -819,7 +819,7 @@ mod table_design_tests {
         let sum = s.get(Pos::new(3, 1)).unwrap();
         assert_eq!(
             sum.formula.as_deref(),
-            Some("SUM(B2:B3)"),
+            Some("SUBTOTAL(109,B2:B3)"),
             "見出しが合計に混ざった: {:?}",
             sum.formula
         );
@@ -835,7 +835,7 @@ mod table_design_tests {
         kumihan::tabledesign::add_total_row(&mut s, Pos::new(0, 0), Pos::new(1, 0));
         recalc(&mut s);
         let sum = s.get(Pos::new(2, 0)).unwrap();
-        assert_eq!(sum.formula.as_deref(), Some("SUM(A1:A2)"));
+        assert_eq!(sum.formula.as_deref(), Some("SUBTOTAL(109,A1:A2)"));
         assert_eq!(sum.value.display(), "30");
     }
 }
@@ -2755,6 +2755,41 @@ mod recalc_tests {
             assert!(matches!(cond[0].kind, CondKind::Bar(_)));
             assert!(matches!(cond[1].kind, CondKind::Scale(..)));
             assert!(matches!(cond[2].kind, CondKind::Icons(_)));
+        });
+    }
+
+    /// The Total row of a table as Excel and Euro-Office put it: the word first, one SUBTOTAL in
+    /// the last column, the other cells empty until a function is chosen; switching the row off
+    /// and on again puts back what it held.
+    #[gpui::test]
+    fn the_table_total_row_has_one_function_and_keeps_what_it_held(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            for (r, row) in [["支店", "日付", "売上"], ["東京", "45000", "10"], ["大阪", "45001", "30"]].iter().enumerate() {
+                for (k, v) in row.iter().enumerate() {
+                    this.book.sheets[0].set(Pos::new(r as u32, k as u32), book::Cell::input(v));
+                }
+            }
+            this.book.sheets[0].tables.push(book::TableDef { name: "T".into(), a: Pos::new(0, 0), b: Pos::new(2, 2), ..Default::default() });
+            this.cursor = Pos::new(1, 0);
+            this.run_cmd("td-total", cx);
+            let s = &this.book.sheets[0];
+            assert_eq!(s.get(Pos::new(3, 0)).unwrap().value.display(), ui::t!("table_total_label"));
+            let date = s.get(Pos::new(3, 1)).unwrap();
+            assert!(date.formula.is_none() && date.value.display().is_empty(), "the date column must stay empty");
+            assert_eq!(s.get(Pos::new(3, 2)).unwrap().value.display(), "40");
+            // A function is chosen for the empty cell of the date column
+            this.cursor = Pos::new(3, 1);
+            this.set_subtotal_kind("4");
+            assert_eq!(this.book.sheets[0].get(Pos::new(3, 1)).unwrap().formula.as_deref(), Some("SUBTOTAL(104,B2:B3)"));
+            // Off and on: the cells come back as they were
+            this.cursor = Pos::new(1, 0);
+            this.run_cmd("td-total", cx);
+            assert!(!this.book.sheets[0].tables[0].totals && this.book.sheets[0].get(Pos::new(3, 1)).is_none());
+            this.run_cmd("td-total", cx);
+            let s = &this.book.sheets[0];
+            assert_eq!(s.get(Pos::new(3, 1)).unwrap().formula.as_deref(), Some("SUBTOTAL(104,B2:B3)"));
+            assert_eq!(s.get(Pos::new(3, 2)).unwrap().value.display(), "40");
         });
     }
 

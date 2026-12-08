@@ -3035,7 +3035,7 @@ impl Render for Calc {
                     let f = f.trim_start_matches('=').trim_start().to_ascii_uppercase();
                     f.starts_with("SUM(") || f.starts_with("SUBTOTAL(")
                 },
-            );
+            ) || self.total_row_table(self.cursor).is_some();
             let head = self.menu_head;
             #[allow(clippy::type_complexity)]
             let mut entries: Vec<(&'static str, &'static str, &'static str, bool, bool)> = vec![

@@ -3155,9 +3155,13 @@ impl Calc {
                         // contents it held are one Ctrl+Z away
                         self.checkpoint();
                         let sh = self.sheet_mut();
+                        // What the row holds is kept in the table, so that showing the row
+                        // again puts it back
+                        let keep = kumihan::tabledesign::total_row_contents(sh, &t);
                         for c in t.a.col..=t.b.col {
                             sh.cells.remove(&Pos::new(t.b.row, c));
                         }
+                        sh.tables[i].total_keep = keep;
                         sh.tables[i].totals = false;
                         sh.tables[i].b.row = t.b.row.saturating_sub(1).max(t.a.row);
                         recalc_book(&mut self.book, self.active);
@@ -3170,7 +3174,8 @@ impl Calc {
                             self.status = ui::t!("row_just_below_occupied").into();
                         } else {
                             self.checkpoint();
-                            kumihan::tabledesign::add_total_row(&mut self.book.sheets[self.active], t.a, t.b);
+                            kumihan::tabledesign::add_total_row_with(
+                                &mut self.book.sheets[self.active], t.a, t.b, ui::t!("table_total_label"), &t.total_keep);
                             recalc_book(&mut self.book, self.active);
                             self.dirty = true;
                             let label = crate::panels::ribbon_label("td-total");
@@ -3186,7 +3191,8 @@ impl Calc {
                             ui::t!("row_just_below_occupied").into();
                     } else {
                         self.checkpoint();
-                        kumihan::tabledesign::add_total_row(&mut self.book.sheets[self.active], a, b);
+                        kumihan::tabledesign::add_total_row_with(
+                            &mut self.book.sheets[self.active], a, b, ui::t!("table_total_label"), &[]);
                         recalc_book(&mut self.book, self.active);
                         self.dirty = true;
                         self.status = ui::tf!(

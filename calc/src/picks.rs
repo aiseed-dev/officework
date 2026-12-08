@@ -2910,15 +2910,38 @@ impl Calc {
     /// ピボットの聞き取りの一覧を(いまの控えから)組み直して開く。
     /// クリックのたびに呼ばれる — ✓ の付け外しはここで反映される
     /// 合計行のセルの集計のしかたを替える(=SUM/=SUBTOTAL → =SUBTOTAL(n, 範囲))。
+    /// The table whose total row holds the cell `p`
+    pub(crate) fn total_row_table(&self, p: Pos) -> Option<usize> {
+        self.sheet().tables.iter().position(|t| t.totals && p.row == t.b.row && (t.a.col..=t.b.col).contains(&p.col))
+    }
+
     pub(crate) fn set_subtotal_kind(&mut self, kind: &str) {
         let p = self.cursor;
-        let Some(f) = self.sheet().get(p).and_then(|c| c.formula.clone()) else { return };
+        // In the total row of a table the function is chosen for any cell, also an empty one;
+        // the range is the data of the column, and the numbers are the ones that skip hidden
+        // rows (101…), as Excel and Euro-Office write them
+        let in_total = self.total_row_table(p).map(|i| self.sheet().tables[i].clone());
+        let f = match self.sheet().get(p).and_then(|c| c.formula.clone()) {
+            Some(f) => f,
+            None => match &in_total {
+                Some(t) => {
+                    let col = Pos::new(0, p.col).a1().trim_end_matches(char::is_numeric).to_string();
+                    let from = t.a.row + u32::from(t.header) + 1;
+                    format!("SUBTOTAL(109,{col}{from}:{col}{})", t.b.row)
+                }
+                None => return,
+            },
+        };
         // いまの式から範囲を取り出す(SUM(範囲) / SUBTOTAL(番号, 範囲))
         let inner = f
             .find('(')
             .and_then(|i| f.rfind(')').map(|j| &f[i + 1..j]))
             .unwrap_or("");
         let range = inner.split_once(',').map(|(_, r)| r).unwrap_or(inner).trim().to_string();
+        let code = match (&in_total, kind.parse::<u32>()) {
+            (Some(_), Ok(n)) if n <= 11 => (n + 100).to_string(),
+            _ => kind.to_string(),
+        };
         if range.is_empty() {
             self.status = ui::t!("not_read_range_formula").into();
             return;
@@ -2932,7 +2955,7 @@ impl Calc {
             self.book.sheets[self.active].set(p, cell);
             self.status = ui::t!("removed_total_formula_format").into();
         } else {
-            let v = book::Cell::input(&format!("=SUBTOTAL({kind},{range})"));
+            let v = book::Cell::input(&format!("=SUBTOTAL({code},{range})"));
             cell.formula = v.formula;
             cell.value = v.value;
             self.book.sheets[self.active].set(p, cell);

@@ -200,7 +200,7 @@ pub fn take(role: &str, sheet_name: &str, rows: &[Vec<String>], s: &mut Sheet) {
                     style: (!g(r, 2).is_empty()).then(|| g(r, 2).to_string()),
                     header: on(g(r, 3)), totals: on(g(r, 4)),
                     banded_rows: on(g(r, 5)), banded_cols: on(g(r, 6)),
-                    first_col: on(g(r, 7)), last_col: on(g(r, 8)), filter: on(g(r, 9)),
+                    first_col: on(g(r, 7)), last_col: on(g(r, 8)), filter: on(g(r, 9)), ..Default::default()
                 });
             }
         }

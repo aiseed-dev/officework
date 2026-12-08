@@ -1593,6 +1593,7 @@ impl PySheet {
                     first_col: false,
                     last_col: false,
                     filter: true,
+                    total_keep: Vec::new(),
                 });
             }
             Ok(())
@@ -2103,6 +2104,7 @@ impl PySheet {
                 first_col: false,
                 last_col: false,
                 filter,
+                total_keep: Vec::new(),
             });
             Ok(())
         })

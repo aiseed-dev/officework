@@ -3735,6 +3735,11 @@ pub struct TableDef {
     pub last_col: bool,
     /// 見出しに絞り込みのボタンを出す
     pub filter: bool,
+    /// What the total row held when it was switched off, one entry per column: a formula
+    /// (`=SUBTOTAL(…)`), a text or a number as typed, or nothing. Switching the row on again
+    /// puts it back, so that what the file had (ECMA-376 18.5.1.3 `totalsRowFunction`,
+    /// `totalsRowLabel`) is not replaced by the defaults. Empty = nothing was kept.
+    pub total_keep: Vec<Option<String>>,
 }
 
 impl Default for TableDef {
@@ -3751,6 +3756,7 @@ impl Default for TableDef {
             first_col: false,
             last_col: false,
             filter: true,
+            total_keep: Vec::new(),
         }
     }
 }

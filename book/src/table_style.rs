@@ -220,6 +220,7 @@ mod tests {
             first_col: false,
             last_col: false,
             filter: true,
+            total_keep: Vec::new(),
         }
     }
 

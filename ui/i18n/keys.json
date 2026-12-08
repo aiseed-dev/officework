@@ -10356,6 +10356,10 @@
   "kind": "msg"
  },
  {
+  "key": "table_total_label",
+  "kind": "msg"
+ },
+ {
   "key": "pm_values",
   "kind": "msg"
  },

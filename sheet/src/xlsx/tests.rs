@@ -3357,6 +3357,64 @@ mod script_roundtrip_tests {
     /// gallery) is drawn without a style, as Excel 16.0.20430 draws it, and
     /// written back without a name. It used to take TableStyleMedium2, blue
     /// over the template's purple, and kept it on a save (2026-10-16)
+    /// ECMA-376 18.5.1.3: the total row of a table is written as `totalsRowLabel` and
+    /// `totalsRowFunction` of the columns, and read back with the cells it has.
+    #[test]
+    fn the_total_row_of_a_table_round_trips_as_label_and_function() {
+        let mut b = Book::new();
+        for (r, row) in [["部署", "金額", "備考"], ["営業", "100", "a"], ["総務", "50", "b"]].iter().enumerate() {
+            for (c, v) in row.iter().enumerate() {
+                b.sheets[0].set(Pos::new(r as u32, c as u32), Cell::input(v));
+            }
+        }
+        b.sheets[0].tables.push(book::TableDef { name: "表1".into(), a: Pos::new(0, 0), b: Pos::new(2, 2), ..Default::default() });
+        kumihan::tabledesign::add_total_row(&mut b.sheets[0], Pos::new(0, 0), Pos::new(2, 2));
+        let mut buf = Cursor::new(Vec::new());
+        write(&b, &mut buf).expect("write");
+        let mut z = zip::ZipArchive::new(Cursor::new(buf.get_ref().clone())).unwrap();
+        let mut xml = String::new();
+        z.by_name("xl/tables/table1.xml").unwrap().read_to_string(&mut xml).unwrap();
+        assert!(xml.contains(r#"totalsRowCount="1""#), "{xml}");
+        assert!(xml.contains(r#"name="部署" totalsRowLabel="合計""#), "label of the first column: {xml}");
+        assert!(!xml.contains(r#"name="金額" totalsRowFunction"#), "the middle column stays empty: {xml}");
+        assert!(xml.contains(r#"name="備考" totalsRowFunction="count""#), "text column counts: {xml}");
+        buf.set_position(0);
+        let (back, _) = read(buf).expect("read");
+        let s = &back.sheets[0];
+        assert_eq!(s.get(Pos::new(3, 0)).unwrap().value.display(), "合計");
+        assert_eq!(s.get(Pos::new(3, 2)).unwrap().formula.as_deref().map(|f| f.to_ascii_uppercase()), Some("SUBTOTAL(103,C2:C3)".to_string()));
+        assert!(s.tables[0].totals);
+    }
+
+    /// Excel keeps the function and the label of a column while the total row is off: they come
+    /// back when the row is shown again, and are written again by a save.
+    #[test]
+    fn what_a_file_keeps_for_a_hidden_total_row_survives() {
+        let mut b = Book::new();
+        for (r, row) in [["部署", "金額"], ["営業", "100"]].iter().enumerate() {
+            for (c, v) in row.iter().enumerate() {
+                b.sheets[0].set(Pos::new(r as u32, c as u32), Cell::input(v));
+            }
+        }
+        b.sheets[0].tables.push(book::TableDef {
+            name: "表1".into(),
+            a: Pos::new(0, 0),
+            b: Pos::new(1, 1),
+            total_keep: vec![Some("Total".into()), Some("=SUBTOTAL(101,B2:B2)".into())],
+            ..Default::default()
+        });
+        let mut buf = Cursor::new(Vec::new());
+        write(&b, &mut buf).expect("write");
+        let mut z = zip::ZipArchive::new(Cursor::new(buf.get_ref().clone())).unwrap();
+        let mut xml = String::new();
+        z.by_name("xl/tables/table1.xml").unwrap().read_to_string(&mut xml).unwrap();
+        assert!(!xml.contains("totalsRowCount=\"1\""), "{xml}");
+        assert!(xml.contains(r#"totalsRowLabel="Total""#) && xml.contains(r#"totalsRowFunction="average""#), "{xml}");
+        buf.set_position(0);
+        let (back, _) = read(buf).expect("read");
+        assert_eq!(back.sheets[0].tables[0].total_keep, vec![Some("Total".to_string()), Some("=SUBTOTAL(101,B2:B2)".to_string())]);
+    }
+
     #[test]
     fn a_table_without_a_style_name_stays_without_a_style() {
         let mut b = Book::new();

@@ -155,6 +155,36 @@ fn auto_filter_xml(f: &book::SheetFilter, dxfs: &[book::CondLook], with_sort: bo
     x
 }
 
+/// The attributes and the child element of a `tableColumn` for what its total row holds
+/// (ECMA-376 18.5.1.3): a `SUBTOTAL` of a known function is `totalsRowFunction`, another formula
+/// is `custom` with its `totalsRowFormula`, a text is `totalsRowLabel`.
+fn total_column_xml(text: Option<&str>) -> (String, String) {
+    let Some(t) = text else { return (String::new(), String::new()) };
+    let Some(f) = t.strip_prefix('=') else {
+        return (format!(r#" totalsRowLabel="{}""#, esc(t)), String::new());
+    };
+    let up = f.trim().to_ascii_uppercase();
+    let name = up
+        .strip_prefix("SUBTOTAL(")
+        .and_then(|r| r.split(',').next())
+        .and_then(|n| n.trim().parse::<u32>().ok())
+        .and_then(|n| match n {
+            1 | 101 => Some("average"),
+            2 | 102 => Some("countNums"),
+            3 | 103 => Some("count"),
+            4 | 104 => Some("max"),
+            5 | 105 => Some("min"),
+            7 | 107 => Some("stdDev"),
+            9 | 109 => Some("sum"),
+            10 | 110 => Some("var"),
+            _ => None,
+        });
+    match name {
+        Some(n) => (format!(r#" totalsRowFunction="{n}""#), String::new()),
+        None => (r#" totalsRowFunction="custom""#.to_string(), format!("<totalsRowFormula>{}</totalsRowFormula>", esc(f))),
+    }
+}
+
 pub(super) fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
      .replace('"', "&quot;")
@@ -2773,11 +2803,22 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                     } else {
                         format!("列{}", ci + 1)
                     };
-                    cols.push_str(&format!(
-                        r#"<tableColumn id="{}" name="{}"/>"#,
-                        ci + 1,
-                        esc(&nm)
-                    ));
+                    // What the total row holds for the column: its cell while the row is on,
+                    // what was kept while it is off (18.5.1.3)
+                    let total_text: Option<String> = if t.totals {
+                        sh.get(Pos::new(t.b.row, c)).and_then(|x| match &x.formula {
+                            Some(f) => Some(format!("={}", f.trim_start_matches('='))),
+                            None => Some(x.value.display()).filter(|v| !v.is_empty()),
+                        })
+                    } else {
+                        t.total_keep.get(ci).cloned().flatten()
+                    };
+                    let (tattr, tbody) = total_column_xml(total_text.as_deref());
+                    if tbody.is_empty() {
+                        cols.push_str(&format!(r#"<tableColumn id="{}" name="{}"{tattr}/>"#, ci + 1, esc(&nm)));
+                    } else {
+                        cols.push_str(&format!(r#"<tableColumn id="{}" name="{}"{tattr}>{tbody}</tableColumn>"#, ci + 1, esc(&nm)));
+                    }
                 }
                 let b01 = |v: bool| if v { "1" } else { "0" };
                 let xml = format!(
