@@ -1143,7 +1143,7 @@ impl Writer {
         b = b.child(div().flex().flex_row().gap(g)
             .child(self.dlg_labeled(look, ui::t!("rp_width"), self.rp_spin(cx, look, "d-pw", None)).flex_1().min_w(px(0.0)))
             .child(self.dlg_labeled(look, ui::t!("rp_height"), self.rp_spin(cx, look, "d-ph", None)).flex_1().min_w(px(0.0))));
-        self.dlg_window_scroll(cx, look, ui::t!("dlg_page_size"), 260.0, 214.0, &[""], 0, b, false)
+        self.dlg_window_scroll(cx, look, ui::t!("dlg_page_size"), 236.0, 196.0, &[""], 0, b, false)
     }
 
     /// The margins dialog (PageMarginsDialog.js) without the gutter and the mirrored pages,
