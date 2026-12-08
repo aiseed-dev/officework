@@ -478,6 +478,10 @@ impl Writer {
                     }
                 });
                 self.last_margins = Some([top, left, bottom, right]);
+                // Euro-Office keeps "Last Custom" between runs
+                if !cfg!(test) {
+                    ui::settings::set("last_margins", &format!("{top},{left},{bottom},{right}"));
+                }
             }
         }
     }

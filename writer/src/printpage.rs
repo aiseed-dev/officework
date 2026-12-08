@@ -22,6 +22,48 @@ pub(crate) fn margin_presets() -> [(&'static str, &'static str, [f32; 4]); 4] {
     ]
 }
 
+impl Writer {
+    /// The marks of the Layout tab's size and margins lists, as Euro-Office draws them: the rows get
+    /// their detail lines (the size; top and left, bottom and right), the current value gets a check
+    /// mark and the "custom" entry a separator above it. Other lists are left as they are.
+    pub(crate) fn layout_list_marks(&self, kind: &str, items: &mut [(String, String)]) -> (Vec<String>, Vec<String>) {
+        let near = |a: &[f32; 4], b: &[f32; 4]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.1);
+        let cm_name = ui::t!("rp_cm");
+        match kind {
+            "pagesize" => {
+                let now = paper_name(self.pg.w_mm, self.pg.h_mm);
+                for (k, l) in items.iter_mut() {
+                    if let Some((n, w, h)) = ui::papers::size_of(k) {
+                        *l = format!("{}\n{} x {} {}", ui::papers::display(n), cm(w.min(h)), cm(w.max(h)), cm_name);
+                    }
+                }
+                let checked = now.map(|n| vec![n.to_string()]).unwrap_or_default();
+                (checked, vec!["advanced".to_string()])
+            }
+            "pagemargins" => {
+                let now = [self.pg.top_mm, self.pg.left_mm, self.pg.bottom_mm, self.pg.right_mm];
+                let presets = margin_presets();
+                let mut checked = Vec::new();
+                for (k, l) in items.iter_mut() {
+                    let m = if k == "last" { self.last_margins } else { presets.iter().find(|(p, _, _)| p == k).map(|(_, _, m)| *m) };
+                    if let Some(m) = m {
+                        *l = format!(
+                            "{}\n{}: {} {}   {}: {} {}\n{}: {} {}   {}: {} {}",
+                            l, ui::t!("rp_top"), cm(m[0]), cm_name, ui::t!("rp_left"), cm(m[1]), cm_name,
+                            ui::t!("rp_bottom"), cm(m[2]), cm_name, ui::t!("rp_right"), cm(m[3]), cm_name,
+                        );
+                        if near(&m, &now) && checked.is_empty() {
+                            checked.push(k.clone());
+                        }
+                    }
+                }
+                (checked, vec!["advanced".to_string()])
+            }
+            _ => (Vec::new(), Vec::new()),
+        }
+    }
+}
+
 /// The name of a paper size from its width and height in mm (either way round)
 fn paper_name(w: f32, h: f32) -> Option<&'static str> {
     ui::papers::name_of(w, h)

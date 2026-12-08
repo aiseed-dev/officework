@@ -1575,7 +1575,10 @@ impl Writer {
             return self.colour_palette(kind, cx);
         }
         let us = self.ui_scale;
-        let items = self.list_items(kind);
+        let mut items = self.list_items(kind);
+        // Euro-Office's size and margins lists: two- and three-line rows, a check mark on the
+        // current value and a separator above the "custom" entry
+        let (checked, separators) = self.layout_list_marks(kind, &mut items);
         // ボタンの箱は窓の座標で控えてあります(`btn_box`)。まだ描いて
         // いなければ左上へ逃がします — 黙って消えるよりは出すほうがよい
         // 2段目の一覧(`-2`)は、1段目と同じボタンの下に重ねます
@@ -1586,7 +1589,8 @@ impl Writer {
         let want_h = if kind == "inssymbol" {
             (items.len() as f32 / 10.0).ceil() * 32.0 + 16.0
         } else {
-            items.len() as f32 * 26.0 + if kind == "fontname" { 40.0 } else { 0.0 } + 12.0
+            items.iter().map(|(_, l)| 26.0 + 14.0 * l.matches('\n').count() as f32).sum::<f32>()
+                + if kind == "fontname" { 40.0 } else { 0.0 } + 12.0
         };
         // 10個 × 28 + マス目の間(9×4)+ 内側の余白ぶん
         const SYM_W: f32 = 334.0;
@@ -1610,7 +1614,8 @@ impl Writer {
             (t, ed.text().is_empty())
         });
         let draw_with_font = kind == "fontname";
-        ui::picklist::panel(
+        let (checked, separators): (Vec<&str>, Vec<&str>) = (checked.iter().map(|k| k.as_str()).collect(), separators.iter().map(|k| k.as_str()).collect());
+        ui::picklist::panel_marks(
             &ui::picklist::Look {
                 bg: crate::dk::lc(0xFFFFFF),
                 border: crate::dk::lc(0xC6CDD3),
@@ -1661,6 +1666,10 @@ impl Writer {
                 },
                 font: draw_with_font.then(|| key.to_string()),
             },
+            &[],
+            |_| None,
+            &checked,
+            &separators,
             cx,
             move |this: &mut Writer, key, cx| this.choose_list(kind, key, cx),
         )

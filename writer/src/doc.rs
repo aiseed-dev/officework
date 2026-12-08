@@ -291,7 +291,7 @@ impl Writer {
             print_range: 0,
             print_pages: String::new(),
             print_open: None,
-            last_margins: None,
+            last_margins: if cfg!(test) { None } else { ui::settings::get("last_margins").and_then(|t| parse_margins(&t)) },
             pdf_pages: None,
             zoom_menu_open: false,
             find_whole: false,
@@ -5072,4 +5072,10 @@ pub(crate) fn hf_label_text(footer: bool, first: bool, even: Option<bool>, secti
         Some(n) => ui::tf!("hf_section", base, n),
         None => base.to_string(),
     }
+}
+
+/// "top,left,bottom,right" in mm, as `last_margins` is kept in the settings file
+pub(crate) fn parse_margins(t: &str) -> Option<[f32; 4]> {
+    let v: Vec<f32> = t.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+    <[f32; 4]>::try_from(v).ok().filter(|m| m.iter().all(|x| x.is_finite() && *x >= 0.0))
 }

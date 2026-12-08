@@ -150,6 +150,29 @@ pub fn panel_icons<V: gpui::Render>(
     cx: &mut gpui::Context<V>,
     on_pick: impl Fn(&mut V, &str, &mut gpui::Context<V>) + Clone + 'static,
 ) -> Stateful<Div> {
+    panel_marks(look, place, note, filter, items, sel, deco, arrows, icon, &[], &[], cx, on_pick)
+}
+
+/// `panel_icons` with Euro-Office's marks: the rows whose keys are in `checked` show a check mark
+/// at the left (the current value), the rows in `separators` have a separator line above them
+/// (the "custom" entry). A label with a line break is drawn as two lines: the name and, dimmed
+/// under it, the detail (the paper size, the four margins).
+#[allow(clippy::too_many_arguments)]
+pub fn panel_marks<V: gpui::Render>(
+    look: &Look,
+    place: Option<&Place>,
+    note: Option<SharedString>,
+    filter: Option<(String, bool)>,
+    items: &[(String, String)],
+    sel: usize,
+    deco: impl Fn(&str) -> Deco,
+    arrows: &[&str],
+    icon: impl Fn(&str) -> Option<&'static str>,
+    checked: &[&str],
+    separators: &[&str],
+    cx: &mut gpui::Context<V>,
+    on_pick: impl Fn(&mut V, &str, &mut gpui::Context<V>) + Clone + 'static,
+) -> Stateful<Div> {
     let s = look.scale;
     let mut p = div().id("pick-list");
     // **`None` は流れの中に置きます。** 小窓の中のドロップダウンは、
@@ -232,6 +255,7 @@ pub fn panel_icons<V: gpui::Render>(
 
     // セルの並び(パレット)か、縦の一覧か。同じ器で並べ方だけ変えます
     let grid = place.and_then(|pl| pl.grid);
+    let any_check = grid.is_none() && items.iter().any(|(k, _)| checked.contains(&k.as_str()));
     let mut list = if grid.is_some() {
         div().flex().flex_row().flex_wrap().gap_1()
     } else {
@@ -291,6 +315,10 @@ pub fn panel_icons<V: gpui::Render>(
             .when(advance, |st| {
                 st.font_weight(gpui::FontWeight::BOLD).border_t_1().border_color(border).mt_0p5()
             })
+            .when(separators.contains(&key.as_str()), |st| st.border_t_1().border_color(border).mt_0p5())
+            .when(any_check, |st| st.child(
+                div().w(px(s * 12.0)).flex_none().when(checked.contains(&key.as_str()), |q| q.child(
+                    crate::glyph::glyph(crate::glyph::Glyph::Check, s * 11.0, look.fg)))))
             .whitespace_nowrap()
             .overflow_hidden()
             .children(icon(key).map(|name| {
@@ -325,7 +353,19 @@ pub fn panel_icons<V: gpui::Render>(
         }
         let key = key.clone();
         let on_pick = on_pick.clone();
-        list = list.child(row.child(SharedString::from(label.clone()))
+        // A label with a line break is two lines: the name, then the detail (size, margins) dimmed
+        let body = if label.contains('\n') {
+            let mut lines = label.split('\n');
+            let mut col = div().flex().flex_col().py(px(s * 2.0)).child(
+                div().font_weight(gpui::FontWeight::BOLD).child(SharedString::from(lines.next().unwrap_or("").to_string())));
+            for l in lines {
+                col = col.child(div().text_size(px(s * 10.0)).text_color(look.dim).child(SharedString::from(l.to_string())));
+            }
+            col.into_any_element()
+        } else {
+            SharedString::from(label.clone()).into_any_element()
+        };
+        list = list.child(row.child(body)
             .when(arrow, |r| r.justify_between().child(
                 crate::glyph::glyph(crate::glyph::Glyph::Right, s * 10.0, arrow_colour)))
             .on_mouse_down(
