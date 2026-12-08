@@ -105,6 +105,15 @@ impl Look {
         div().text_size(px(self.us * 11.0)).text_color(self.c.text).child(SharedString::from(t.to_string()))
     }
 
+    /// The label and the heading of a dialog: Euro-Office sets them 12 px (the panel's are 11 px)
+    pub(crate) fn dlabel(&self, t: &str) -> gpui::Div {
+        self.label(t).text_size(px(self.us * 12.0))
+    }
+
+    pub(crate) fn dheader(&self, t: &str) -> gpui::Div {
+        self.header(t).text_size(px(self.us * 12.0))
+    }
+
     pub(crate) fn sep(&self) -> gpui::Div {
         div().w_full().h(px(1.0)).bg(self.c.divider).my(px(self.us * 6.0))
     }

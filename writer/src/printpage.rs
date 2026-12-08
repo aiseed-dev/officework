@@ -34,7 +34,8 @@ impl Writer {
                 let now = paper_name(self.pg.w_mm, self.pg.h_mm);
                 for (k, l) in items.iter_mut() {
                     if let Some((n, w, h)) = ui::papers::size_of(k) {
-                        *l = format!("{}\n{} x {} {}", ui::papers::display(n), cm(w.min(h)), cm(w.max(h)), cm_name);
+                        // The unit stands after both numbers, as Euro-Office's list has it
+                        *l = format!("{}\n{} {} x {} {}", ui::papers::display(n), cm(w.min(h)), cm_name, cm(w.max(h)), cm_name);
                     }
                 }
                 let checked = now.map(|n| vec![n.to_string()]).unwrap_or_default();

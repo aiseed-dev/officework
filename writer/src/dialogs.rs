@@ -730,7 +730,7 @@ impl Writer {
         for (i, t) in tabs.iter().enumerate() {
             let on = i == tab;
             tab_list = tab_list.child(div().id(SharedString::from(format!("dlg-tab-{i}"))).h(px(us * 37.0)).px(px(us * 10.0)).flex().items_center()
-                .rounded(px(us * 4.0)).text_size(px(us * 11.0)).text_color(c.text).font_weight(gpui::FontWeight::BOLD)
+                .rounded(px(us * 4.0)).text_size(px(us * 12.0)).text_color(c.text).font_weight(gpui::FontWeight::BOLD)
                 .bg(if on { tint } else { gpui::transparent_black().into() }).cursor_pointer().hover(move |s| s.bg(if on { tint } else { c.hover }))
                 .child(SharedString::from(t.to_string()))
                 .on_click(cx.listener(move |t, _, _, cx| {
@@ -830,7 +830,7 @@ impl Writer {
     }
 
     fn dlg_head(&self, look: &Look, t: &str) -> gpui::Div {
-        look.header(t).mt(px(look.us * 8.0)).mb(px(look.us * -5.0))
+        look.dheader(t).mt(px(look.us * 8.0)).mb(px(look.us * -5.0))
     }
 
     pub(crate) fn dlg_labeled_pub(&self, look: &Look, label: &str, w: gpui::Div) -> gpui::Div {
@@ -847,7 +847,7 @@ impl Writer {
     }
 
     fn dlg_labeled(&self, look: &Look, label: &str, w: gpui::Div) -> gpui::Div {
-        div().flex().flex_col().gap(px(look.us * 2.0)).child(look.label(label)).child(w)
+        div().flex().flex_col().gap(px(look.us * 2.0)).child(look.dlabel(label)).child(w)
     }
 
     /// The overlay with the dialog that is open
@@ -938,9 +938,9 @@ impl Writer {
             2 => {
                 let mut b = div().flex().flex_col().gap(g);
                 b = b.child(div().flex().flex_row().items_center().gap(g)
-                    .child(look.label(ui::t!("rp_border_size")))
+                    .child(look.dlabel(ui::t!("rp_border_size")))
                     .child(self.rp_combo_box(cx, look, "d-bw", Some(110.0))));
-                b = b.child(look.label(ui::t!("dlg_border_desc")));
+                b = b.child(look.dlabel(ui::t!("dlg_border_desc")));
                 let on = |k: &str| self.dn(k) > 0.5;
                 // The diagram: a box with a button on each side; a side that is on draws its line
                 // in the width chosen above
@@ -1143,7 +1143,7 @@ impl Writer {
             }
             1 => {
                 let mut b = div().flex().flex_col().gap(g);
-                b = b.child(look.header(ui::t!("rp_alignment")));
+                b = b.child(look.dheader(ui::t!("rp_alignment")));
                 b = b.child(div().flex().flex_row().gap(g)
                     .child(self.dlg_labeled(look, ui::t!("rp_alignment"), self.rp_combo_box(cx, look, "d-tbalign", Some(110.0))))
                     .child(self.dlg_labeled(look, ui::t!("rp_indent_left"), self.rp_spin(cx, look, "d-tbind", Some(110.0)))));
@@ -1165,7 +1165,7 @@ impl Writer {
         let us = look.us;
         let g = px(us * 8.0);
         let mut b = div().flex().flex_col().gap(g);
-        b = b.child(look.header(ui::t!("rp_size")));
+        b = b.child(look.dheader(ui::t!("rp_size")));
         b = b.child(div().flex().flex_row().gap(g)
             .child(self.dlg_labeled(look, ui::t!("rp_width"), self.rp_spin(cx, look, "d-w", Some(110.0))))
             .child(self.dlg_labeled(look, ui::t!("rp_height"), self.rp_spin(cx, look, "d-h", Some(110.0)))));
@@ -1179,7 +1179,7 @@ impl Writer {
         let us = look.us;
         let row = |this: &Self, cx: &mut Context<Self>, label: &str, id: &'static str| {
             div().flex().flex_row().items_center().justify_between()
-                .child(div().w(px(us * 130.0)).child(look.label(label)))
+                .child(div().w(px(us * 130.0)).child(look.dlabel(label)))
                 .child(this.rp_spin(cx, look, id, Some(64.0)))
         };
         let b = div().flex().flex_col().gap(px(us * 10.0)).pt(px(us * 8.0))
@@ -1196,7 +1196,7 @@ impl Writer {
         b = b.child(div().flex().flex_row().gap(g)
             .child(self.dlg_labeled(look, ui::t!("rp_width"), self.rp_spin(cx, look, "d-pw", None)).flex_1().min_w(px(0.0)))
             .child(self.dlg_labeled(look, ui::t!("rp_height"), self.rp_spin(cx, look, "d-ph", None)).flex_1().min_w(px(0.0))));
-        self.dlg_window_scroll(cx, look, ui::t!("dlg_page_size"), 236.0, 196.0, &[""], 0, b, false)
+        self.dlg_window_scroll(cx, look, ui::t!("dlg_page_size"), 215.0, 196.0, &[""], 0, b, false)
     }
 
     /// The margins dialog (PageMarginsDialog.js) without the gutter and the mirrored pages,
@@ -1208,10 +1208,10 @@ impl Writer {
             this.dlg_labeled(look, label, this.rp_spin(cx, look, id, None)).flex_1().min_w(px(0.0))
         };
         let mut left = div().flex().flex_col().gap(g).w(px(us * 180.0));
-        left = left.child(look.header(ui::t!("dlg_margins")));
+        left = left.child(look.dheader(ui::t!("dlg_margins")));
         left = left.child(div().flex().flex_row().gap(g).child(spin(self, cx, ui::t!("rp_top"), "d-gt")).child(spin(self, cx, ui::t!("rp_bottom"), "d-gb")));
         left = left.child(div().flex().flex_row().gap(g).child(spin(self, cx, ui::t!("rp_left"), "d-gl")).child(spin(self, cx, ui::t!("rp_right"), "d-gr")));
-        left = left.child(look.header(ui::t!("dlg_print_orient")).mt(px(us * 6.0)));
+        left = left.child(look.dheader(ui::t!("dlg_print_orient")).mt(px(us * 6.0)));
         left = left.child(self.rp_combo_box(cx, look, "d-gor", None));
         if let Some(e) = self.margins_error() {
             left = left.child(div().text_size(px(us * 11.0)).text_color(gpui::rgb(0xCB2431)).child(e));
@@ -1230,7 +1230,7 @@ impl Writer {
             inner = inner.child(div().flex_none().h(px(us * 1.0)).bg(c.text2));
         }
         let page = div().relative().w(px(bw)).h(px(bh)).bg(gpui::white()).border_1().border_color(c.control_border).child(inner);
-        let right = div().flex().flex_col().gap(px(us * 2.0)).child(look.header(ui::t!("dlg_preview")))
+        let right = div().flex().flex_col().gap(px(us * 2.0)).child(look.dheader(ui::t!("dlg_preview")))
             .child(div().w(px(us * 162.0)).h(px(us * 120.0)).flex().items_center().justify_center().child(page));
         let body = div().flex().flex_row().gap(px(us * 16.0)).child(left).child(right);
         self.dlg_window_scroll(cx, look, ui::t!("dlg_margins"), 400.0, 272.0, &[""], 0, body, false)
