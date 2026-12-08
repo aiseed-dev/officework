@@ -494,9 +494,40 @@ pub(crate) fn parse_fn_args(spec: &str) -> Vec<(String, bool)> {
         .collect()
 }
 
+/// The group value of the "10 last used" list of the Insert Function window (it comes before
+/// "All" in the list, as in Euro-Office, and is not one of [`FN_GROUPS`])
+pub(crate) const FN_RECENT: usize = usize::MAX;
+
+/// Euro-Office's list of the last used functions until the user has inserted some
+const FN_LAST_DEFAULT: &str = "SUM;AVERAGE;IF;HYPERLINK;COUNT;MAX;SIN;SUMIF;PMT;STDEV";
+
+/// The last used functions, newest first, as kept in the settings file between runs.
+pub(crate) fn fn_last_used() -> Vec<String> {
+    let t = if cfg!(test) { None } else { ui::settings::get("func_last") };
+    t.unwrap_or_else(|| FN_LAST_DEFAULT.to_string()).split(';').filter(|s| !s.is_empty()).map(String::from).collect()
+}
+
+/// Puts a function first in the list of the last used ones (ten at most) and keeps the list.
+pub(crate) fn fn_note_used(name: &str) {
+    let mut v = fn_last_used();
+    v.retain(|x| x != name);
+    v.insert(0, name.to_string());
+    v.truncate(10);
+    if !cfg!(test) {
+        ui::settings::set("func_last", &v.join(";"));
+    }
+}
+
 /// 検索と分類で絞った一覧(名前順は funcs.rs の並びのまま)
 pub(crate) fn fn_filtered(search: &str, group: usize) -> Vec<&'static funcs::FnInfo> {
     let q = search.trim().to_uppercase();
+    if group == FN_RECENT {
+        // In the order of use; a name this program does not have is left out
+        return fn_last_used().iter()
+            .filter_map(|n| funcs::FUNCS.iter().find(|f| f.name == n.as_str()))
+            .filter(|f| q.is_empty() || f.name.contains(&q))
+            .collect();
+    }
     funcs::FUNCS
         .iter()
         .filter(|f| group == 0 || f.group == FN_GROUPS[group])

@@ -435,6 +435,8 @@ impl Calc {
             view_h_px: 0.0,
             edit_armed: false,
             name_edit: None,
+            zoom_typing: false,
+            pick_checked: Vec::new(),
             fn_dlg: None,
             fn_args: None,
             ref_pick: None,

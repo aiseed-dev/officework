@@ -1526,6 +1526,7 @@ impl Calc {
                 let sh = self.sheet();
                 let mark = |on: bool, l: &str| if on { format!("✓ {l}") } else { l.to_string() };
                 let mut items: Vec<(String, String)> = Vec::new();
+                let mut checked: Vec<String> = Vec::new();
                 match id {
                     "margins-menu" => {
                         let now = sh.margins_mm.unwrap_or((20.0, 20.0, 20.0, 20.0));
@@ -1534,8 +1535,16 @@ impl Calc {
                                 && (a.2 - now.2).abs() < 0.2 && (a.3 - now.3).abs() < 0.2
                         };
                         let names = [ui::t!("cp_margins_normal"), ui::t!("cp_margins_narrow"), ui::t!("cp_margins_wide")];
+                        // Name, then the four margins as Euro-Office's rows show them
+                        let (cm, u) = (ui::papers::cm, ui::t!("rp_cm"));
                         for (i, m) in Self::MARGIN_SETS.iter().enumerate() {
-                            items.push((format!("m:{i}"), mark(same(*m), names[i])));
+                            items.push((format!("m:{i}"), format!(
+                                "{}\n{}: {} {u}   {}: {} {u}\n{}: {} {u}   {}: {} {u}", names[i],
+                                ui::t!("rp_top"), cm(m.2), ui::t!("rp_left"), cm(m.0),
+                                ui::t!("rp_bottom"), cm(m.3), ui::t!("rp_right"), cm(m.1))));
+                            if same(*m) {
+                                checked.push(format!("m:{i}"));
+                            }
                         }
                         items.push(("custom".into(), ui::t!("pg_custom_margins").to_string()));
                         self.pick_kind = "lay-margins";
@@ -1548,7 +1557,15 @@ impl Calc {
                     "size-menu" => {
                         let now = sh.paper_size.unwrap_or(9);
                         for (c, t) in crate::util::paper_rows() {
-                            items.push((format!("s:{c}"), mark(c == now, &t)));
+                            // "A4 (21 x 29.7 cm)" becomes the name and, under it, the size
+                            let t = match t.rfind(" (") {
+                                Some(i) => format!("{}\n{}", &t[..i], t[i + 2..].trim_end_matches(')')),
+                                None => t,
+                            };
+                            items.push((format!("s:{c}"), t));
+                            if c == now {
+                                checked.push(format!("s:{c}"));
+                            }
                         }
                         items.push(("custom".into(), ui::t!("pg_custom_size").to_string()));
                         self.pick_kind = "lay-size";
@@ -1560,6 +1577,7 @@ impl Calc {
                         self.pick_kind = "lay-area";
                     }
                 }
+                self.pick_checked = checked;
                 self.pick = Some((items, at));
             }
             "printarea" => {
@@ -2449,7 +2467,7 @@ impl Calc {
             "insert-function" => {
                 self.fn_dlg = Some(FnDlg {
                     search: Editor::new(""),
-                    group: 0,
+                    group: FN_RECENT,
                     sel: 0,
                     open: false,
                 });

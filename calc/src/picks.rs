@@ -7,6 +7,7 @@ impl Calc {
     /// pick だけ消して pick_filter を残すと、次に開いた素の一覧へ古い打鍵が流れる。
     pub(crate) fn close_pick(&mut self) {
         self.pick = None;
+        self.pick_checked.clear();
         self.pick_note = None;
         self.pick_filter = None;
         self.pick_sel = 0;
@@ -549,7 +550,10 @@ impl Calc {
             "lay-margins" | "lay-orient" | "lay-size" | "lay-area" => {
                 let kind = self.pick_kind;
                 self.close_pick();
-                if v == "custom" {
+                if v == "custom" && kind == "lay-margins" {
+                    self.open_margins_dlg();
+                } else if v == "custom" {
+                    // Euro-Office's spreadsheet editor has no page size window: Page Setup has it
                     self.open_page_setup();
                 } else if kind == "lay-area" {
                     match v {
@@ -1683,6 +1687,7 @@ impl Calc {
                 if v == "\u{1}manager" {
                     self.run_cmd("defname", cx);
                 } else {
+                    self.zoom_typing = false;
                     self.name_edit = Some(Editor::new(v));
                     self.commit_name_box();
                 }
@@ -2463,6 +2468,15 @@ impl Calc {
     pub(crate) fn commit_name_box(&mut self) {
         let Some(ed) = self.name_edit.take() else { return };
         let t = ed.text().trim().to_string();
+        if std::mem::take(&mut self.zoom_typing) {
+            // The Zoom box of the View tab: a number, with or without the percent sign
+            if let Ok(p) = t.trim_end_matches('%').trim().parse::<u32>() {
+                let p = p.clamp(10, 500);
+                self.zoom = p as f32 / 100.0;
+                self.status = ui::tf!("zoom", p).into();
+            }
+            return;
+        }
         if t.is_empty() {
             return;
         }
@@ -2670,7 +2684,9 @@ impl Calc {
             self.fn_args = None;
             return;
         };
-        self.fn_args = None;
+        if let Some(a) = self.fn_args.take() {
+            fn_note_used(a.f.name);
+        }
         if self.editing() || self.edit_armed {
             self.input.insert(&fstr);
         } else {
@@ -3658,6 +3674,7 @@ impl Calc {
             return;
         }
         // 名前ボックス・関数の小窓は最優先で閉じる
+        self.zoom_typing = false;
         if self.name_edit.take().is_some()
             || self.fn_args.take().is_some()
             || self.fn_dlg.take().is_some()

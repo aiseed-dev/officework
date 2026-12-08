@@ -211,13 +211,13 @@ impl Calc {
                     }
                 }).into_any_element()
         });
-        crate::form::dialog(&ch, us, 350.0, ui::t!("lk_title"), cx, body, overlay)
+        crate::form::dialog_ok(&ch, us, 350.0, ui::t!("lk_title"), cx, body, overlay, d.internal || !f.eds[0].text().trim().is_empty())
     }
 }
 
 /// A label of Euro-Office's Hyperlink window: the normal weight (`.input-label`), unlike the
 /// bold headings of the other dialogs.
-fn plain(ch: &Chrome, us: f32, t: &'static str) -> gpui::Div {
+pub(crate) fn plain(ch: &Chrome, us: f32, t: &'static str) -> gpui::Div {
     div().h(px(us * 16.0)).flex().items_center().text_size(px(us * 11.0)).text_color(ch.text).child(t)
 }
 

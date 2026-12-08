@@ -17,6 +17,7 @@ pub(crate) enum FormData {
     NameMgr(crate::namedlg::NameMgr),
     NameEdit(crate::namedlg::NameEdit),
     NamePaste(crate::namedlg::NamePaste),
+    Margins(crate::margdlg::MarginsDlg),
     Link(crate::linkdlg::LinkDlg),
     Dedup(crate::linkdlg::DedupDlg),
     MoveCopy(crate::movedlg::MoveCopy),
@@ -47,6 +48,7 @@ impl Form {
             FormData::CfEdit(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::NameEdit(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::Link(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
+            FormData::Margins(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::PageSetup(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::HeaderFooter(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::Color(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
@@ -65,7 +67,7 @@ impl Form {
             FormData::NameEdit(d) => Some(&mut d.menu),
             FormData::Link(d) => Some(&mut d.menu),
             FormData::PageSetup(d) => Some(&mut d.menu),
-            FormData::HeaderFooter(_) | FormData::Color(_) => None,
+            FormData::HeaderFooter(_) | FormData::Color(_) | FormData::Margins(_) => None,
             FormData::NameMgr(_) | FormData::NamePaste(_) | FormData::Dedup(_) | FormData::MoveCopy(_) | FormData::PasteSpecial(_) => None,
         }
     }
@@ -187,6 +189,7 @@ impl Calc {
                 f.focus = d.next_slot(f.focus, back);
             }
             FormData::HeaderFooter(d) => f.focus = d.next_slot(f.focus, back),
+            FormData::Margins(d) => f.focus = d.next_slot(f.focus, back),
             FormData::Color(d) => f.focus = d.next_slot(f.focus, back),
             FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) | FormData::Dedup(_) | FormData::MoveCopy(_) | FormData::PasteSpecial(_) => {}
         }
@@ -208,6 +211,7 @@ impl Calc {
             FormData::MoveCopy(d) => d.step(down, sheets),
             FormData::PageSetup(d) => d.step(f.focus, down),
             FormData::HeaderFooter(_) => {}
+            FormData::Margins(d) => d.step(f.focus, down, &mut f.eds),
             FormData::PasteSpecial(d) => d.step(down),
             FormData::Color(d) => d.step(f.focus, down, &mut f.eds),
             FormData::Link(d) => d.step(f.focus, down, sheets),
@@ -216,6 +220,12 @@ impl Calc {
     }
 
     pub(crate) fn form_ok(&mut self, cx: &mut Context<Self>) {
+        // A hyperlink needs an address: OK is dimmed and Enter does nothing while it is empty
+        if let Some(Form { data: FormData::Link(d), eds, .. }) = self.form.as_ref() {
+            if !d.internal && eds[0].text().trim().is_empty() {
+                return;
+            }
+        }
         let Some(f) = self.form.take() else { return };
         match f.data {
             FormData::NumFmt(d) => self.numfmt_ok(d, f.eds, cx),
@@ -231,6 +241,7 @@ impl Calc {
             FormData::MoveCopy(d) => self.move_copy_ok(d),
             FormData::PageSetup(d) => self.page_setup_ok(d, f.eds),
             FormData::HeaderFooter(d) => self.header_footer_ok(d, f.eds),
+            FormData::Margins(d) => self.margins_ok(d, f.eds),
             FormData::PasteSpecial(d) => self.paste_special_ok(d, cx),
             FormData::Color(d) => self.color_dlg_ok(d, f.eds, cx),
         }
@@ -256,6 +267,7 @@ impl Calc {
             FormData::MoveCopy(d) => Some(self.move_copy_view(d, ch, us, cx)),
             FormData::PageSetup(d) => Some(self.page_setup_view(d, f, ch, us, cx)),
             FormData::HeaderFooter(_) => Some(self.header_footer_view(f, ch, us, cx)),
+            FormData::Margins(d) => Some(self.margins_view(d, f, ch, us, cx)),
             FormData::PasteSpecial(d) => Some(self.paste_special_view(d, ch, us, cx)),
             FormData::Color(d) => Some(self.color_dlg_view(d, f, ch, us, cx)),
         }
@@ -332,18 +344,37 @@ pub(crate) fn dialog(
     body: gpui::Div,
     overlay: Option<AnyElement>,
 ) -> AnyElement {
+    dialog_ok(ch, us, width, title, cx, body, overlay, true)
+}
+
+/// [`dialog`] whose OK button is dimmed and does nothing while `ok_on` is false.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn dialog_ok(
+    ch: &Chrome,
+    us: f32,
+    width: f32,
+    title: &'static str,
+    cx: &mut Context<Calc>,
+    body: gpui::Div,
+    overlay: Option<AnyElement>,
+    ok_on: bool,
+) -> AnyElement {
     let ch = *ch;
     let close_x = div().id("frm-x").on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
         cx.stop_propagation();
         this.form_cancel();
         cx.notify();
     }));
-    let ok = crate::dlg::primary(&ch, us, "frm-ok", ui::t!("ok")).on_mouse_down(gpui::MouseButton::Left,
-        cx.listener(|this, _, _, cx| {
-            cx.stop_propagation();
-            this.form_ok(cx);
-            cx.notify();
-        }));
+    let ok = if ok_on {
+        crate::dlg::primary(&ch, us, "frm-ok", ui::t!("ok")).on_mouse_down(gpui::MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.form_ok(cx);
+                cx.notify();
+            }))
+    } else {
+        crate::dlg::primary(&ch, us, "frm-ok", ui::t!("ok")).opacity(ch.disabled_opacity).cursor_default().hover(|s| s)
+    };
     let cancel = crate::dlg::plain(&ch, us, "frm-cancel", ui::t!("cancel")).on_mouse_down(gpui::MouseButton::Left,
         cx.listener(|this, _, _, cx| {
             cx.stop_propagation();

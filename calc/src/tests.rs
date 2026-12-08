@@ -8843,7 +8843,7 @@ mod file_menu_tests {
         c.update(cx, |this, cx| {
             this.run_cmd("insert-function", cx);
             let d = this.fn_dlg.as_ref().expect("小窓が開かない");
-            assert_eq!(d.group, 0, "分類が「すべて」で始まらない");
+            assert_eq!(d.group, FN_RECENT, "the window must open on the last used functions");
             assert!(!d.open, "分類の引き出しが開いた状態で出た");
             // 選んだ関数で OK → 第2段(関数の引数)へ進む
             this.fn_next();
@@ -10469,5 +10469,56 @@ mod move_copy_tests {
             this.add_recent_color("112233");
             assert_eq!(this.recent_colors, vec!["112233".to_string(), "445566".to_string()]);
         });
+    }
+
+    #[gpui::test]
+    fn the_hyperlink_window_ignores_ok_while_the_address_is_empty(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            this.open_link_dlg();
+            assert!(this.form.is_some());
+            this.form_ok(cx);
+            assert!(this.form.is_some(), "OK must do nothing while the address is empty");
+            if let Some(f) = this.form.as_mut() {
+                f.eds[0] = Editor::new("https://example.com");
+            }
+            this.form_ok(cx);
+            assert!(this.form.is_none());
+            assert_eq!(this.sheet().links.len(), 1);
+        });
+    }
+
+    #[gpui::test]
+    fn the_custom_margins_window_sets_margins_and_centring(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            this.open_margins_dlg();
+            let f = this.form.as_mut().expect("the window opens");
+            f.eds[0] = Editor::new("1.5");
+            f.eds[1] = Editor::new("2");
+            f.eds[2] = Editor::new("1");
+            f.eds[3] = Editor::new("1");
+            if let crate::form::FormData::Margins(d) = &mut f.data {
+                d.hor = true;
+            }
+            this.form_ok(cx);
+            assert!(this.form.is_none());
+            let sh = this.sheet();
+            assert_eq!(sh.margins_mm, Some((10.0, 10.0, 15.0, 20.0)));
+            assert!(sh.h_centered && !sh.v_centered);
+            // A margin that leaves no room is refused and the window stays
+            this.open_margins_dlg();
+            this.form.as_mut().unwrap().eds[2] = Editor::new("30");
+            this.form_ok(cx);
+            assert!(this.form.is_some());
+        });
+    }
+
+    #[test]
+    fn the_last_used_functions_start_with_euro_offices_list() {
+        let v = fn_last_used();
+        assert_eq!(v.len(), 10);
+        assert_eq!(v[0], "SUM");
+        assert_eq!(fn_filtered("", FN_RECENT)[0].name, "SUM");
     }
 }

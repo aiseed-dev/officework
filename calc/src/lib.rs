@@ -72,6 +72,7 @@ mod movedlg;
 mod pastedlg;
 mod namedlg;
 mod numdlg;
+mod margdlg;
 mod printdlg;
 mod printpage;
 mod numfmt;
@@ -389,6 +390,10 @@ pub struct Calc {
     /// 名前ボックスの打ちかけ(数式バーの左端)。番地・範囲・名前で飛び、
     /// 知らない名前なら**いまの選択に付ける**(Excel の名前ボックスと同じ)
     name_edit: Option<Editor>,
+    /// The text in `name_edit` is the Zoom box of the View tab, not the name box
+    zoom_typing: bool,
+    /// Keys of the rows of the open list that show a check mark (the current value)
+    pick_checked: Vec<String>,
     /// 「関数を挿入」の小窓(検索・分類・一覧・説明)
     fn_dlg: Option<FnDlg>,
     /// 「関数の引数」の画面(次へ、で進む第2段)

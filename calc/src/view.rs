@@ -1262,10 +1262,27 @@ impl Render for Calc {
                         let val: SharedString = format!("{}%", (self.zoom * 100.0).round() as u32).into();
                         let el = div().id("h-zoom-combo").relative().flex().flex_col().items_center()
                             .justify_center().gap(px(us * 4.0)).w(px(w)).flex_none()
-                            .child(div().relative().w(px(us * ui::ribbonw::ZOOM_W)).child(ui::controls::combo(
-                                "h-zoom-combo-box", val, false, !dlg_open, &chrome, us, cx,
-                                move |this: &mut Calc, cx| this.run_from_ribbon("zoom-menu", 0.0, cx),
-                            )).child(mark("zoom-menu")))
+                            .child(if let Some(ed) = self.name_edit.as_ref().filter(|_| self.zoom_typing) {
+                                // Typing a number: Enter applies it, Esc leaves it
+                                div().w(px(us * ui::ribbonw::ZOOM_W))
+                                    .child(ui::controls::field(SharedString::from(crate::form::with_caret(ed, true)), true, true, &chrome, us))
+                            } else {
+                                div().relative().w(px(us * ui::ribbonw::ZOOM_W)).child(ui::controls::combo(
+                                    "h-zoom-combo-box", val, false, !dlg_open, &chrome, us, cx,
+                                    move |this: &mut Calc, cx| this.run_from_ribbon("zoom-menu", 0.0, cx),
+                                )).child(mark("zoom-menu"))
+                                // The text part (not the arrow) takes typing
+                                .when(!dlg_open, |d| d.child(div().id("h-zoom-text").absolute().top_0().left_0().bottom_0()
+                                    .w(px(us * (ui::ribbonw::ZOOM_W - 16.0))).cursor_text()
+                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.commit();
+                                        this.zoom_typing = true;
+                                        this.name_edit = Some(Editor::new(&format!("{}", (this.zoom * 100.0).round() as u32)));
+                                        cx.notify();
+                                    })))
+                                )
+                            })
                             .child(div().text_size(px(us * ui::ribbonw::TEXT)).child(cap));
                         add(&mut cur, &mut cur_w, el.into_any_element(), w);
                     }
@@ -1416,7 +1433,7 @@ impl Render for Calc {
         // The name box (Euro-Office's, at the left): clicking the text lets you type a
         // cell, a range or a name; the arrow at its right opens the list of names.
         // Euro-Office's look: white fields with a thin border on the pane colour.
-        let name_box = if let Some(ed) = &self.name_edit {
+        let name_box = if let Some(ed) = self.name_edit.as_ref().filter(|_| !self.zoom_typing) {
             let mut t = ed.text().to_string();
             let cur = ed.cursor().min(t.len());
             t.insert(cur, '|');
@@ -1435,6 +1452,7 @@ impl Render for Calc {
                     .cursor_text()
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
+                        this.zoom_typing = false;
                         this.name_edit = Some(Editor::new(""));
                         this.status = ui::t!(
                             "name_box_go_cell")
@@ -1474,7 +1492,7 @@ impl Render for Calc {
                        cx.stop_propagation();
                        this.fn_dlg = Some(FnDlg {
                            search: Editor::new(""),
-                           group: 0,
+                           group: FN_RECENT,
                            sel: 0,
                            open: false,
                        });
@@ -3335,7 +3353,7 @@ impl Render for Calc {
             // 分類を出す(重ね描きの順に頼らない)
             let cat_head = ui::controls::combo(
                 "fn-cat",
-                fn_group_label(FN_GROUPS[d.group.min(FN_GROUPS.len() - 1)]),
+                if d.group == FN_RECENT { ui::t!("fn_cat_last10") } else { fn_group_label(FN_GROUPS[d.group.min(FN_GROUPS.len() - 1)]) },
                 d.open, true, &chrome, us, cx,
                 |this: &mut Calc, _| {
                     if let Some(d) = &mut this.fn_dlg {
@@ -3347,7 +3365,9 @@ impl Render for Calc {
             let mut lst = div().flex().flex_col().h(px(us * 168.0)).overflow_hidden()
                 .border_1().border_color(chrome.control_border).rounded_sm().bg(chrome.toolbar);
             if d.open {
-                for (gi, g) in FN_GROUPS.iter().enumerate() {
+                // "10 last used" stands first, as in Euro-Office
+                for (gi, g) in std::iter::once(&"\u{1}recent").chain(FN_GROUPS.iter()).enumerate() {
+                    let gi = if gi == 0 { FN_RECENT } else { gi - 1 };
                     let on = gi == d.group;
                     lst = lst.child(div()
                         .id(SharedString::from(format!("fng{gi}")))
@@ -3366,7 +3386,7 @@ impl Render for Calc {
                                 }
                                 cx.notify();
                             }))
-                        .child(SharedString::from(fn_group_label(g))));
+                        .child(SharedString::from(if gi == FN_RECENT { ui::t!("fn_cat_last10") } else { fn_group_label(g) })));
                 }
             } else if list.is_empty() {
                 lst = lst.child(div().px_2().py_1().text_size(px(us * 12.5))
@@ -3520,7 +3540,7 @@ impl Render for Calc {
                     this.fn_args = None;
                     this.fn_dlg = Some(FnDlg {
                         search: Editor::new(""),
-                        group: 0,
+                        group: FN_RECENT,
                         sel: 0,
                         open: false,
                     });
@@ -5760,7 +5780,7 @@ impl Render for Calc {
             let wx = (vx + pane_x).max(0.0);
             // 上下どちらへ開くか。中身の高さは項の数から見積もる —
             // ぴったりでなくてよい(決めるのは向きだけで、あふれは中で送る)
-            let want_h = vals.len() as f32 * (us * 26.0)
+            let want_h = vals.iter().map(|(_, l)| us * (26.0 + 14.0 * l.matches('\n').count() as f32)).sum::<f32>()
                 + if filtering { us * 40.0 } else { 0.0 }
                 + if self.pick_note.is_some() { us * 28.0 } else { 0.0 }
                 + 12.0;
@@ -5786,7 +5806,8 @@ impl Render for Calc {
             });
             // **描くのは ui::picklist**(2026-08-20。SEKKEI の手順1)。
             // 文章の画面の4つも同じ物へ乗せ替えます
-            ui::picklist::panel_icons(
+            let checked: Vec<&str> = self.pick_checked.iter().map(|s| s.as_str()).collect();
+            ui::picklist::panel_marks(
                 &ui::picklist::Look {
                     bg: chrome.toolbar,
                     border: chrome.border,
@@ -5820,6 +5841,9 @@ impl Render for Calc {
                         _ => None,
                     }
                 },
+                // The Layout tab's lists: check mark on the current value, a line above Custom
+                &checked,
+                if matches!(kind, "lay-margins" | "lay-size") { &["custom"] } else { &[] },
                 cx,
                 |this: &mut Calc, key, cx| {
                     this.close_pick();

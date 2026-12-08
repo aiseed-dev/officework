@@ -385,6 +385,11 @@ impl Calc {
             });
             return;
         }
+        if kind == "m" && n == 9 {
+            // Custom margins: Euro-Office's Margins window
+            self.open_margins_dlg();
+            return;
+        }
         self.checkpoint();
         let sh = self.sheet_mut();
         match kind {
@@ -475,7 +480,8 @@ impl Calc {
                 ],
                 2 => crate::util::paper_rows().into_iter().map(|(c, t)| (format!("s:{c}"), t)).collect(),
                 3 => vec![("o:0".into(), ui::t!("cp_portrait").into()), ("o:1".into(), ui::t!("cp_landscape").into())],
-                4 => (0..3).map(|i| (format!("m:{i}"), margin_names[i].to_string())).collect(),
+                4 => (0..3).map(|i| (format!("m:{i}"), margin_names[i].to_string()))
+                    .chain(std::iter::once(("m:9".to_string(), ui::t!("pg_custom_margins").to_string()))).collect(),
                 _ => (0..4).map(|i| (format!("c:{i}"), scaling_names[i].to_string())).collect(),
             }
         };

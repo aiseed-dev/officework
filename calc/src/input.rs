@@ -1822,6 +1822,7 @@ impl Calc {
     /// Ctrl+G / F5 = ジャンプ。名前ボックスに焦点を移す(押した時と同じ)
     pub(crate) fn a_jump(&mut self, _: &ui::Jump, _: &mut Window, cx: &mut Context<Self>) {
         self.commit();
+        self.zoom_typing = false;
         self.name_edit = Some(Editor::new(""));
         self.status = ui::t!(
             "name_box_go_cell")
