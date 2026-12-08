@@ -240,30 +240,61 @@ impl Writer {
             }
             let author = ui::comment_author();
             let initial: String = author.chars().next().map(|ch| ch.to_uppercase().collect()).unwrap_or_default();
-            Some(div().absolute().left(px(us * 16.0)).bottom(px(us * 16.0)).w(px(us * 300.0))
-                .p_3().rounded_md().bg(c.pane)
+            // The card stands beside the text as in Euro-Office's popup: at the right of the page, a
+            // little above the line of the caret, and inside the document area
+            let card_w = us * 264.0;
+            let card_h = us * 150.0;
+            let pb = self.page_box();
+            let (_, cy, _) = self.caret_xy();
+            let (_, _, area_w, area_h) = self.pane_box.get();
+            let mut left = pb.left + self.paper_w_mm() * pb.pxmm + us * 8.0;
+            let mut top = pb.px_y(cy) - us * 36.0;
+            if area_w > 0.0 {
+                left = left.min(area_w - card_w - us * 8.0).max(us * 8.0);
+                top = top.min(area_h - card_h - us * 8.0).max(us * 8.0);
+            } else {
+                left = us * 16.0;
+                top = us * 16.0;
+            }
+            let add_on = !empty;
+            let mut btns = div().flex().flex_row().gap(px(us * 8.0))
+                .child({
+                    let b = div().id("cmt-close").h(px(us * 22.0)).w(px(us * 80.0)).flex().items_center().justify_center().rounded(px(2.0))
+                        .bg(c.primary).text_color(gpui::white()).text_size(px(us * 11.0))
+                        .child(ui::t!("add"));
+                    // Add is dimmed while the box is empty, as Euro-Office's
+                    if add_on {
+                        b.cursor_pointer().hover(move |s| s.bg(c.primary_hover)).on_click(cx.listener(|this, _, _, cx| {
+                            this.cmt_edit = false;
+                            this.cmt_orig.clear();
+                            this.status = "".into();
+                            cx.notify()
+                        }))
+                    } else {
+                        b.opacity(c.disabled_opacity)
+                    }
+                });
+            btns = btns.child(div().id("cmt-cancel").h(px(us * 22.0)).w(px(us * 80.0)).flex().items_center().justify_center().rounded(px(2.0))
+                .border_1().border_color(c.control_border).text_color(c.text).text_size(px(us * 11.0)).cursor_pointer()
+                .hover(move |s| s.bg(c.hover))
+                .child(ui::t!("cancel"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.cmt_cancel();
+                    cx.notify()
+                })));
+            let mut card = div().absolute().left(px(left)).top(px(top)).w(px(card_w))
+                .p(px(us * 12.0)).rounded_md().bg(c.pane)
                 .border_1().border_color(c.border).shadow_md()
-                .flex().flex_col().gap_2()
-                .child(div().flex().flex_row().items_center().gap(px(us * 8.0))
+                .flex().flex_col().gap_2();
+            if !author.is_empty() {
+                card = card.child(div().flex().flex_row().items_center().gap(px(us * 8.0))
                     .child(div().w(px(us * 24.0)).h(px(us * 24.0)).rounded_full().bg(c.primary)
                         .flex().items_center().justify_center().text_size(px(us * 11.0)).text_color(gpui::white())
                         .child(SharedString::from(initial)))
                     .child(div().text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text)
-                        .child(SharedString::from(author))))
-                .child(field)
-                .child(div().text_size(px(us * 10.5)).text_color(c.text2).child(ui::t!("comment_close_empty_remove")))
-                .child(div().flex().flex_row()
-                    .child(div().flex_1())
-                    .child(div().id("cmt-close").h(px(us * 22.0)).px(px(us * 12.0)).flex().items_center().rounded(px(2.0))
-                        .bg(c.primary).text_color(gpui::white())
-                        .text_size(px(us * 11.0)).cursor_pointer()
-                        .hover(move |s| s.bg(c.primary_hover))
-                        .child(ui::t!("add"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.cmt_edit = false;
-                            this.status = "".into();
-                            cx.notify()
-                        })))))
+                        .child(SharedString::from(author))));
+            }
+            Some(card.child(field).child(btns))
         };
 
         // 透かしのパネル

@@ -264,6 +264,7 @@ impl Writer {
             cmt_edit: false,
             cmt_ed: Editor::new(""),
             cmt_para: 0,
+            cmt_orig: Vec::new(),
             wm_edit: false,
             wm_ed: Editor::new(""),
             bm_open: false,

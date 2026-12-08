@@ -1225,6 +1225,7 @@ impl Writer {
                     .map(|c| c.text.clone())
                     .unwrap_or_default();
                 self.cmt_ed = Editor::new(&text);
+                self.cmt_orig = self.doc.paragraphs().nth(pi).map(|p| p.comments.clone()).unwrap_or_default();
                 self.find_open = false;
                 self.hf_edit = None;
                 self.cmt_edit = true;

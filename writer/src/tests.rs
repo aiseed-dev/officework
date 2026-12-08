@@ -1898,6 +1898,22 @@ mod marker_tests {
     }
 
     #[gpui::test]
+    fn cancel_on_the_comment_card_discards_what_was_typed(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            this.set_doc(Document::plain("abc cat"));
+            this.run_cmd("co-addcomment", cx);
+            assert!(this.cmt_edit);
+            this.cmt_ed = Editor::new("note");
+            this.on_edited();
+            assert_eq!(this.doc.paragraphs().next().unwrap().comments.len(), 1, "the comment is not on the paragraph");
+            this.cmt_cancel();
+            assert!(!this.cmt_edit);
+            assert!(this.doc.paragraphs().next().unwrap().comments.is_empty(), "Cancel kept the comment");
+        });
+    }
+
+    #[gpui::test]
     fn the_list_closes_on_another_button_and_the_action_still_runs(cx: &mut gpui::TestAppContext) {
         // 一覧(▾)の閉じ方の約束: 他のボタンを押すと畳まれ、押した操作は
         // そのまま効く

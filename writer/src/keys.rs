@@ -337,6 +337,25 @@ impl Writer {
         }
     }
 
+    /// Closes the comment card and discards what was typed: the comments of the paragraph are
+    /// put back as they were when the card opened
+    pub(crate) fn cmt_cancel(&mut self) {
+        let pi = self.cmt_para;
+        let orig = std::mem::take(&mut self.cmt_orig);
+        let mut i = 0usize;
+        for b in &mut self.doc.blocks {
+            if let kumihan::Block::Para(p) = b {
+                if i == pi {
+                    p.comments = orig;
+                    break;
+                }
+                i += 1;
+            }
+        }
+        self.cmt_edit = false;
+        self.status = "".into();
+    }
+
     /// The match before the selection (from the end when there is none before it), as the
     /// "previous result" button of Euro-Office's search panel does
     pub(crate) fn find_prev(&mut self) {
@@ -869,8 +888,7 @@ impl Writer {
             return;
         }
         if self.cmt_edit {
-            self.cmt_edit = false;
-            self.status = "".into();
+            self.cmt_cancel();
             cx.notify();
             return;
         }

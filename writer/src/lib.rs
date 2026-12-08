@@ -486,6 +486,8 @@ pub struct Writer {
     cmt_edit: bool,
     cmt_ed: Editor,
     cmt_para: usize,
+    /// The comments of that paragraph as they were when the card opened (Cancel puts them back)
+    cmt_orig: Vec<kumihan::Comment>,
     /// 透かしのパネル
     wm_edit: bool,
     wm_ed: Editor,
