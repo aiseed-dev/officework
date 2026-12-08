@@ -385,6 +385,9 @@ const E_O1: usize = 22;
 const E_I1: usize = 26;
 const E_REV: usize = 30;
 const E_ONLY: usize = 31;
+/// A data bar: the fill type combo box and the check box that shows the bar alone
+const E_BFILL: usize = 32;
+const E_BONLY: usize = 33;
 
 /// How many text fields a rule window has: two values, three point values and a spare one
 /// that takes the keys when the focus is on something that is not a field.
@@ -503,7 +506,7 @@ impl CfEdit {
                 v.extend([[E_T0, E_T1, E_T2][i], [E_V0, E_V1, E_V2][i], [E_C1, E_C2, E_C3][i]]);
             }
         } else if c == Cat::Bar {
-            v.extend([E_T0, E_V0, E_T2, E_V2, E_C1]);
+            v.extend([E_T0, E_V0, E_T2, E_V2, E_C1, E_BFILL, E_BONLY]);
         } else if c == Cat::Icons {
             v.extend([E_C1, E_REV, E_ONLY]);
             for i in (1..self.icon_pts.len().min(5)).rev() {
@@ -517,6 +520,12 @@ impl CfEdit {
         let s = self.slots();
         let i = s.iter().position(|x| *x == now).unwrap_or(0);
         s[if back { (i + s.len() - 1) % s.len() } else { (i + 1) % s.len() }]
+    }
+
+    /// Makes the bar of one colour (`gradient="0"` of the Excel 2010 extension) or fading.
+    fn set_bar_solid(&mut self, solid: bool) {
+        let bar = self.look.opts.bar.get_or_insert_with(Default::default);
+        bar.solid = solid;
     }
 
     /// The value boxes of an icon set show the points of the set.
@@ -540,6 +549,8 @@ impl CfEdit {
             }
             E_RULE => self.rule = nudge(self.rule, self.cat().rules().len()),
             E_PCT => self.percent = down,
+            E_BFILL => self.set_bar_solid(down),
+            E_BONLY => self.look.opts.hide_value = down,
             E_REV => self.look.opts.reverse = down,
             E_ONLY => self.look.opts.hide_value = down,
             _ => {}
@@ -600,6 +611,7 @@ impl CfEdit {
                     }
                 }
             }
+            14 => self.set_bar_solid(n == 1),
             21..=24 => {
                 if let Some(v) = self.icon_pts.get_mut((which - 20) as usize) {
                     v.gte = n == 0;
@@ -983,6 +995,7 @@ impl Calc {
             }
             w
         };
+        let solid = d.look.opts.bar.as_ref().is_some_and(|b| b.solid);
         let label = |t: &'static str| div().h(px(us * 16.0)).flex().items_center().text_size(px(us * 11.0)).text_color(ch.text).child(t);
 
         let rules = cat.rules();
@@ -1084,7 +1097,17 @@ impl Calc {
                 body = body.child(div().mt(px(us * 14.0)).child(header(&ch, us, ui::t!("cfe_appearance"))))
                     .child(div().mt(px(us * 6.0)).flex().flex_row().items_center().gap(px(us * 10.0))
                         .child(label(ui::t!("cfe_fill_colour")))
-                        .child(swatch_btn("cfe-c1", 6, E_C1, cx)));
+                        .child(dd("cfe-bfill", 14, if solid { ui::t!("cfe_bar_solid") } else { ui::t!("cfe_bar_gradient") }.into(), E_BFILL, 100.0,
+                            vec![("0".into(), ui::t!("cfe_bar_gradient").to_string()), ("1".into(), ui::t!("cfe_bar_solid").to_string())], solid as usize, true, cx))
+                        .child(swatch_btn("cfe-c1", 6, E_C1, cx)))
+                    .child(div().mt(px(us * 8.0)).child(ui::ribbonw::check_box("cfe-bonly", ui::t!("cfe_bar_only"), d.look.opts.hide_value, false, &ch, us, cx,
+                        move |this: &mut Calc, on, _| {
+                            if let Some((d, f, _)) = cfe(this) {
+                                *f = E_BONLY;
+                                d.menu = 0;
+                                d.look.opts.hide_value = on;
+                            }
+                        })));
             }
             // A strip that shows the scale, or a bar of the colour
             let strip = if cat == Cat::Bar {

@@ -12774,5 +12774,17 @@
  {
   "key": "cfm_icons_rating",
   "kind": "msg"
- }
+ },
+  {
+    "key": "cfe_bar_gradient",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_bar_solid",
+    "kind": "msg"
+  },
+  {
+    "key": "cfe_bar_only",
+    "kind": "msg"
+  }
 ]

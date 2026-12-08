@@ -3046,4 +3046,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("cfm_icons_shapes", "Formas"),
     ("cfm_icons_indicators", "Indicadores"),
     ("cfm_icons_rating", "Classificações"),
+    ("cfe_bar_gradient", "Gradiente"),
+    ("cfe_bar_solid", "Sólido"),
+    ("cfe_bar_only", "Mostrar apenas barra"),
 ];

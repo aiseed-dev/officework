@@ -3046,4 +3046,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("cfm_icons_shapes", "図形"),
     ("cfm_icons_indicators", "インジケーター"),
     ("cfm_icons_rating", "評価"),
+    ("cfe_bar_gradient", "グラデーション"),
+    ("cfe_bar_solid", "単色"),
+    ("cfe_bar_only", "バーのみ表示する"),
 ];

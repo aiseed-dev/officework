@@ -3046,4 +3046,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("cfm_icons_shapes", "도형"),
     ("cfm_icons_indicators", "지표"),
     ("cfm_icons_rating", "평가"),
+    ("cfe_bar_gradient", "그라디언트"),
+    ("cfe_bar_solid", "실선"),
+    ("cfe_bar_only", "막대만 표시"),
 ];

@@ -3046,4 +3046,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("cfm_icons_shapes", "圖形"),
     ("cfm_icons_indicators", "指標"),
     ("cfm_icons_rating", "評分"),
+    ("cfe_bar_gradient", "漸層"),
+    ("cfe_bar_solid", "實心"),
+    ("cfe_bar_only", "僅顯示橫條"),
 ];
