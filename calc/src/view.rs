@@ -2551,7 +2551,9 @@ impl Render for Calc {
         // The figures of the selection (Euro-Office's average, count, minimum, maximum and
         // sum), each one switched by the status bar menu
         let math_labels: Vec<String> = sel_math.map(|m| {
-            let num = |v: f64| Value::Number(v).display();
+            // The figures are shown in the number format of the active cell, as Euro-Office does
+            let code = self.sheet().get(self.cursor).and_then(|c| c.fmt.number_format.clone());
+            let num = |v: f64| book::format_value(&Value::Number(v), code.as_deref(), self.book.date1904);
             let mut v = vec![];
             if self.sb_show[1] && m.nums > 0 {
                 v.push(format!("{}: {}", ui::t!("sb_average"), num((m.sum / m.nums as f64 * 1e5).round() / 1e5)));
