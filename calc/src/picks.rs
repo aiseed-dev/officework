@@ -1845,6 +1845,67 @@ impl Calc {
         self.status = ui::tf!("entered_into", p.a1()).into();
     }
 
+    /// The menu entries that need no window handle, so that the API can press them too
+    /// (`pick:<id>`).
+    pub(crate) fn pick_plain(&mut self, id: &str, cx: &mut Context<Self>) {
+        match id {
+            "fill-down" | "fill-right" | "fill-up" | "fill-left" => self.run_cmd(id, cx),
+            "dir-ltr" | "dir-rtl" => {
+                let rtl = id == "dir-rtl";
+                self.fmt(|f| f.rtl_text = rtl);
+                self.status = ui::t!("right_left_text_cell").into();
+            }
+            "dir-sheet" => self.run_cmd("rtl-sheet", cx),
+            // Euro-Office's Conditional Formatting menu
+            "cfq-bar" | "cfq-scale" | "cfq-icons" | "cfq-formula" => {
+                use crate::cfdlg::Cat;
+                self.commit();
+                let cat = match id {
+                    "cfq-bar" => Cat::Bar,
+                    "cfq-scale" => Cat::Scale3,
+                    "cfq-icons" => Cat::Icons,
+                    _ => Cat::Formula,
+                };
+                self.open_cf_edit_preset(cat, 0, false);
+            }
+            id if id.starts_with("cfp-") => {
+                use crate::cfdlg::Cat;
+                let mut it = id["cfp-".len()..].split('-');
+                let ci: usize = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                let r = it.next().unwrap_or("0");
+                let pct = r.ends_with('p');
+                let rule: usize = r.trim_end_matches('p').parse().unwrap_or(0);
+                let cat = [Cat::Value, Cat::TopBottom, Cat::Average, Cat::Text, Cat::Time, Cat::Blanks, Cat::Dup]
+                    .get(ci).copied().unwrap_or(Cat::Value);
+                self.commit();
+                self.open_cf_edit_preset(cat, rule, pct);
+            }
+            "cond-clear-sheet" => {
+                self.commit();
+                self.checkpoint();
+                let n = self.book.sheets[self.active].cond.len();
+                self.book.sheets[self.active].cond.clear();
+                self.dirty = true;
+                self.status = ui::tf!("rules_removed", n).into();
+            }
+            "cond-clear" => {
+                self.commit();
+                self.checkpoint();
+                let (a, b) = self.sel_rect();
+                let before = self.book.sheets[self.active].cond.len();
+                self.book.sheets[self.active].cond.retain(|r| {
+                    let (ra, rb) = r.range;
+                    // 選んだ範囲と重なる規則を消す
+                    !(ra.row <= b.row && rb.row >= a.row && ra.col <= b.col && rb.col >= a.col)
+                });
+                let n = before - self.book.sheets[self.active].cond.len();
+                self.dirty = true;
+                self.status = ui::tf!("rules_removed", n).into();
+            }
+            _ => {}
+        }
+    }
+
     pub(crate) fn menu_action(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let menu_was_at = self.menu_at.take();
         self.menu_sub = None;
@@ -1886,46 +1947,11 @@ impl Calc {
             "sh-b-sub" => self.shapes_boolean(book::BoolOp::Subtract),
             "sh-al-l" | "sh-al-c" | "sh-al-r" | "sh-al-t" | "sh-al-m" | "sh-al-b"
             | "sh-dist-h" | "sh-dist-v" => self.shape_align(id),
-            "fill-down" | "fill-right" | "fill-up" | "fill-left" => self.run_cmd(id, cx),
-            "dir-ltr" | "dir-rtl" => {
-                let rtl = id == "dir-rtl";
-                self.fmt(|f| f.rtl_text = rtl);
-                self.status = ui::t!("right_left_text_cell").into();
+            "fill-down" | "fill-right" | "fill-up" | "fill-left" | "dir-ltr" | "dir-rtl" | "dir-sheet"
+            | "cond-clear" | "cond-clear-sheet" | "cfq-bar" | "cfq-scale" | "cfq-icons" | "cfq-formula" => {
+                self.pick_plain(id, cx);
             }
-            "dir-sheet" => self.run_cmd("rtl-sheet", cx),
-            // Euro-Office's Conditional Formatting menu
-            "cond-manage" => self.open_cf_manager(),
-            "cfq-bar" | "cfq-scale" | "cfq-icons" | "cfq-formula" => {
-                use crate::cfdlg::Cat;
-                self.commit();
-                let cat = match id {
-                    "cfq-bar" => Cat::Bar,
-                    "cfq-scale" => Cat::Scale3,
-                    "cfq-icons" => Cat::Icons,
-                    _ => Cat::Formula,
-                };
-                self.open_cf_edit_preset(cat, 0, false);
-            }
-            id if id.starts_with("cfp-") => {
-                use crate::cfdlg::Cat;
-                let mut it = id["cfp-".len()..].split('-');
-                let ci: usize = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
-                let r = it.next().unwrap_or("0");
-                let pct = r.ends_with('p');
-                let rule: usize = r.trim_end_matches('p').parse().unwrap_or(0);
-                let cat = [Cat::Value, Cat::TopBottom, Cat::Average, Cat::Text, Cat::Time, Cat::Blanks, Cat::Dup]
-                    .get(ci).copied().unwrap_or(Cat::Value);
-                self.commit();
-                self.open_cf_edit_preset(cat, rule, pct);
-            }
-            "cond-clear-sheet" => {
-                self.commit();
-                self.checkpoint();
-                let n = self.book.sheets[self.active].cond.len();
-                self.book.sheets[self.active].cond.clear();
-                self.dirty = true;
-                self.status = ui::tf!("rules_removed", n).into();
-            }
+            id if id.starts_with("cfp-") => self.pick_plain(id, cx),
             "ps-dialog" => self.open_paste_special(),
             "ps-values" => self.paste_special("values", cx),
             "ps-formulas" => self.paste_special("formulas", cx),
@@ -2082,20 +2108,6 @@ impl Calc {
                 self.dirty = true;
                 self.status =
                     format!("{}:{} — {}", range.0.a1(), range.1.a1(), said).into();
-            }
-            "cond-clear" => {
-                self.commit();
-                self.checkpoint();
-                let (a, b) = self.sel_rect();
-                let before = self.book.sheets[self.active].cond.len();
-                self.book.sheets[self.active].cond.retain(|r| {
-                    let (ra, rb) = r.range;
-                    // 選んだ範囲と重なる規則を消す
-                    !(ra.row <= b.row && rb.row >= a.row && ra.col <= b.col && rb.col >= a.col)
-                });
-                let n = before - self.book.sheets[self.active].cond.len();
-                self.dirty = true;
-                self.status = ui::tf!("rules_removed", n).into();
             }
             // 見出しの右クリック: 行・列の非表示と再表示
             "hide-rows" | "hide-cols" | "unhide-rows" | "unhide-cols" => self.hide_lines(id),

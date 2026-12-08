@@ -598,7 +598,7 @@ impl Calc {
                 }
                 "cond-manage" => self.open_cf_manager(),
                 "numfmt-more" => self.open_numfmt(),
-                _ => {}
+                other => self.pick_plain(other, cx),
             }
         } else {
             self.run_cmd(id, cx)
