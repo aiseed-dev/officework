@@ -447,6 +447,11 @@ fn parse_body(
                         }
                         // A password is not kept: the model protects without one
                         sh.protected = attr(e, "table:protected").as_deref() == Some("true");
+                        // The password key of the protection (SHA-256 or SHA-1 of the password)
+                        sh.protect_key = attr(e, "table:protection-key").map(|k| book::ProtectKey {
+                            xlsx: Vec::new(),
+                            ods: Some((k, attr(e, "table:protection-key-digest-algorithm").unwrap_or_else(|| "http://www.w3.org/2000/09/xmldsig#sha1".into()))),
+                        });
                         sheet = Some(sh);
                         row = 0;
                         col = 0;

@@ -1072,6 +1072,8 @@ pub struct Sheet {
     /// 掛けた振りもしない(writer の保護と同じ正直な作法)。
     /// 効き目はアプリが守る: 保護中は編集を堰き止める
     pub protected: bool,
+    /// The password hash of the protection, as the file wrote it (None: no password)
+    pub protect_key: Option<crate::ProtectKey>,
     /// **保護中でも許す操作。** xlsx の sheetProtection は「禁じる」向きで
     /// 書くが(`formatCells="1"` = 書式を禁じる)、こちらは画面の
     /// チェックボックスと同じ**「許す」向き**で持ち、読み書きの所だけで
@@ -3898,6 +3900,8 @@ pub struct Book {
     /// 鍵ではありません — password は書きません。掛けた振りをしないためです
     /// (`read_only_rec` と同じ考えです。2026-08-30 発注者「ブックを保護」)。
     pub lock_structure: bool,
+    /// The password hash of the workbook protection (None: no password)
+    pub lock_key: Option<crate::ProtectKey>,
     /// 1904 起点のブック(workbookPr の date1904。古い Mac 由来)。
     /// 通し番号 0 が 1904-01-01 — 日付の関数と表示はこの旗で起点を替える
     /// (2026-08-13、起点の解釈をエンジンに)。保存は原本の workbook.xml が

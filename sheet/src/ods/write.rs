@@ -141,7 +141,9 @@ fn left_out(sh: &Sheet, rep: &mut WriteReport) {
     // locked and unlocked cells, inserting and deleting rows and columns)
     let a = &sh.protect_allow;
     let more = [a.format_cells, a.format_cols, a.format_rows, a.insert_links, a.sort, a.autofilter, a.pivot, a.objects];
-    rep.note("sheet_protection", usize::from(sh.protected && more.iter().any(|x| *x)));
+    // A password of the xlsx kind cannot be written as a key of ODF: it is named, not dropped silently
+    let lost_key = sh.protect_key.as_ref().is_some_and(|k| k.ods.is_none());
+    rep.note("sheet_protection", usize::from(sh.protected && (lost_key || more.iter().any(|x| *x))));
 }
 
 /// The automatic styles collected while the sheets are written
@@ -448,6 +450,9 @@ fn sheet_body(sh: &Sheet, book: &Book, st: &mut Styles, out: &mut String, rep: &
     // LibreOffice's extension (sc/source/filter/xml/xmlexprt.cxx)
     if sh.protected {
         out.push_str(r#" table:protected="true""#);
+        if let Some((key, alg)) = sh.protect_key.as_ref().and_then(|k| k.ods.as_ref()) {
+            let _ = write!(out, r#" table:protection-key="{}" table:protection-key-digest-algorithm="{}""#, esc(key), esc(alg));
+        }
     }
     out.push('>');
     if sh.protected {

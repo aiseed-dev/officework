@@ -1936,36 +1936,10 @@ impl Calc {
                 }
                 self.dirty = true;
             }
-            "prot-book" => {
-                self.commit();
-                self.book.lock_structure = !self.book.lock_structure;
-                self.dirty = true;
-                self.status = if self.book.lock_structure {
-                    ui::t!("book_structure_locked").into()
-                } else {
-                    ui::t!("book_structure_unlocked").into()
-                };
-            }
+            "prot-book" => self.protect_book_button(),
             "prot-doc" => {
-                let name = self.sheet().name.clone();
-                if self.sheet().protected {
-                    self.sheet_mut().protected = false;
-                    self.dirty = true;
-                    self.status = ui::tf!(
-                        "unprotected_sheet_can_edit",
-                        name
-                    )
-                    .into();
-                } else {
-                    self.commit();
-                    self.sheet_mut().protected = true;
-                    self.dirty = true;
-                    self.status = ui::tf!(
-                        "protected_sheet_only_unlocked_cells",
-                        name
-                    )
-                    .into();
-                }
+                let i = self.active;
+                self.protect_sheet_button(i);
             }
             // セルのロック。**保護の効き目はここで決まる** — 保護中は
             // ロックの掛かったセルだけが堰き止められる。帳票は

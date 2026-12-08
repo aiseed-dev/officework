@@ -11,6 +11,8 @@ description = "表計算のブックの模型(ブック・シート・セル・�
 chrono = "0.4"
 chrono-tz = "0.10"
 iana-time-zone = "0.1"
+# Password hashes of sheet and workbook protection (ECMA-376 18.3.1.85)
+sha2 = "0.10"
 
 [dev-dependencies]
 quick-xml = "0.36"  # 図形の SVG が本当に読める形かを試験で確かめる

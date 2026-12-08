@@ -73,6 +73,7 @@ mod pastedlg;
 mod namedlg;
 mod numdlg;
 mod margdlg;
+mod protdlg;
 mod printdlg;
 mod printpage;
 mod numfmt;

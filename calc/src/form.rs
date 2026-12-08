@@ -25,6 +25,7 @@ pub(crate) enum FormData {
     HeaderFooter(crate::printdlg::HeaderFooter),
     PasteSpecial(crate::pastedlg::PasteDlg),
     Color(crate::colordlg::ColorDlg),
+    Protect(crate::protdlg::ProtDlg),
 }
 
 /// An open dialog.
@@ -52,6 +53,7 @@ impl Form {
             FormData::PageSetup(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::HeaderFooter(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::Color(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
+            FormData::Protect(d) => d.editor_of(self.focus).min(self.eds.len() - 1),
             FormData::Dedup(_) | FormData::MoveCopy(_) | FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) | FormData::PasteSpecial(_) => 0,
         }
     }
@@ -67,7 +69,7 @@ impl Form {
             FormData::NameEdit(d) => Some(&mut d.menu),
             FormData::Link(d) => Some(&mut d.menu),
             FormData::PageSetup(d) => Some(&mut d.menu),
-            FormData::HeaderFooter(_) | FormData::Color(_) | FormData::Margins(_) => None,
+            FormData::HeaderFooter(_) | FormData::Color(_) | FormData::Margins(_) | FormData::Protect(_) => None,
             FormData::NameMgr(_) | FormData::NamePaste(_) | FormData::Dedup(_) | FormData::MoveCopy(_) | FormData::PasteSpecial(_) => None,
         }
     }
@@ -191,6 +193,7 @@ impl Calc {
             FormData::HeaderFooter(d) => f.focus = d.next_slot(f.focus, back),
             FormData::Margins(d) => f.focus = d.next_slot(f.focus, back),
             FormData::Color(d) => f.focus = d.next_slot(f.focus, back),
+            FormData::Protect(d) => f.focus = d.next_slot(f.focus, back),
             FormData::CfManager(_) | FormData::NameMgr(_) | FormData::NamePaste(_) | FormData::Dedup(_) | FormData::MoveCopy(_) | FormData::PasteSpecial(_) => {}
         }
     }
@@ -213,6 +216,7 @@ impl Calc {
             FormData::HeaderFooter(_) => {}
             FormData::Margins(d) => d.step(f.focus, down, &mut f.eds),
             FormData::PasteSpecial(d) => d.step(down),
+            FormData::Protect(_) => {}
             FormData::Color(d) => d.step(f.focus, down, &mut f.eds),
             FormData::Link(d) => d.step(f.focus, down, sheets),
             FormData::NameEdit(d) => d.step(f.focus, down, sheets),
@@ -244,6 +248,7 @@ impl Calc {
             FormData::Margins(d) => self.margins_ok(d, f.eds),
             FormData::PasteSpecial(d) => self.paste_special_ok(d, cx),
             FormData::Color(d) => self.color_dlg_ok(d, f.eds, cx),
+            FormData::Protect(d) => self.protect_ok(d, f.eds),
         }
         // The Print page shows the page setup that was just set
         if self.file_view == 6 && self.print.is_some() && self.tab == 0 {
@@ -270,6 +275,7 @@ impl Calc {
             FormData::Margins(d) => Some(self.margins_view(d, f, ch, us, cx)),
             FormData::PasteSpecial(d) => Some(self.paste_special_view(d, ch, us, cx)),
             FormData::Color(d) => Some(self.color_dlg_view(d, f, ch, us, cx)),
+            FormData::Protect(d) => Some(self.protect_view(d, f, ch, us, cx)),
         }
     }
 }
@@ -359,6 +365,22 @@ pub(crate) fn dialog_ok(
     overlay: Option<AnyElement>,
     ok_on: bool,
 ) -> AnyElement {
+    dialog_labelled(ch, us, width, title, ui::t!("ok"), cx, body, overlay, ok_on)
+}
+
+/// [`dialog_ok`] with a word of its own on the OK button (Euro-Office's "Protect").
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn dialog_labelled(
+    ch: &Chrome,
+    us: f32,
+    width: f32,
+    title: &'static str,
+    ok_label: &'static str,
+    cx: &mut Context<Calc>,
+    body: gpui::Div,
+    overlay: Option<AnyElement>,
+    ok_on: bool,
+) -> AnyElement {
     let ch = *ch;
     let close_x = div().id("frm-x").on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
         cx.stop_propagation();
@@ -366,14 +388,14 @@ pub(crate) fn dialog_ok(
         cx.notify();
     }));
     let ok = if ok_on {
-        crate::dlg::primary(&ch, us, "frm-ok", ui::t!("ok")).on_mouse_down(gpui::MouseButton::Left,
+        crate::dlg::primary(&ch, us, "frm-ok", ok_label).on_mouse_down(gpui::MouseButton::Left,
             cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
                 this.form_ok(cx);
                 cx.notify();
             }))
     } else {
-        crate::dlg::primary(&ch, us, "frm-ok", ui::t!("ok")).opacity(ch.disabled_opacity).cursor_default().hover(|s| s)
+        crate::dlg::primary(&ch, us, "frm-ok", ok_label).opacity(ch.disabled_opacity).cursor_default().hover(|s| s)
     };
     let cancel = crate::dlg::plain(&ch, us, "frm-cancel", ui::t!("cancel")).on_mouse_down(gpui::MouseButton::Left,
         cx.listener(|this, _, _, cx| {

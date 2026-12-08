@@ -5393,6 +5393,9 @@ mod tab_zoom_tests {
 
             // 押すと掛かる
             this.apply_pick("protect_sheet", cx);
+            let f = this.form.take().expect("no Protect window");
+            let crate::form::FormData::Protect(d) = f.data else { panic!("not the Protect window") };
+            this.protect_ok(d, f.eds);
             assert!(this.book.sheets[0].protected, "保護が掛かっていない");
             assert!(this.status.contains("保護しました"), "{}", this.status);
 
@@ -9143,6 +9146,10 @@ mod manual_promises_tests {
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
         c.update(cx, |this, cx| {
             this.run_cmd("prot-book", cx);
+            // The window opens first; Protect without a password locks the structure
+            let f = this.form.take().expect("no Protect window");
+            let crate::form::FormData::Protect(d) = f.data else { panic!("not the Protect window") };
+            this.protect_ok(d, f.eds);
             assert!(this.book.lock_structure);
             let n = this.book.sheets.len();
             this.add_sheet();

@@ -4204,6 +4204,30 @@ fn the_workbook_structure_lock_round_trips() {
     assert!(!b4.lock_structure, "外したのに残っている");
 }
 
+/// A password of a sheet and of the workbook is kept when the file is saved and read again,
+/// and it still opens with the same password only.
+#[test]
+fn the_protection_passwords_round_trip() {
+    let mut b = book::Book::new();
+    b.lock_structure = true;
+    b.lock_key = Some(book::ProtectKey::new("book-pw"));
+    b.sheets[0].protected = true;
+    b.sheets[0].protect_key = Some(book::ProtectKey::new("sheet-pw"));
+    let mut buf = Vec::new();
+    super::write(&b, std::io::Cursor::new(&mut buf)).expect("write");
+    let (b2, _) = super::read(std::io::Cursor::new(&buf)).expect("read");
+    assert_eq!(b2.sheets[0].protect_key.as_ref().and_then(|k| k.check("sheet-pw")), Some(true));
+    assert_eq!(b2.sheets[0].protect_key.as_ref().and_then(|k| k.check("other")), Some(false));
+    assert_eq!(b2.lock_key.as_ref().and_then(|k| k.check("book-pw")), Some(true));
+    assert_eq!(b2.lock_key.as_ref().and_then(|k| k.check("sheet-pw")), Some(false));
+    // Saved again without a change: the hash stays the same
+    let mut buf2 = Vec::new();
+    super::write(&b2, std::io::Cursor::new(&mut buf2)).expect("write");
+    let (b3, _) = super::read(std::io::Cursor::new(&buf2)).expect("read");
+    assert_eq!(b3.sheets[0].protect_key, b2.sheets[0].protect_key);
+    assert_eq!(b3.lock_key, b2.lock_key);
+}
+
 /// **範囲ごとの保護が往復する。**
 ///
 /// 2026-08-30 発注者「範囲を保護」。鍵は持ちません — password を書かず、

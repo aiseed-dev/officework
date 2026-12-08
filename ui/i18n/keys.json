@@ -4248,10 +4248,6 @@
     "kind": "msg"
   },
   {
-    "key": "protected_sheet_only_unlocked",
-    "kind": "msg"
-  },
-  {
     "key": "released_protection_sheet",
     "kind": "msg"
   },
@@ -12849,10 +12845,6 @@
   },
   {
     "key": "pw_protect",
-    "kind": "msg"
-  },
-  {
-    "key": "pw_allow_ranges",
     "kind": "msg"
   },
   {

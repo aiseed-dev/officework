@@ -37,6 +37,8 @@ pub mod grid;
 pub mod lang;
 pub mod locale_fmt;
 /// テーマ色の組と、番号+明るさの加減から色を解く
+pub mod protect;
+pub use protect::ProtectKey;
 pub mod theme;
 pub mod table_style;
 /// The file type of a picture, from its first bytes

@@ -61,6 +61,7 @@ pub const WATCHED: &[(&str, Watch)] = &[
     ("hidden", Watch::Look),
     ("tab_color", Watch::Look),
     ("protected", Watch::Look),
+    ("protect_key", Watch::Skip("password hash of the sheet protection; xlsx and ods keep it, the adoc does not write it")),
     ("protect_allow", Watch::Look),
     // 範囲ごとの保護(2026-08-30)
     ("protect_ranges", Watch::Look),
@@ -164,6 +165,7 @@ pub const WATCHED_BOOK: &[(&str, Watch)] = &[
     ("read_only_rec", Watch::Body),
     // ブックの構造の保護(2026-08-30)
     ("lock_structure", Watch::Body),
+    ("lock_key", Watch::Skip("password hash of the workbook protection; xlsx and ods keep it, the adoc does not write it")),
     ("date1904", Watch::Body),
     ("platform", Watch::Skip("読み込みの設定(Windows か Mac か)。ファイルの中身ではない")),
     ("col_basis", Watch::Skip("列の幅を mm に直す換算。読み込みの設定と既定の書体から作り直る")),

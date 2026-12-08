@@ -2087,6 +2087,10 @@ pub(super) fn parse_sheet(xml: &str, shared: &[String], rubies: &[Option<String>
                             None => when_absent,
                         }
                     };
+                    // The password hash is kept as written (18.3.1.85)
+                    let k: Vec<(String, String)> = ["algorithmName", "hashValue", "saltValue", "spinCount", "password"]
+                        .iter().filter_map(|n| attr(&e, n).map(|v| (n.to_string(), v))).collect();
+                    sh.protect_key = (!k.is_empty()).then(|| book::ProtectKey { xlsx: k, ods: None });
                     let a = &mut sh.protect_allow;
                     // **既定は禁止**(objects を書かない古い版は「図形も保護」)
                     a.objects = !deny("objects", true);
@@ -2473,6 +2477,7 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
     let mut r1c1 = false;
     let mut read_only_rec = false;
     let mut lock_structure = false;
+    let mut lock_key: Option<book::ProtectKey> = None;
     if let Ok(mut f) = zip.by_name("xl/workbook.xml") {
         let mut s = String::new();
         let _ = f.read_to_string(&mut s);
@@ -2514,6 +2519,13 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                         attr(&e, "lockStructure").as_deref(),
                         Some("1") | Some("true")
                     );
+                    // The password hash is kept as written (18.2.29)
+                    let k: Vec<(String, String)> = [
+                        ("algorithmName", "workbookAlgorithmName"), ("hashValue", "workbookHashValue"),
+                        ("saltValue", "workbookSaltValue"), ("spinCount", "workbookSpinCount"),
+                        ("password", "workbookPassword"),
+                    ].iter().filter_map(|(n, f)| attr(&e, f).map(|v| (n.to_string(), v))).collect();
+                    lock_key = (!k.is_empty()).then(|| book::ProtectKey { xlsx: k, ods: None });
                 }
                 Ok(Event::Start(e)) | Ok(Event::Empty(e))
                     if local(e.name().as_ref()) == b"workbookPr" =>
@@ -2615,6 +2627,7 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
         r1c1,
         read_only_rec,
         lock_structure,
+        lock_key,
         ..Default::default()
     };
     // ブックの情報(docProps/core.xml)。読んで見せる。保存は原文持ち越し

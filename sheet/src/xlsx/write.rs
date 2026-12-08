@@ -438,8 +438,22 @@ pub(super) fn patch_sheet_states(workbook: &str, book: &Book) -> String {
 
 /// 読み取り専用のお願いと、ブックの構造の保護を workbook.xml に織り込む。
 /// **鍵ではないので password は書きません** — 掛けた振りをしない
-pub(super) fn patch_protection(workbook: &str, read_only: bool, lock: bool) -> String {
-    let on = read_only || lock;
+/// The attributes of a workbook password hash (`workbookHashValue` and the others).
+fn workbook_key_attrs(key: Option<&book::ProtectKey>) -> String {
+    let mut a = String::new();
+    if let Some(k) = key {
+        for (n, v) in &k.xlsx {
+            let mut name = String::from("workbook");
+            name.push_str(&n[..1].to_uppercase());
+            name.push_str(&n[1..]);
+            a.push_str(&format!(" {name}=\"{}\"", v.replace('&', "&amp;").replace('"', "&quot;")));
+        }
+    }
+    a
+}
+
+pub(super) fn patch_protection(workbook: &str, read_only: bool, lock: bool, key: Option<&book::ProtectKey>) -> String {
+    let on = read_only || lock || key.is_some_and(|k| !k.xlsx.is_empty());
     let mut s = workbook.to_string();
     // 既存の workbookProtection は取り除いてから置き直す
     if let Some(i) = s.find("<workbookProtection") {
@@ -463,6 +477,7 @@ pub(super) fn patch_protection(workbook: &str, read_only: bool, lock: bool) -> S
             if read_only {
                 a.push_str(r#" readOnlyRecommended="1""#);
             }
+            a.push_str(&workbook_key_attrs(key));
             s.insert_str(i, &format!("<workbookProtection{a}/>"));
             s
         }
@@ -1191,7 +1206,7 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                     // 計算方法もこちらが正(F9 で手動にしたら残す)
                     let patched = patch_calc_pr(&patched, book.calc_manual);
                     // 読み取り専用のお願い(鍵ではない)
-                    let patched = patch_protection(&patched, book.read_only_rec, book.lock_structure);
+                    let patched = patch_protection(&patched, book.read_only_rec, book.lock_structure, book.lock_key.as_ref());
                     // 反復計算も原本の calcPr に織り込む(無ければ足し、切っていれば外す)
                     let patched = if let Some(start) = patched.find("<calcPr") {
                         match patched[start..].find('>') {
@@ -1896,12 +1911,13 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
         // 保護(スキーマでは sheets の前)。読み取り専用のお願いと、
         // ブックの構造の保護。**鍵は書きません** — 掛けた振りをしない
         // (2026-08-30。原本を持ち越す道にだけ足して、こちらを忘れました)
-        match (book.lock_structure, book.read_only_rec) {
-            (false, false) => String::new(),
-            (l, r) => format!(
-                "<workbookProtection{}{}/>",
+        match (book.lock_structure, book.read_only_rec, book.lock_key.as_ref().filter(|k| !k.xlsx.is_empty())) {
+            (false, false, None) => String::new(),
+            (l, r, k) => format!(
+                "<workbookProtection{}{}{}/>",
                 if l { r#" lockStructure="1""# } else { "" },
                 if r { r#" readOnlyRecommended="1""# } else { "" },
+                workbook_key_attrs(k),
             ),
         },
         defined_names_xml(book),
@@ -2269,6 +2285,11 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
             // 省くと読み手によって解釈が割れる
             let a = &sh.protect_allow;
             let d = |allow: bool| if allow { "0" } else { "1" };
+            if let Some(key) = &sh.protect_key {
+                for (n, v) in &key.xlsx {
+                    pr.push_attribute((n.as_str(), v.as_str()));
+                }
+            }
             for (k, v) in [
                 ("selectLockedCells", a.select_locked),
                 ("selectUnlockedCells", a.select_unlocked),
