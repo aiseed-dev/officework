@@ -107,7 +107,7 @@ pub fn control<V: 'static>(
             .child(button(&id, "width", "fit-width", &c, s, cx, on.clone(), ZoomAction::FitWidth))
             .child(div().w(px(s * 4.0)));
     }
-    row = row.child(button(&id, "out", "zoom-out", &c, s, cx, on.clone(), ZoomAction::Out));
+    row = row.child(button(&id, "out", "sb-zoom-out", &c, s, cx, on.clone(), ZoomAction::Out));
     let m2 = on_menu.clone();
     row = row.child(
         div()
@@ -118,7 +118,7 @@ pub fn control<V: 'static>(
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .text_size(px(s * 11.0))
+            .text_size(px(s * 12.0))
             .text_color(c.text)
             .whitespace_nowrap()
             .child(SharedString::from(crate::tf!("sb_zoom", percent)))
@@ -128,7 +128,7 @@ pub fn control<V: 'static>(
                 cx.notify();
             })),
     );
-    row = row.child(button(&id, "in", "zoom-in", &c, s, cx, on.clone(), ZoomAction::In)).child(div().w(px(s * 6.0)));
+    row = row.child(button(&id, "in", "sb-zoom-in", &c, s, cx, on.clone(), ZoomAction::In)).child(div().w(px(s * 6.0)));
     if menu_open {
         // The menu stands above the label, 80 px wide, with centred items (`.cnt-zoom`)
         let mut list = div()

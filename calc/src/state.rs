@@ -463,6 +463,7 @@ impl Calc {
             input: Editor::new(""),
             path: None,
             status: "".into(),
+            status_seen: None,
             notes: Vec::new(),
             dirty: false,
             tab: 1, // ファイルは全面ページになったので、開きはホーム

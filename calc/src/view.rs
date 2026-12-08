@@ -2354,13 +2354,14 @@ impl Render for Calc {
         // the zoom. The text the app says about what it just did stays between the tabs
         // and the figures (Euro-Office shows its saving status there).
         let status_h = us * ui::theme::size::STATUS_H;
-        let sb_btn = |id: &'static str, glyph: &'static str, on: bool| {
+        // The buttons of the status bar: 24 px, the icon of Euro-Office's status bar, dimmed
+        // when it does nothing
+        let sb_btn = |id: &'static str, icon: &'static str, on: bool| {
             div().id(id).w(px(us * 24.0)).h(px(us * 24.0))
-                .flex().items_center().justify_center().rounded_sm()
-                .text_size(px(us * 15.0))
-                .text_color(if on { chrome.icon } else { chrome.text3 })
-                .when(on, |d| d.cursor_pointer().hover(move |s| s.bg(chrome.hover)))
-                .child(glyph)
+                .flex().items_center().justify_center().rounded(px(3.0))
+                .when(!on, |d| d.opacity(chrome.disabled_opacity))
+                .when(on, |d| d.cursor_pointer().hover(move |s| s.bg(chrome.hover)).active(move |s| s.bg(chrome.pressed)))
+                .child(ui::icon(icon, us * 24.0, &chrome))
         };
         let sel_math = self.sel_math();
         // The tab bar's room: the window minus the two button groups at the left and the
@@ -2385,7 +2386,7 @@ impl Render for Calc {
             .border_t_1().border_color(chrome.border)
             .child(div().flex().flex_row().items_center().h_full()
                 .pl(px(us * 10.0)).pr(px(us * 12.0))
-                .child(sb_btn("tab-back", "‹", can_back)
+                .child(sb_btn("tab-back", "sb-prev", can_back)
                     .when(can_back, |d| d.on_click(cx.listener(|this, _, _, cx| {
                         let mut i = this.tab_first;
                         while i > 0 {
@@ -2397,7 +2398,7 @@ impl Render for Calc {
                         this.tab_first = i;
                         cx.notify()
                     }))))
-                .child(sb_btn("tab-next", "›", can_next)
+                .child(sb_btn("tab-next", "sb-next", can_next)
                     .when(can_next, |d| d.on_click(cx.listener(|this, _, _, cx| {
                         let mut i = this.tab_first + 1;
                         while i + 1 < this.book.sheets.len() && this.book.sheets[i].hidden {
@@ -2408,12 +2409,12 @@ impl Render for Calc {
                     })))))
             .child(div().flex().flex_row().items_center().h_full().px(px(us * 8.0))
                 .border_l_1().border_r_1().border_color(chrome.border)
-                .child(sb_btn("addsheet", "+", true)
+                .child(sb_btn("addsheet", "sb-add", true)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.add_sheet();
                         cx.notify()
                     })))
-                .child(sb_btn("sheet-list", "≡", true)
+                .child(sb_btn("sheet-list", "sb-list", true)
                     .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
                         this.open_sheet_list(f32::from(e.position().x));
                         cx.notify()
@@ -2452,7 +2453,7 @@ impl Render for Calc {
                     (true, None) => chrome.accent,
                     (false, None) => chrome.border,
                 })
-                .text_size(px(us * 11.5))
+                .text_size(px(us * 12.0))
                 .when(on, |d| d.font_weight(gpui::FontWeight::BOLD))
                 .text_color(if dark_bg && !on {
                     rgb(0xFFFFFF)
@@ -2613,9 +2614,29 @@ impl Render for Calc {
             v
         }).unwrap_or_default();
         let divider = move || div().w(px(1.0)).h(px(us * 14.0)).bg(chrome.divider);
+        // The message of the last command shows for 5 seconds. The message a file leaves
+        // while opening is not shown (Euro-Office has no text on its status bar)
+        let status_fresh = {
+            let now = std::time::Instant::now();
+            if self.status_seen.as_ref().is_none_or(|(t, _)| *t != self.status) {
+                let first = self.status_seen.is_none();
+                self.status_seen = Some((
+                    self.status.clone(),
+                    if first { now - std::time::Duration::from_secs(3600) } else { now },
+                ));
+                if !first {
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(std::time::Duration::from_secs(5)).await;
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    })
+                    .detach();
+                }
+            }
+            self.status_seen.as_ref().is_some_and(|(_, at)| now.duration_since(*at).as_secs_f32() < 5.0)
+        };
         sheets_bar = sheets_bar
             .child(div().id("status-text").flex_1().h_full().min_w_0().pl_3().flex().items_center()
-                .text_size(px(us * 11.0)).text_color(chrome.text2)
+                .text_size(px(us * 12.0)).text_color(chrome.text2)
                 .whitespace_nowrap().overflow_hidden()
                 // Euro-Office: the menu of the status bar opens on a right click here
                 .on_mouse_down(gpui::MouseButton::Right, cx.listener(
@@ -2627,7 +2648,7 @@ impl Render for Calc {
                 .child(SharedString::from(match self.hover_hint {
                     // ボタンに乗っている間はその名前(本家の作法)
                     Some(h) => h.to_string(),
-                    None if !self.sb_show[0] => String::new(),
+                    None if !self.sb_show[0] || !status_fresh => String::new(),
                     None => format!(
                         "{}{}",
                         if self.dirty { "● " } else { "" },
@@ -2636,14 +2657,14 @@ impl Render for Calc {
                 })))
             // 絞り込み中は残りの行数を常に見せる(本家のステータスバーと同じ)
             .children(self.filter_counts().map(|(total, shown)| {
-                div().pr_3().text_size(px(us * 11.0))
+                div().pr_3().text_size(px(us * 12.0))
                     .text_color(chrome.text2).whitespace_nowrap()
                     .child(SharedString::from(ui::tf!("rows_shown", total, shown).to_string()))
             }))
             .children((!math_labels.is_empty()).then(|| {
                 div().flex().flex_row().items_center().gap(px(us * 10.0))
-                    .pl(px(us * 11.0)).pr(px(us * 14.0))
-                    .text_size(px(us * 11.0)).text_color(chrome.text2).whitespace_nowrap()
+                    .pl(px(us * 12.0)).pr(px(us * 14.0))
+                    .text_size(px(us * 12.0)).text_color(chrome.text2).whitespace_nowrap()
                     .child(divider())
                     .children(math_labels.into_iter().map(SharedString::from))
             }))

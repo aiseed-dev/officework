@@ -691,8 +691,8 @@ impl Calc {
     }
 
     /// The figures the status bar shows for the selection, as Euro-Office's
-    /// `getSelectionMathInfo` counts them: `count` is the cells that are not empty (the
-    /// rows a filter hides are left out), and the others run over the numbers among them.
+    /// `getSelectionMathInfo` counts them: `count` is the cells that are not empty, an empty text
+    /// from a file counts too (the rows a filter hides are left out), and the others run over the numbers among them.
     /// Nothing is shown for a single cell, or for a selection too large to count at every
     /// redraw.
     pub(crate) fn sel_math(&self) -> Option<SelMath> {
@@ -711,7 +711,6 @@ impl Calc {
                 let Some(cell) = self.sheet().get(Pos::new(r, c)) else { continue };
                 match &cell.value {
                     Value::Empty => {}
-                    Value::Text(t) if t.is_empty() => {}
                     Value::Number(v) => {
                         m.count += 1;
                         if m.nums == 0 {

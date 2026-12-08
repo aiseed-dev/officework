@@ -494,6 +494,9 @@ pub struct Calc {
     input: Editor,
     path: Option<PathBuf>,
     status: SharedString,
+    /// The status text last seen by the drawing and when: the text stays on the status bar
+    /// for a few seconds after a command, then the bar is empty as Euro-Office's
+    pub(crate) status_seen: Option<(SharedString, std::time::Instant)>,
     /// 受け口の「押す」(press)で頼まれたリボンのボタンの id。受け口の処理の後で
     /// 画面の文脈を持つ所が `run_cmd` する(2026-09-09、リボンの点検用)
     pub press: Option<String>,
