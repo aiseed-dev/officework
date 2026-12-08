@@ -376,6 +376,9 @@ fn parse_body(
     let mut cf_ranges: Vec<(Pos, Pos)> = Vec::new();
     let mut scale: Vec<String> = Vec::new();
     let mut scale_vo: Vec<Option<book::CondVo>> = Vec::new();
+    // The colour and the points (`calcext:formatting-entry`) of the data bar being read
+    let mut bar_now: Option<String> = None;
+    let mut bar_vo: Vec<Option<book::CondVo>> = Vec::new();
     // Objects anchored to the page, placed on a cell once the sheet's
     // columns and rows are known
     let mut on_page: Vec<super::drawing::Capture> = Vec::new();
@@ -711,11 +714,33 @@ fn parse_body(
                     }
                     b"calcext:data-bar" => {
                         let color = attr(e, "calcext:positive-color").and_then(|c| c.strip_prefix('#').map(|h| h.to_ascii_uppercase())).unwrap_or_else(|| "638EC6".into());
-                        if let Some(sh) = sheet.as_mut() {
-                            for r in &cf_ranges {
-                                sh.cond.push(book::CondRule { range: *r, kind: book::CondKind::Bar(color.clone()), look: Default::default() });
+                        if empty {
+                            if let Some(sh) = sheet.as_mut() {
+                                for r in &cf_ranges {
+                                    sh.cond.push(book::CondRule { range: *r, kind: book::CondKind::Bar(color.clone()), look: Default::default() });
+                                }
                             }
+                        } else {
+                            // The rule is made at the end tag, when its points are known
+                            bar_now = Some(color);
+                            bar_vo.clear();
                         }
+                    }
+                    b"calcext:formatting-entry" if bar_now.is_some() => {
+                        let val = attr(e, "calcext:value").unwrap_or_default();
+                        let kind = match attr(e, "calcext:type").as_deref() {
+                            Some("minimum") | Some("auto-minimum") => Some(book::CondVoKind::Min),
+                            Some("maximum") | Some("auto-maximum") => Some(book::CondVoKind::Max),
+                            Some("number") => Some(book::CondVoKind::Num),
+                            Some("percent") => Some(book::CondVoKind::Percent),
+                            Some("percentile") => Some(book::CondVoKind::Percentile),
+                            Some("formula") => Some(book::CondVoKind::Formula),
+                            _ => None,
+                        };
+                        bar_vo.push(kind.map(|kind| book::CondVo {
+                            val: if matches!(kind, book::CondVoKind::Min | book::CondVoKind::Max) { String::new() } else { val },
+                            kind,
+                        }));
                     }
                     b"calcext:color-scale" if !empty => {
                         scale.clear();
@@ -821,6 +846,21 @@ fn parse_body(
                     b"table:content-validation" => {
                         if let Some((name, rule)) = rule_now.take() {
                             rules.insert(name, rule);
+                        }
+                    }
+                    b"calcext:data-bar" => {
+                        if let Some(color) = bar_now.take() {
+                            let vos: Option<Vec<book::CondVo>> = bar_vo.iter().cloned().collect();
+                            let kind = book::CondKind::Bar(color);
+                            let kind = match vos {
+                                Some(v) => kind.with_vos(v),
+                                None => kind,
+                            };
+                            if let Some(sh) = sheet.as_mut() {
+                                for r in &cf_ranges {
+                                    sh.cond.push(book::CondRule { range: *r, kind: kind.clone(), look: Default::default() });
+                                }
+                            }
                         }
                     }
                     b"calcext:color-scale" => {

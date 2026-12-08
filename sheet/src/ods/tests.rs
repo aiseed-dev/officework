@@ -449,3 +449,31 @@ fn a_hyperlink_screen_tip_round_trips() {
     let (back, _) = read(bytes);
     assert_eq!(back.sheets[0].link_tips, b.sheets[0].link_tips);
 }
+
+/// The points of a data bar and of a colour scale are written and read back, so that
+/// open and save change nothing.
+#[test]
+fn the_points_of_a_data_bar_and_a_colour_scale_round_trip() {
+    use book::{CondKind, CondRule, CondVo, CondVoKind as K};
+    let mut b = book::Book::new();
+    for r in 0..4u32 {
+        b.sheets[0].set(Pos::new(r, 0), book::Cell::input(&format!("{}", r * 10)));
+    }
+    let range = (Pos::new(0, 0), Pos::new(3, 0));
+    let bar = CondKind::Bar("638EC6".into())
+        .with_vos(vec![CondVo::new(K::Num, "5"), CondVo::new(K::Percent, "80")]);
+    let plain = CondKind::Bar("FF0000".into());
+    let scale = CondKind::Scale("F8696B".into(), Some("FFEB84".into()), "63BE7B".into())
+        .with_vos(vec![CondVo::new(K::Percentile, "10"), CondVo::new(K::Num, "25"), CondVo::new(K::Formula, "$B$1")]);
+    assert!(matches!(bar, CondKind::Graded(..)));
+    for kind in [&bar, &plain, &scale] {
+        b.sheets[0].cond.push(CondRule { range, kind: kind.clone(), look: Default::default() });
+    }
+    let (bytes, _) = super::write(&b);
+    let (back, _) = read(bytes);
+    let cond = &back.sheets[0].cond;
+    assert_eq!(cond.len(), 3);
+    assert_eq!(cond[0].kind, bar, "the points of the data bar are lost");
+    assert_eq!(cond[1].kind, plain);
+    assert_eq!(cond[2].kind, scale);
+}
