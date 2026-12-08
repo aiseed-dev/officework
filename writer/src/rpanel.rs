@@ -884,19 +884,23 @@ impl Writer {
             },
         ));
         if open {
-            let mut list = div().flex().flex_col().w_full().border_1().border_color(c.control_border).rounded(px(2.0)).bg(c.toolbar);
+            // The list floats over what is below the box and scrolls when it is long, as Euro-Office's
+            let mut list = div().id(SharedString::from(format!("rpl-{id}"))).flex().flex_col().w_full().max_h(px(us * 208.0)).overflow_y_scroll().occlude().on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .border_1().border_color(c.control_border).rounded(px(2.0)).bg(c.toolbar);
             for (k, label) in items {
                 list = list.child(div().id(SharedString::from(format!("rpi-{id}-{k}"))).h(px(us * 22.0)).px(px(us * 6.0)).flex().items_center()
                     .text_size(px(us * 11.0)).text_color(c.text).cursor_pointer()
                     .bg(if k == now { c.pressed } else { c.toolbar })
                     .hover(move |s| s.bg(c.hover))
                     .child(SharedString::from(label.to_string()))
-                    .on_click(cx.listener(move |t, _, _, cx| {
+                    // Taken at the press and kept from what is below the list
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |t, _, _, cx| {
+                        cx.stop_propagation();
                         t.rp_pick(id, k);
                         cx.notify()
                     })));
             }
-            col = col.child(list);
+            col = col.child(gpui::deferred(div().absolute().left(px(0.0)).top(px(us * 24.0)).w_full().child(list)).with_priority(2));
         }
         col
     }

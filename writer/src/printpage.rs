@@ -28,7 +28,7 @@ fn paper_name(w: f32, h: f32) -> Option<&'static str> {
 }
 
 /// "A4 (21 x 29.7 cm)": a size as the list shows it
-pub(crate) fn size_label(name: &str, w: f32, h: f32) -> String {
+pub(crate) fn size_label(name: &'static str, w: f32, h: f32) -> String {
     ui::papers::label(name, w, h)
 }
 
@@ -234,19 +234,24 @@ impl Writer {
                 "pp-size" => ui::papers::SIZES
                     .iter()
                     .map(|(n, w, h)| ui::menu::Item::new(format!("size:{n}"), size_label(n, *w, *h)).checked(paper_name(self.pg.w_mm, self.pg.h_mm) == Some(*n)))
+                    .chain([ui::menu::Item::separator(), ui::menu::Item::new("size:advanced", ui::t!("pg_custom_size"))])
                     .collect(),
                 "pp-orient" => vec![
                     ui::menu::Item::new("orient:portrait", ui::t!("pp_portrait")).checked(!landscape),
                     ui::menu::Item::new("orient:landscape", ui::t!("pp_landscape")).checked(landscape),
                 ],
-                _ => margin_presets()
-                    .iter()
-                    .map(|(k, l, m)| {
-                        ui::menu::Item::new(format!("margins:{k}"), *l)
+                _ => {
+                    let row = |k: &str, l: &str, m: &[f32; 4]| {
+                        ui::menu::Item::new(format!("margins:{k}"), l.to_string())
                             .shortcut(format!("{} / {} / {} / {} {}", cm(m[0]), cm(m[1]), cm(m[2]), cm(m[3]), ui::t!("rp_cm")))
                             .checked(m.iter().zip(&margins_now).all(|(a, b)| (a - b).abs() < 0.1))
-                    })
-                    .collect(),
+                    };
+                    let mut rows: Vec<ui::menu::Item> = self.last_margins.iter().map(|m| row("last", ui::t!("pg_margins_last"), m)).collect();
+                    rows.extend(margin_presets().iter().map(|(k, l, m)| row(k, l, m)));
+                    rows.push(ui::menu::Item::separator());
+                    rows.push(ui::menu::Item::new("margins:advanced", ui::t!("pg_custom_margins")));
+                    rows
+                }
             }
         };
         // A box that opens a list under it
@@ -405,6 +410,44 @@ mod tests {
         let pg = kumihan::PageSetup::default();
         assert_eq!((pg.w_mm, pg.h_mm), (210.0, 297.0));
         assert_eq!((pg.top_mm, pg.left_mm, pg.bottom_mm, pg.right_mm), (20.0, 20.0, 20.0, 20.0));
+    }
+
+    /// "Custom page size" and "Custom margins" open Euro-Office's dialogs; OK applies them to the page
+    /// and the margins list then offers "Last Custom"
+    #[gpui::test]
+    fn the_custom_size_and_margin_dialogs_apply_to_the_page(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            assert!(this.list_items("pagesize").last().is_some_and(|(k, _)| k == "advanced"));
+            assert!(this.list_items("pagemargins").iter().all(|(k, _)| k != "last"));
+            // The size: a preset fills width and height; a typed width makes it "Custom"
+            this.choose_list("pagesize", "advanced", cx);
+            assert_eq!(this.dlg.as_ref().map(|d| d.kind), Some(crate::dialogs::DlgKind::PageSize));
+            assert_eq!(this.dlg_item("d-ppre"), 2, "A4 is the 3rd preset");
+            this.dlg_pick("d-ppre", 5);
+            assert_eq!((this.dn("d-pw"), this.dn("d-ph")), (18.2, 25.7), "B5 (JIS)");
+            this.dlg_set("d-pw", 15.0);
+            assert_eq!(this.dlg_item("d-ppre"), 255, "a typed width is Custom");
+            this.dlg_ok();
+            assert_eq!((this.pg.w_mm, this.pg.h_mm), (150.0, 257.0));
+            // The margins: a turned page turns the margins; OK applies and keeps them as "Last Custom"
+            this.choose_list("pagemargins", "advanced", cx);
+            this.dlg_set("d-gt", 3.0);
+            this.dlg_set("d-gl", 2.5);
+            this.dlg_ok();
+            assert_eq!((this.pg.top_mm, this.pg.left_mm), (30.0, 25.0));
+            assert_eq!(this.last_margins, Some([30.0, 25.0, 20.0, 20.0]));
+            assert!(this.list_items("pagemargins").first().is_some_and(|(k, _)| k == "last"));
+            this.choose_list("pagemargins", "wide", cx);
+            this.choose_list("pagemargins", "last", cx);
+            assert_eq!((this.pg.top_mm, this.pg.left_mm, this.pg.bottom_mm, this.pg.right_mm), (30.0, 25.0, 20.0, 20.0));
+            // Margins that do not fit the page cannot be confirmed
+            this.choose_list("pagemargins", "advanced", cx);
+            this.dlg_set("d-gl", 10.0);
+            this.dlg_set("d-gr", 10.0);
+            assert!(this.margins_error().is_some() && !this.dlg_can_ok(), "20 cm of margins on a 15 cm page");
+            this.dlg_close();
+        });
     }
 
     #[test]

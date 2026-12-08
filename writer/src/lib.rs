@@ -538,6 +538,8 @@ pub struct Writer {
     print_range: u8,
     print_pages: String,
     print_open: Option<&'static str>,
+    /// The margins (top, left, bottom, right in mm) the last "Custom margins" dialog applied
+    last_margins: Option<[f32; 4]>,
     /// The pages (0 based) the PDF writer keeps while a print is being written; `None` is all
     pdf_pages: Option<Vec<usize>>,
     /// The two options of the search panel: case sensitive, whole words only

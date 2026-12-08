@@ -10,15 +10,15 @@ pub fn cm(mm: f32) -> String {
 }
 
 /// The name of a size as shown: Euro-Office's names stay in English, "Hagaki" is translated
-pub fn display(name: &str) -> String {
+pub fn display(name: &'static str) -> &'static str {
     match name {
-        "Hagaki" => crate::t!("paper_hagaki").to_string(),
-        n => n.to_string(),
+        "Hagaki" => crate::t!("paper_hagaki"),
+        n => n,
     }
 }
 
 /// "A4 (21 x 29.7 cm)": a size as the list shows it
-pub fn label(name: &str, w: f32, h: f32) -> String {
+pub fn label(name: &'static str, w: f32, h: f32) -> String {
     format!("{} ({} x {} {})", display(name), cm(w.min(h)), cm(w.max(h)), crate::t!("rp_cm"))
 }
 

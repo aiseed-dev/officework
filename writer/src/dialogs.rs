@@ -23,6 +23,8 @@ pub(crate) enum DlgKind {
     TableAdv,
     ImageAdv,
     Colour,
+    PageSize,
+    PageMargins,
 }
 
 /// A dialog that is open and the values it holds
@@ -80,6 +82,9 @@ impl Writer {
             "d-w" | "d-h" => (0.1, 0.1, 55.87),
             "d-pct" => (1.0, 0.0, 100.0),
             "d-mt" | "d-mb" | "d-ml" | "d-mr" => (0.01, 0.0, 5.0),
+            // Page size and margins, in cm (PageSizeDialog.js and PageMarginsDialog.js)
+            "d-pw" | "d-ph" => (0.1, 0.0, 118.9),
+            "d-gt" | "d-gb" | "d-gl" | "d-gr" => (0.1, 0.0, 55.88),
             _ => (0.1, 0.0, 55.87),
         }
     }
@@ -104,8 +109,21 @@ impl Writer {
     }
 
     pub(crate) fn dlg_set(&mut self, id: &'static str, v: f32) {
-        let (_, lo, hi) = Self::dlg_range(id);
-        self.dset(id, v.clamp(lo, hi));
+        let (_, mut lo, mut hi) = Self::dlg_range(id);
+        // The page is at least as big as its margins and the margins fit on the page, as the
+        // spin boxes of Euro-Office's two dialogs limit each other
+        match id {
+            "d-pw" => lo = lo.max(self.dn("d-minw")),
+            "d-ph" => lo = lo.max(self.dn("d-minh")),
+            "d-gt" | "d-gb" => hi = hi.min((self.dn("d-gh") - 0.26).max(0.0)),
+            "d-gl" | "d-gr" => hi = hi.min((self.dn("d-gw") - 1.27).max(0.0)),
+            _ => {}
+        }
+        self.dset(id, v.clamp(lo, hi.max(lo)));
+        // A typed size is no preset any more
+        if matches!(id, "d-pw" | "d-ph") {
+            self.dset("d-ppre", 255.0);
+        }
     }
 
     pub(crate) fn dlg_checked(&self, id: &str) -> bool {
@@ -138,6 +156,14 @@ impl Writer {
             "d-tabal" => vec![(0, ui::t!("left")), (1, ui::t!("centre")), (2, ui::t!("right")), (3, ui::t!("rp_decimal"))],
             "d-tablead" => vec![(0, ui::t!("rp_none")), (1, "....."), (2, "-----"), (3, "_____")],
             "d-tbalign" => vec![(0, ui::t!("left")), (1, ui::t!("centre")), (2, ui::t!("right"))],
+            // The presets of the page size dialog end with "Custom" (255)
+            "d-ppre" => ui::papers::SIZES
+                .iter()
+                .enumerate()
+                .map(|(i, (n, _, _))| (i as u8, ui::papers::display(n)))
+                .chain([(255, ui::t!("pp_custom"))])
+                .collect(),
+            "d-gor" => vec![(0, ui::t!("pp_portrait")), (1, ui::t!("pp_landscape"))],
             _ => Vec::new(),
         }
     }
@@ -152,6 +178,33 @@ impl Writer {
 
     pub(crate) fn dlg_pick(&mut self, id: &'static str, item: u8) {
         self.dset(id, item as f32);
+        if id == "d-ppre" {
+            // A preset fills the width and height the way the page is turned; one that is
+            // smaller than the margins allow leaves the choice at "Custom"
+            if let Some((_, w, h)) = ui::papers::SIZES.get(item as usize) {
+                let (w, h) = if self.dn("d-port") > 0.5 { (*w, *h) } else { (*h, *w) };
+                let (w, h) = (w / 10.0, h / 10.0);
+                if w < self.dn("d-minw") || h < self.dn("d-minh") {
+                    self.dset("d-ppre", 255.0);
+                }
+                self.dset("d-pw", w);
+                self.dset("d-ph", h);
+            }
+        }
+        if id == "d-gor" {
+            // Turning the page turns the margins with it (PageMarginsDialog.js)
+            if (item == 1) != (self.dn("d-gw") > self.dn("d-gh")) {
+                let (t, b, l, r) = (self.dn("d-gt"), self.dn("d-gb"), self.dn("d-gl"), self.dn("d-gr"));
+                let to_landscape = item == 1;
+                let (nt, nb, nl, nr) = if to_landscape { (l, r, b, t) } else { (r, l, t, b) };
+                let (w, h) = (self.dn("d-gw"), self.dn("d-gh"));
+                self.dset("d-gw", h);
+                self.dset("d-gh", w);
+                for (k, v) in [("d-gt", nt), ("d-gb", nb), ("d-gl", nl), ("d-gr", nr)] {
+                    self.dset(k, v);
+                }
+            }
+        }
         // Euro-Office starts the other line rules and a first line indent from a usual value
         if id == "d-lt" && item > 0 && self.dn("d-ls") < 0.5 {
             self.dset("d-ls", 0.5);
@@ -337,6 +390,59 @@ impl Writer {
         self.dlg = Some(d);
     }
 
+    /// The page setup of the section the caret is in
+    fn page_at_caret(&self) -> kumihan::PageSetup {
+        let (pi, _) = self.cursor_para();
+        if let Some(k) = self.section_end_block(pi) {
+            if let kumihan::Block::Para(p) = &self.doc.blocks[k] {
+                if let Some(sb) = p.sect.as_ref() {
+                    return sb.page;
+                }
+            }
+        }
+        self.pg
+    }
+
+    fn dlg_show(&mut self, d: Dlg) {
+        self.rp_field = None;
+        self.rp_combo = None;
+        self.menu_at = None;
+        self.open_list = None;
+        self.dlg_pos = None;
+        self.dlg = Some(d);
+    }
+
+    /// "Custom page size": the preset, the width and the height of the section at the caret
+    pub(crate) fn dlg_open_pagesize(&mut self) {
+        let pg = self.page_at_caret();
+        let mut d = Dlg::new(DlgKind::PageSize);
+        let portrait = pg.w_mm < pg.h_mm;
+        d.n.insert("d-pw", pg.w_mm / 10.0);
+        d.n.insert("d-ph", pg.h_mm / 10.0);
+        d.n.insert("d-port", portrait as u8 as f32);
+        d.n.insert("d-minw", (pg.left_mm + pg.right_mm + 12.7) / 10.0);
+        d.n.insert("d-minh", (pg.top_mm + pg.bottom_mm + 2.6) / 10.0);
+        let (a, b) = if portrait { (pg.w_mm, pg.h_mm) } else { (pg.h_mm, pg.w_mm) };
+        let pre = ui::papers::SIZES.iter().position(|(_, w, h)| (w - a).abs() < 0.1 && (h - b).abs() < 0.1);
+        d.n.insert("d-ppre", pre.map_or(255.0, |i| i as f32));
+        self.dlg_show(d);
+    }
+
+    /// "Custom margins": the four margins and the orientation of the section at the caret
+    pub(crate) fn dlg_open_margins(&mut self) {
+        let pg = self.page_at_caret();
+        let mut d = Dlg::new(DlgKind::PageMargins);
+        d.n.insert("d-gt", pg.top_mm / 10.0);
+        d.n.insert("d-gb", pg.bottom_mm / 10.0);
+        d.n.insert("d-gl", pg.left_mm / 10.0);
+        d.n.insert("d-gr", pg.right_mm / 10.0);
+        d.n.insert("d-gw", pg.w_mm / 10.0);
+        d.n.insert("d-gh", pg.h_mm / 10.0);
+        d.n.insert("d-gor", (pg.w_mm > pg.h_mm) as u8 as f32);
+        d.n.insert("d-gor0", (pg.w_mm > pg.h_mm) as u8 as f32);
+        self.dlg_show(d);
+    }
+
     // ---- OK ------------------------------------------------------------------------------
 
     pub(crate) fn dlg_ok(&mut self) {
@@ -349,6 +455,30 @@ impl Writer {
             DlgKind::TableAdv => self.dlg_apply_table(&d),
             DlgKind::ImageAdv => self.dlg_apply_image(&d),
             DlgKind::Colour => self.dlg_apply_colour(&d),
+            DlgKind::PageSize => {
+                let (w, h) = (r2(d.n["d-pw"] * 10.0), r2(d.n["d-ph"] * 10.0));
+                self.set_page(move |pg| {
+                    pg.w_mm = w;
+                    pg.h_mm = h;
+                });
+            }
+            DlgKind::PageMargins => {
+                let m = |k: &str| r2(d.n[k] * 10.0);
+                let (top, bottom, left, right) = (m("d-gt"), m("d-gb"), m("d-gl"), m("d-gr"));
+                let turned = d.n["d-gor"] != d.n["d-gor0"];
+                let (w, h) = (m("d-gw"), m("d-gh"));
+                self.set_page(move |pg| {
+                    pg.top_mm = top;
+                    pg.bottom_mm = bottom;
+                    pg.left_mm = left;
+                    pg.right_mm = right;
+                    if turned {
+                        pg.w_mm = w;
+                        pg.h_mm = h;
+                    }
+                });
+                self.last_margins = Some([top, left, bottom, right]);
+            }
         }
     }
 
@@ -543,6 +673,13 @@ impl Writer {
 
     /// The window of a dialog: title, tabs at the left, body, OK and Cancel
     fn dlg_window(&self, cx: &mut Context<Self>, look: &Look, title: &str, w: f32, h: f32, tabs: &[&str], tab: usize, body: gpui::Div) -> gpui::Div {
+        self.dlg_window_scroll(cx, look, title, w, h, tabs, tab, body, true)
+    }
+
+    /// The same; with `scroll` off the body does not clip, so a drop-down list can reach past the
+    /// foot of the window (Euro-Office's lists are drawn over the window)
+    #[allow(clippy::too_many_arguments)]
+    fn dlg_window_scroll(&self, cx: &mut Context<Self>, look: &Look, title: &str, w: f32, h: f32, tabs: &[&str], tab: usize, body: gpui::Div, scroll: bool) -> gpui::Div {
         let c = look.c;
         let us = look.us;
         let mut tab_list = div().flex_none().w(px(us * 161.0)).h_full().flex().flex_col().gap(px(us * 2.0)).px(px(us * 6.0)).py(px(us * 4.0))
@@ -568,7 +705,10 @@ impl Writer {
                 })));
         }
         let main = div().flex().flex_row().flex_1().min_h(px(0.0)).child(if tabs.len() > 1 { tab_list } else { div() })
-            .child(div().id("dlg-body").flex_1().min_w(px(0.0)).h_full().overflow_y_scroll().px(px(us * 20.0)).pt(px(us * 7.0)).pb(px(us * 12.0)).child(body));
+            .child({
+                let b = div().id("dlg-body").flex_1().min_w(px(0.0)).h_full().px(px(us * 20.0)).pt(px(us * 7.0)).pb(px(us * 12.0)).child(body);
+                if scroll { b.overflow_y_scroll() } else { b }
+            });
         let footer = div().flex_none().h(px(us * 54.0)).flex().flex_row().items_center().justify_center().gap(px(us * 8.0))
             .border_t_1().border_color(c.divider)
             .child(self.dlg_ok_button(cx, look))
@@ -609,7 +749,7 @@ impl Writer {
     /// A section title of a dialog: Euro-Office sets it 8 px lower than the row above and 5 px
     /// closer to its own controls than the plain row gap
     /// Whether OK can be pressed: a hyperlink needs its address (or a bookmark)
-    fn dlg_can_ok(&self) -> bool {
+    pub(crate) fn dlg_can_ok(&self) -> bool {
         let Some(d) = self.dlg.as_ref() else { return true };
         match d.kind {
             DlgKind::Hyperlink => {
@@ -618,7 +758,20 @@ impl Writer {
                 let typed = if self.rp_field == Some(key) { self.rp_ed.text().to_string() } else { d.s.get(key).cloned().unwrap_or_default() };
                 !typed.trim().is_empty()
             }
+            DlgKind::PageMargins => self.margins_error().is_none(),
             _ => true,
+        }
+    }
+
+    /// Why the margins cannot be applied, as Euro-Office words it
+    pub(crate) fn margins_error(&self) -> Option<&'static str> {
+        let n = |k| self.dn(k);
+        if n("d-gl") + n("d-gr") > n("d-gw") - 1.27 + 0.001 {
+            Some(ui::t!("pg_margins_err_w"))
+        } else if n("d-gt") + n("d-gb") > n("d-gh") - 0.26 + 0.001 {
+            Some(ui::t!("pg_margins_err_h"))
+        } else {
+            None
         }
     }
 
@@ -670,6 +823,8 @@ impl Writer {
             DlgKind::TableAdv => self.dlg_table_window(cx, &look, dlg),
             DlgKind::ImageAdv => self.dlg_image_window(cx, &look, dlg),
             DlgKind::Colour => self.dlg_colour_window(cx, &look, dlg),
+            DlgKind::PageSize => self.dlg_pagesize_window(cx, &look),
+            DlgKind::PageMargins => self.dlg_margins_window(cx, &look),
         };
         let _ = us;
         let base = div().absolute().inset_0()
@@ -979,4 +1134,49 @@ impl Writer {
         let tabs = [ui::t!("rp_tab_size")];
         self.dlg_window(cx, look, ui::t!("rp_image_dialog_title"), 380.0, 260.0, &tabs, 0, b)
     }
+
+    /// The page size dialog (PageSizeDialog.js): the preset, the width and the height
+    fn dlg_pagesize_window(&self, cx: &mut Context<Self>, look: &Look) -> gpui::Div {
+        let g = px(look.us * 8.0);
+        let mut b = div().flex().flex_col().gap(g);
+        b = b.child(self.dlg_labeled(look, ui::t!("dlg_preset"), self.rp_combo_box(cx, look, "d-ppre", None)));
+        b = b.child(div().flex().flex_row().gap(g)
+            .child(self.dlg_labeled(look, ui::t!("rp_width"), self.rp_spin(cx, look, "d-pw", None)).flex_1().min_w(px(0.0)))
+            .child(self.dlg_labeled(look, ui::t!("rp_height"), self.rp_spin(cx, look, "d-ph", None)).flex_1().min_w(px(0.0))));
+        self.dlg_window_scroll(cx, look, ui::t!("dlg_page_size"), 260.0, 214.0, &[""], 0, b, false)
+    }
+
+    /// The margins dialog (PageMarginsDialog.js) without the gutter and the mirrored pages,
+    /// which the page setup of the document has no place for
+    fn dlg_margins_window(&self, cx: &mut Context<Self>, look: &Look) -> gpui::Div {
+        let (c, us) = (look.c, look.us);
+        let g = px(us * 8.0);
+        let spin = |this: &Self, cx: &mut Context<Self>, label: &str, id: &'static str| {
+            this.dlg_labeled(look, label, this.rp_spin(cx, look, id, None)).flex_1().min_w(px(0.0))
+        };
+        let mut left = div().flex().flex_col().gap(g).w(px(us * 180.0));
+        left = left.child(div().flex().flex_row().gap(g).child(spin(self, cx, ui::t!("rp_top"), "d-gt")).child(spin(self, cx, ui::t!("rp_bottom"), "d-gb")));
+        left = left.child(div().flex().flex_row().gap(g).child(spin(self, cx, ui::t!("rp_left"), "d-gl")).child(spin(self, cx, ui::t!("rp_right"), "d-gr")));
+        left = left.child(look.header(ui::t!("orientation")).mt(px(us * 6.0)));
+        left = left.child(self.rp_combo_box(cx, look, "d-gor", None));
+        if let Some(e) = self.margins_error() {
+            left = left.child(div().text_size(px(us * 11.0)).text_color(gpui::rgb(0xCB2431)).child(e));
+        }
+        // The preview: the page with the margins drawn as a frame (162 x 120 px as there)
+        let (pw, ph) = (self.dn("d-gw").max(0.1), self.dn("d-gh").max(0.1));
+        let k = (150.0 / pw).min(108.0 / ph);
+        let (bw, bh) = (us * pw * k, us * ph * k);
+        let inner = div().absolute().left(px(us * self.dn("d-gl") * k)).top(px(us * self.dn("d-gt") * k))
+            .right(px(us * self.dn("d-gr") * k)).bottom(px(us * self.dn("d-gb") * k)).border_1().border_color(c.text2);
+        let page = div().relative().w(px(bw)).h(px(bh)).bg(gpui::white()).border_1().border_color(c.control_border).child(inner);
+        let right = div().flex().flex_col().gap(px(us * 2.0)).child(look.header(ui::t!("dlg_preview")))
+            .child(div().w(px(us * 162.0)).h(px(us * 120.0)).flex().items_center().justify_center().child(page));
+        let body = div().flex().flex_row().gap(px(us * 16.0)).child(left).child(right);
+        self.dlg_window_scroll(cx, look, ui::t!("dlg_margins"), 400.0, 272.0, &[""], 0, body, false)
+    }
+}
+
+/// A length in mm rounded to 0.01 mm, so a size taken from centimetres stays what was typed
+fn r2(mm: f32) -> f32 {
+    (mm * 100.0).round() / 100.0
 }

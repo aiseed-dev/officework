@@ -669,7 +669,7 @@ impl Writer {
 
     /// 段落の通し番号 `pi` が入っている節の、**節末の段落**の blocks の位置。
     /// 後ろに節の区切りが無ければ None(= 文書末の節)
-    fn section_end_block(&self, pi: usize) -> Option<usize> {
+    pub(crate) fn section_end_block(&self, pi: usize) -> Option<usize> {
         let mut seen = 0usize;
         let mut start = None;
         for (i, b) in self.doc.blocks.iter().enumerate() {
@@ -758,7 +758,16 @@ impl Writer {
     pub(crate) fn choose_layout(&mut self, kind: &str, key: &str) {
         match kind {
             "pagemargins" => {
-                let Some((_, _, [top, left, bottom, right])) = crate::printpage::margin_presets().into_iter().find(|(k, _, _)| *k == key) else { return };
+                if key == "advanced" {
+                    self.dlg_open_margins();
+                    return;
+                }
+                let found = if key == "last" {
+                    self.last_margins.map(|m| ("last", "", m))
+                } else {
+                    crate::printpage::margin_presets().into_iter().find(|(k, _, _)| *k == key)
+                };
+                let Some((_, _, [top, left, bottom, right])) = found else { return };
                 self.set_page(move |pg| {
                     pg.top_mm = top;
                     pg.left_mm = left;
@@ -774,6 +783,10 @@ impl Writer {
                 });
             }
             "pagesize" => {
+                if key == "advanced" {
+                    self.dlg_open_pagesize();
+                    return;
+                }
                 let Some((_, w, h)) = ui::papers::size_of(key) else { return };
                 self.set_page(move |pg| {
                     let landscape = pg.w_mm > pg.h_mm;

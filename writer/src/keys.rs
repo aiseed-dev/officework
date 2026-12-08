@@ -1988,15 +1988,18 @@ impl Writer {
             // レイアウトの一覧(2026-09-03。本家と同じく一覧から選ぶ)。
             // 鍵は値そのもの、見出しだけ訳す
             // Euro-Office's presets (File > Print uses the same lists)
-            "pagemargins" => crate::printpage::margin_presets()
-                .iter()
-                .map(|(k, l, _)| (k.to_string(), l.to_string()))
+            "pagemargins" => self
+                .last_margins
+                .map(|_| ("last".to_string(), ui::t!("pg_margins_last").to_string()))
+                .into_iter()
+                .chain(crate::printpage::margin_presets().iter().map(|(k, l, _)| (k.to_string(), l.to_string())))
+                .chain([("advanced".to_string(), ui::t!("pg_custom_margins").to_string())])
                 .collect(),
             "pageorient" => vec![
                 ("portrait".into(), ui::t!("orient_portrait").to_string()),
                 ("landscape".into(), ui::t!("orient_landscape").to_string()),
             ],
-            "pagesize" => ui::papers::labels(),
+            "pagesize" => ui::papers::labels().into_iter().chain([("advanced".to_string(), ui::t!("pg_custom_size").to_string())]).collect(),
             "columns" => vec![
                 ("1".into(), ui::t!("columns_1").to_string()),
                 ("2".into(), ui::t!("columns_2").to_string()),

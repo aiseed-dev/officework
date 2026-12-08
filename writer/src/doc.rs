@@ -290,6 +290,7 @@ impl Writer {
             print_range: 0,
             print_pages: String::new(),
             print_open: None,
+            last_margins: None,
             pdf_pages: None,
             zoom_menu_open: false,
             find_whole: false,
