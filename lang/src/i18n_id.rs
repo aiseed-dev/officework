@@ -2771,4 +2771,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("eo_st_quote", "Kutip"),
     ("eo_st_intense", "Quote Intens"),
     ("eo_st_listpara", "Paragraf daftar"),
+    ("rp_border_width", "Ukuran tepi"),
+    ("rp_border_colour", "Warna"),
 ];

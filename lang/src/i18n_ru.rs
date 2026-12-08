@@ -2771,4 +2771,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("eo_st_quote", "Цитата"),
     ("eo_st_intense", "Выделенная цитата"),
     ("eo_st_listpara", "Абзац списка"),
+    ("rp_border_width", "Ширина границ"),
+    ("rp_border_colour", "Цвет"),
 ];

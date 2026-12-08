@@ -2771,4 +2771,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("eo_st_quote", "Trích dẫn"),
     ("eo_st_intense", "Trích dẫn mạnh mẽ"),
     ("eo_st_listpara", "Đoạn danh sách"),
+    ("rp_border_width", "Thuộc tính đường vền"),
+    ("rp_border_colour", "Màu sắc"),
 ];

@@ -2771,4 +2771,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("eo_st_quote", "Cita"),
     ("eo_st_intense", "Citazione importante"),
     ("eo_st_listpara", "Elenco paragrafi"),
+    ("rp_border_width", "Dimensioni bordo"),
+    ("rp_border_colour", "Colore"),
 ];

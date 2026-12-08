@@ -2771,4 +2771,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("eo_st_quote", "引用文 1"),
     ("eo_st_intense", "引用文 2"),
     ("eo_st_listpara", "リスト段落"),
+    ("rp_border_width", "罫線のサイズ"),
+    ("rp_border_colour", "色"),
 ];

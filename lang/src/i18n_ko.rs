@@ -2771,4 +2771,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("eo_st_quote", "인용"),
     ("eo_st_intense", "강한 인용"),
     ("eo_st_listpara", "단락 목록"),
+    ("rp_border_width", "테두리 굵기"),
+    ("rp_border_colour", "색상"),
 ];

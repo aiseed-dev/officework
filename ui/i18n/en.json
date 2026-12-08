@@ -2924,5 +2924,7 @@
  "eo_st_subtitle": "Subtitle",
  "eo_st_quote": "Quote",
  "eo_st_intense": "Intense quote",
- "eo_st_listpara": "List paragraph"
+ "eo_st_listpara": "List paragraph",
+ "rp_border_width": "Border size",
+ "rp_border_colour": "Color"
 }

@@ -2771,4 +2771,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("eo_st_quote", "Alıntı"),
     ("eo_st_intense", "Yoğun Kota"),
     ("eo_st_listpara", "Paragrafı Listele"),
+    ("rp_border_width", "Kenarlık Boyutu"),
+    ("rp_border_colour", "Renk"),
 ];

@@ -233,6 +233,8 @@ impl Writer {
             "p-il" | "p-ir" => (0.1, -55.87, 55.87),
             "p-isp" => (0.1, 0.0, 55.87),
             "t-h" | "t-w" => (0.1, 0.1, 55.87),
+            "t-bw" => (0.25, 0.25, 6.0),
+            "i-w" | "i-h" => (0.1, 0.1, 55.87),
             _ => (0.1, 0.0, 100.0),
         }
     }
@@ -320,11 +322,16 @@ impl Writer {
             let n = t.rows.len().max(1);
             return match id {
                 "t-h" => t.row_mm.get(row).copied().filter(|v| *v > 0.0).unwrap_or(0.0) / 10.0,
+                // The width of the table's borders in pt (0 in the file is the ordinary 0.5 pt)
+                "t-bw" => Some(t.borders.pt[0]).filter(|v| *v > 0.0).unwrap_or(0.5),
                 _ => {
                     let _ = n;
                     t.col_mm.get(col).copied().unwrap_or(0.0) / 10.0
                 }
             };
+        }
+        if id == "i-w" || id == "i-h" {
+            return self.selection_box().map(|b| if id == "i-w" { b.w_mm } else { b.h_mm } / 10.0).unwrap_or(0.0);
         }
         let Some(p) = self.rp_para() else { return 0.0 };
         match id {
@@ -347,6 +354,9 @@ impl Writer {
             return self.dlg_text(id);
         }
         let v = self.rp_value_num(id);
+        if id == "t-bw" {
+            return format!("{} pt", num(v));
+        }
         let multiple = id == "p-ls" && self.rp_para().is_some_and(|p| self.rp_line_eff(&p).0.is_none());
         if multiple {
             num(v)
@@ -414,6 +424,18 @@ impl Writer {
                         p.first_line_chars = None;
                         p.ind_itta = true;
                     });
+                }
+            }
+            "t-bw" => self.table_edit(move |t| t.borders.pt = [v; 6]),
+            // A picture keeps its proportions, as Euro-Office's "Keep proportions" does
+            "i-w" | "i-h" => {
+                let Some(b) = self.selection_box() else { return };
+                let keep = self.draw_sel.is_some_and(|(k, i)| self.drawing_is_picture(k, i)) && b.w_mm > 0.0 && b.h_mm > 0.0;
+                self.drawing_checkpoint();
+                if id == "i-w" {
+                    self.rp_resize(Some(v * 10.0), keep.then(|| v * 10.0 * b.h_mm / b.w_mm));
+                } else {
+                    self.rp_resize(keep.then(|| v * 10.0 * b.w_mm / b.h_mm), Some(v * 10.0));
                 }
             }
             "t-h" => {
@@ -636,6 +658,10 @@ impl Writer {
         if id.starts_with("d-") {
             return self.dlg_colour(id).map(hex);
         }
+        if id == "t-bc" {
+            let (t, _, _) = self.rp_table()?;
+            return t.borders.rgb[0].map(|c| format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2]));
+        }
         if id == "t-bg" {
             let (ti, row, col, _, _) = self.cursor_table()?;
             return self.doc.tables().nth(ti)?.rows.get(row)?.get(col)?.shade.clone();
@@ -650,7 +676,10 @@ impl Writer {
             self.dlg_set_colour(id, colour);
             return;
         }
-        if id == "t-bg" {
+        if id == "t-bc" {
+            let rgb = colour.map(|v| [(v >> 16) as u8, (v >> 8) as u8, v as u8]);
+            self.table_edit(move |t| t.borders.rgb = [rgb; 6]);
+        } else if id == "t-bg" {
             self.cell(move |c| {
                 c.shade = colour.map(hex);
                 c.shade_itta = true;
@@ -1111,6 +1140,11 @@ impl Writer {
         // Borders: the buttons set the edges of the cell the cursor is in
         let [top, left, bottom, right] = self.rp_cell_edges();
         d = d.child(look.header(ui::t!("rp_borders")));
+        // The width and the colour of the table's lines (the model keeps them for the whole table)
+        d = d.child(div().flex().flex_row().items_center().gap(px(us * 6.0))
+            .child(div().flex_1().min_w(px(0.0)).child(look.label(ui::t!("rp_border_width"))))
+            .child(self.rp_spin(cx, look, "t-bw", Some(84.0))));
+        d = d.child(self.rp_colour_button(cx, look, "t-bc", ui::t!("rp_border_colour")));
         d = d.child(look.label(ui::t!("rp_select_borders")));
         let all = top && left && bottom && right;
         let none = !(top || left || bottom || right);
@@ -1189,24 +1223,33 @@ impl Writer {
         d
     }
 
-    pub(crate) fn rp_image_panel(&self, cx: &mut Context<Self>, look: &Look) -> gpui::Div {
+    /// The width and the height of the selected drawing as number fields (the picture keeps its
+    /// proportions)
+    fn rp_drawing_size(&self, cx: &mut Context<Self>, look: &Look) -> gpui::Div {
         let us = look.us;
-        let (w, h) = self.selection_box().map(|b| (b.w_mm / 10.0, b.h_mm / 10.0)).unwrap_or((0.0, 0.0));
         let mut d = div().flex().flex_col().gap(px(us * 6.0));
         d = d.child(look.header(ui::t!("rp_size")));
-        d = d.child(look.label(&format!("{}: {:.2} {}  {}: {:.2} {}", ui::t!("rp_width"), w, ui::t!("rp_cm"), ui::t!("rp_height"), h, ui::t!("rp_cm"))));
+        d = d.child(div().flex().flex_row().items_center().gap(px(us * 6.0))
+            .child(div().flex_1().min_w(px(0.0)).child(look.label(ui::t!("rp_width"))))
+            .child(self.rp_spin(cx, look, "i-w", Some(84.0))));
+        d = d.child(div().flex().flex_row().items_center().gap(px(us * 6.0))
+            .child(div().flex_1().min_w(px(0.0)).child(look.label(ui::t!("rp_height"))))
+            .child(self.rp_spin(cx, look, "i-h", Some(84.0))));
+        d
+    }
+
+    pub(crate) fn rp_image_panel(&self, cx: &mut Context<Self>, look: &Look) -> gpui::Div {
+        let us = look.us;
+        let mut d = self.rp_drawing_size(cx, look);
         d = d.child(div().flex().flex_row().child(self.rp_button(cx, look, "i-fit", ui::t!("rp_fit_margins"), false)));
         d = d.child(look.sep());
         d = d.child(self.rp_advanced_link(cx, look, "adv-i"));
+        let _ = us;
         d
     }
 
     pub(crate) fn rp_shape_panel(&self, cx: &mut Context<Self>, look: &Look) -> gpui::Div {
-        let us = look.us;
-        let (w, h) = self.selection_box().map(|b| (b.w_mm / 10.0, b.h_mm / 10.0)).unwrap_or((0.0, 0.0));
-        let mut d = div().flex().flex_col().gap(px(us * 6.0));
-        d = d.child(look.header(ui::t!("rp_size")));
-        d = d.child(look.label(&format!("{}: {:.2} {}  {}: {:.2} {}", ui::t!("rp_width"), w, ui::t!("rp_cm"), ui::t!("rp_height"), h, ui::t!("rp_cm"))));
+        let mut d = self.rp_drawing_size(cx, look);
         d = d.child(look.sep());
         d = d.child(self.rp_advanced_link(cx, look, "adv-i"));
         d
