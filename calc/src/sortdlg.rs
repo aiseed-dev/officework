@@ -248,7 +248,8 @@ impl Calc {
         );
         // One button of the row above the list; `k` is what it does (`tool_act`)
         let tool = |k: usize, label: &'static str, cx: &mut Context<Self>| {
-            crate::dlg::plain(&chrome, us, TOOLS[k], label).min_w(px(us * 28.0)).h(px(us * 22.0))
+            crate::dlg::plain(&chrome, us, TOOLS[k], label).min_w(px(us * if k == 3 || k == 4 { 28.0 } else { 80.0 })).h(px(us * 22.0))
+                .font_weight(gpui::FontWeight::NORMAL).text_size(px(us * 11.0))
                 .when(focus == k, |b| b.border_color(chrome.input_focus))
                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -271,11 +272,11 @@ impl Calc {
         };
         let mut list = div().flex().flex_col().gap(px(us * 4.0)).p(px(us * 6.0))
             .border_1().border_color(chrome.control_border).rounded(px(2.0)).h(px(us * 173.0))
-            .child(div().flex().flex_row().gap(px(us * 6.0))
-                .child(head("", 70.0))
-                .child(head(ui::t!("sd_column"), 150.0))
-                .child(head(ui::t!("sd_sort_on"), 110.0))
-                .child(head(ui::t!("sd_order"), 110.0)));
+            .child(div().flex().flex_row().gap(px(us * 12.0))
+                .child(head("", 98.0))
+                .child(head(ui::t!("sd_column"), 126.0))
+                .child(head(ui::t!("sd_sort_on"), 126.0))
+                .child(head(ui::t!("sd_order"), 126.0)));
         for (i, l) in d.levels.iter().enumerate() {
             let on_row = i == d.sel;
             let open = d.menu;
@@ -285,7 +286,8 @@ impl Calc {
                     .gap(px(us * 4.0))
                     .children(swatch.map(|h| div().w(px(us * 12.0)).h(px(us * 12.0)).border_1().border_color(chrome.control_border)
                         .bg(gpui::rgb(u32::from_str_radix(&h, 16).unwrap_or(0)))))
-                    .child(SharedString::from(text));
+                    .child(div().flex_1().whitespace_nowrap().overflow_hidden().child(SharedString::from(text)))
+                    .child(ui::glyph::glyph(ui::glyph::Glyph::ChevronDown, us * 10.0, chrome.icon));
                 el.on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     if let Some(d) = this.sort_dlg.as_mut() {
@@ -306,12 +308,12 @@ impl Calc {
                 (_, None) => (String::new(), None),
             };
             list = list.child(
-                div().flex().flex_row().gap(px(us * 6.0)).items_center()
-                    .child(div().w(px(us * 70.0)).text_size(px(us * 12.0)).text_color(chrome.text)
+                div().flex().flex_row().gap(px(us * 12.0)).items_center()
+                    .child(div().w(px(us * 98.0)).text_size(px(us * 12.0)).text_color(chrome.text)
                         .child(if i == 0 { ui::t!("sd_sort_by") } else { ui::t!("sd_then_by") }))
-                    .child(cell(format!("sd-c{i}"), d.heads[l.col as usize].clone(), None, 150.0, 0, cx))
-                    .child(cell(format!("sd-s{i}"), on_text.to_string(), None, 110.0, 1, cx))
-                    .child(cell(format!("sd-o{i}"), order_text, order_swatch, 110.0, 2, cx)),
+                    .child(cell(format!("sd-c{i}"), d.heads[l.col as usize].clone(), None, 126.0, 0, cx))
+                    .child(cell(format!("sd-s{i}"), on_text.to_string(), None, 126.0, 1, cx))
+                    .child(cell(format!("sd-o{i}"), order_text, order_swatch, 126.0, 2, cx)),
             );
         }
         // The open list, under the cell that was pressed (36 header, 15 padding, 16 label,
@@ -323,17 +325,17 @@ impl Calc {
         let overlay: Option<AnyElement> = d.menu.map(|(i, which)| {
             let l = &d.levels[i];
             let (items, sel, x, w): (Vec<(String, String)>, usize, f32, f32) = match which {
-                0 => (d.heads.iter().enumerate().map(|(k, h)| (k.to_string(), h.clone())).collect(), l.col as usize, 97.0, 150.0),
+                0 => (d.heads.iter().enumerate().map(|(k, h)| (k.to_string(), h.clone())).collect(), l.col as usize, 132.0, 126.0),
                 1 => (vec![
                     ("0".into(), ui::t!("sd_values").to_string()),
                     ("1".into(), ui::t!("sd_cell_color").to_string()),
                     ("2".into(), ui::t!("sd_font_color").to_string()),
-                ], l.on as usize, 253.0, 110.0),
+                ], l.on as usize, 270.0, 126.0),
                 _ => match l.on {
-                    On::Values => (vec![("0".into(), ui::t!("sd_az").to_string()), ("1".into(), ui::t!("sd_za").to_string())], (!l.asc) as usize, 369.0, 110.0),
+                    On::Values => (vec![("0".into(), ui::t!("sd_az").to_string()), ("1".into(), ui::t!("sd_za").to_string())], (!l.asc) as usize, 408.0, 126.0),
                     on => {
                         let cols = self.sort_colors(l.col, on, d.header);
-                        (cols.iter().map(|c| (c.clone(), format!("#{c}"))).collect(), usize::MAX, 369.0, 110.0)
+                        (cols.iter().map(|c| (c.clone(), format!("#{c}"))).collect(), usize::MAX, 408.0, 126.0)
                     }
                 },
             };
@@ -373,7 +375,7 @@ impl Calc {
         });
         Some(
             self.dialog_overlay()
-                .child(crate::dlg::frame(&chrome, us, 480.0, ui::t!("sd_title"), close_x).relative()
+                .child(crate::dlg::frame(&chrome, us, 560.0, ui::t!("sd_title"), close_x).relative()
                     .child(crate::dlg::body(us)
                         .child(div().text_size(px(us * 12.0)).text_color(chrome.text).child(ui::t!("sd_levels")))
                         .child(tools)
