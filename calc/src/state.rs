@@ -111,6 +111,8 @@ impl Calc {
         match id {
             "formula-bar" => self.show_formula_bar,
             "show-toolbar" => self.show_toolbar,
+            "print-gridlines" => self.sheet().print_gridlines,
+            "print-headings" => self.sheet().print_headings,
             "show-zeros" => self.show_zeros,
             "show-gridlines" => self.gridlines,
             "show-headings" => self.show_headers,

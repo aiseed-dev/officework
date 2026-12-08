@@ -2,6 +2,91 @@
 
 use crate::*;
 
+/// Euro-Office's caption of a ribbon button, where it differs from the tooltip text the
+/// ribbon table holds (the table has the tooltip's wording).
+fn eo_caption(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "pivot-insert" => ui::t!("cap_pivot_insert"),
+        "instable" => ui::t!("cap_instable"),
+        "insimage" => ui::t!("cap_insimage"),
+        "insshape" => ui::t!("cap_insshape"),
+        "inssmartart" => ui::t!("cap_inssmartart"),
+        "inscheckbox" => ui::t!("cap_inscheckbox"),
+        "insrecommend" => ui::t!("cap_insrecommend"),
+        "inschart" => ui::t!("cap_inschart"),
+        "inssparkline" => ui::t!("cap_inssparkline"),
+        "co-addcomment" => ui::t!("cap_co_addcomment"),
+        "inshyperlink" => ui::t!("cap_inshyperlink"),
+        "insslicer" => ui::t!("cap_insslicer"),
+        "instext" => ui::t!("cap_instext"),
+        "instextart" => ui::t!("cap_instextart"),
+        "edit-header" => ui::t!("cap_edit_header"),
+        "insequation" => ui::t!("cap_insequation"),
+        "inssymbol" => ui::t!("cap_inssymbol"),
+        "pagemargins" => ui::t!("cap_pagemargins"),
+        "pageorient" => ui::t!("cap_pageorient"),
+        "pagesize" => ui::t!("cap_pagesize"),
+        "printarea" => ui::t!("cap_printarea"),
+        "pagebreak" => ui::t!("cap_pagebreak"),
+        "scale" => ui::t!("cap_scale"),
+        "printtitles" => ui::t!("cap_printtitles"),
+        "rtl-sheet" => ui::t!("cap_rtl_sheet"),
+        "img-movefrwd" => ui::t!("cap_img_movefrwd"),
+        "img-movebkwd" => ui::t!("cap_img_movebkwd"),
+        "img-align" => ui::t!("cap_img_align"),
+        "img-group" => ui::t!("cap_img_group"),
+        "shapes-merge" => ui::t!("cap_shapes_merge"),
+        "colorschemas" => ui::t!("cap_colorschemas"),
+        "insert-function" => ui::t!("cap_insert_function"),
+        "sum" => ui::t!("cap_sum"),
+        "fn-recent" => ui::t!("cap_fn_recent"),
+        "fn-financial" => ui::t!("cap_fn_financial"),
+        "fn-logical" => ui::t!("cap_fn_logical"),
+        "fn-text" => ui::t!("cap_fn_text"),
+        "fn-datetime" => ui::t!("cap_fn_datetime"),
+        "fn-lookup" => ui::t!("cap_fn_lookup"),
+        "fn-math" => ui::t!("cap_fn_math"),
+        "fn-more" => ui::t!("cap_fn_more"),
+        "defname" => ui::t!("cap_defname"),
+        "calc-mode" => ui::t!("cap_calc_mode"),
+        "watch" => ui::t!("cap_watch"),
+        "trace-prec" => ui::t!("cap_trace_prec"),
+        "trace-dep" => ui::t!("cap_trace_dep"),
+        "remove-arrows" => ui::t!("cap_remove_arrows"),
+        "show-formulas" => ui::t!("cap_show_formulas"),
+        "data-from-text" => ui::t!("cap_data_from_text"),
+        "data-external-links" => ui::t!("cap_data_external_links"),
+        "custom-sort" => ui::t!("cap_custom_sort"),
+        "text-column" => ui::t!("cap_text_column"),
+        "rem-duplicates" => ui::t!("cap_rem_duplicates"),
+        "data-validation" => ui::t!("cap_data_validation"),
+        "goal-seek" => ui::t!("cap_goal_seek"),
+        "solver" => ui::t!("cap_solver"),
+        "group" => ui::t!("cap_group"),
+        "ungroup" => ui::t!("cap_ungroup"),
+        "prot-encrypt" => ui::t!("cap_prot_encrypt"),
+        "prot-sign" => ui::t!("cap_prot_sign"),
+        "prot-doc" => ui::t!("cap_prot_doc"),
+        "sheet-view" => ui::t!("cap_sheet_view"),
+        "view-normal" => ui::t!("cap_view_normal"),
+        "view-pagebreak" => ui::t!("cap_view_pagebreak"),
+        "print-gridlines" => ui::t!("cap_print_gridlines"),
+        "print-headings" => ui::t!("cap_print_headings"),
+        "formula-bar" => ui::t!("cap_formula_bar"),
+        "show-headings" => ui::t!("cap_show_headings"),
+        "show-gridlines" => ui::t!("cap_show_gridlines"),
+        "show-zeros" => ui::t!("cap_show_zeros"),
+        "show-toolbar" => ui::t!("cap_show_toolbar"),
+        "show-left" => ui::t!("cap_show_left"),
+        "show-right" => ui::t!("cap_show_right"),
+        "prot-book" => ui::t!("cap_prot_book"),
+        "freeze" => ui::t!("cap_freeze"),
+        "draw-select" => ui::t!("cap_draw_select"),
+        "eraser" => ui::t!("cap_eraser"),
+        _ => return None,
+    })
+}
+
 impl Focusable for Calc {
     fn focus_handle(&self, _cx: &App) -> FocusHandle { self.focus.clone() }
 }
@@ -668,7 +753,7 @@ impl Render for Calc {
             "view-normal", "view-pagebreak",
             "theme", "darkmode", "insertimage", "select-tool",
             "protect-workbook", "protect-sheet",
-            "protect-range",
+            "protect-range", "scale",
         ];
         // The tabs after Home, laid out as Euro-Office's spreadsheet editor lays them
         // out (its Toolbar.template and tab views). "‖" is a separator, "[" and "]"
@@ -685,23 +770,26 @@ impl Render for Calc {
             ("Draw", &["draw-select", "‖", "pen", "highlighter", "eraser"]),
             ("Layout", &[
                 "pagemargins", "pageorient", "pagesize", "printarea", "pagebreak",
-                "edit-header", "[", "+scale", "+fit-pages", "]", "printtitles",
-                "[", "+printarea-add", "+show-breaks", "]",
+                "edit-header", "scale", "printtitles",
                 "‖", "rtl-sheet", "‖", "[", "+print-gridlines", "+print-headings", "]",
                 "‖", "img-movefrwd", "img-movebkwd", "img-align", "img-group",
                 "shapes-merge", "‖", "colorschemas",
+                // Buttons of this program that Euro-Office does not have
+                "‖", "[", "+fit-pages", "+printarea-add", "]", "[", "+show-breaks", "]",
             ]),
             ("Formula", &[
                 "insert-function", "‖", "sum", "fn-recent", "fn-financial", "fn-logical",
                 "fn-text", "fn-datetime", "fn-lookup", "fn-math", "fn-more",
-                "‖", "defname", "[", "+paste-name", "]",
+                "‖", "defname",
                 "‖", "[", "+trace-prec", "+trace-dep", "]",
                 "[", "+remove-arrows", "+show-formulas", "]",
                 "‖", "watch", "‖", "calc-mode",
+                // Buttons of this program that Euro-Office does not have
+                "‖", "[", "+paste-name", "]",
             ]),
             ("Data", &[
                 "data-from-text", "‖", "data-external-links", "‖",
-                "[", "setfilter", "sort-desc", "]", "[", "clear-filter", "sort-asc", "]",
+                "[", "setfilter", "clear-filter", "]", "[", "sort-asc", "sort-desc", "]",
                 "‖", "custom-sort", "‖", "text-column", "rem-duplicates", "data-validation",
                 "dv-mark", "‖", "goal-seek", "solver", "‖", "group", "ungroup",
                 "[", "+show-details", "+hide-details", "]", "subtotal",
@@ -832,11 +920,12 @@ impl Render for Calc {
             }
             // The View tab's switches are check boxes (Euro-Office: Formula bar, Headings,
             // Gridlines, Zeros, Toolbar, Status bar, Left and Right panel)
-            if cap && matches!(cmd.id, "formula-bar" | "show-toolbar" | "show-headings" | "show-gridlines" | "show-zeros"
+            if cap && matches!(cmd.id, "formula-bar" | "show-toolbar" | "print-gridlines" | "print-headings" | "show-headings" | "show-gridlines" | "show-zeros"
                 | "show-left" | "show-right")
             {
                 let on = self.is_on(cmd.id);
                 let usable = cmd.ready && Calc::HANDLED.contains(&cmd.id) && !dlg_open;
+                let label = eo_caption(cmd.id).unwrap_or(label);
                 let el = ui::ribbonw::check_box(key, label, on, !usable, &chrome, us, cx,
                     move |this: &mut Calc, _on, cx| this.run_from_ribbon(cid, 0.0, cx))
                     .relative()
@@ -891,13 +980,13 @@ impl Render for Calc {
                 )
             } else if large {
                 // Euro-Office captions the Format button "Format", not "Format cells"
-                let label = if cmd.id == "cell-format" { ui::t!("ctx_clear_format") } else { label };
+                let label = if cmd.id == "cell-format" { ui::t!("ctx_clear_format") } else { eo_caption(cmd.id).unwrap_or(label) };
                 let w = ui::ribbonw::large_width(label, us);
                 (ui::ribbonw::large_button(key, icon, label, menu, st, w, &chrome, us, cx, press), w)
             } else {
                 // A caption goes beside the icon when asked for, and a button with no icon
                 // in the set is its caption
-                let lab = (cap || !has_icon).then_some(label);
+                let lab = (cap || !has_icon).then(|| eo_caption(cmd.id).unwrap_or(label));
                 (
                     ui::ribbonw::small_button(key, has_icon.then_some(icon), lab, menu, st, &chrome, us, cx, press),
                     ui::ribbonw::small_width(has_icon, lab, menu, us),
