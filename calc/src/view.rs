@@ -891,6 +891,8 @@ impl Render for Calc {
                 "pagesize" => "size-menu",
                 "printarea" => "area-menu",
                 "inschart" => "chart-menu",
+                // Euro-Office's Named ranges button opens a list of three entries
+                "defname" => "names-menu",
                 other => other,
             };
             // The element key must be unique in the row, not the icon name: two buttons

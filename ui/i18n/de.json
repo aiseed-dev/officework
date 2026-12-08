@@ -3187,5 +3187,6 @@
  "mg_incorrect": "Ränder sind falsch",
  "ori_portrait": "Hochformat",
  "ori_landscape": "Querformat",
- "dlg_print_orient": "Ausrichtung"
+ "dlg_print_orient": "Ausrichtung",
+ "nm_menu_paste": "Namen einfügen"
 }

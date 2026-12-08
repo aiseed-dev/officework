@@ -546,6 +546,14 @@ impl Calc {
                     self.status = ui::tf!("zoom", p).into();
                 }
             }
+            "names-pick" => {
+                self.close_pick();
+                match v {
+                    "define" => self.open_name_edit(None, None),
+                    "paste" => self.run_cmd("paste-name", cx),
+                    _ => self.open_name_manager(),
+                }
+            }
             // The Layout tab's lists
             "lay-margins" | "lay-orient" | "lay-size" | "lay-area" => {
                 let kind = self.pick_kind;

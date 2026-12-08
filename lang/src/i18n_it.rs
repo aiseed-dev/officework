@@ -3034,4 +3034,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ori_portrait", "Verticale"),
     ("ori_landscape", "Orizzontale"),
     ("dlg_print_orient", "Orientamento"),
+    ("nm_menu_paste", "Incolla nome"),
 ];

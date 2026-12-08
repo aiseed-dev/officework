@@ -3034,4 +3034,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ori_portrait", "세로"),
     ("ori_landscape", "가로"),
     ("dlg_print_orient", "방향"),
+    ("nm_menu_paste", "붙여 넣기 이름"),
 ];

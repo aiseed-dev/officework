@@ -251,6 +251,9 @@ impl Calc {
             crate::dlg::plain(&chrome, us, TOOLS[k], label).min_w(px(us * if k == 3 || k == 4 { 28.0 } else { 80.0 })).h(px(us * 22.0))
                 .font_weight(gpui::FontWeight::NORMAL).text_size(px(us * 11.0))
                 .when(focus == k, |b| b.border_color(chrome.input_focus))
+                // Move up and Move down are chevrons, as in Euro-Office
+                .when(k == 3 || k == 4, |b| b.child(ui::glyph::glyph(
+                    if k == 3 { ui::glyph::Glyph::ChevronUp } else { ui::glyph::Glyph::ChevronDown }, us * 10.0, chrome.icon)))
                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     if let Some(d) = this.sort_dlg.as_mut() {
@@ -263,8 +266,8 @@ impl Calc {
             .child(tool(0, ui::t!("sd_new"), cx))
             .child(tool(1, ui::t!("sd_copy"), cx))
             .child(tool(2, ui::t!("sd_options"), cx))
-            .child(tool(3, "▲", cx))
-            .child(tool(4, "▼", cx))
+            .child(tool(3, "", cx))
+            .child(tool(4, "", cx))
             .child(div().flex_1())
             .child(tool(5, ui::t!("sd_delete"), cx));
         let head = |t: &'static str, w: f32| {

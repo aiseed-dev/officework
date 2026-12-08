@@ -2794,11 +2794,11 @@
  "lk_range": "範囲",
  "lk_display": "表示",
  "lk_invalid_range": "セル範囲が正しくありません。",
- "dd_title": "重複の削除",
- "dd_description": "重複する値を削除するには、1つ以上の列を選んでください。選んだ列の値がすべて同じ行は、先頭の1行を残して削除されます。",
- "dd_headers": "先頭行を見出しとして使用する",
+ "dd_title": "重複データを削除",
+ "dd_description": "重複する値を削除するには、1つ以上の列を選択してください。",
+ "dd_headers": "先頭行に見出しが含まれる場合",
  "dd_columns": "列",
- "dd_select_all": "すべて選択",
+ "dd_select_all": "すべてを選択",
  "sd_headers": "先頭行を見出しとして使用する",
  "sd_cell_color": "セルの色",
  "sd_font_color": "フォントの色",
@@ -3187,5 +3187,6 @@
  "mg_incorrect": "余白が正しくありません",
  "ori_portrait": "縦向き",
  "ori_landscape": "横向き",
- "dlg_print_orient": "印刷の向き"
+ "dlg_print_orient": "印刷の向き",
+ "nm_menu_paste": "名前の貼り付け"
 }

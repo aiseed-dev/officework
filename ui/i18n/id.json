@@ -3187,5 +3187,6 @@
  "mg_incorrect": "Margin tidak tepat",
  "ori_portrait": "Portrait",
  "ori_landscape": "Landscape",
- "dlg_print_orient": "Orientasi"
+ "dlg_print_orient": "Orientasi",
+ "nm_menu_paste": "Paste Name"
 }

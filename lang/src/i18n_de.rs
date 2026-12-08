@@ -3034,4 +3034,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ori_portrait", "Hochformat"),
     ("ori_landscape", "Querformat"),
     ("dlg_print_orient", "Ausrichtung"),
+    ("nm_menu_paste", "Namen einfügen"),
 ];

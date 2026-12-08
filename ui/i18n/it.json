@@ -3187,5 +3187,6 @@
  "mg_incorrect": "Margini non corretti",
  "ori_portrait": "Verticale",
  "ori_landscape": "Orizzontale",
- "dlg_print_orient": "Orientamento"
+ "dlg_print_orient": "Orientamento",
+ "nm_menu_paste": "Incolla nome"
 }

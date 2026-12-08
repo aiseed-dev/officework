@@ -130,7 +130,7 @@ impl Calc {
         "strikeout", "top", "middle", "bottom", "wrap", "incfont", "decfont",
         "cell-ins", "cell-del", "insrow", "inscol", "format-menu", "paste-menu", "sum-menu",
         "fill-menu", "dir-menu", "fill-up", "fill-left",
-        "margins-menu", "orient-menu", "size-menu", "area-menu", "chart-menu", "zoom-menu",
+        "margins-menu", "orient-menu", "size-menu", "area-menu", "chart-menu", "zoom-menu", "names-menu",
         "merge", "custom-sort", "sort-asc", "sort-desc",
         "rem-duplicates", "setfilter", "clear-filter",
         "fill-num", "freeze", "show-formulas", "show-gridlines",
@@ -1519,6 +1519,18 @@ impl Calc {
             "chart-menu" => {
                 self.commit();
                 self.chart_menu();
+            }
+            // Named ranges: Name manager, Define name, Paste name (Euro-Office's list)
+            "names-menu" => {
+                self.commit();
+                let at = self.pop_anchor();
+                self.pick_note = None;
+                self.pick_kind = "names-pick";
+                self.pick = Some((vec![
+                    ("manager".into(), ui::t!("nb_manager").to_string()),
+                    ("define".into(), ui::t!("define_name").to_string()),
+                    ("paste".into(), ui::t!("nm_menu_paste").to_string()),
+                ], at));
             }
             "margins-menu" | "orient-menu" | "size-menu" | "area-menu" => {
                 self.commit();

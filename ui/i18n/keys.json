@@ -12726,5 +12726,9 @@
   {
     "key": "dlg_print_orient",
     "kind": "msg"
+  },
+  {
+    "key": "nm_menu_paste",
+    "kind": "msg"
   }
 ]

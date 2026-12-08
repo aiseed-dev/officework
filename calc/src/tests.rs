@@ -10334,7 +10334,7 @@ mod link_dialog_tests {
             this.form_ok(cx);
             let sheet = this.sheet().name.clone();
             assert_eq!(this.sheet().links.get(&Pos::new(0, 0)), Some(&format!("#{sheet}!C3:D4")));
-            // An empty address takes the link away
+            // An empty address does nothing: OK is dimmed, and the link stays
             this.open_link_dlg();
             {
                 let f = this.form.as_mut().unwrap();
@@ -10343,8 +10343,8 @@ mod link_dialog_tests {
                 f.eds[0] = Editor::new("");
             }
             this.form_ok(cx);
-            assert!(this.sheet().links.is_empty());
-            assert!(this.sheet().link_tips.is_empty());
+            assert!(this.form.is_some(), "OK must not close the window while the address is empty");
+            assert_eq!(this.sheet().links.len(), 1);
         });
     }
 
