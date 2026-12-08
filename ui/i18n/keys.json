@@ -8404,10 +8404,6 @@
     "kind": "msg"
   },
   {
-    "key": "comment_list",
-    "kind": "msg"
-  },
-  {
     "key": "hide_formula_protected",
     "kind": "msg"
   },

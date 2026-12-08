@@ -1959,7 +1959,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("add_reply", "Add reply"),
     ("mark_resolved", "Mark as resolved"),
     ("unmark_resolved", "Undo resolved"),
-    ("comment_list", "Comment list"),
     ("hide_formula_protected", "Hide the formula (while protected)"),
     ("stop_hide_formula", "Stop hiding the formula"),
     ("number_format_menu", "Number format"),

@@ -937,7 +937,7 @@ impl Render for Calc {
             let mut used: std::collections::HashSet<&str> = NOT_ON_HOME.iter().copied().collect();
             let mut groups: Vec<ui::ribbonw::Group> = Vec::new();
             let line_w = us * (1.0 + 2.0 * ui::ribbonw::GROUP_PAD);
-            let btn_gap = us * 2.0;
+            let btn_gap = us * ui::ribbonw::BTN_GAP;
             for g in HOME_GROUPS {
                 match g {
                     HG::Pair(topr, botr) => {
@@ -1043,7 +1043,7 @@ impl Render for Calc {
             let mut cur_w = 0.0f32;
             let mut stack: Option<(Vec<gpui::AnyElement>, f32)> = None;
             let mut used: std::collections::HashSet<&str> = Default::default();
-            let btn_gap = us * 2.0;
+            let btn_gap = us * ui::ribbonw::BTN_GAP;
             let line_w = us * (1.0 + 2.0 * ui::ribbonw::GROUP_PAD);
             let flush = |cur: &mut Vec<gpui::AnyElement>, w: &mut f32, groups: &mut Vec<ui::ribbonw::Group>| {
                 if !cur.is_empty() {
@@ -1113,7 +1113,7 @@ impl Render for Calc {
             for id in ["macros", "macros-record", "macros-pause"] {
                 items.extend(all.iter().copied().filter(|c| c.id == id));
             }
-            let btn_gap = us * 2.0;
+            let btn_gap = us * ui::ribbonw::BTN_GAP;
             let line_w = us * (1.0 + 2.0 * ui::ribbonw::GROUP_PAD);
             let mut groups: Vec<ui::ribbonw::Group> = Vec::new();
             let mut row = div().flex().flex_row().items_center().gap(px(btn_gap));

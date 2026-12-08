@@ -1959,7 +1959,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("add_reply", "Yanıt ekle"),
     ("mark_resolved", "Çözüldü olarak işaretle"),
     ("unmark_resolved", "Çözüldü işaretini kaldır"),
-    ("comment_list", "Açıklama listesi"),
     ("hide_formula_protected", "Formülü gizle (korumadayken)"),
     ("stop_hide_formula", "Formülü gizlemeyi bırak"),
     ("number_format_menu", "Sayı biçimi"),

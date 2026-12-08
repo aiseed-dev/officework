@@ -1959,7 +1959,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("add_reply", "Thêm trả lời"),
     ("mark_resolved", "Đánh dấu đã giải quyết"),
     ("unmark_resolved", "Bỏ đánh dấu đã giải quyết"),
-    ("comment_list", "Danh sách nhận xét"),
     ("hide_formula_protected", "Ẩn công thức (khi bảo vệ)"),
     ("stop_hide_formula", "Ngừng ẩn công thức"),
     ("number_format_menu", "Định dạng số"),

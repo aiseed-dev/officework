@@ -1959,7 +1959,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("add_reply", "답글 추가"),
     ("mark_resolved", "해결됨으로 표시"),
     ("unmark_resolved", "해결됨 취소"),
-    ("comment_list", "댓글 목록"),
     ("hide_formula_protected", "수식 숨기기(보호 중)"),
     ("stop_hide_formula", "수식 숨기기 해제"),
     ("number_format_menu", "숫자 서식"),

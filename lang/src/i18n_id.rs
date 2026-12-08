@@ -1959,7 +1959,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("add_reply", "Tambahkan balasan"),
     ("mark_resolved", "Tandai selesai"),
     ("unmark_resolved", "Batalkan tanda selesai"),
-    ("comment_list", "Daftar komentar"),
     ("hide_formula_protected", "Sembunyikan rumus (saat dilindungi)"),
     ("stop_hide_formula", "Berhenti menyembunyikan rumus"),
     ("number_format_menu", "Format angka"),
