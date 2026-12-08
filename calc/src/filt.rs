@@ -291,10 +291,11 @@ impl Calc {
 
     fn open_custom_filter_with(&mut self, col: u32, numeric: bool, a: usize, b: usize, and: bool, value: (String, String)) {
         self.filter_sub = 0;
+        let values: Vec<String> = self.filter_values(col).0.into_iter().map(|(v, _)| v).filter(|v| !v.is_empty()).collect();
         self.form = Some(Form {
             eds: vec![Editor::new(&value.0), Editor::new(&value.1), Editor::new("")],
             focus: 1,
-            data: FormData::Custom(CustomFilterDlg { col, numeric, ops: [a, b], and, menu: 0 }),
+            data: FormData::Custom(CustomFilterDlg { col, numeric, ops: [a, b], and, menu: 0, values }),
         });
         self.filter_panel = None;
     }
@@ -328,8 +329,10 @@ pub(crate) struct CustomFilterDlg {
     /// The conditions: the first an index of the list, the second 0 for no filter, else index + 1
     pub(crate) ops: [usize; 2],
     pub(crate) and: bool,
-    /// Which list is open: 0 none, 1 first condition, 2 second
+    /// Which list is open: 0 none, 1 first condition, 2 second, 3 and 4 the values of the first and second box
     pub(crate) menu: u8,
+    /// The values of the column, which the two value boxes offer in their lists (menus 3 and 4)
+    pub(crate) values: Vec<String>,
 }
 
 impl CustomFilterDlg {
@@ -387,9 +390,21 @@ impl Calc {
         let name = |i: usize| -> SharedString { ops[i].label().into() };
         let c1: SharedString = name(d.ops[0]);
         let c2: SharedString = if d.ops[1] == 0 { ui::t!("fc_no_filter").into() } else { name(d.ops[1] - 1) };
-        let part = |slot: usize, ed: usize| {
-            div().id(SharedString::from(format!("cf-v{slot}"))).flex_1().min_w(px(0.0))
+        // A value box is a combo box that can be typed in: the arrow lists the column's values
+        let part = |slot: usize, ed: usize, which: u8, cx: &mut Context<Self>| {
+            div().id(SharedString::from(format!("cf-v{slot}"))).flex_1().min_w(px(0.0)).relative()
                 .child(ui::controls::field(with_caret(&f.eds[ed], focus == slot), focus == slot, true, &ch, us))
+                .child(div().id(SharedString::from(format!("cf-va{slot}"))).absolute().top(px(1.0)).right(px(1.0)).w(px(us * 16.0)).h(px(us * 20.0))
+                    .flex().items_center().justify_center().cursor_pointer()
+                    .child(ui::glyph::glyph(ui::glyph::Glyph::ChevronDown, us * 10.0, ch.icon))
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(Form { data: FormData::Custom(d), focus, .. }) = this.form.as_mut() {
+                            *focus = slot;
+                            d.menu = if d.menu == which { 0 } else { which };
+                        }
+                        cx.notify();
+                    })))
         };
         let combo = |id: &'static str, text: SharedString, slot: usize, which: u8, cx: &mut Context<Self>| {
             div().w(px(us * 225.0)).flex_none().child(ui::controls::combo(id, text, focus == slot, true, &ch, us, cx,
@@ -420,14 +435,14 @@ impl Calc {
         };
         let row1 = div().flex().flex_row().gap(px(us * 17.0))
             .child(combo("cf-c1", c1, SLOT_C1, 1, cx))
-            .child(part(SLOT_V1, 0).on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+            .child(part(SLOT_V1, 0, 3, cx).on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
                 focus_field(this, SLOT_V1);
                 cx.notify();
             })));
         let row2 = div().flex().flex_row().gap(px(us * 17.0))
             .child(combo("cf-c2", c2, SLOT_C2, 2, cx))
-            .child(part(SLOT_V2, 1).on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+            .child(part(SLOT_V2, 1, 4, cx).on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
                 focus_field(this, SLOT_V2);
                 cx.notify();
@@ -446,6 +461,29 @@ impl Calc {
         };
         let overlay: Option<AnyElement> = (d.menu != 0).then(|| {
             let kind = d.menu;
+            let at_row = |k: u8| if k == 1 || k == 3 { 36.0 + 16.0 + 16.0 + 22.0 } else { 36.0 + 16.0 + 16.0 + 22.0 + 8.0 + 18.0 + 8.0 + 22.0 };
+            if kind >= 3 {
+                let ed = (kind - 3) as usize;
+                let items: Vec<(String, String)> = d.values.iter().enumerate().map(|(i, v)| (i.to_string(), v.clone())).collect();
+                let values = d.values.clone();
+                let numeric = d.numeric;
+                return ui::picklist::panel(&look,
+                    Some(&ui::picklist::Place { x: us * (17.0 + 225.0 + 17.0), at: us * at_row(kind), up: false, max_h: 140.0 * us,
+                        width: ui::picklist::Width::Fixed(us * 227.0), grid: None }),
+                    None, None, &items, usize::MAX, |_| ui::picklist::Deco::default(), cx,
+                    move |this: &mut Calc, key, _| {
+                        let Ok(i) = key.parse::<usize>() else { return };
+                        if let (Some(Form { data: FormData::Custom(d), eds, .. }), Some(v)) = (this.form.as_mut(), values.get(i)) {
+                            // A number is put without the thousands separators the list shows
+                            let plain = v.replace(',', "");
+                            let v = if numeric && plain.parse::<f64>().is_ok() { &plain } else { v };
+                            eds[ed] = Editor::new(v);
+                            let n = v.len();
+                            eds[ed].move_to(n, false);
+                            d.menu = 0;
+                        }
+                    }).into_any_element();
+            }
             let mut items: Vec<(String, String)> = Vec::new();
             if kind == 2 {
                 items.push(("0".into(), ui::t!("fc_no_filter").to_string()));
