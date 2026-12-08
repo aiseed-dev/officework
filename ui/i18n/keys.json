@@ -11802,5 +11802,133 @@
   {
     "key": "tb_pagenum_count",
     "kind": "msg"
+  },
+  {
+    "key": "fm_modified",
+    "kind": "msg"
+  },
+  {
+    "key": "fm_created",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_title",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_find",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_replace_with",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_replace",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_replace_all",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_options",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_within",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_sheet",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_workbook",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_specific_range",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_select_range",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_search",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_by_rows",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_by_columns",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_look_in",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_formulas",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_values",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_case",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_entire",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_results",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_no_results",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_prev",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_next",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_close",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_cell",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_value",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_formula",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_replaced",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_no_text_found",
+    "kind": "msg"
+  },
+  {
+    "key": "sp_too_many",
+    "kind": "msg"
   }
 ]

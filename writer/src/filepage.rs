@@ -358,20 +358,35 @@ impl Writer {
             let words = text.split_whitespace().count();
             let chars_all = text.chars().filter(|c| *c != '\n').count();
             let paras = self.doc.paragraphs().count();
-            pane = pane.child(div().text_size(px(us * 16.0))
-                .font_weight(gpui::FontWeight::BOLD)
-                .child(ui::t!("document_info")));
-            // The General section (Euro-Office also has the dates and the application, which
-            // this model does not keep)
+            // Euro-Office's sizes (filemenu.less, #panel-info): the header is 16 px, a section
+            // title 14 px bold, the text 11 px; the label column is 140 px + 24 px, rows 12 px apart
+            let label_w = px(us * 164.0);
+            let row = |k: SharedString, v: SharedString| {
+                div().flex().flex_row().text_size(px(us * 11.0))
+                    .child(div().w(label_w).flex_none().text_color(th_status).child(k))
+                    .child(v)
+            };
+            let title = |t: &'static str| div().text_size(px(us * 14.0)).font_weight(gpui::FontWeight::BOLD).child(t);
+            pane = pane.child(div().text_size(px(us * 16.0)).mb(px(us * 18.0)).child(ui::t!("document_info")));
+            // The General section: the place, the dates of the file (Euro-Office also has the
+            // application, which this model does not keep)
+            pane = pane.child(title(ui::t!("fm_general")));
             if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
-                pane = pane.child(div().text_size(px(us * 13.5)).font_weight(gpui::FontWeight::BOLD).child(ui::t!("fm_general")))
-                    .child(div().flex().flex_row().gap_2()
-                        .child(div().w(px(us * 220.0)).text_color(th_status).child(ui::t!("fm_location")))
-                        .child(SharedString::from(dir.display().to_string())));
+                pane = pane.child(row(ui::t!("fm_location").into(), SharedString::from(dir.display().to_string())));
             }
-            pane = pane.child(div().text_size(px(us * 13.5))
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .child(ui::t!("statistics")));
+            let meta = self.path.as_ref().and_then(|p| std::fs::metadata(p).ok());
+            let stamp = |t: Option<std::time::SystemTime>| -> Option<SharedString> {
+                let secs = t?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+                let o = std::process::Command::new("date").arg("-d").arg(format!("@{secs}")).arg("+%Y/%m/%d %H:%M").output().ok()?;
+                o.status.success().then(|| SharedString::from(String::from_utf8_lossy(&o.stdout).trim().to_string()))
+            };
+            if let Some(t) = stamp(meta.as_ref().and_then(|m| m.modified().ok())) {
+                pane = pane.child(row(ui::t!("fm_modified").into(), t));
+            }
+            if let Some(t) = stamp(meta.as_ref().and_then(|m| m.created().ok())) {
+                pane = pane.child(row(ui::t!("fm_created").into(), t));
+            }
+            pane = pane.child(div().h(px(us * 12.0))).child(title(ui::t!("statistics")));
             for (k, v) in [
                 (ui::t!("page_2"), total_pages),
                 (ui::t!("paragraphs"), paras),
@@ -379,14 +394,9 @@ impl Writer {
                 (ui::t!("characters_2"), nchars),
                 (ui::t!("characters_spaces"), chars_all),
             ] {
-                pane = pane.child(div().flex().flex_row()
-                    .child(div().w(px(us * 220.0)).text_color(th_status).child(k))
-                    .child(SharedString::from(format!("{v}"))));
+                pane = pane.child(row(k.into(), SharedString::from(format!("{v}"))));
             }
-            pane = pane.child(div().h(px(us * 6.0)))
-                .child(div().text_size(px(us * 13.5))
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .child(ui::t!("properties")));
+            pane = pane.child(div().h(px(us * 12.0))).child(title(ui::t!("properties")));
             let pr = self.doc.props.clone();
             let vals: [(&'static str, String, &'static str); 5] = [
                 (ui::t!("author"), pr.creator, ui::t!("add_author")),
@@ -406,8 +416,8 @@ impl Writer {
                     v.clone()
                 };
                 let empty = !editing && v.is_empty();
-                pane = pane.child(div().flex().flex_row().items_center()
-                    .child(div().w(px(us * 220.0)).text_color(th_status).child(k))
+                pane = pane.child(div().flex().flex_row().items_center().text_size(px(us * 11.0))
+                    .child(div().w(label_w).flex_none().text_color(th_status).child(k))
                     .child(div()
                         .id(SharedString::from(format!("prop-{i}")))
                         .w(px(us * 320.0)).px_2().py_1().rounded_sm()
