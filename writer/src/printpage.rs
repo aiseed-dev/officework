@@ -389,8 +389,9 @@ impl Writer {
             .child(boxed(self, "pp-orient", orient.to_string(), 150.0, cx))
             .child(label(ui::t!("pp_margins")))
             .child(boxed(self, "pp-margins", margins, 248.0, cx))
-            .child(div().id("pp-system").mb(px(us * 9.0)).text_size(px(us * 11.0)).text_color(c.primary).cursor_pointer().hover(move |s| s.underline())
-                .child(ui::t!("pp_system"))
+            // A link of Euro-Office is the text in the text colour with a dotted line under it
+            .child(div().id("pp-system").mb(px(us * 9.0)).flex().flex_row().text_size(px(us * 11.0)).text_color(c.text).cursor_pointer()
+                .child(div().border_b_1().border_dashed().border_color(c.text2).child(ui::t!("pp_system")))
                 .on_click(cx.listener(|t, _, _, cx| {
                     t.print_system();
                     cx.notify()
