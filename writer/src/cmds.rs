@@ -101,10 +101,10 @@ impl Writer {
     /// 「…」=「続きの画面がある」の古い約束)。押すと入力のパネルが開き、
     /// 続きの操作が要る。この旗の総和が [`Self::dialog_open`] —
     /// 印と「小窓中はリボン無効」が同じ一覧を見る(ずれると嘘になる)。
-    /// 常駐パネルの表示切替(nav / show-left / show-right / edit-header)は
+    /// 常駐パネルの表示切替(nav / show-left / show-right / edit-header / replace)は
     /// 「すぐ効く」— 無印で、ここにも入れない
     pub(crate) const DIALOG_IDS: &'static [&'static str] = &[
-        "replace", "watermark", "bookmarks", "co-addcomment", "co-history",
+        "watermark", "bookmarks", "co-addcomment", "co-history",
         "co-chat", "form-combo",
         "form-dropdown", "form-name", "ruby",
         "insequation",
@@ -115,8 +115,7 @@ impl Writer {
     /// 無効にする。閉じる道は今のまま(Esc・小窓の中のボタン)。
     /// hf_edit(ヘッダー/フッター)はモード切替なので入れない
     pub(crate) fn dialog_open(&self) -> bool {
-        self.find_open
-            || self.macro_dlg.is_some()
+        self.macro_dlg.is_some()
             || self.wm_edit
             || self.bm_open
             || self.cmt_edit
@@ -143,6 +142,8 @@ impl Writer {
         if self.dialog_open() {
             return;
         }
+        // A ribbon command takes the keyboard from the search box (the panel stays open)
+        self.find_focus = false;
         // Buttons with a menu in Euro-Office open it; the entries run the command itself
         if matches!(id, "instable" | "insimage" | "pagenum") {
             let opens = self.open_list != Some(id);

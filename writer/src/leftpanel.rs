@@ -16,6 +16,7 @@ impl Writer {
         self.nav_tab = tab;
         if tab == 2 {
             self.find_open = true;
+            self.find_focus = true;
             self.find_field = 0;
             self.switch_target(Target::Body);
         } else {
@@ -212,6 +213,7 @@ impl Writer {
             .child(SharedString::from(if empty && !active { hint.to_string() } else { text }))
             .on_click(cx.listener(move |t, _, _, cx| {
                 t.find_field = which;
+                t.find_focus = true;
                 cx.notify()
             }))
     }
@@ -304,7 +306,8 @@ impl Writer {
             .child(scope("lp-s-file", ui::t!("file_2"), self.find_file, cx))
             .child(scope("lp-s-dir", ui::t!("folder_3"), false, cx)));
         // The places found, as lines of the text; a press goes there
-        let mut list = div().flex().flex_col().mt(px(us * 4.0));
+        // A thin divider above the list; the rows run to the edges of the panel as in Euro-Office
+        let mut list = div().flex().flex_col().mt(px(us * 4.0)).mx(px(-us * 12.0)).border_t_1().border_color(c.divider);
         for (i, (s, e)) in all.iter().take(60).enumerate() {
             let b0 = *s;
             let s0 = text[..b0].rfind('\n').map(|x| x + 1).unwrap_or(0);
@@ -326,7 +329,7 @@ impl Writer {
             } else {
                 Vec::new()
             };
-            list = list.child(div().id(SharedString::from(format!("navf-{i}"))).w_full().px(px(us * 6.0)).py(px(us * 5.0)).rounded(px(us * 3.0))
+            list = list.child(div().id(SharedString::from(format!("navf-{i}"))).w_full().px(px(us * 12.0)).py(px(us * 6.0))
                 .text_size(px(us * 11.0)).text_color(c.text).cursor_pointer()
                 .bg(if now == Some(i) { c.pressed } else { gpui::transparent_black().into() })
                 .hover(move |s| s.bg(c.hover))

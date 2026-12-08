@@ -461,6 +461,9 @@ pub struct Writer {
     tmpl_path: Option<PathBuf>,
     /// 置換のパネル。開いている間、打鍵は検索欄に入る
     find_open: bool,
+    /// The keyboard is in the search box (the panel can stay open while the body or the
+    /// ribbon is used, as in Euro-Office)
+    find_focus: bool,
     /// 0=検索語 1=置換後
     find_field: usize,
     find_ed: Editor,
@@ -1183,7 +1186,7 @@ impl HasEditor for Writer {
             &mut self.pw_ed
         } else if self.file_field.is_some() {
             &mut self.prop_ed
-        } else if self.find_open {
+        } else if self.find_open && self.find_focus {
             if self.find_field == 0 { &mut self.find_ed } else { &mut self.repl_ed }
         } else if self.hf_edit.is_some() {
             &mut self.hf_ed
@@ -1242,7 +1245,7 @@ impl HasEditor for Writer {
     fn math_autocorrect(&self) -> bool {
         self.autocorrect
             && self.macro_dlg.is_none()
-            && !self.find_open
+            && !self.find_typing()
             && !self.pw_open
             && !self.bm_open
             && !self.url_open
@@ -1266,7 +1269,7 @@ impl HasEditor for Writer {
             &self.pw_ed
         } else if self.file_field.is_some() {
             &self.prop_ed
-        } else if self.find_open {
+        } else if self.find_typing() {
             if self.find_field == 0 { &self.find_ed } else { &self.repl_ed }
         } else if self.hf_edit.is_some() {
             &self.hf_ed
@@ -1311,7 +1314,10 @@ impl HasEditor for Writer {
             return; // keys in the macros dialog never change the document
         }
         self.hirosa = None;
-        if self.pw_open || self.find_open || self.rp_field.is_some() || self.dlg.is_some() {
+        if self.find_typing() && self.find_field == 0 {
+            self.find_first();
+        }
+        if self.pw_open || self.find_typing() || self.rp_field.is_some() || self.dlg.is_some() {
             // パスワード・検索欄・右パネルの数の欄への打鍵は文書を変えない
             return;
         }
@@ -1518,6 +1524,11 @@ pub(crate) struct Snapshot {
 }
 
 impl Writer {
+    /// Whether the keys go to the search box
+    pub(crate) fn find_typing(&self) -> bool {
+        self.find_open && self.find_focus
+    }
+
     /// パネル(ヘッダー・置換など)を編集中か。
     /// **パネルの打鍵は文書を変えない**ので、そちらは今までどおり
     /// `Editor` 自身の取り消しに任せる
@@ -1526,7 +1537,7 @@ impl Writer {
             || self.dlg.is_some()
             || self.pw_open
             || self.file_field.is_some()
-            || self.find_open
+            || self.find_typing()
             || self.hf_edit.is_some()
             || self.cmt_edit
             || self.cmt_name_edit

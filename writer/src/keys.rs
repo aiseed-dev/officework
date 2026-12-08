@@ -318,6 +318,25 @@ impl Writer {
         }
     }
 
+    /// While the search term is typed, the first match at or after the start of the selection is
+    /// selected and shown, as Euro-Office does (the keyboard stays in the search box)
+    pub(crate) fn find_first(&mut self) {
+        let term = self.find_ed.text().to_string();
+        if term.is_empty() {
+            return;
+        }
+        let text = self.ed.text().to_string();
+        let from = self.ed.selection().start;
+        let hit = crate::search::find_from(&text, &term, from, self.find_case, self.find_whole)
+            .or_else(|| crate::search::find_from(&text, &term, 0, self.find_case, self.find_whole));
+        if let Some((i, end)) = hit {
+            self.ed.move_to(i, false);
+            self.ed.move_to(end, true);
+            self.follow_caret();
+            self.status = "".into();
+        }
+    }
+
     /// The match before the selection (from the end when there is none before it), as the
     /// "previous result" button of Euro-Office's search panel does
     pub(crate) fn find_prev(&mut self) {
@@ -833,7 +852,7 @@ impl Writer {
             cx.notify();
             return;
         }
-        if self.find_open {
+        if self.find_typing() {
             self.find_open = false;
             cx.notify();
             return;
@@ -1060,7 +1079,7 @@ impl Writer {
             cx.notify();
             return;
         }
-        if self.find_open || self.hf_edit.is_some() {
+        if self.find_typing() || self.hf_edit.is_some() {
             return; // パネルの中では使わない
         }
         if self.cell_step(true) {
@@ -1078,7 +1097,7 @@ impl Writer {
             cx.notify();
             return;
         }
-        if self.find_open || self.hf_edit.is_some() {
+        if self.find_typing() || self.hf_edit.is_some() {
             return;
         }
         if self.cell_step(false) {
@@ -1384,7 +1403,7 @@ impl Writer {
             self.rp_commit();
         } else if self.dlg.is_some() {
             self.dlg_ok();
-        } else if self.find_open {
+        } else if self.find_typing() {
             self.find_next();
         } else if self.style_new.is_some() {
             self.style_commit();

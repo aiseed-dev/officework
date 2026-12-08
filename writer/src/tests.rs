@@ -1874,8 +1874,26 @@ mod marker_tests {
                 this.chat_open = false;
             }
             // 10 件。暗号化を掛けるボタンを 2026-08-18 に、マクロの一覧を
-            // 2026-11-24 に外して減った
-            assert!(seen >= 10, "小窓が開いた命令が {seen} 件しかない — 見張りになっていない");
+            // 2026-11-24 に外して減った。検索のパネルは2026-12-08 に外した(リボンを止めない)
+            assert!(seen >= 9, "小窓が開いた命令が {seen} 件しかない — 見張りになっていない");
+        });
+    }
+
+    #[gpui::test]
+    fn the_search_panel_selects_the_first_hit_and_leaves_the_ribbon_alone(cx: &mut gpui::TestAppContext) {
+        // As in Euro-Office: typing a term selects the first hit, the panel does not dim the
+        // ribbon, and a ribbon command takes the keyboard from the search box
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, cx| {
+            this.set_doc(Document::plain("abc cat dog cat"));
+            this.run_cmd("replace", cx);
+            assert!(this.find_open && !this.dialog_open(), "the search panel dims the ribbon");
+            this.find_ed = Editor::new("cat");
+            this.on_edited();
+            assert_eq!(this.ed.selection(), 4..7, "the first hit is not selected while typing");
+            this.run_from_ribbon("bold", cx);
+            assert!(this.find_open && !this.find_focus, "a ribbon command keeps the keyboard in the search box");
+            assert!(this.doc.char_format_at(this.ed.selection()).bold, "bold did not reach the hit");
         });
     }
 
@@ -1908,14 +1926,14 @@ mod marker_tests {
         w.update(cx, |this, cx| {
             this.set_doc(Document::plain("本文の字。"));
             this.ed.select_all();
-            this.run_cmd("replace", cx);
-            assert!(this.dialog_open(), "置き換えで小窓が開いていない(前提が崩れた)");
+            this.run_cmd("watermark", cx);
+            assert!(this.dialog_open(), "透かしで小窓が開いていない(前提が崩れた)");
             this.run_from_ribbon("bold", cx);
             assert!(
                 !this.doc.char_format_at(this.ed.selection()).bold,
                 "小窓中にリボンの bold が通った — リボンは無効の約束"
             );
-            assert!(this.find_open, "弾いただけのつもりが小窓まで消えた");
+            assert!(this.wm_edit, "弾いただけのつもりが小窓まで消えた");
         });
     }
 
@@ -3604,6 +3622,7 @@ mod autocorrect_tests {
         let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
         w.update(cx, |this, _cx| {
             this.find_open = true;
+            this.find_focus = true;
             assert!(!ui::HasEditor::math_autocorrect(this), "探す欄で掛かる");
             this.find_open = false;
             this.eq_open = true;

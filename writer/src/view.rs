@@ -1962,6 +1962,8 @@ impl gpui::Element for InputSink {
                     return;
                 }
                 w.menu_at = None;
+                // A press in the page takes the keyboard from the search box
+                w.find_focus = false;
                 if w.shape_draw.is_some() {
                     // A shape is being drawn: the press is its first corner
                     let pb = w.page_box();

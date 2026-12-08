@@ -239,6 +239,7 @@ impl Writer {
             tmpl: kumihan::theme::default_theme(),
             tmpl_path: None, // 同梱の既定を着ている
             find_open: false,
+            find_focus: false,
             find_field: 0,
             find_ed: Editor::new(""),
             repl_ed: Editor::new(""),
