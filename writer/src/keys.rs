@@ -2,6 +2,22 @@
 
 use crate::*;
 
+thread_local! {
+    /// The last picture copied in this program with its size in mm: the clipboard carries the
+    /// bytes only, and a paste of the same bytes takes the size from here
+    static COPIED: std::cell::RefCell<Option<(std::sync::Arc<Vec<u8>>, f32, f32)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Keeps the size of a picture put on the clipboard
+pub(crate) fn remember_copied(bytes: std::sync::Arc<Vec<u8>>, w: f32, h: f32) {
+    COPIED.with(|c| *c.borrow_mut() = Some((bytes, w, h)));
+}
+
+/// The size (mm) of the picture last copied in this program, when `bytes` are its bytes
+pub(crate) fn copied_size(bytes: &[u8]) -> Option<(f32, f32)> {
+    COPIED.with(|c| c.borrow().as_ref().filter(|(b, _, _)| b.as_slice() == bytes).map(|(_, w, h)| (*w, *h)))
+}
+
 impl Writer {
     pub(crate) fn click_at(&mut self, rel_x: f32, rel_y: f32, extend: bool) {
         self.click_at_ctrl(rel_x, rel_y, extend, false);
@@ -440,6 +456,13 @@ impl Writer {
     /// 同上。`want_w_mm` があれば、その幅で置きます(高さは比例)。
     /// Python が細かく描いた絵を、紙の上では小さく置きたいときに使います
     pub(crate) fn insert_image_with(&mut self, path: &std::path::Path, want_w_mm: Option<f32>) {
+        self.insert_image_sized(path, want_w_mm, None, false)
+    }
+
+    /// The same, with the size (mm) of a picture copied from this program when `exact` is given
+    /// and, when `at_caret`, standing in the line at the caret (a picture pasted); otherwise it
+    /// follows the paragraph
+    pub(crate) fn insert_image_sized(&mut self, path: &std::path::Path, want_w_mm: Option<f32>, exact: Option<(f32, f32)>, at_caret: bool) {
         // A picture dropped on the text of an .adoc would be lost on saving
         if self.code.is_some() {
             self.status = ui::t!("code_view_not_here").into();
@@ -480,6 +503,9 @@ impl Writer {
                     w_mm *= k;
                     h_mm *= k;
                 }
+                if let Some((w, h)) = exact.filter(|(w, h)| *w > 0.0 && *h > 0.0) {
+                    (w_mm, h_mm) = (w, h);
+                }
                 let measure = self.pg.measure_mm();
                 if w_mm > measure {
                     let k = measure / w_mm;
@@ -496,18 +522,26 @@ impl Writer {
                     fill: None,
                     parts: Vec::new(), valign: Default::default(),
                 };
-                // 選択があっても、挿すのはカーソルの段落だけ
+                // Whatever is selected, the picture goes to the paragraph at the caret only
                 let cur = self.ed.cursor();
                 self.ed.move_to(cur, false);
+                // Where in the paragraph's text it stands: at the caret for a pasted picture
+                let (_, b0) = self.cursor_para();
+                let local = cur.saturating_sub(b0);
+                let mut im = im;
+                if at_caret && self.target == Target::Body {
+                    im.off = local;
+                }
                 self.para(|p| {
-                    // **images_new にだけ入れる。** 組版は images(原本由来)と
-                    // images_new(このアプリで足した物)の両方を描くので、
-                    // 両方に入れると画面と紙で二重に描かれる(2026-08-13、
-                    // 数式の挿入が同じ形を踏んで発覚 — こちらが元祖だった)
+                    // Only into images_new: the layout draws both images (from the original
+                    // file) and images_new (added by this program), so a picture in both would
+                    // be drawn twice on the screen and the paper
                     p.images_new.push(im.clone());
                 });
                 self.status = if is_svg {
                     ui::t!("svg_inserted_high_resolution").into()
+                } else if at_caret {
+                    ui::t!("copied_2").into()
                 } else {
                     ui::t!("image_inserted_attached_below").into()
                 };
@@ -1380,34 +1414,57 @@ impl Writer {
         }
         cx.notify();
     }
-    /// The bytes and the format of the picture that is picked, when it stands in the line (the
-    /// engine keeps the bytes of such a picture; a picture anchored on the page is not offered)
-    pub(crate) fn picked_picture(&self) -> Option<(std::sync::Arc<Vec<u8>>, gpui::ImageFormat)> {
-        let (paper::BoxKind::Inline, i) = self.draw_sel? else { return None };
-        let info = self.doc.inline_drawings().into_iter().nth(i)?;
-        if info.kind != "picture" {
-            return None;
-        }
-        let b = &info.bytes;
-        let format = if b.starts_with(&[0x89, b'P', b'N', b'G']) {
+    /// The bytes, the format and the size (mm) of the picture that is picked. A picture in the
+    /// line has its bytes in the document; one anchored on the page has them in the page's
+    /// floating pictures, found by its page, its size and its place
+    pub(crate) fn picked_picture(&self) -> Option<(std::sync::Arc<Vec<u8>>, gpui::ImageFormat, f32, f32)> {
+        let (kind, i) = self.draw_sel?;
+        let (bytes, w, h) = match kind {
+            paper::BoxKind::Inline => {
+                let info = self.doc.inline_drawings().into_iter().nth(i)?;
+                if info.kind != "picture" {
+                    return None;
+                }
+                (info.bytes, info.w_mm, info.h_mm)
+            }
+            paper::BoxKind::Anchor => {
+                if !self.drawing_is_picture(kind, i) {
+                    return None;
+                }
+                let b = self.box_of((kind, i))?;
+                let oy = self.page_offsets.get(b.page).copied().unwrap_or(b.page as f32 * self.pg.h_mm);
+                let f = self
+                    .page
+                    .float_images
+                    .iter()
+                    .filter(|f| f.page.is_none_or(|p| p == b.page))
+                    .filter(|f| (f.rect[2] - b.w_mm).abs() < 0.5 && (f.rect[3] - b.h_mm).abs() < 0.5)
+                    .min_by(|p, q| (p.rect[1] - (b.y_mm + oy)).abs().total_cmp(&(q.rect[1] - (b.y_mm + oy)).abs()))?;
+                (f.bytes.clone(), b.w_mm, b.h_mm)
+            }
+            _ => return None,
+        };
+        let format = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
             gpui::ImageFormat::Png
-        } else if b.starts_with(&[0xFF, 0xD8]) {
+        } else if bytes.starts_with(&[0xFF, 0xD8]) {
             gpui::ImageFormat::Jpeg
-        } else if b.starts_with(b"GIF8") {
+        } else if bytes.starts_with(b"GIF8") {
             gpui::ImageFormat::Gif
-        } else if b.starts_with(b"BM") {
+        } else if bytes.starts_with(b"BM") {
             gpui::ImageFormat::Bmp
         } else {
             return None;
         };
-        Some((info.bytes, format))
+        Some((bytes, format, w, h))
     }
 
     /// Puts the picked picture on the clipboard. False when none is picked or it cannot be copied
     pub(crate) fn copy_picked_picture(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some((bytes, format)) = self.picked_picture() else { return false };
+        let Some((bytes, format, w, h)) = self.picked_picture() else { return false };
         let image = gpui::Image::from_bytes(format, bytes.to_vec());
         cx.write_to_clipboard(gpui::ClipboardItem::new_image(&image));
+        // The clipboard keeps the bytes only: the size is kept here for the paste
+        remember_copied(bytes, w, h);
         self.status = ui::t!("copied_2").into();
         true
     }
@@ -1482,10 +1539,12 @@ impl Writer {
                     _ => "png",
                 };
                 let path = std::env::temp_dir().join(format!("officework-paste.{ext}"));
+                // A picture copied in this program keeps its own size
+                let own = copied_size(&im.bytes);
                 match std::fs::write(&path, &im.bytes) {
                     Ok(()) => {
                         self.checkpoint(false);
-                        self.insert_image(&path);
+                        self.insert_image_sized(&path, None, own, true);
                         self.dirty = true;
                         self.relayout_keep();
                         let _ = std::fs::remove_file(&path);

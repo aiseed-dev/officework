@@ -207,7 +207,7 @@ impl Writer {
             .map(|b| (b.kind, b.index))
     }
 
-    fn box_of(&self, k: (paper::BoxKind, usize)) -> Option<&paper::DrawingBox> {
+    pub(crate) fn box_of(&self, k: (paper::BoxKind, usize)) -> Option<&paper::DrawingBox> {
         self.drawing_boxes.iter().find(|b| (b.kind, b.index) == k)
     }
 

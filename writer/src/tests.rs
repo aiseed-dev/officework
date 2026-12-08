@@ -7134,4 +7134,27 @@ mod macros_dialog_tests {
             assert!(this.macro_dlg.as_ref().unwrap().items.is_empty());
         });
     }
+
+    /// A pasted picture stands in the line at the caret and keeps the size it was copied with
+    #[gpui::test]
+    fn a_pasted_picture_stands_at_the_caret_with_its_own_size(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            this.ed = Editor::new("abcdef");
+            this.relayout();
+            let path = std::env::temp_dir().join("officework-test-paste.png");
+            image::RgbaImage::new(10, 10).save(&path).expect("a picture");
+            this.ed.move_to(3, false);
+            this.insert_image_sized(&path, None, Some((40.0, 20.0)), true);
+            let _ = std::fs::remove_file(&path);
+            let p = this.doc.paragraphs().next().expect("a paragraph");
+            let im = p.images_new.first().expect("the picture");
+            assert_eq!(im.off, 3, "it stands after \"abc\"");
+            assert_eq!((im.w_mm, im.h_mm), (40.0, 20.0), "its own size, not the pixels at 96 dpi");
+            let bytes = im.bytes.clone();
+            crate::keys::remember_copied(bytes.clone(), 40.0, 20.0);
+            assert_eq!(crate::keys::copied_size(&bytes), Some((40.0, 20.0)));
+            assert_eq!(crate::keys::copied_size(&[1, 2, 3]), None);
+        });
+    }
 }
