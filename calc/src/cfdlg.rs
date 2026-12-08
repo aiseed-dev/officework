@@ -720,7 +720,7 @@ impl Calc {
         let mut list = div().id("cfm-list").w_full().h(px(us * (30.0 * M_ROWS as f32 + 28.0))).flex().flex_col().overflow_hidden()
             .border_1().border_color(ch.control_border).rounded(px(4.0)).bg(ch.toolbar)
             .child(div().h(px(us * 28.0)).flex_none().flex().flex_row().items_center().px(px(us * 8.0))
-                .border_b_1().border_color(ch.divider).text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD)
+                .border_b_1().border_color(ch.divider).text_size(px(us * 11.0)).text_color(ch.text3)
                 .child(div().w(px(us * 220.0)).child(ui::t!("cf_rules")))
                 .child(div().w(px(us * 130.0)).child(ui::t!("cf_apply")))
                 .child(div().flex_1().child(ui::t!("cf_format"))));
