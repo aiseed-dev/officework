@@ -1420,7 +1420,15 @@ impl Render for Writer {
         // The items, the order and the look follow Euro-Office's menus (src/ctxmenu.rs)
         let menu = self.ctx_menu(dk, f32::from(window.viewport_size().width), cx);
 
+        // The window's base font is named so bold text finds its bold face (the default system
+        // family has none here); a sans-serif face with a bold weight is preferred to the
+        // document's font
+        let ui_font: SharedString = match kumihan::font::for_document(Some("Noto Sans CJK JP")) {
+            Ok((f, true)) => f.name.clone().into(),
+            _ => self.font_name.clone(),
+        };
         div().size_full().flex().flex_col().bg(th_desk)
+            .font_family(ui_font)
             // **一覧は窓の根に置きます**(2026-08-20。手順2)。編集の面の
             // 中に置くとリボンの高さぶん下から始まるので、押したボタンの
             // 真下に出せません。表の画面が 2026-08-15 に通った道と同じです

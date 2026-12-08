@@ -206,6 +206,7 @@ impl Writer {
             code_open: !cfg!(test) && crate::code::code_on_open(),
             fonts_pending: Vec::new(),
             fonts_added: Default::default(),
+            thumb_fonts: Default::default(),
             font_bytes: std::sync::Arc::new(font_data().to_vec()),
             pg: kumihan::PageSetup::default(),
             btn_box: Default::default(),

@@ -361,11 +361,14 @@ pub struct GalleryShape {
     pub item_h: f32,
     /// Columns of the drop panel
     pub panel_cols: usize,
+    /// Draw a sample as the style's thumbnail (Euro-Office's `_drawStyle`): the text at the
+    /// style's size, left aligned 13 px from the tile's edge, baseline at 33 px from its top
+    pub thumb: bool,
 }
 
 impl GalleryShape {
-    pub const CELL_STYLES: GalleryShape = GalleryShape { cols: 3, rows: 2, item_w: 105.0, item_h: 22.0, panel_cols: 4 };
-    pub const PARAGRAPH_STYLES: GalleryShape = GalleryShape { cols: 3, rows: 1, item_w: 108.0, item_h: 48.0, panel_cols: 3 };
+    pub const CELL_STYLES: GalleryShape = GalleryShape { cols: 3, rows: 2, item_w: 105.0, item_h: 22.0, panel_cols: 4, thumb: false };
+    pub const PARAGRAPH_STYLES: GalleryShape = GalleryShape { cols: 3, rows: 1, item_w: 108.0, item_h: 46.0, panel_cols: 3, thumb: true };
 }
 
 fn sample_el<V: 'static>(
@@ -382,6 +385,20 @@ fn sample_el<V: 'static>(
     let c = *c;
     let pick = it.id.clone();
     let hover_border = c.control_border;
+    let label = if shape.thumb {
+        // The thumbnail: the text keeps the style's own size, so a big style is cut by the tile
+        let line = s * it.size * 1.25;
+        div()
+            .absolute()
+            .left(px(s * 13.0))
+            .top(px(s * 33.0 - line * 0.78))
+            .h(px(line))
+            .line_height(px(line))
+            .whitespace_nowrap()
+            .child(it.label.clone())
+    } else {
+        div().whitespace_nowrap().overflow_hidden().child(it.label.clone())
+    };
     div()
         .id(ElementId::Name(format!("{id}-{}", it.id).into()))
         .w(px(s * shape.item_w))
@@ -389,7 +406,8 @@ fn sample_el<V: 'static>(
         .flex_none()
         .flex()
         .items_center()
-        .px(px(s * 6.0))
+        .relative()
+        .when(!shape.thumb, |d| d.px(px(s * 6.0)))
         .overflow_hidden()
         .bg(it.bg.unwrap_or(c.toolbar))
         .text_color(it.fg)
@@ -403,7 +421,7 @@ fn sample_el<V: 'static>(
         .when(selected, |d| d.border_2())
         .cursor_pointer()
         .hover(move |x| x.border_color(hover_border))
-        .child(div().whitespace_nowrap().overflow_hidden().child(it.label.clone()))
+        .child(label)
         .on_mouse_down(MouseButton::Left, cx.listener(move |v, _, _, cx| {
             cx.stop_propagation();
             on(v, &pick, cx);

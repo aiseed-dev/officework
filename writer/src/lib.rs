@@ -375,6 +375,9 @@ pub struct Writer {
     /// not system fonts, so the screen drew them with a substitute
     fonts_pending: Vec<(String, Vec<u8>)>,
     fonts_added: std::collections::HashSet<String>,
+    /// Faces registered for the style thumbnails of the ribbon gallery (their fonts may not
+    /// be used in the document)
+    thumb_fonts: std::cell::RefCell<std::collections::HashSet<String>>,
     /// 組版に使うフォントの実体。**文書の書体に従う**(開くたびに引き直す)
     font_bytes: std::sync::Arc<Vec<u8>>,
     /// 用紙。**文書の設定に従う**(既定 A4・余白20mm)

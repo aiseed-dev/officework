@@ -327,10 +327,25 @@ impl Writer {
             _ => plain,
         };
         let sample_bg = ch.dark.then(|| gpui::rgb(0xffffff));
+        // The thumbnail uses the installed face that stands for the style's font, so that
+        // bold and italic find a face
+        let installed = |f: &str, bold: bool| -> Option<gpui::SharedString> {
+            let (fam, _) = kumihan::font::for_document(Some(f)).ok()?;
+            let has_bold = kumihan::font::faces(&fam.name).iter().any(|x| x.bold);
+            if bold && !has_bold {
+                // The screen cannot make a face bold: a family with a bold face stands in
+                for alt in ["Noto Sans CJK JP", "BIZ UDPゴシック"] {
+                    if let Ok((a, true)) = kumihan::font::for_document(Some(alt)) {
+                        return Some(gpui::SharedString::from(a.name.clone()));
+                    }
+                }
+            }
+            Some(gpui::SharedString::from(fam.name.clone()))
+        };
         let mut items: Vec<rw::Sample> = Vec::new();
         let mut looks: Vec<rw::SampleLook> = Vec::new();
         let all_styles = || self.doc.styles.iter().chain(self.doc.styles_new.iter());
-        let find_doc = |names: &[&str]| all_styles().find(|s| s.kind == "paragraph" && !s.hidden && names.contains(&s.name.to_lowercase().as_str()));
+        let find_doc = |names: &[&str]| all_styles().find(|s| s.kind == "paragraph" && names.contains(&s.name.to_lowercase().as_str()));
         // Euro-Office's order and names: Normal, No Spacing, Heading 1-9, Title, Subtitle, Quote,
         // Intense Quote, List Paragraph. Each is drawn with the look the document gives the
         // style (its chain of base styles), else the look of this program's template. The
@@ -394,8 +409,8 @@ impl Writer {
                     def.and_then(|d| d.font.clone()),
                 ),
             };
-            items.push(rw::Sample { id: id.into(), label: label.into(), bg: sample_bg, fg: color, size: size.clamp(11.0, 18.0), bold, border: None });
-            looks.push(rw::SampleLook { italic, underline, font: font.map(Into::into) });
+            items.push(rw::Sample { id: id.into(), label: label.into(), bg: sample_bg, fg: color, size: size * 4.0 / 3.0, bold, border: None });
+            looks.push(rw::SampleLook { italic, underline, font: font.and_then(|f| installed(&f, bold)) });
         }
         // The document's own styles follow, in the document's order
         for st in all_styles() {
@@ -411,11 +426,11 @@ impl Writer {
                 label: st.name.clone().into(),
                 bg: sample_bg,
                 fg: fit(lk.color.as_deref().and_then(hex)),
-                size: lk.size_pt.unwrap_or(11.0).clamp(11.0, 18.0),
+                size: lk.size_pt.unwrap_or(11.0) * 4.0 / 3.0,
                 bold: lk.bold.unwrap_or(false),
                 border: None,
             });
-            looks.push(rw::SampleLook { italic: lk.italic.unwrap_or(false), underline: lk.underline.unwrap_or(false), font: lk.font.clone().map(Into::into) });
+            looks.push(rw::SampleLook { italic: lk.italic.unwrap_or(false), underline: lk.underline.unwrap_or(false), font: lk.font.clone().and_then(|f| installed(&f, lk.bold.unwrap_or(false))) });
         }
         (items, looks)
     }
@@ -479,8 +494,26 @@ impl Writer {
                     }
                 }
                 Cell::Gallery => {
-                    let shape = rw::GalleryShape { cols: gallery_cols, rows: 1, item_w: 108.0, item_h: 48.0, panel_cols: 3 };
+                    let shape = rw::GalleryShape { cols: gallery_cols, rows: 1, item_w: 108.0, item_h: 46.0, panel_cols: 7, thumb: true };
                     let (samples, looks) = self.style_samples(ch);
+                    // Register every face of the thumbnails' fonts so bold and italic find theirs
+                    {
+                        let mut done = self.thumb_fonts.borrow_mut();
+                        let mut add = Vec::new();
+                        for name in looks.iter().filter_map(|l| l.font.as_ref()) {
+                            for f in kumihan::font::faces(name) {
+                                let key = format!("{}#{}", f.path.display(), f.index);
+                                if done.insert(key) {
+                                    if let Ok(b) = kumihan::font::load(f) {
+                                        add.push(std::borrow::Cow::Owned(b));
+                                    }
+                                }
+                            }
+                        }
+                        if !add.is_empty() {
+                            let _ = cx.text_system().add_fonts(add);
+                        }
+                    }
                     let w = us * (shape.item_w * shape.cols as f32 + 2.0 * (shape.cols as f32 - 1.0) + 2.0 + 16.0);
                     let sel = self.style_now();
                     let el = rw::gallery_looks(
@@ -560,7 +593,7 @@ impl Writer {
                 .map(|g| g.width)
                 .sum();
             let room = available - others - us * (2.0 * rw::GROUP_PAD + 1.0) - rw::MORE_W * us;
-            cols = ((room / (us * 110.0)) as usize).clamp(2, 6);
+            cols = ((room / (us * 110.0)) as usize).clamp(2, 7);
         }
         let total = groups.len();
         let mut out: Vec<rw::Group> = Vec::new();
