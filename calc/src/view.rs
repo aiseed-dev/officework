@@ -419,6 +419,10 @@ impl Calc {
 
 impl Render for Calc {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A page of the advanced settings that was left without Apply keeps nothing
+        if self.tab != 0 || self.file_view != 2 {
+            ui::filemenu::discard_held();
+        }
         self.set_dialog_shift();
         // The macros dialog's code follows a caret that moved
         if let Some(d) = self.macro_dlg.as_mut() {
@@ -911,6 +915,31 @@ impl Render for Calc {
         };
         let mk_btn_cap = |cmd: &ribbon::Cmd, cap: bool, cx: &mut Context<Self>| mk_btn_ex(cmd, cap, false, cx);
         let mk_btn = |cmd: &ribbon::Cmd, cx: &mut Context<Self>| mk_btn_cap(cmd, false, cx);
+        // Euro-Office's static panel: Copy and Cut over Paste and Format painter stand at the
+        // left of every tab but Home (which has the same group in its own table)
+        let clip_group = |cx: &mut Context<Self>| -> Option<ui::ribbonw::Group> {
+            let find = |id: &str| ribbon::calc_tabs().iter().flat_map(|t| t.cmds.iter()).find(|c| c.id == id);
+            let rows: Vec<Vec<(gpui::AnyElement, f32)>> = [["copy", "cut"], ["paste", "copystyle"]]
+                .iter()
+                .map(|ids| ids.iter().filter_map(|id| find(id)).map(|c| mk_btn_ex(c, false, true, cx)).collect())
+                .collect();
+            if rows.iter().any(|r| r.len() != 2) {
+                return None;
+            }
+            let col_w: Vec<f32> = (0..2).map(|i| rows.iter().map(|r| r[i].1).fold(0.0, f32::max)).collect();
+            let mut col = div().flex().flex_col().gap(px(us * ui::ribbonw::ROW_GAP));
+            let cw = col_w.iter().sum::<f32>() + us * 10.0;
+            for r in rows {
+                let mut row = div().flex().flex_row().items_center().gap(px(us * 10.0)).h(px(us * ui::ribbonw::SMALL_H));
+                for (i, (el, _)) in r.into_iter().enumerate() {
+                    row = row.child(div().w(px(col_w[i])).flex_none().flex().justify_start().child(el));
+                }
+                col = col.child(row);
+            }
+            let line_w = us * (1.0 + 2.0 * ui::ribbonw::GROUP_PAD);
+            let el = div().flex().flex_row().items_center().child(col).child(ui::ribbonw::group_gap(&chrome, us));
+            Some(ui::ribbonw::Group { el: el.into_any_element(), width: cw + line_w })
+        };
         if ribbon::skeleton()[self.tab].name == "Home" {
             // Euro-Office's Home tab (Toolbar.template, data-tab="home"): every group is two
             // rows of small buttons, the Format button is large, and the cell styles
@@ -1139,6 +1168,7 @@ impl Render for Calc {
                 add(&mut cur, &mut cur_w, el, w);
             }
             flush(&mut cur, &mut cur_w, &mut groups);
+            groups.splice(0..0, clip_group(cx));
             groups
             });
             cmds = cmds.child(ui::ribbonw::card("ribbon", groups, avail, self.more_open, &chrome, us, cx,
@@ -1192,6 +1222,7 @@ impl Render for Calc {
                 i += 1;
             }
             groups.push(ui::ribbonw::Group { el: row.into_any_element(), width: rw + line_w });
+            groups.splice(0..0, clip_group(cx));
             groups
             });
             cmds = cmds.child(ui::ribbonw::card("ribbon", groups, avail, self.more_open, &chrome, us, cx,
