@@ -735,7 +735,7 @@ EXTRA_CMDS = {
     "writer": [
         ("Home", 'ruby', "ai-furigana", "Furigana", "ai-furigana", "c"),
         ("References", 'crossref', "footnote", "Footnote", "footnote", "c"),
-        ("View", None, "nav", "Navigation", "nav", "t"),
+        ("View", None, "nav", "Headings", "nav", "t"),
         ("View", 'nav', "fit-page", "Fit to page", "fit-page", "c"),
         ("View", 'fit-page', "fit-width", "Fit to width", "fit-width", "c"),
         ("View", 'fit-width', "zoom100", "Zoom to 100%", "zoom100", "c"),

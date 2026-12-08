@@ -166,7 +166,6 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Multiple pages", "여러 페이지"),
     ("Name", "이름"),
     ("Name manager", "이름 관리자"),
-    ("Navigation", "내비게이션"),
     ("Next", "다음 변경 사항"),
     ("Nonprinting characters", "인쇄되지 않는 문자"),
     ("Normal", "일반"),

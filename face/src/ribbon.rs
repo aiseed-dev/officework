@@ -707,7 +707,7 @@ pub const WRITER: &[Tab] = &[
         c("prot-doc", "Protection", "prot-doc"),
     ]},
     Tab { name: "View", cmds: &[
-        t("nav", "Navigation", "nav"),
+        t("nav", "Headings", "nav"),
         c("fit-page", "Fit to page", "fit-page"),
         c("fit-width", "Fit to width", "fit-width"),
         c("zoom100", "Zoom to 100%", "zoom100"),

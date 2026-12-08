@@ -165,7 +165,6 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Multiple pages", "Несколько страниц"),
     ("Name", "Имя"),
     ("Name manager", "Диспетчер имен"),
-    ("Navigation", "Навигация"),
     ("Next", "Следующее"),
     ("Nonprinting characters", "Непечатаемые символы"),
     ("Normal", "Обычные"),

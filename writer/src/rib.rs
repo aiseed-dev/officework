@@ -713,7 +713,7 @@ const COLLAB: &[LItem] = &[
 const PROT: &[LItem] = &[("prot-sign", Some("署名")), ("‖", None), ("prot-doc", Some("文書を保護する"))];
 // Navigation, the zoom buttons, the theme, the check boxes and the macro group (ViewTab.js)
 const VIEW: &[LItem] = &[
-    ("nav", Some("ナビゲーション")), ("‖", None),
+    ("nav", Some("見出し")), ("‖", None),
     ("[", None), ("#zoom", None), ("#zoomcap", None), ("]", None),
     ("[", None), ("+fit-page", None), ("+fit-width", None), ("]", None),
     ("[", None), ("+zoom100", None), ("+multipage", None), ("]", None),

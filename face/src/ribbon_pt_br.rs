@@ -162,7 +162,6 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Multiple pages", "Múltiplas páginas"),
     ("Name", "Nome"),
     ("Name manager", "Gerenciador de nomes"),
-    ("Navigation", "Navegação"),
     ("Next", "Para a próxima alteração"),
     ("Nonprinting characters", "Caracteres não imprimíveis"),
     ("Number format", "Formato Numérico"),

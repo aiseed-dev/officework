@@ -166,7 +166,6 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Multiple pages", "多頁"),
     ("Name", "名稱"),
     ("Name manager", "名稱管理員"),
-    ("Navigation", "導覽"),
     ("Next", "下一個"),
     ("Nonprinting characters", "顯示/隱藏編輯標記"),
     ("Normal", "一般"),

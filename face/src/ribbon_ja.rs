@@ -166,7 +166,6 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Multiple pages", "複数ページ"),
     ("Name", "名前"),
     ("Name manager", "名前の管理"),
-    ("Navigation", "ナビゲーション"),
     ("Next", "次へ"),
     ("Nonprinting characters", "非表示文字"),
     ("Normal", "標準"),

@@ -162,7 +162,6 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Multiple pages", "Nhiều trang"),
     ("Name", "Tên"),
     ("Name manager", "Quản lý tên"),
-    ("Navigation", "Dẫn hướng"),
     ("Next", "Kế tiếp"),
     ("Nonprinting characters", "Ký tự không in"),
     ("Normal", "Thường"),

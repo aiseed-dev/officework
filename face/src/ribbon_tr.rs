@@ -164,7 +164,6 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Multiple pages", "Çoklu sayfa"),
     ("Name", "Ad"),
     ("Name manager", "Manager"),
-    ("Navigation", "Gezinti"),
     ("Next", "Sonraki"),
     ("Nonprinting characters", "Basılmaz Karakterler"),
     ("Number format", "Sayı Formatı"),

@@ -154,7 +154,6 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Multiple pages", "Gandakan halaman"),
     ("Name", "Nama"),
     ("Name manager", "Pengaturan Nama"),
-    ("Navigation", "Navigasi"),
     ("Next", "Selanjutnya"),
     ("Nonprinting characters", "Karakter Tidak Dicetak"),
     ("Number format", "Format nomor"),
