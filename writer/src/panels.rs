@@ -1568,6 +1568,9 @@ impl Writer {
         if kind == "pagebreak" {
             return self.pagebreak_menu(cx);
         }
+        if matches!(kind, "insshape" | "insshape-2") {
+            return self.shape_gallery_panel(cx);
+        }
         if matches!(kind, "sp-fontcolor" | "sp-highlight" | "sp-paracolor") {
             return self.colour_palette(kind, cx);
         }

@@ -2865,4 +2865,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("cfm_clear_sheet", "このシートから"),
     ("cfm_manage", "ルールの管理"),
     ("rp_link_url_ph", "ウェブアドレスを入力するか、ファイルを選択してください"),
+    ("shape_recent", "最近使った項目"),
 ];

@@ -1688,6 +1688,8 @@ impl Writer {
 }
 
 mod cmds;
+mod shapegallery;
+mod shapesvg;
 mod dk;
 mod pagebox;
 mod rulerdrag;

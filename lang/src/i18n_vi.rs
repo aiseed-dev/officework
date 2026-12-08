@@ -2865,4 +2865,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("cfm_clear_sheet", "From this sheet"),
     ("cfm_manage", "Manage rules"),
     ("rp_link_url_ph", "Enter the web address or select a file"),
+    ("shape_recent", "Recently used"),
 ];

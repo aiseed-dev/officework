@@ -2011,6 +2011,18 @@ impl Writer {
     /// prstGeom name and `name` is the title shown in the status bar. On the paper it
     /// is placed 60 mm wide
     pub(crate) fn shape_image(&mut self, kind: &str, name: &str, cx: &mut Context<Self>) {
+        // The picture is drawn here (no Python): the SVG goes through the same path as a picture
+        // file, so it becomes a high resolution picture of 63 mm
+        if let Some(svg) = crate::shapesvg::shape_svg(kind) {
+            let path = std::env::temp_dir().join(format!("officework-shape-{kind}.svg"));
+            if std::fs::write(&path, svg).is_ok() {
+                self.checkpoint(false);
+                self.insert_image(&path);
+                let _ = std::fs::remove_file(&path);
+                self.status = name.to_string().into();
+                return;
+            }
+        }
         let dir = pyrun::cage_work_dir("shape");
         let out = dir.join("shape.png");
         let spec = crate::keys::shape_spec(kind, &out.to_string_lossy());

@@ -2865,4 +2865,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("cfm_clear_sheet", "由此工作表"),
     ("cfm_manage", "管理规则"),
     ("rp_link_url_ph", "输入网址或选择文件"),
+    ("shape_recent", "最近使用的"),
 ];
