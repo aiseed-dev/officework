@@ -805,6 +805,11 @@ impl Writer {
                 .doc
                 .paragraphs()
                 .any(|p| p.style == kumihan::ParaStyle::Tof),
+            // The object group of the Layout tab is dimmed while no object is selected, as in
+            // Euro-Office
+            "img-movefrwd" | "img-movebkwd" | "img-align" | "img-group" | "shapes-merge" => {
+                self.draw_sel.is_some() || self.shape_sel.is_some()
+            }
             // コメントの削除は、いまの段落にコメントが付いているときだけ
             "co-delcomment" => self
                 .doc
