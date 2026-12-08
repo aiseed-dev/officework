@@ -136,7 +136,7 @@ impl Writer {
 
     /// The items from "Add comment" on: comment, link, list items, style
     fn menu_tail(&self) -> Vec<Mi> {
-        let mut v = vec![Mi::sep(), Mi::new("comment", ui::t!("rp_add_comment")).icon("ins-comment"), Mi::sep(), Mi::new("link", ui::t!("rp_link")).icon("inshyperlink")];
+        let mut v = vec![Mi::sep(), Mi::new("comment", ui::t!("rp_add_comment")).icon("ins-comment"), Mi::new("link", ui::t!("rp_link")).icon("inshyperlink")];
         let in_list = self.rp_para().is_some_and(|p| p.list != ListKind::None);
         if in_list {
             v.push(Mi::sep());

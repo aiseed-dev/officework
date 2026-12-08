@@ -121,7 +121,7 @@ pub fn width(items: &[Item], scale: f32) -> f32 {
         .filter(|i| !i.divider)
         .map(|i| {
             let sc = i.shortcut.as_ref().map_or(0.0, |s| em(s) + 24.0);
-            let sub = if i.sub.is_empty() { 0.0 } else { 12.0 };
+            let sub = if i.sub.is_empty() { 0.0 } else { 20.0 };
             left + em(&i.label) + sc + sub + size::PAD_X
         })
         .fold(0.0, f32::max);
