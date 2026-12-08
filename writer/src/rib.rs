@@ -120,6 +120,8 @@ impl Writer {
             "macros-pause" if self.rec.as_ref().is_some_and(|r| r.paused) => {
                 ribbon::Cmd { label: ui::t!("macro_view_resume"), ..cmd }
             }
+            // Euro-Office's Comment button on the Insert tab has the blue plus badge
+            "co-addcomment" => ribbon::Cmd { icon: "co-addcomment", ..cmd },
             _ => cmd,
         })
     }
