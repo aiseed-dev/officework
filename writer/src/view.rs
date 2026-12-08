@@ -845,9 +845,9 @@ impl Render for Writer {
                         .child(SharedString::from(c.ch.to_string()));
                     d = match &c.fmt.color {
                         Some(cl) => d.text_color(gpui::Rgba {
-                            r: hex(cl, 0), g: hex(cl, 1), b: hex(cl, 2), a: 1.0,
+                            r: hex(cl, 0), g: hex(cl, 1), b: hex(cl, 2), a: if self.hf_edit.is_some() { 0.4 } else { 1.0 },
                         }),
-                        None => d.text_color(crate::dk::lc(0x1B1B1B)),
+                        None => d.text_color(if self.hf_edit.is_some() { let mut c: gpui::Rgba = crate::dk::lc(0x1B1B1B).into(); c.a = 0.4; c.into() } else { crate::dk::lc(0x1B1B1B).into() }),
                     };
                     paper = paper.child(d);
                 }
@@ -978,9 +978,9 @@ impl Render for Writer {
                     }
                     d = match &f.color {
                         Some(c) => d.text_color(gpui::Rgba {
-                            r: hex(c, 0), g: hex(c, 1), b: hex(c, 2), a: 1.0,
+                            r: hex(c, 0), g: hex(c, 1), b: hex(c, 2), a: if self.hf_edit.is_some() { 0.4 } else { 1.0 },
                         }),
-                        None => d.text_color(crate::dk::lc(0x1B1B1B)),
+                        None => d.text_color(if self.hf_edit.is_some() { let mut c: gpui::Rgba = crate::dk::lc(0x1B1B1B).into(); c.a = 0.4; c.into() } else { crate::dk::lc(0x1B1B1B).into() }),
                     };
                     paper = paper.child(d);
                     // 下線・取り消し線は連なりごとに引く(gpui の text に無い)
