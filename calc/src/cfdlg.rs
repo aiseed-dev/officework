@@ -1472,7 +1472,7 @@ impl Calc {
         let overlay: Option<AnyElement> = (m.menu == 1).then(|| {
             let items: Vec<(String, String)> = vec![("1".into(), ui::t!("cf_selection").to_string()), ("0".into(), ui::t!("cf_sheet").to_string())];
             ui::picklist::panel(&look,
-                Some(&ui::picklist::Place { x: us * 16.0, at: us * (36.0 + 6.0 + 14.0 + 8.0 + 22.0), up: false, max_h: 140.0 * us,
+                Some(&ui::picklist::Place { x: us * 16.0, at: us * (crate::dlg::HEAD + 6.0 + 14.0 + 8.0 + 22.0), up: false, max_h: 140.0 * us,
                     width: ui::picklist::Width::Fixed(us * 185.0), grid: None }),
                 None, None, &items, if m.selection_only { 0 } else { 1 }, |_| ui::picklist::Deco::default(), cx,
                 move |this: &mut Calc, key, _| {

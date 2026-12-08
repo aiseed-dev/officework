@@ -280,10 +280,10 @@ impl Calc {
         let overlay: Option<AnyElement> = (d.menu != 0).then(|| {
             let kind = d.menu;
             let (items, sel, at): (Vec<(String, String)>, usize, f32) = match kind {
-                1 => (vec![("0".into(), ui::t!("portrait").to_string()), ("1".into(), ui::t!("landscape_2").to_string())], d.landscape as usize, 36.0 + 16.0 + 16.0 + 22.0),
+                1 => (vec![("0".into(), ui::t!("portrait").to_string()), ("1".into(), ui::t!("landscape_2").to_string())], d.landscape as usize, crate::dlg::HEAD + 16.0 + 16.0 + 22.0),
                 2 => (crate::util::paper_rows().into_iter().map(|(c, t)| (c.to_string(), t)).collect(),
-                    crate::util::paper_rows().iter().position(|(c, _)| *c == d.paper).unwrap_or(2), 36.0 + 16.0 + 38.0 + 8.0 + 16.0 + 22.0),
-                _ => ((0..4).map(|i| (i.to_string(), PageSetup::scaling_label(i).to_string())).collect(), d.scaling, 36.0 + 16.0 + 38.0 * 2.0 + 16.0 + 16.0 + 22.0),
+                    crate::util::paper_rows().iter().position(|(c, _)| *c == d.paper).unwrap_or(2), crate::dlg::HEAD + 16.0 + 38.0 + 8.0 + 16.0 + 22.0),
+                _ => ((0..4).map(|i| (i.to_string(), PageSetup::scaling_label(i).to_string())).collect(), d.scaling, crate::dlg::HEAD + 16.0 + 38.0 * 2.0 + 16.0 + 16.0 + 22.0),
             };
             ui::picklist::panel(&look,
                 Some(&ui::picklist::Place { x: us * 17.0, at: us * at, up: false, max_h: 200.0 * us,

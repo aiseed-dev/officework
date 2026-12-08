@@ -175,7 +175,7 @@ impl Calc {
         let mut sheet_y = 0.0;
         if d.internal {
             let name: SharedString = self.book.sheets.get(d.sheet).map(|s| s.name.clone()).unwrap_or_default().into();
-            sheet_y = 36.0 + 16.0 + 24.0 + 8.0 + 16.0 + 8.0 + 22.0;
+            sheet_y = crate::dlg::HEAD + 16.0 + 24.0 + 8.0 + 16.0 + 8.0 + 22.0;
             body = body.child(plain(&ch, us, ui::t!("lk_sheet")))
                 .child(ui::controls::combo("lk-sheet", name, focus == L_SHEET, true, &ch, us, cx, |this, _| {
                     if let Some(Form { data: FormData::Link(d), focus, .. }) = this.form.as_mut() {

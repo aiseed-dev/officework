@@ -251,12 +251,12 @@ impl Calc {
             // Move up and Move down are dimmed when the level cannot move that way
             let off = (k == 3 && d.sel == 0) || (k == 4 && d.sel + 1 >= d.levels.len());
             crate::dlg::plain(&chrome, us, TOOLS[k], label)
-                .when(off, |b| b.opacity(chrome.disabled_opacity)).min_w(px(us * if k == 3 || k == 4 { 28.0 } else { 80.0 })).h(px(us * 22.0))
+                .when(off, |b| b.opacity(chrome.disabled_opacity)).min_w(px(us * if k == 3 || k == 4 { 24.0 } else { 80.0 })).h(px(us * 24.0)).when(k == 3 || k == 4, |b| b.w(px(us * 24.0)).px(px(0.0)))
                 .font_weight(gpui::FontWeight::NORMAL).text_size(px(us * 11.0))
                 .when(focus == k, |b| b.border_color(chrome.input_focus))
                 // Move up and Move down are chevrons, as in Euro-Office
                 .when(k == 3 || k == 4, |b| b.child(ui::glyph::glyph(
-                    if k == 3 { ui::glyph::Glyph::ChevronUp } else { ui::glyph::Glyph::ChevronDown }, us * 10.0, chrome.icon)))
+                    if k == 3 { ui::glyph::Glyph::ChevronUp } else { ui::glyph::Glyph::ChevronDown }, us * 12.0, chrome.icon)))
                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     if let Some(d) = this.sort_dlg.as_mut() {
@@ -267,29 +267,31 @@ impl Calc {
                     cx.notify();
                 }))
         };
-        let tools = div().flex().flex_row().gap(px(us * 6.0)).items_center()
+        let tools = div().flex().flex_row().gap(px(us * 8.0)).items_center().mb(px(us * 7.0))
             .child(tool(0, ui::t!("sd_new"), cx))
             .child(tool(1, ui::t!("sd_copy"), cx))
             .child(tool(2, ui::t!("sd_options"), cx))
             .child(tool(3, "", cx))
-            .child(tool(4, "", cx))
+            .child(tool(4, "", cx).ml(px(us * -5.0)))
             .child(div().flex_1())
             .child(tool(5, ui::t!("sd_delete"), cx));
+        // The captions sit inside the frame of the list, as Euro-Office's: Column at the left
+        // edge, Sort on and Order over their boxes
         let head = |t: &'static str, w: f32| {
             div().w(px(us * w)).text_size(px(us * 12.0)).text_color(chrome.text2).child(t)
         };
-        let mut list = div().flex().flex_col().gap(px(us * 4.0)).p(px(us * 6.0))
-            .border_1().border_color(chrome.input_focus).rounded(px(2.0)).h(px(us * 173.0))
-            .child(div().flex().flex_row().gap(px(us * 12.0))
-                .child(head("", 98.0))
-                .child(head(ui::t!("sd_column"), 126.0))
+        let mut list = div().flex().flex_col()
+            .border_2().border_color(chrome.input_focus).rounded(px(2.0)).h(px(us * 175.0))
+            .child(div().h(px(us * 24.0)).px(px(us * 8.0)).flex().flex_row().gap(px(us * 12.0)).items_center()
+                .child(head(ui::t!("sd_column"), 101.0))
+                .child(head("", 126.0))
                 .child(head(ui::t!("sd_sort_on"), 126.0))
                 .child(head(ui::t!("sd_order"), 126.0)));
         for (i, l) in d.levels.iter().enumerate() {
             let on_row = i == d.sel;
             let open = d.menu;
             let cell = |id: String, text: String, swatch: Option<String>, w: f32, which: u8, cx: &mut Context<Self>| {
-                let focused = on_row || open == Some((i, which)) || focus == TOOLS.len() + 3 * i + which as usize;
+                let focused = open == Some((i, which)) || focus == TOOLS.len() + 3 * i + which as usize;
                 let el = crate::dlg::field(&chrome, us, focused).id(SharedString::from(id)).w(px(us * w)).cursor_pointer()
                     .gap(px(us * 4.0))
                     .children(swatch.map(|h| div().w(px(us * 12.0)).h(px(us * 12.0)).border_1().border_color(chrome.control_border)
@@ -316,18 +318,18 @@ impl Calc {
                 (_, None) => (String::new(), None),
             };
             list = list.child(
-                div().flex().flex_row().gap(px(us * 12.0)).items_center()
-                    // The level that is selected stands on a grey row, as Euro-Office's list
+                div().h(px(us * 33.0)).px(px(us * 8.0)).flex().flex_row().gap(px(us * 12.0)).items_center()
+                    // The level that is selected stands on a grey row over the whole width, as Euro-Office's list
                     .when(on_row, |r| r.bg(chrome.hover))
-                    .child(div().w(px(us * 98.0)).text_size(px(us * 12.0)).text_color(chrome.text)
+                    .child(div().w(px(us * 101.0)).text_size(px(us * 12.0)).text_color(chrome.text)
                         .child(if i == 0 { ui::t!("sd_sort_by") } else { ui::t!("sd_then_by") }))
                     .child(cell(format!("sd-c{i}"), d.heads[l.col as usize].clone(), None, 126.0, 0, cx))
                     .child(cell(format!("sd-s{i}"), on_text.to_string(), None, 126.0, 1, cx))
                     .child(cell(format!("sd-o{i}"), order_text, order_swatch, 126.0, 2, cx)),
             );
         }
-        // The open list, under the cell that was pressed (36 header, 15 padding, 16 label,
-        // 8 gap, 22 tools, 8 gap, 6 + 16 + 4 of the list head; each level is 26 tall)
+        // The open list, under the cell that was pressed (33 title row, 2 padding, 20 label,
+        // 5 gap, 24 tools, 7 gap, 2 border + 24 captions + 6 of the row; each level is 33 tall)
         let look = ui::picklist::Look {
             bg: chrome.toolbar, border: chrome.border, fg: chrome.text, dim: chrome.text2, ghost: chrome.text3,
             hover: chrome.hover, accent: chrome.accent, scale: us,
@@ -349,7 +351,7 @@ impl Calc {
                     }
                 },
             };
-            let at = 36.0 + 15.0 + 16.0 + 8.0 + 22.0 + 8.0 + 6.0 + 16.0 + 4.0 + 26.0 * i as f32 + 22.0;
+            let at = 145.0 + 33.0 * i as f32;
             ui::picklist::panel(&look,
                 Some(&ui::picklist::Place { x: us * x, at: us * at, up: false, max_h: 200.0 * us,
                     width: ui::picklist::Width::Fixed(us * w), grid: None }),
@@ -385,12 +387,12 @@ impl Calc {
         });
         Some(
             self.dialog_overlay()
-                .child(crate::dlg::frame(&chrome, us, 560.0, ui::t!("sd_title"), close_x).relative()
-                    .child(crate::dlg::body(us)
-                        .child(div().text_size(px(us * 12.0)).text_color(chrome.text).child(ui::t!("sd_levels")))
+                .child(crate::dlg::frame(&chrome, us, 564.0, ui::t!("sd_title"), close_x).relative()
+                    .child(crate::dlg::body(us).gap(px(0.0)).pt(px(us * 2.0)).pb(px(us * 14.0)).pl(px(us * 9.0)).pr(px(us * 11.0))
+                        .child(div().h(px(us * 20.0)).mb(px(us * 5.0)).text_size(px(us * 12.0)).text_color(chrome.text).child(ui::t!("sd_levels")))
                         .child(tools)
                         .child(list)
-                        .children(d.options.then(|| div().flex().flex_row().gap(px(us * 16.0))
+                        .children(d.options.then(|| div().flex().flex_row().gap(px(us * 16.0)).mt(px(us * 8.0))
                             .child(ui::ribbonw::check_box("sd-head", ui::t!("sd_headers"), d.header, false, &chrome, us, cx, |this, on, _| {
                                 if let Some(d) = this.sort_dlg.as_mut() {
                                     d.header = on;

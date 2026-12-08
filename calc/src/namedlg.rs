@@ -349,7 +349,7 @@ impl Calc {
                 .chain(self.book.sheets.iter().enumerate().map(|(i, s)| ((i + 1).to_string(), s.name.clone())))
                 .collect();
             ui::picklist::panel(&look,
-                Some(&ui::picklist::Place { x: us * 17.0, at: us * (36.0 + 16.0 + 16.0 + 22.0 + 8.0 + 16.0 + 22.0), up: false,
+                Some(&ui::picklist::Place { x: us * 17.0, at: us * (crate::dlg::HEAD + 16.0 + 16.0 + 22.0 + 8.0 + 16.0 + 22.0), up: false,
                     max_h: 160.0 * us, width: ui::picklist::Width::Fixed(us * 346.0), grid: None }),
                 None, None, &items, d.scope, |_| ui::picklist::Deco::default(), cx,
                 move |this: &mut Calc, key, _| {
@@ -452,7 +452,7 @@ impl Calc {
             let items: Vec<(String, String)> = filters.iter().enumerate().map(|(i, t)| (i.to_string(), t.to_string())).collect();
             ui::picklist::panel(
                 &ui::picklist::Look { bg: ch.toolbar, border: ch.border, fg: ch.text, dim: ch.text2, ghost: ch.text3, hover: ch.hover, accent: ch.accent, scale: us },
-                Some(&ui::picklist::Place { x: us * 17.0, at: us * (36.0 + 16.0 + 16.0 + 22.0), up: false, max_h: 160.0 * us, width: ui::picklist::Width::Fixed(us * 180.0), grid: None }),
+                Some(&ui::picklist::Place { x: us * 17.0, at: us * (crate::dlg::HEAD + 16.0 + 16.0 + 22.0), up: false, max_h: 160.0 * us, width: ui::picklist::Width::Fixed(us * 180.0), grid: None }),
                 None, None, &items, m.filter as usize, |_| ui::picklist::Deco::default(), cx,
                 move |this: &mut Calc, key, _| {
                     let f: u8 = key.parse().unwrap_or(0);

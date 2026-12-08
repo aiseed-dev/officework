@@ -303,7 +303,7 @@ impl Calc {
         let cat = d.cat();
         let gap = 8.0;
         // The y of the bottom of the combo boxes, to put the open list under them
-        let mut y = 36.0 + 16.0;
+        let mut y = crate::dlg::HEAD + 16.0;
         let mut menu_at = [0.0f32; 4];
         let mut body = div().p(px(us * 16.0)).min_h(px(us * 280.0)).flex().flex_col().gap(px(us * gap));
 

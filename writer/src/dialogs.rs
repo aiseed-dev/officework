@@ -720,6 +720,9 @@ impl Writer {
     fn dlg_window_scroll(&self, cx: &mut Context<Self>, look: &Look, title: &str, w: f32, h: f32, tabs: &[&str], tab: usize, body: gpui::Div, scroll: bool) -> gpui::Div {
         let c = look.c;
         let us = look.us;
+        // The sizes given are the content boxes Euro-Office reports; its window adds the 1 px
+        // frame on each side, measured 2 px more in both directions (round 21)
+        let (w, h) = (w + 2.0, h + 2.0);
         let mut tab_list = div().flex_none().w(px(us * 161.0)).h_full().flex().flex_col().gap(px(us * 2.0)).px(px(us * 6.0)).py(px(us * 4.0))
             .border_r_1().border_color(c.divider);
         // The page that is open has a light tint of the main colour behind it, as in Euro-Office
@@ -759,7 +762,7 @@ impl Writer {
                     cx.notify()
                 })));
         let (dw, dh) = (us * w, us * h);
-        let titlebar = div().id("dlg-title").flex_none().h(px(us * 34.0)).flex().flex_row().items_center().justify_center().relative()
+        let titlebar = div().id("dlg-title").flex_none().h(px(us * 33.0)).flex().flex_row().items_center().justify_center().relative()
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |t, e: &gpui::MouseDownEvent, _, cx| {
                 cx.stop_propagation();
                 let (vw, vh) = t.win_wh.get();

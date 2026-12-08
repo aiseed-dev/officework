@@ -9,13 +9,17 @@ use gpui::prelude::*;
 use gpui::{div, px, Div, SharedString, Stateful};
 use ui::theme::Chrome;
 
+/// Height of the title row: Euro-Office's is 33 px from the top border to the divider, and the
+/// 1 px frame border of ours stands above this row.
+pub(crate) const HEAD: f32 = 34.0;
+
 /// The window with its header. Add the body, then [`footer`].
 pub(crate) fn frame(ch: &Chrome, us: f32, width: f32, title: impl Into<SharedString>, close: Stateful<Div>) -> Div {
     div().w(px(us * width)).flex().flex_col()
         .bg(ch.toolbar).border_1().border_color(ch.border).rounded(px(8.0)).shadow_lg()
         .text_color(ch.text)
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().h(px(us * 36.0)).px(px(us * 15.0)).flex().flex_row().items_center()
+        .child(div().h(px(us * HEAD)).px(px(us * 15.0)).flex().flex_row().items_center()
             .border_b_1().border_color(ch.divider)
             .child(div().w(px(us * 20.0)))
             .child(div().flex_1().flex().justify_center()
@@ -46,7 +50,7 @@ pub(crate) fn field(ch: &Chrome, us: f32, focus: bool) -> Div {
 /// The primary button: filled with the primary colour, white bold text.
 pub(crate) fn primary(ch: &Chrome, us: f32, id: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
     let (bg, hov) = (ch.primary, ch.primary_hover);
-    div().id(id).h(px(us * 22.0)).min_w(px(us * 86.0)).px(px(us * 12.0))
+    div().id(id).h(px(us * 24.0)).min_w(px(us * 86.0)).px(px(us * 12.0))
         .flex().items_center().justify_center().rounded(px(3.0))
         .bg(bg).text_color(gpui::white()).text_size(px(us * 12.0))
         .font_weight(gpui::FontWeight::BOLD)
@@ -57,7 +61,7 @@ pub(crate) fn primary(ch: &Chrome, us: f32, id: &'static str, label: impl Into<S
 /// The plain button of the footer (Cancel and the like).
 pub(crate) fn plain(ch: &Chrome, us: f32, id: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
     let hover = ch.hover;
-    div().id(id).h(px(us * 22.0)).min_w(px(us * 86.0)).px(px(us * 12.0))
+    div().id(id).h(px(us * 24.0)).min_w(px(us * 86.0)).px(px(us * 12.0))
         .flex().items_center().justify_center().rounded(px(3.0))
         .bg(ch.toolbar).border_1().border_color(ch.control_border)
         .text_color(ch.text).text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)

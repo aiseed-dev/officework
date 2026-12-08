@@ -462,7 +462,7 @@ impl Calc {
         };
         let overlay: Option<AnyElement> = (d.menu != 0).then(|| {
             let kind = d.menu;
-            let at_row = |k: u8| if k == 1 || k == 3 { 36.0 + 16.0 + 16.0 + 22.0 + 9.0 } else { 36.0 + 16.0 + 16.0 + 22.0 + 8.0 + 18.0 + 8.0 + 22.0 + 19.0 };
+            let at_row = |k: u8| if k == 1 || k == 3 { crate::dlg::HEAD + 16.0 + 16.0 + 22.0 + 9.0 } else { crate::dlg::HEAD + 16.0 + 16.0 + 22.0 + 8.0 + 18.0 + 8.0 + 22.0 + 19.0 };
             if kind >= 3 {
                 let ed = (kind - 3) as usize;
                 let items: Vec<(String, String)> = d.values.iter().enumerate().map(|(i, v)| (i.to_string(), v.clone())).collect();
@@ -493,7 +493,7 @@ impl Calc {
                 items.push(((i + (kind == 2) as usize).to_string(), o.label().to_string()));
             }
             let sel = if kind == 1 { d.ops[0] } else { d.ops[1] };
-            let at = if kind == 1 { 36.0 + 16.0 + 16.0 + 22.0 + 9.0 } else { 36.0 + 16.0 + 16.0 + 22.0 + 8.0 + 18.0 + 8.0 + 22.0 + 19.0 };
+            let at = if kind == 1 { crate::dlg::HEAD + 16.0 + 16.0 + 22.0 + 9.0 } else { crate::dlg::HEAD + 16.0 + 16.0 + 22.0 + 8.0 + 18.0 + 8.0 + 22.0 + 19.0 };
             ui::picklist::panel(&look,
                 Some(&ui::picklist::Place { x: us * 17.0, at: us * at, up: false, max_h: 140.0 * us,
                     width: ui::picklist::Width::Fixed(us * 225.0), grid: None }),
@@ -612,7 +612,7 @@ impl Calc {
                     d.percent as usize, 17.0 + 80.0 + 10.0 + 64.0 + 10.0, 100.0)
             };
             ui::picklist::panel(&look,
-                Some(&ui::picklist::Place { x: us * x, at: us * (36.0 + 16.0 + 16.0 + 22.0), up: false, max_h: 140.0 * us,
+                Some(&ui::picklist::Place { x: us * x, at: us * (crate::dlg::HEAD + 16.0 + 16.0 + 22.0), up: false, max_h: 140.0 * us,
                     width: ui::picklist::Width::Fixed(us * w), grid: None }),
                 None, None, &items, sel, |_| ui::picklist::Deco::default(), cx,
                 move |this: &mut Calc, key, _| {
