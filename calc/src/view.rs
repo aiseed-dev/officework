@@ -71,6 +71,7 @@ fn eo_caption(id: &str) -> Option<&'static str> {
         "view-normal" => ui::t!("cap_view_normal"),
         "view-pagebreak" => ui::t!("cap_view_pagebreak"),
         "print-gridlines" => ui::t!("cap_print_gridlines"),
+        "cell-lock" => ui::t!("cap_cell_lock"),
         "print-headings" => ui::t!("cap_print_headings"),
         "formula-bar" => ui::t!("cap_formula_bar"),
         "show-headings" => ui::t!("cap_show_headings"),
@@ -800,6 +801,7 @@ impl Render for Calc {
             ]),
             ("Protection", &[
                 "prot-encrypt", "prot-sign", "‖", "prot-book", "prot-doc", "prot-range",
+                "‖", "[", "+cell-lock", "]",
             ]),
             ("View", &[
                 "sheet-view", "‖", "view-normal", "view-pagebreak", "‖",
@@ -920,7 +922,7 @@ impl Render for Calc {
             }
             // The View tab's switches are check boxes (Euro-Office: Formula bar, Headings,
             // Gridlines, Zeros, Toolbar, Status bar, Left and Right panel)
-            if cap && matches!(cmd.id, "formula-bar" | "show-toolbar" | "print-gridlines" | "print-headings" | "show-headings" | "show-gridlines" | "show-zeros"
+            if cap && matches!(cmd.id, "formula-bar" | "show-toolbar" | "print-gridlines" | "print-headings" | "cell-lock" | "show-headings" | "show-gridlines" | "show-zeros"
                 | "show-left" | "show-right")
             {
                 let on = self.is_on(cmd.id);

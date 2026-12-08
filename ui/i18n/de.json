@@ -3148,5 +3148,6 @@
  "cp_grid_and_headings": "Gitternetzlinien und Überschriften",
  "ps_formulas_formats": "Formeln & Formatierung",
  "ps_formulas_colwidths": "Formeln & Spaltenbreite",
- "ps_values_formats": "Werte & Formatierung"
+ "ps_values_formats": "Werte & Formatierung",
+ "cap_cell_lock": "Gesperrte Zelle"
 }

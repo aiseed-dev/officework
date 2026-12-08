@@ -2995,4 +2995,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ps_formulas_formats", "公式和格式"),
     ("ps_formulas_colwidths", "公式和列宽"),
     ("ps_values_formats", "值和格式"),
+    ("cap_cell_lock", "锁定单元格"),
 ];

@@ -12570,5 +12570,9 @@
   {
     "key": "ps_values_formats",
     "kind": "msg"
+  },
+  {
+    "key": "cap_cell_lock",
+    "kind": "msg"
   }
 ]

@@ -2995,4 +2995,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ps_formulas_formats", "Formula & Pemformatan"),
     ("ps_formulas_colwidths", "Formula & lebar kolom"),
     ("ps_values_formats", "Nilai & Pemformatan"),
+    ("cap_cell_lock", "Sel terkunci"),
 ];

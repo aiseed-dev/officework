@@ -2995,4 +2995,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ps_formulas_formats", "Fórmulas e formatação"),
     ("ps_formulas_colwidths", "Fórmulas e larguras de coluna"),
     ("ps_values_formats", "Valores e formatação"),
+    ("cap_cell_lock", "Célula Bloqueada"),
 ];

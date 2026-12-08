@@ -2995,4 +2995,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("ps_formulas_formats", "수식 및 서식"),
     ("ps_formulas_colwidths", "수식 및 열 너비"),
     ("ps_values_formats", "값 및 형식"),
+    ("cap_cell_lock", "셀 잠금"),
 ];
