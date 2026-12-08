@@ -841,6 +841,11 @@ impl Writer {
             "img-movefrwd" | "img-movebkwd" | "img-align" | "img-group" | "shapes-merge" => {
                 self.draw_sel.is_some() || self.shape_sel.is_some()
             }
+            // Euro-Office locks paragraph and insert controls while a picture is selected
+            "linespace" | "paracolor" | "borders" | "dropcap" | "instable" | "pagebreak"
+            | "blankpage" | "datetime" | "fn-datetime" | "insequation" | "inssymbol" | "columns" => {
+                !self.draw_sel.is_some_and(|(k, i)| self.drawing_is_picture(k, i))
+            }
             // コメントの削除は、いまの段落にコメントが付いているときだけ
             "co-delcomment" => self
                 .doc
