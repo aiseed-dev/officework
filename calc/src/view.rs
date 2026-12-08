@@ -3983,21 +3983,13 @@ impl Render for Calc {
             };
             // ドロップダウンの頭(押すと下に選択肢が伸びる)
             let drop = |mid: u8, text: String, cx: &mut Context<Self>| {
-                div().id(SharedString::from(format!("dv-m{mid}")))
-                    .w_full().px_2().py_1().bg(chrome.toolbar)
-                    .border_1().rounded_sm()
-                    .border_color(if menu == mid { chrome.primary } else { chrome.control_border })
-                    .text_size(px(us * 12.5)).cursor_pointer()
-                    .flex().flex_row().items_center().justify_between()
-                    .child(SharedString::from(text))
-                    .child(div().text_color(chrome.text2).child("▾"))
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
+                ui::controls::combo(SharedString::from(format!("dv-m{mid}")), SharedString::from(text), menu == mid, true, &chrome, us, cx,
+                    move |this: &mut Calc, _| {
                         if let Some(d) = &mut this.dv_dlg {
                             d.menu = if d.menu == mid { 0 } else { mid };
                         }
-                        cx.notify();
-                    }))
+                    })
+                    .w_full()
             };
             // 開いた選択肢。mid=1 許可 / 2 データ / 3 スタイル
             //
@@ -4044,25 +4036,18 @@ impl Render for Calc {
                     },
                 )
             };
-            // ☑ の行。which: 1=空白を無視 2=同じ設定の他のセルにも
+            // The check boxes: which 1 ignore blank, 2 apply to the other cells, 3 hide the arrow
             let check = |which: u8, on: bool, text: String, cx: &mut Context<Self>| {
-                div().id(SharedString::from(format!("dv-c{which}")))
-                    .flex().flex_row().items_center().gap_1p5().cursor_pointer()
-                    .text_size(px(us * 12.0))
-                    .child(div().text_color(chrome.primary)
-                        .child(if on { "☑" } else { "☐" }))
-                    .child(SharedString::from(text))
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
+                ui::ribbonw::check_box(SharedString::from(format!("dv-c{which}")), &text, on, false, &chrome, us, cx,
+                    move |this: &mut Calc, v, _| {
                         if let Some(d) = &mut this.dv_dlg {
                             match which {
-                                1 => d.allow_blank = !d.allow_blank,
-                                3 => d.hide_arrow = !d.hide_arrow,
-                                _ => d.apply_same = !d.apply_same,
+                                1 => d.allow_blank = v,
+                                3 => d.hide_arrow = v,
+                                _ => d.apply_same = v,
                             }
                         }
-                        cx.notify();
-                    }))
+                    })
             };
             // 許可の見出し(読めない種類は「このまま保持」と正直に言う)
             let kind_label: String = if kindi == 5 {
@@ -4085,10 +4070,16 @@ impl Render for Calc {
                         .child(div().flex_1().flex().flex_col().gap_1()
                             .child(label(ui::t!("allow").to_string()))
                             .child(drop(1, kind_label, cx)));
+                    // Euro-Office shows the Data box beside Allow at all times; it is off when the kind
+                    // has no operator
                     if matches!(kindi, 1 | 2 | 4) {
                         row = row.child(div().flex_1().flex().flex_col().gap_1()
                             .child(label(ui::t!("data").to_string()))
                             .child(drop(2, dv_ops()[opi].1.to_string(), cx)));
+                    } else {
+                        row = row.child(div().flex_1().flex().flex_col().gap_1().opacity(chrome.disabled_opacity)
+                            .child(label(ui::t!("data").to_string()))
+                            .child(ui::controls::combo("dv-m2-off", SharedString::from(dv_ops()[0].1.to_string()), false, false, &chrome, us, cx, |_, _| {}).w_full()));
                     }
                     pane = pane.child(row);
                     if menu == 1 {
@@ -4170,7 +4161,8 @@ impl Render for Calc {
                     div().id(SharedString::from(format!("dv-t{i}")))
                         .px_2().py_1p5().rounded_sm().cursor_pointer()
                         .text_size(px(us * 12.0))
-                        .when(on, |s| s.bg(gpui::rgba(0x3494fb22)).font_weight(gpui::FontWeight::BOLD))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .when(on, |s| s.bg(gpui::rgba(0x3494fb22)))
                         .hover(move |s| s.bg(chrome.hover))
                         .child(SharedString::from(name))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -4204,7 +4196,7 @@ impl Render for Calc {
                     cx.notify();
                 }));
             self.dialog_overlay()
-                .child(crate::dlg::frame(&chrome, us, 540.0, ui::t!("data_validation"), close_x)
+                .child(crate::dlg::frame(&chrome, us, 508.0, ui::t!("data_validation"), close_x)
                     // The body: the tabs at the left, the settings at the right
                     .child(div().flex().flex_row().items_stretch().p_2().gap_2()
                         .min_h(px(us * 260.0))
