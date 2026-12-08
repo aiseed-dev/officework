@@ -113,6 +113,11 @@ def keys_from(path):
         if j < len(src) and src[j] == '"':
             _, lit = literal_at(src, j)
             out.append(lit)
+    # writer/src/rib.rs names some labels by key in its item tables, as
+    # `Some("co_editing_mode")`; they are translated at run time, so they are uses.
+    if str(path).endswith("writer/src/rib.rs"):
+        for m in re.finditer(r'Some\("([a-z][a-z0-9_]*)"\)', src):
+            out.append('"' + m.group(1) + '"')
     return out
 
 
