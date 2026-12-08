@@ -112,6 +112,24 @@ pub fn panel<V: gpui::Render>(
     cx: &mut gpui::Context<V>,
     on_pick: impl Fn(&mut V, &str, &mut gpui::Context<V>) + Clone + 'static,
 ) -> Stateful<Div> {
+    panel_arrows(look, place, note, filter, items, sel, deco, &[], cx, on_pick)
+}
+
+/// `panel` where the rows with the keys in `arrows` end with a submenu arrow (the entry opens
+/// another list, as Euro-Office's "Tab color").
+#[allow(clippy::too_many_arguments)]
+pub fn panel_arrows<V: gpui::Render>(
+    look: &Look,
+    place: Option<&Place>,
+    note: Option<SharedString>,
+    filter: Option<(String, bool)>,
+    items: &[(String, String)],
+    sel: usize,
+    deco: impl Fn(&str) -> Deco,
+    arrows: &[&str],
+    cx: &mut gpui::Context<V>,
+    on_pick: impl Fn(&mut V, &str, &mut gpui::Context<V>) + Clone + 'static,
+) -> Stateful<Div> {
     let s = look.scale;
     let mut p = div().id("pick-list");
     // **`None` は流れの中に置きます。** 小窓の中のドロップダウンは、
@@ -262,12 +280,17 @@ pub fn panel<V: gpui::Render>(
                     None => q.bg(gpui::white()),
                 }
             }));
+        let arrow = arrows.contains(&key.as_str());
+        let arrow_colour = look.dim;
         if let Some(f) = d.font {
             row = row.font_family(SharedString::from(f));
         }
         let key = key.clone();
         let on_pick = on_pick.clone();
-        list = list.child(row.child(SharedString::from(label.clone())).on_mouse_down(
+        list = list.child(row.child(SharedString::from(label.clone()))
+            .when(arrow, |r| r.justify_between().child(
+                crate::glyph::glyph(crate::glyph::Glyph::Right, s * 10.0, arrow_colour)))
+            .on_mouse_down(
             gpui::MouseButton::Left,
             cx.listener(move |v, _, _, cx| {
                 cx.stop_propagation();

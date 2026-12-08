@@ -60,6 +60,8 @@ impl Calc {
                 ("ps-formulas", ui::t!("pm_formulas"), "", true, false),
                 ("ps-formats", ui::t!("pm_format"), "", self.clip_cells.is_some(), false),
                 ("ps-transpose", ui::t!("pm_transpose"), "", true, false),
+                ("", "", "", false, false),
+                ("ps-dialog", ui::t!("paste_special"), "", true, false),
             ],
             Some("sum-menu") => vec![
                 ("sum", ui::t!("sum"), "", true, false),

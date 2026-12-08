@@ -5714,7 +5714,7 @@ impl Render for Calc {
             });
             // **描くのは ui::picklist**(2026-08-20。SEKKEI の手順1)。
             // 文章の画面の4つも同じ物へ乗せ替えます
-            ui::picklist::panel(
+            ui::picklist::panel_arrows(
                 &ui::picklist::Look {
                     bg: chrome.toolbar,
                     border: chrome.border,
@@ -5731,6 +5731,8 @@ impl Render for Calc {
                 &vals,
                 self.pick_sel,
                 deco,
+                // Tab color opens the list of colours
+                if self.pick_kind == "sheet-menu" { &["tab_colour"] } else { &[] },
                 cx,
                 |this: &mut Calc, key, cx| {
                     this.close_pick();
