@@ -68,6 +68,7 @@ impl Cat {
             Cat::Average => vec![
                 ui::t!("cfr_above"), ui::t!("cfr_below"), ui::t!("cfr_eq_above"), ui::t!("cfr_eq_below"),
                 ui::t!("cfr_1above"), ui::t!("cfr_1below"), ui::t!("cfr_2above"), ui::t!("cfr_2below"),
+                ui::t!("cfr_3above"), ui::t!("cfr_3below"),
             ],
             Cat::Text => vec![ui::t!("cfr_contains"), ui::t!("cfr_not_contains"), ui::t!("cfr_begins"), ui::t!("cfr_ends")],
             Cat::Time => vec![
@@ -85,6 +86,18 @@ impl Cat {
         !matches!(self, Cat::Scale2 | Cat::Scale3 | Cat::Bar | Cat::Icons)
     }
 }
+
+/// The ids of the entries of Euro-Office's Conditional Formatting menu that open the rule
+/// window with a category (row) and a rule (column) chosen.
+pub(crate) const CFP: [[&str; 10]; 7] = [
+    ["cfp-0-0", "cfp-0-1", "cfp-0-2", "cfp-0-3", "cfp-0-4", "cfp-0-5", "cfp-0-6", "cfp-0-7", "", ""],
+    ["cfp-1-0", "cfp-1-1", "cfp-1-2", "cfp-1-3", "", "", "", "", "", ""],
+    ["cfp-2-0", "cfp-2-1", "cfp-2-2", "cfp-2-3", "cfp-2-4", "cfp-2-5", "cfp-2-6", "cfp-2-7", "cfp-2-8", "cfp-2-9"],
+    ["cfp-3-0", "cfp-3-1", "cfp-3-2", "cfp-3-3", "", "", "", "", "", ""],
+    ["cfp-4-0", "cfp-4-1", "cfp-4-2", "cfp-4-3", "cfp-4-4", "cfp-4-5", "cfp-4-6", "cfp-4-7", "cfp-4-8", "cfp-4-9"],
+    ["cfp-5-0", "cfp-5-1", "cfp-5-2", "cfp-5-3", "", "", "", "", "", ""],
+    ["cfp-6-0", "cfp-6-1", "", "", "", "", "", "", "", ""],
+];
 
 /// Works the engine's kind out from what the editor says.
 pub(crate) fn build_kind(cat: Cat, rule: usize, r1: &str, r2: &str, percent: bool, range: (Pos, Pos), colours: &[String; 3], icons: usize) -> Result<CondKind, String> {
@@ -127,7 +140,9 @@ pub(crate) fn build_kind(cat: Cat, rule: usize, r1: &str, r2: &str, percent: boo
             4 => CondKind::More(CondMore::AvgEx { below: false, equal: false, std: 1 }),
             5 => CondKind::More(CondMore::AvgEx { below: true, equal: false, std: 1 }),
             6 => CondKind::More(CondMore::AvgEx { below: false, equal: false, std: 2 }),
-            _ => CondKind::More(CondMore::AvgEx { below: true, equal: false, std: 2 }),
+            7 => CondKind::More(CondMore::AvgEx { below: true, equal: false, std: 2 }),
+            8 => CondKind::More(CondMore::AvgEx { below: false, equal: false, std: 3 }),
+            _ => CondKind::More(CondMore::AvgEx { below: true, equal: false, std: 3 }),
         },
         Cat::Text => {
             if r1.is_empty() {
@@ -200,8 +215,10 @@ pub(crate) fn read_kind(k: &CondKind) -> (Cat, usize, String, String, Option<usi
                         (0, _, true) => 3,
                         (1, _, false) => 4,
                         (1, _, true) => 5,
-                        (_, _, false) => 6,
-                        (_, _, true) => 7,
+                        (2, _, false) => 6,
+                        (2, _, true) => 7,
+                        (_, _, false) => 8,
+                        (_, _, true) => 9,
                     };
                     (Cat::Average, i, none(), none(), None, cols)
                 }
@@ -323,10 +340,27 @@ impl Calc {
             data: FormData::CfEdit(CfEdit {
                 idx, range,
                 cat: CATS.iter().position(|c| *c == cat).unwrap_or(0),
-                rule: rl, percent: false, look, colours: cols, icons: icons.unwrap_or(0),
+                rule: rl,
+                // A "top percent" rule is edited with its percent box on
+                percent: matches!(rule.as_ref().map(|r| &r.kind), Some(CondKind::More(CondMore::TopPercent(..)))),
+                look, colours: cols, icons: icons.unwrap_or(0),
                 menu: 0, warn: None, parent,
             }),
         });
+    }
+
+    /// Opens the editor for a new rule with the category and rule already chosen, as the
+    /// entries of Euro-Office's Conditional Formatting menu do.
+    pub(crate) fn open_cf_edit_preset(&mut self, cat: Cat, rule: usize, percent: bool) {
+        self.open_cf_edit(None, None);
+        if let Some(Form { data: FormData::CfEdit(d), eds, .. }) = self.form.as_mut() {
+            d.cat = CATS.iter().position(|c| *c == cat).unwrap_or(0);
+            d.rule = rule;
+            d.percent = percent;
+            if cat == Cat::TopBottom {
+                eds[0] = Editor::new("10");
+            }
+        }
     }
 
     /// OK of the editor: puts the rule on the sheet, or back into the manager's list.

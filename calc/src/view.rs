@@ -5741,7 +5741,8 @@ impl Render for Calc {
                     cx.notify();
                 },
                 |this: &mut Calc, sub, cx| {
-                    const SUBS: [&str; 4] = ["rowh-sub", "colw-sub", "fm-hide", "fm-show"];
+                    const SUBS: [&str; 11] = ["rowh-sub", "colw-sub", "fm-hide", "fm-show", "cf-val", "cf-tb",
+                        "cf-avg", "cf-txt", "cf-date", "cf-blank", "cf-dup"];
                     let next = sub.and_then(|s| SUBS.iter().find(|k| **k == s.as_ref()).copied());
                     if this.menu_sub != next {
                         this.menu_sub = next;

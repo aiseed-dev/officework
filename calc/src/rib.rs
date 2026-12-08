@@ -87,6 +87,26 @@ impl Calc {
                 ("", "", "", false, false),
                 ("dir-sheet", ui::t!("dir_rtl_sheet"), "", true, false),
             ],
+            // Euro-Office's Conditional Formatting menu (Toolbar.js `btnCondFormat`)
+            Some("cond-menu") => vec![
+                ("cf-val", ui::t!("cfc_value"), "", true, true),
+                ("cf-tb", ui::t!("cfc_topbottom"), "", true, true),
+                ("cf-avg", ui::t!("cfc_average"), "", true, true),
+                ("cf-txt", ui::t!("cfc_text"), "", true, true),
+                ("cf-date", ui::t!("cfm_date"), "", true, true),
+                ("cf-blank", ui::t!("cfm_blank"), "", true, true),
+                ("cf-dup", ui::t!("cfc_dup"), "", true, true),
+                ("", "", "", false, false),
+                ("cfq-bar", ui::t!("cfm_data_bars"), "", true, false),
+                ("cfq-scale", ui::t!("cfm_color_scales"), "", true, false),
+                ("cfq-icons", ui::t!("cfm_icon_sets"), "", true, false),
+                ("", "", "", false, false),
+                ("cfq-formula", ui::t!("cfm_formula"), "", true, false),
+                ("", "", "", false, false),
+                ("cond-new", ui::t!("cfm_new"), "", true, false),
+                ("cf-clr", ui::t!("cfm_clear"), "", true, true),
+                ("cond-manage", ui::t!("cfm_manage"), "", true, false),
+            ],
             _ => self.format_menu_entries(),
         }
     }

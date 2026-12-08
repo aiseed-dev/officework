@@ -11974,5 +11974,81 @@
   {
     "key": "dir_rtl_sheet",
     "kind": "msg"
+  },
+  {
+    "key": "fm_apply",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_3above",
+    "kind": "msg"
+  },
+  {
+    "key": "cfr_3below",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_date",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_blank",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_top_items",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_top_pct",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_bottom_items",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_bottom_pct",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_data_bars",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_color_scales",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_icon_sets",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_formula",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_new",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_clear",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_clear_sel",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_clear_sheet",
+    "kind": "msg"
+  },
+  {
+    "key": "cfm_manage",
+    "kind": "msg"
+  },
+  {
+    "key": "rp_link_url_ph",
+    "kind": "msg"
   }
 ]

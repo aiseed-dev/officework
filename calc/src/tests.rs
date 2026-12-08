@@ -1628,7 +1628,7 @@ mod pivot_tests {
             assert!(this.pick.is_some(), "fontsize のパネルが開かない");
             close(this);
             this.run_cmd("condformat", cx);
-            assert_eq!(this.menu_sub, Some("cond"), "条件付き書式の一覧が開かない");
+            assert_eq!(this.menu_rib, Some("cond-menu"), "the conditional formatting menu does not open");
             close(this);
             this.run_cmd("insert-function", cx);
             assert!(this.fn_dlg.is_some(), "関数の挿入の小窓が開かない");

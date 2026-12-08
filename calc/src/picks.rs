@@ -1893,6 +1893,39 @@ impl Calc {
                 self.status = ui::t!("right_left_text_cell").into();
             }
             "dir-sheet" => self.run_cmd("rtl-sheet", cx),
+            // Euro-Office's Conditional Formatting menu
+            "cond-manage" => self.open_cf_manager(),
+            "cfq-bar" | "cfq-scale" | "cfq-icons" | "cfq-formula" => {
+                use crate::cfdlg::Cat;
+                self.commit();
+                let cat = match id {
+                    "cfq-bar" => Cat::Bar,
+                    "cfq-scale" => Cat::Scale3,
+                    "cfq-icons" => Cat::Icons,
+                    _ => Cat::Formula,
+                };
+                self.open_cf_edit_preset(cat, 0, false);
+            }
+            id if id.starts_with("cfp-") => {
+                use crate::cfdlg::Cat;
+                let mut it = id["cfp-".len()..].split('-');
+                let ci: usize = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                let r = it.next().unwrap_or("0");
+                let pct = r.ends_with('p');
+                let rule: usize = r.trim_end_matches('p').parse().unwrap_or(0);
+                let cat = [Cat::Value, Cat::TopBottom, Cat::Average, Cat::Text, Cat::Time, Cat::Blanks, Cat::Dup]
+                    .get(ci).copied().unwrap_or(Cat::Value);
+                self.commit();
+                self.open_cf_edit_preset(cat, rule, pct);
+            }
+            "cond-clear-sheet" => {
+                self.commit();
+                self.checkpoint();
+                let n = self.book.sheets[self.active].cond.len();
+                self.book.sheets[self.active].cond.clear();
+                self.dirty = true;
+                self.status = ui::tf!("rules_removed", n).into();
+            }
             "ps-dialog" => self.open_paste_special(),
             "ps-values" => self.paste_special("values", cx),
             "ps-formulas" => self.paste_special("formulas", cx),
@@ -2204,6 +2237,24 @@ impl Calc {
     /// **並びと名前は Euro-Office に合わせ、未実装は灰色**(リボンと同じ方針)。
     pub(crate) fn menu_sub_entries(&self, sub: &str) -> Vec<(&'static str, &'static str, bool)> {
         match sub {
+            "cf-val" | "cf-avg" | "cf-txt" | "cf-date" | "cf-blank" | "cf-dup" => {
+                use crate::cfdlg::{Cat, CFP};
+                let ci = match sub {
+                    "cf-val" => 0, "cf-avg" => 2, "cf-txt" => 3, "cf-date" => 4, "cf-blank" => 5, _ => 6,
+                };
+                let cat = [Cat::Value, Cat::TopBottom, Cat::Average, Cat::Text, Cat::Time, Cat::Blanks, Cat::Dup][ci];
+                cat.rules().into_iter().enumerate().map(|(r, l)| (CFP[ci][r], l, true)).collect()
+            }
+            "cf-tb" => vec![
+                ("cfp-1-0", ui::t!("cfm_top_items"), true),
+                ("cfp-1-0p", ui::t!("cfm_top_pct"), true),
+                ("cfp-1-1", ui::t!("cfm_bottom_items"), true),
+                ("cfp-1-1p", ui::t!("cfm_bottom_pct"), true),
+            ],
+            "cf-clr" => vec![
+                ("cond-clear", ui::t!("cfm_clear_sel"), true),
+                ("cond-clear-sheet", ui::t!("cfm_clear_sheet"), true),
+            ],
             "tsel" => vec![
                 ("tsel-row", ui::t!("ctx_sel_row"), true),
                 ("tsel-col", ui::t!("ctx_sel_col"), true),
@@ -2323,25 +2374,6 @@ impl Calc {
                 ("ps-formulas", "式をそのまま(ずらさない)", true),
                 ("ps-formats", "書式だけ", self.clip_cells.is_some()),
                 ("ps-transpose", "行と列を入れ替えて(値を)", true),
-            ],
-            "cond" => vec![
-                ("cond-neg", "0未満を赤字にする", true),
-                ("cond-gt", "値より大きいと薄緑の塗り…", true),
-                ("cond-lt", "値より小さいと薄赤の塗り…", true),
-                ("cond-between", "値の間なら薄黄の塗り…", true),
-                ("cond-text", "文字を含むと薄黄の塗り…", true),
-                ("cond-dup", "重複する値を赤く", true),
-                ("cond-uniq", "一意の値を薄緑に", true),
-                ("cond-top", "上位Nを薄青に…", true),
-                ("cond-bottom", "下位Nを薄赤に…", true),
-                ("cond-avg-above", "平均より上を薄緑に", true),
-                ("cond-avg-below", "平均より下を薄赤に", true),
-                ("cond-bar", "データバー(青の棒)", true),
-                ("cond-scale", "カラースケール(赤→黄→緑)", true),
-                ("cond-icons", "アイコン(3つの矢印)", true),
-                ("cond-new", "新しいルール…", true),
-                ("cond-manage", "ルールの管理…", true),
-                ("cond-clear", "この範囲の条件を消す", true),
             ],
             "numfmt" => vec![
                 ("comma", "桁区切り(1,000)", true),

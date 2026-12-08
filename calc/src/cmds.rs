@@ -3757,7 +3757,7 @@ impl Calc {
             }
             // The Home tab's large Format button (Euro-Office: rows, columns and sheet
             // options). It opens under the button; "cell-format" is the dialog's own command
-            "format-menu" | "paste-menu" | "sum-menu" | "fill-menu" | "dir-menu" => {
+            "format-menu" | "paste-menu" | "sum-menu" | "fill-menu" | "dir-menu" | "condformat" => {
                 self.commit();
                 // Under the button, in the window's coordinates
                 self.menu_rib_at = self
@@ -3778,15 +3778,9 @@ impl Calc {
                     "sum-menu" => "sum-menu",
                     "fill-menu" => "fill-menu",
                     "dir-menu" => "dir-menu",
+                    "condformat" => "cond-menu",
                     _ => "format-menu",
                 });
-            }
-            // 条件付き書式。右クリックメニューと同じ一覧を開く(道は1本)
-            "condformat" => {
-                self.menu_at = Some(self.pop_anchor());
-                self.menu_sub = Some("cond");
-                // 親を通らずに子を開いた。Esc はまとめて閉じる
-                self.menu_direct = true;
             }
             // 名前の管理。右クリックの「名前の定義」と同じパネル
             // 名前マネージャー(本家の一覧+新規/編集/削除に相当)
