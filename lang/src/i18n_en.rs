@@ -2693,8 +2693,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sd_left_to_right", "Sort left to right"),
     ("ps_formulas", "Formulas"),
     ("ps_colwidths", "Column widths"),
-    ("ps_formulas_numfmt", "Formulas and number formats"),
-    ("ps_values_numfmt", "Values and number formats"),
+    ("ps_formulas_numfmt", "Formulas & number formats"),
+    ("ps_values_numfmt", "Values & Number formats"),
     ("ps_no_borders", "All except borders"),
     ("ps_operation", "Operation"),
     ("ps_multiply", "Multiply"),
@@ -2992,4 +2992,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("cp_repeat_cols", "Repeat columns at left"),
     ("cp_page_invalid", "Page number invalid"),
     ("cp_grid_and_headings", "Gridlines and headings"),
+    ("ps_formulas_formats", "Formulas & formatting"),
+    ("ps_formulas_colwidths", "Formulas & column widths"),
+    ("ps_values_formats", "Values & Formatting"),
 ];

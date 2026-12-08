@@ -2849,10 +2849,10 @@
  "ps_colwidths": "Ширина столбцов",
  "ps_formulas_numfmt": "Формулы и форматы чисел",
  "ps_values_numfmt": "Значения и форматы чисел",
- "ps_no_borders": "Все, кроме границ",
+ "ps_no_borders": "Без рамки",
  "ps_operation": "Операция",
- "ps_multiply": "Умножить",
- "ps_divide": "Разделить",
+ "ps_multiply": "Умножение",
+ "ps_divide": "Деление",
  "ps_skip_blanks": "Пропускать пустые ячейки",
  "measure_unit": "Единица измерения",
  "unit_cm": "Сантиметр",
@@ -3145,5 +3145,8 @@
  "cp_repeat_rows": "Повторять строки сверху",
  "cp_repeat_cols": "Повторять столбцы слева",
  "cp_page_invalid": "Неправильный номер страницы",
- "cp_grid_and_headings": "Линии сетки и заголовки"
+ "cp_grid_and_headings": "Линии сетки и заголовки",
+ "ps_formulas_formats": "Формулы и форматирование",
+ "ps_formulas_colwidths": "Формулы и ширина столбцов",
+ "ps_values_formats": "Значения и форматирование"
 }

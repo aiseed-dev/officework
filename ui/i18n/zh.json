@@ -2849,11 +2849,11 @@
  "ps_colwidths": "列宽",
  "ps_formulas_numfmt": "公式和数字格式",
  "ps_values_numfmt": "值和数字格式",
- "ps_no_borders": "无边框",
- "ps_operation": "运算",
- "ps_multiply": "乘",
- "ps_divide": "除",
- "ps_skip_blanks": "跳过空单元格",
+ "ps_no_borders": "所有，除边框外",
+ "ps_operation": "操作",
+ "ps_multiply": "乘号",
+ "ps_divide": "除以",
+ "ps_skip_blanks": "忽略空白",
  "measure_unit": "计量单位",
  "unit_cm": "厘米",
  "unit_point": "点",
@@ -3145,5 +3145,8 @@
  "cp_repeat_rows": "在顶部重复行",
  "cp_repeat_cols": "在左侧重复列",
  "cp_page_invalid": "页码无效",
- "cp_grid_and_headings": "网格线和标题"
+ "cp_grid_and_headings": "网格线和标题",
+ "ps_formulas_formats": "公式和格式",
+ "ps_formulas_colwidths": "公式和列宽",
+ "ps_values_formats": "值和格式"
 }

@@ -2992,4 +2992,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("cp_repeat_cols", "Repeat columns at left"),
     ("cp_page_invalid", "Page number invalid"),
     ("cp_grid_and_headings", "Gridlines and headings"),
+    ("ps_formulas_formats", "Formulas & formatting"),
+    ("ps_formulas_colwidths", "Formulas & column widths"),
+    ("ps_values_formats", "Values & Formatting"),
 ];

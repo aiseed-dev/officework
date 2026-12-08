@@ -2848,11 +2848,11 @@
  "ps_formulas": "Formüller",
  "ps_colwidths": "Sütun genişlikleri",
  "ps_formulas_numfmt": "Formüller ve sayı biçimleri",
- "ps_values_numfmt": "Değerler ve sayı biçimleri",
- "ps_no_borders": "Kenarlıklar hariç tümü",
+ "ps_values_numfmt": "Değerler ve sayı biçimleri ",
+ "ps_no_borders": "Kenarlıklar hariç hepsi",
  "ps_operation": "İşlem",
- "ps_multiply": "Çarp",
- "ps_divide": "Böl",
+ "ps_multiply": "Çoğalt",
+ "ps_divide": "Bölmek",
  "ps_skip_blanks": "Boşlukları atla",
  "measure_unit": "Ölçüm birimi",
  "unit_cm": "Santimetre",
@@ -3145,5 +3145,8 @@
  "cp_repeat_rows": "Repeat rows at top",
  "cp_repeat_cols": "Repeat columns at left",
  "cp_page_invalid": "Sayfa numarası geçersiz",
- "cp_grid_and_headings": "Gridlines and headings"
+ "cp_grid_and_headings": "Gridlines and headings",
+ "ps_formulas_formats": "Formüller ve biçimlendirme",
+ "ps_formulas_colwidths": "Formüller ve sütun genişlikleri",
+ "ps_values_formats": "Değerler ve biçimlendirme"
 }

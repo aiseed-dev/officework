@@ -2847,13 +2847,13 @@
  "sd_left_to_right": "由左至右排序",
  "ps_formulas": "公式",
  "ps_colwidths": "欄寬",
- "ps_formulas_numfmt": "公式和數字格式",
+ "ps_formulas_numfmt": "公式與數字格式",
  "ps_values_numfmt": "值和數字格式",
- "ps_no_borders": "無框線",
- "ps_operation": "運算",
+ "ps_no_borders": "除了框線外的所有設定",
+ "ps_operation": "操作",
  "ps_multiply": "乘",
- "ps_divide": "除",
- "ps_skip_blanks": "略過空白儲存格",
+ "ps_divide": "除以",
+ "ps_skip_blanks": "跳過空白",
  "measure_unit": "測量單位",
  "unit_cm": "公分",
  "unit_point": "點",
@@ -3145,5 +3145,8 @@
  "cp_repeat_rows": "在頂部重複行",
  "cp_repeat_cols": "在左側重複列",
  "cp_page_invalid": "頁碼無效",
- "cp_grid_and_headings": "網格線和標題"
+ "cp_grid_and_headings": "網格線和標題",
+ "ps_formulas_formats": "公式與格式",
+ "ps_formulas_colwidths": "公式與欄寬",
+ "ps_values_formats": "值和格式"
 }

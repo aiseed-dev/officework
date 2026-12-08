@@ -22,11 +22,16 @@ pub(crate) enum What {
     FormulasNumFmt,
     ValuesNumFmt,
     NoBorders,
+    FormulasFormats,
+    FormulasColWidths,
+    ValuesFormats,
 }
 
-pub(crate) const WHATS: [What; 9] = [
+/// In Euro-Office's order: the first six are its left column, the other six its right column
+pub(crate) const WHATS: [What; 12] = [
     What::All, What::Formulas, What::Values, What::Formats, What::Comments, What::ColWidths,
-    What::FormulasNumFmt, What::ValuesNumFmt, What::NoBorders,
+    What::NoBorders, What::FormulasFormats, What::FormulasColWidths, What::FormulasNumFmt,
+    What::ValuesNumFmt, What::ValuesFormats,
 ];
 
 impl What {
@@ -41,6 +46,9 @@ impl What {
             What::FormulasNumFmt => ui::t!("ps_formulas_numfmt"),
             What::ValuesNumFmt => ui::t!("ps_values_numfmt"),
             What::NoBorders => ui::t!("ps_no_borders"),
+            What::FormulasFormats => ui::t!("ps_formulas_formats"),
+            What::FormulasColWidths => ui::t!("ps_formulas_colwidths"),
+            What::ValuesFormats => ui::t!("ps_values_formats"),
         }
     }
 }
@@ -109,7 +117,7 @@ pub(crate) fn special_cell(
     let s = src.unwrap_or(&empty);
     let mut out = dest_cell.clone();
     match what {
-        What::All | What::NoBorders => {
+        What::All | What::NoBorders | What::FormulasFormats => {
             let (f, v) = moved(s);
             out.formula = f;
             out.value = v;
@@ -119,7 +127,7 @@ pub(crate) fn special_cell(
                 out.fmt.borders = borders;
             }
         }
-        What::Formulas | What::FormulasNumFmt => {
+        What::Formulas | What::FormulasNumFmt | What::FormulasColWidths => {
             let (f, v) = moved(s);
             out.formula = f;
             out.value = v;
@@ -127,11 +135,14 @@ pub(crate) fn special_cell(
                 out.fmt.number_format = s.fmt.number_format.clone();
             }
         }
-        What::Values | What::ValuesNumFmt => {
+        What::Values | What::ValuesNumFmt | What::ValuesFormats => {
             out.formula = None;
             out.value = s.value.clone();
             if what == What::ValuesNumFmt {
                 out.fmt.number_format = s.fmt.number_format.clone();
+            }
+            if what == What::ValuesFormats {
+                out.fmt = s.fmt.clone();
             }
         }
         What::Formats => out.fmt = s.fmt.clone(),
@@ -238,24 +249,7 @@ impl Calc {
                     }
                 }
             }
-            What::ColWidths => {
-                if let (Some((si, a, b)), false) = (src_range, d.transpose) {
-                    for k in 0..=(b.col - a.col) {
-                        let w = self.book.sheets[si].col_mm.get(&(a.col + k)).copied();
-                        let sh = &mut self.book.sheets[self.active];
-                        match w {
-                            Some(w) => {
-                                sh.col_mm.insert(at.col + k, w);
-                            }
-                            None => {
-                                sh.col_mm.remove(&(at.col + k));
-                            }
-                        }
-                        sh.col_xlsx.remove(&(at.col + k));
-                        n += 1;
-                    }
-                }
-            }
+            What::ColWidths => self.paste_col_widths(src_range, d.transpose, at, &mut n),
             _ => {
                 for (dr, row) in grid.iter().enumerate() {
                     for (dc, src) in row.iter().enumerate() {
@@ -267,6 +261,10 @@ impl Calc {
                         }
                     }
                 }
+                if what == What::FormulasColWidths {
+                    let mut widths = 0;
+                    self.paste_col_widths(src_range, d.transpose, at, &mut widths);
+                }
             }
         }
         recalc_book(&mut self.book, self.active);
@@ -275,15 +273,35 @@ impl Calc {
         self.status = ui::tf!("values_pasted_into_cells", n).into();
     }
 
+    /// The widths of the columns the copied range came from go to the columns of the target
+    fn paste_col_widths(&mut self, src_range: Option<(usize, Pos, Pos)>, transpose: bool, at: Pos, n: &mut usize) {
+        if let (Some((si, a, b)), false) = (src_range, transpose) {
+            for k in 0..=(b.col - a.col) {
+                let w = self.book.sheets[si].col_mm.get(&(a.col + k)).copied();
+                let sh = &mut self.book.sheets[self.active];
+                match w {
+                    Some(w) => {
+                        sh.col_mm.insert(at.col + k, w);
+                    }
+                    None => {
+                        sh.col_mm.remove(&(at.col + k));
+                    }
+                }
+                sh.col_xlsx.remove(&(at.col + k));
+                *n += 1;
+            }
+        }
+    }
+
     pub(crate) fn paste_special_view(&self, d: &PasteDlg, ch: &Chrome, us: f32, cx: &mut Context<Self>) -> AnyElement {
         let ch = *ch;
         let radio = |id: String, text: &'static str, on: bool, pick: fn(&mut PasteDlg, usize), k: usize, cx: &mut Context<Self>| {
-            div().id(gpui::SharedString::from(id)).flex().flex_row().items_center().gap(px(us * 6.0)).h(px(us * 22.0)).cursor_pointer()
+            div().id(gpui::SharedString::from(id)).flex().flex_row().items_center().gap(px(us * 6.0)).h(px(us * 26.0)).cursor_pointer()
                 .text_size(px(us * 11.0)).text_color(ch.text)
                 .child(div().w(px(us * 14.0)).h(px(us * 14.0)).rounded_full().border_1()
-                    .border_color(if on { ch.primary } else { ch.control_border }).bg(ch.toolbar)
+                    .border_color(if on { ch.text } else { ch.control_border }).bg(ch.toolbar)
                     .flex().items_center().justify_center()
-                    .children(on.then(|| div().w(px(us * 6.0)).h(px(us * 6.0)).rounded_full().bg(ch.primary))))
+                    .children(on.then(|| div().w(px(us * 6.0)).h(px(us * 6.0)).rounded_full().bg(ch.text))))
                 .child(text)
                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -293,28 +311,35 @@ impl Calc {
                     cx.notify();
                 }))
         };
-        let mut paste = div().flex().flex_col().w(px(us * 190.0)).child(header(&ch, us, ui::t!("paste")));
-        for (k, w) in WHATS.iter().enumerate() {
-            paste = paste.child(radio(format!("ps-w{k}"), w.label(), d.what == k, |d, k| d.what = k, k, cx));
-        }
-        let mut ops = div().flex().flex_col().w(px(us * 110.0)).child(header(&ch, us, ui::t!("ps_operation")));
-        for (k, o) in OPS.iter().enumerate() {
-            ops = ops.child(radio(format!("ps-o{k}"), o.label(), d.op == k, |d, k| d.op = k, k, cx));
-        }
-        let body = div().p(px(us * 16.0)).flex().flex_col().gap(px(us * 10.0))
-            .child(div().flex().flex_row().gap(px(us * 16.0)).child(paste).child(ops))
-            .child(div().flex().flex_row().gap(px(us * 20.0))
+        // Euro-Office's grid: two columns of 143 px, 26 px to a row
+        let col = |items: &[(usize, &'static str, bool)], kind: char, cx: &mut Context<Self>| {
+            let mut c = div().flex().flex_col().w(px(us * 143.0));
+            for (k, text, on) in items {
+                let pick: fn(&mut PasteDlg, usize) = if kind == 'w' { |d, k| d.what = k } else { |d, k| d.op = k };
+                c = c.child(radio(format!("ps-{kind}{k}"), text, *on, pick, *k, cx));
+            }
+            c
+        };
+        let whats: Vec<(usize, &'static str, bool)> = WHATS.iter().enumerate().map(|(k, w)| (k, w.label(), d.what == k)).collect();
+        let ops: Vec<(usize, &'static str, bool)> = OPS.iter().enumerate().map(|(k, o)| (k, o.label(), d.op == k)).collect();
+        let body = div().px(px(us * 15.0)).pt(px(us * 8.0)).pb(px(us * 12.0)).flex().flex_col().gap(px(us * 6.0))
+            .child(header(&ch, us, ui::t!("paste")))
+            .child(div().flex().flex_row().child(col(&whats[..6], 'w', cx)).child(col(&whats[6..], 'w', cx)))
+            .child(div().mt(px(us * 6.0)).child(header(&ch, us, ui::t!("ps_operation"))))
+            .child(div().flex().flex_row().child(col(&ops[..3], 'o', cx)).child(col(&ops[3..], 'o', cx)))
+            .child(div().h(px(1.0)).w_full().mt(px(us * 6.0)).bg(ch.border))
+            .child(div().flex().flex_row().items_center().pt(px(us * 4.0))
+                .child(div().w(px(us * 143.0)).child(ui::ribbonw::check_box("ps-transpose", ui::t!("pm_transpose"), d.transpose, false, &ch, us, cx, |this, on, _| {
+                    if let Some(Form { data: FormData::PasteSpecial(d), .. }) = this.form.as_mut() {
+                        d.transpose = on;
+                    }
+                })))
                 .child(ui::ribbonw::check_box("ps-skip", ui::t!("ps_skip_blanks"), d.skip_blanks, false, &ch, us, cx, |this, on, _| {
                     if let Some(Form { data: FormData::PasteSpecial(d), .. }) = this.form.as_mut() {
                         d.skip_blanks = on;
                     }
-                }))
-                .child(ui::ribbonw::check_box("ps-transpose", ui::t!("pm_transpose"), d.transpose, false, &ch, us, cx, |this, on, _| {
-                    if let Some(Form { data: FormData::PasteSpecial(d), .. }) = this.form.as_mut() {
-                        d.transpose = on;
-                    }
                 })));
-        crate::form::dialog(&ch, us, 360.0, ui::t!("paste_special"), cx, body, None)
+        crate::form::dialog(&ch, us, 362.0, ui::t!("paste_special"), cx, body, None)
     }
 }
 

@@ -2845,15 +2845,15 @@
  "hf_saved": "Header and footer saved.",
  "sd_options": "Opciones",
  "sd_left_to_right": "Ordenar de izquierda a derecha",
- "ps_formulas": "Fórmulas",
+ "ps_formulas": "Fórmulas ",
  "ps_colwidths": "Anchos de columna",
  "ps_formulas_numfmt": "Fórmulas y formatos de número",
  "ps_values_numfmt": "Valores y formatos de número",
- "ps_no_borders": "Todo excepto bordes",
+ "ps_no_borders": "Todo excepto los bordes",
  "ps_operation": "Operación",
  "ps_multiply": "Multiplicar",
  "ps_divide": "Dividir",
- "ps_skip_blanks": "Omitir blancos",
+ "ps_skip_blanks": "Saltar blancos",
  "measure_unit": "Unidades de medida",
  "unit_cm": "Centímetros",
  "unit_point": "Puntos",
@@ -3145,5 +3145,8 @@
  "cp_repeat_rows": "Repetir filas en la parte superior",
  "cp_repeat_cols": "Repetir columnas a la izquierda",
  "cp_page_invalid": "Número de página no válido",
- "cp_grid_and_headings": "Cuadrículas y encabezados"
+ "cp_grid_and_headings": "Cuadrículas y encabezados",
+ "ps_formulas_formats": "Fórmulas y formato",
+ "ps_formulas_colwidths": "Fórmulas y anchos de columna",
+ "ps_values_formats": "Valores y formato"
 }

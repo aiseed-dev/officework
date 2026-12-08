@@ -2846,9 +2846,9 @@
  "sd_options": "Opções",
  "sd_left_to_right": "Ordenar da esquerda para a direita",
  "ps_formulas": "Fórmulas",
- "ps_colwidths": "Larguras das colunas",
- "ps_formulas_numfmt": "Fórmulas e formatos de número",
- "ps_values_numfmt": "Valores e formatos de número",
+ "ps_colwidths": "Larguras da coluna",
+ "ps_formulas_numfmt": "Formulas e Formatos Numéricos",
+ "ps_values_numfmt": "Valores e formatos numéricos",
  "ps_no_borders": "Tudo exceto contornos",
  "ps_operation": "Operação",
  "ps_multiply": "Multiplicar",
@@ -3145,5 +3145,8 @@
  "cp_repeat_rows": "Repetir linhas no topo",
  "cp_repeat_cols": "Repetir colunas à esquerda",
  "cp_page_invalid": "Número da página inválido",
- "cp_grid_and_headings": "Linhas de grelha e títulos"
+ "cp_grid_and_headings": "Linhas de grelha e títulos",
+ "ps_formulas_formats": "Fórmulas e Formatação",
+ "ps_formulas_colwidths": "Largura das Fórmulas e Colunas",
+ "ps_values_formats": "Valores e formatação"
 }
