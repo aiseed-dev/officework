@@ -7195,4 +7195,37 @@ mod macros_dialog_tests {
             let _ = std::fs::remove_dir_all(&dir);
         });
     }
+
+    /// A line dragged up and to the right is a flipped line: `a:xfrm flipV` in docx, mirrored in odt,
+    /// and both come back flipped
+    #[gpui::test]
+    fn a_line_dragged_up_and_right_is_flipped(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            this.ed = Editor::new("one\ntwo");
+            this.relayout();
+            this.shape_draw = Some(("line".into(), "Line".into()));
+            this.shape_draw_rect = Some((0, 30.0, 90.0, 80.0, 40.0, 0.0));
+            this.shape_draw_release();
+            assert!(this.doc.shapes[0].look.flip_v);
+            // down and to the right is not flipped
+            this.shape_draw = Some(("line".into(), "Line".into()));
+            this.shape_draw_rect = Some((0, 30.0, 120.0, 80.0, 150.0, 0.0));
+            this.shape_draw_release();
+            assert!(!this.doc.shapes[1].look.flip_v);
+            let dir = std::env::temp_dir().join(format!("officework-flip-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let (docx, odt) = (dir.join("l.docx"), dir.join("l.odt"));
+            this.save_to(docx.clone());
+            this.save_to(odt.clone());
+            let (d, _) = ooxml::read(std::fs::File::open(&docx).unwrap()).unwrap();
+            assert_eq!(d.shapes.iter().map(|s| s.look.flip_v).collect::<Vec<_>>(), vec![true, false]);
+            let (o, _) = odt::read(std::fs::File::open(&odt).unwrap()).unwrap();
+            // odt shapes come back as anchored drawings in their paragraphs
+            let anchors: Vec<String> = o.blocks.iter().filter_map(|b| match b { kumihan::Block::Para(p) => Some(p.anchors.clone()), _ => None }).flatten().collect();
+            assert_eq!(anchors.iter().filter(|a| a.contains("flipV=\"1\"")).count(), 1, "{anchors:?}");
+            assert_eq!(anchors.len(), 2);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
 }

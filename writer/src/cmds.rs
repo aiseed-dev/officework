@@ -2012,7 +2012,7 @@ impl Writer {
     /// they can edit (docx `wps:wsp` with `a:prstGeom`, odt `draw:custom-shape`). `name` is the
     /// title shown in the status bar. It is picked after it is put, so it can be moved at once.
     pub(crate) fn shape_image(&mut self, kind: &str, name: &str, _cx: &mut Context<Self>) {
-        self.shape_put(kind, name, None);
+        self.shape_put(kind, name, None, false);
     }
 
     /// Insert > Shape: the pointer waits for the page. A drag draws the shape from corner to
@@ -2053,11 +2053,14 @@ impl Writer {
         } else {
             (page, x0.min(x1), y0.min(y1), w, h)
         };
-        self.shape_put(&kind, &name, Some(rect));
+        // A line dragged up and to the right (or down and to the left) runs from the lower left
+        // to the upper right: `a:xfrm flipV` in docx (ECMA-376 20.1.7.6), mirrored in odt
+        let flip_v = matches!(kind.as_str(), "line" | "straightConnector1") && (x1 - x0) * (y1 - y0) < 0.0 && w >= 2.0 && h >= 2.0;
+        self.shape_put(&kind, &name, Some(rect), flip_v);
     }
 
     /// Puts the shape; `rect` is (page, x, y, w, h) in mm, else 50 x 30 mm at the caret
-    fn shape_put(&mut self, kind: &str, name: &str, rect: Option<(usize, f32, f32, f32, f32)>) {
+    fn shape_put(&mut self, kind: &str, name: &str, rect: Option<(usize, f32, f32, f32, f32)>, flip_v: bool) {
         if self.code.is_some() {
             self.status = ui::t!("code_view_not_here").into();
             return;
@@ -2095,6 +2098,7 @@ impl Writer {
                 line: Some(darker(&accent)),
                 line_w: 1.0,
                 alpha: 1.0,
+                flip_v,
                 ..Default::default()
             },
             z: 0,
