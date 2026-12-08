@@ -177,13 +177,13 @@ pub(crate) fn gallery_groups(kind: &str) -> Vec<ui::menu::GalleryGroup> {
         "bar" => vec![GalleryGroup {
             caption: None,
             cols: 6,
-            cell: (34.0, 34.0),
+            cell: (34.0, 32.0),
             cells: (0..12).map(|i| cell(format!("cfg-bar-{i}"), Sample::Bar { rgb: BAR_COLOURS[i % 6], solid: i >= 6 })).collect(),
         }],
         "scale" => vec![GalleryGroup {
             caption: None,
-            cols: 6,
-            cell: (34.0, 34.0),
+            cols: 4,
+            cell: (34.0, 32.0),
             cells: SCALE_PRESETS.iter().enumerate().map(|(i, (lo, mid, hi))| {
                 // The sample reads from the highest colour to the lowest, as the names of
                 // Euro-Office's gallery do (green - yellow - red)
@@ -203,11 +203,11 @@ pub(crate) fn gallery_groups(kind: &str) -> Vec<ui::menu::GalleryGroup> {
                     _ => ui::t!("cfm_icons_rating"),
                 }.into()),
                 cols: 2,
-                cell: (106.0, 26.0),
+                cell: (108.0, 26.0),
                 cells: sets.iter().map(|name| {
                     let k = CondKind::icon_count(name) as usize;
-                    // The highest icon first
-                    let glyphs = (0..k).rev().map(|j| {
+                    // The lowest icon first, as Euro-Office's pictures
+                    let glyphs = (0..k).map(|j| {
                         let (g, c) = kumihan::look::icon_of(name, j as f64 / (k - 1) as f64);
                         (g.into(), u32::from_str_radix(c, 16).unwrap_or(0))
                     }).collect();

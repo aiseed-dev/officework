@@ -201,24 +201,75 @@ fn sample_view(sm: &Sample, w: f32, h: f32, s: f32) -> Div {
     };
     let frame = div().w(px(s * w)).h(px(s * h)).flex().items_center().justify_center();
     match sm {
-        Sample::Bar { rgb: c, solid } => frame.child(
-            div().w(px(s * (w - 6.0))).h(px(s * (h - 12.0))).bg(if *solid { gpui::Fill::from(rgb(*c)) } else { fade(rgb(*c), white).into() }),
-        ),
-        Sample::Scale(cols) => {
-            let mut strip = div().w(px(s * (w - 6.0))).h(px(s * (h - 6.0))).flex().flex_row();
-            for pair in cols.windows(2) {
-                strip = strip.child(div().flex_1().h_full().bg(fade(rgb(pair[0]), rgb(pair[1]))));
+        // The samples are 20 px tiles with a grey frame and four rows, as Euro-Office's
+        // gallery pictures are
+        Sample::Bar { rgb: c, solid } => {
+            let mut tile = sample_tile(s);
+            for (i, share) in [0.7_f32, 0.2, 0.5, 1.0].into_iter().enumerate() {
+                let bar = div().h_full().w(gpui::relative(share)).bg(if *solid { gpui::Fill::from(rgb(*c)) } else { fade(rgb(*c), white).into() });
+                tile = tile.child(sample_row(bar, i == 3));
             }
-            frame.child(strip)
+            frame.child(tile)
+        }
+        Sample::Scale(cols) => {
+            // Four stripes from the first colour to the last
+            let lerp = |a: u32, b: u32, t: f32| {
+                let ch = |sh: u32| ((((a >> sh) & 255) as f32) * (1.0 - t) + (((b >> sh) & 255) as f32) * t).round() as u32;
+                (ch(16) << 16) | (ch(8) << 8) | ch(0)
+            };
+            let mut tile = sample_tile(s);
+            for i in 0..4 {
+                let t = i as f32 / 3.0 * (cols.len() - 1) as f32;
+                let k = (t.floor() as usize).min(cols.len() - 2);
+                let v = lerp(cols[k], cols[k + 1], t - k as f32);
+                tile = tile.child(sample_row(div().h_full().w_full().bg(rgb(v)), i == 3));
+            }
+            frame.child(tile)
         }
         Sample::Glyphs(gl) => {
-            let mut row = frame.gap(px(s * 3.0));
+            // 16 px icons with 2 px around them, as the pictures of Euro-Office's gallery
+            let mut row = frame.justify_start().pl(px(s * 2.0));
             for (g, c) in gl {
-                row = row.child(div().w(px(s * 14.0)).text_size(px(s * 14.0)).text_color(rgb(*c)).flex().justify_center().child(g.clone()));
+                row = row.child(div().m(px(s * 2.0)).child(icon_poly(g, *c, s * 16.0)));
             }
             row
         }
     }
+}
+
+/// The frame of a gallery tile.
+fn sample_tile(s: f32) -> Div {
+    div().w(px(s * 20.0)).h(px(s * 20.0)).flex().flex_col().border_1().border_color(gpui::rgb(0x808080)).bg(gpui::rgb(0xFFFFFF))
+}
+
+/// One of the four rows of a gallery tile: its content on the left, a line below all but the last.
+fn sample_row(content: Div, last: bool) -> Div {
+    div().flex_1().w_full().when(!last, |d| d.border_b_1()).border_color(gpui::rgb(0x808080)).child(content)
+}
+
+/// The picture of an icon of an icon set (`kumihan::look::icon_polys`) in a square of `size` px,
+/// painted in the colour `rgb` (RRGGBB).
+pub fn icon_poly(glyph: &str, rgb: u32, size: f32) -> Div {
+    let glyph: SharedString = glyph.to_string().into();
+    div().w(px(size)).h(px(size)).flex_none().child(
+        gpui::canvas(
+            |_, _, _| {},
+            move |b: gpui::Bounds<gpui::Pixels>, _, window, _| {
+                for poly in kumihan::look::icon_polys(&glyph) {
+                    let mut p = gpui::PathBuilder::fill();
+                    for (i, (x, y)) in poly.iter().enumerate() {
+                        let pt = gpui::point(b.origin.x + b.size.width * *x, b.origin.y + b.size.height * *y);
+                        if i == 0 { p.move_to(pt); } else { p.line_to(pt); }
+                    }
+                    p.close();
+                    if let Ok(path) = p.build() {
+                        window.paint_path(path, gpui::rgb(rgb));
+                    }
+                }
+            },
+        )
+        .size_full(),
+    )
 }
 
 type OnPick<V> = Rc<dyn Fn(&mut V, &str, &mut Window, &mut Context<V>)>;
