@@ -661,10 +661,12 @@ impl Calc {
             .child(div().ml(px(us * 4.0)).font_weight(gpui::FontWeight::BOLD).text_size(px(us * 11.0))
                 .child(SharedString::from(ui::tf!("pp_of", total))))
             .child(div().ml(px(us * 12.0)).text_size(px(us * 11.0)).child(SharedString::from(ui::tf!("cp_sheet_of", sheet_name))));
-        let preview = div().flex_1().min_w(px(0.0)).h_full().flex().flex_col()
+        // The area around the page is the canvas colour, so that the dark theme does not leave
+        // a white field and white page buttons around the preview
+        let preview = div().flex_1().min_w(px(0.0)).h_full().flex().flex_col().bg(if ch.dark { ch.canvas } else { gpui::white().into() })
             .child(div().flex_1().min_h(px(0.0)).flex().items_center().justify_center().child(shown))
             .child(nav);
-        div().flex_1().h_full().flex().flex_row().bg(gpui::white()).child(settings).child(preview)
+        div().flex_1().h_full().flex().flex_row().bg(if ch.dark { ch.toolbar } else { gpui::white().into() }).child(settings).child(preview)
     }
 
     fn print_field_text(&self, i: usize) -> String {

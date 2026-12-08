@@ -1061,8 +1061,9 @@ impl Calc {
                     let none = l.is_empty();
                     let mut p = div().mt(px(us * 4.0)).h(px(us * 40.0)).w(px(us * 150.0)).flex().items_center().justify_center()
                         .border_1().border_color(ch.control_border).text_size(px(us * 14.0))
-                        .text_color(l.color.as_deref().map(hexc).unwrap_or(ch.text))
-                        .bg(l.fill.as_deref().map(hexc).unwrap_or(ch.toolbar));
+                        // A cell: white with black text unless the rule says otherwise, in both themes
+                        .text_color(l.color.as_deref().map(hexc).unwrap_or(gpui::black().into()))
+                        .bg(l.fill.as_deref().map(hexc).unwrap_or(gpui::white().into()));
                     if l.bold == Some(true) { p = p.font_weight(gpui::FontWeight::BOLD) }
                     if l.italic == Some(true) { p = p.italic() }
                     if l.underline == Some(true) { p = p.underline() }
@@ -1413,8 +1414,8 @@ impl Calc {
                 None => {
                     let mut p = div().w(px(us * 110.0)).h(px(us * 20.0)).flex().items_center().justify_center()
                         .border_1().border_color(ch.control_border).text_size(px(us * 11.0))
-                        .bg(r.look.fill.as_deref().map(hexc).unwrap_or(ch.toolbar))
-                        .text_color(r.look.color.as_deref().map(hexc).unwrap_or(ch.text));
+                        .bg(r.look.fill.as_deref().map(hexc).unwrap_or(gpui::white().into()))
+                        .text_color(r.look.color.as_deref().map(hexc).unwrap_or(gpui::black().into()));
                     if r.look.bold == Some(true) { p = p.font_weight(gpui::FontWeight::BOLD) }
                     if r.look.italic == Some(true) { p = p.italic() }
                     if r.look.underline == Some(true) { p = p.underline() }
