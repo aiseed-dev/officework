@@ -130,14 +130,10 @@ fn replaced(src: &str, term: &str, with: &str, case: bool, entire: bool) -> Stri
 }
 
 impl Calc {
-    /// Opens the panel (Ctrl+F, Ctrl+H, the search icon, Home > Replace). A second press while
-    /// it is open adds the replace part; the keys cannot tell Ctrl+F from Ctrl+H.
+    /// Opens the panel: Ctrl+F and the search icon without the replace part, Ctrl+H and
+    /// Home > Replace with it (Euro-Office switches the mode of the open panel the same way).
     pub(crate) fn sp_show(&mut self, replace: bool) {
-        if self.sp.open && !self.sp.replace {
-            self.sp.replace = true;
-        } else {
-            self.sp.replace |= replace;
-        }
+        self.sp.replace = replace;
         self.sp.open = true;
         self.left_open = true;
         self.sp_focus = true;
@@ -450,7 +446,6 @@ impl Calc {
                 ),
         );
         if sp.replace {
-            let can = total > 0;
             let btn = |id: &'static str, text: &'static str, w: f32, all: bool, cx: &mut Context<Self>| {
                 let hover = c.hover;
                 let d = div()
@@ -468,18 +463,15 @@ impl Calc {
                     .text_size(px(s * 11.0))
                     .text_color(c.text)
                     .child(text);
-                if can {
-                    d.cursor_pointer().hover(move |x| x.bg(hover)).on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            if all { this.sp_replace_all() } else { this.sp_replace() }
-                            cx.notify();
-                        }),
-                    )
-                } else {
-                    d.opacity(c.disabled_opacity)
-                }
+                // Euro-Office keeps both buttons on; with no result they say so in the status bar
+                d.cursor_pointer().hover(move |x| x.bg(hover)).on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if all { this.sp_replace_all() } else { this.sp_replace() }
+                        cx.notify();
+                    }),
+                )
             };
             b = b.child(
                 div()
@@ -607,15 +599,24 @@ impl Calc {
             };
             let head = div().flex().flex_row().h(px(s * 22.0)).items_center().border_b_1().border_color(c.border)
                 .child(cell(ui::t!("sp_sheet").to_string(), 52.0, true))
-                .child(cell(ui::t!("sp_cell").to_string(), 40.0, true))
-                .child(cell(ui::t!("sp_value").to_string(), 62.0, true))
-                .child(cell(ui::t!("sp_formula").to_string(), 62.0, true));
+                .child(cell(ui::t!("sp_name").to_string(), 44.0, true))
+                .child(cell(ui::t!("sp_cell").to_string(), 36.0, true))
+                .child(cell(ui::t!("sp_value").to_string(), 52.0, true))
+                .child(cell(ui::t!("sp_formula").to_string(), 52.0, true));
             rows = rows.child(head);
             for (i, h) in sp.hits.iter().take(SHOWN).enumerate() {
                 let sh = &self.book.sheets[h.sheet];
                 let cl = sh.get(h.pos);
                 let value = cl.map(|x| x.value.display()).unwrap_or_default();
                 let formula = cl.and_then(|x| x.formula.clone()).map(|f| format!("={f}")).unwrap_or_default();
+                // Euro-Office's Name column: the defined name of exactly this cell
+                let a1 = h.pos.a1();
+                let name = sh
+                    .names
+                    .iter()
+                    .find(|n| n.range.replace('$', "") == a1)
+                    .map(|n| n.name.clone())
+                    .unwrap_or_default();
                 let hover = c.hover;
                 let on = sp.cur == Some(i);
                 rows = rows.child(
@@ -629,9 +630,10 @@ impl Calc {
                         .when(on, |d| d.bg(c.pressed))
                         .hover(move |d| d.bg(hover))
                         .child(cell(sh.name.clone(), 52.0, false))
-                        .child(cell(h.pos.a1(), 40.0, false))
-                        .child(cell(value, 62.0, false))
-                        .child(cell(formula, 62.0, false))
+                        .child(cell(name, 44.0, false))
+                        .child(cell(h.pos.a1(), 36.0, false))
+                        .child(cell(value, 52.0, false))
+                        .child(cell(formula, 52.0, false))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.sp_goto(i);
@@ -661,7 +663,7 @@ impl Calc {
                     .px(px(s * 12.0))
                     .border_b_1()
                     .border_color(c.border)
-                    .child(div().text_size(px(s * 12.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text).child(ui::t!("sp_title")))
+                    .child(div().text_size(px(s * 12.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text).child(if sp.replace { ui::t!("sp_title") } else { ui::t!("sp_find") }))
                     .child(
                         div()
                             .id("sp-close")

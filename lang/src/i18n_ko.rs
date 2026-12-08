@@ -2825,4 +2825,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sp_no_text_found", "검색 한 데이터를 찾을 수 없습니다. 검색 옵션을 조정하십시오."),
     ("sp_too_many", "표시할 결과가 너무 많습니다."),
     ("lp_no_comments", "문서에 코멘트가 없습니다"),
+    ("sp_name", "이름"),
+    ("cd_new", "New"),
+    ("cd_current", "현재"),
+    ("cd_add", "Add"),
 ];

@@ -1641,6 +1641,11 @@ mod pivot_tests {
             close(this);
             this.run_cmd("replace", cx);
             assert!(this.sp.open && this.sp.replace, "the search panel does not open");
+            // Ctrl+F shows the panel without the replace part, Ctrl+H with it, also when it is open
+            this.sp_show(false);
+            assert!(this.sp.open && !this.sp.replace, "Ctrl+F must hide the replace part");
+            this.sp_show(true);
+            assert!(this.sp.replace, "Ctrl+H must show the replace part");
             this.sp_close();
             // --- 行動系 ---
             this.run_cmd("copystyle", cx);
@@ -2929,6 +2934,39 @@ mod recalc_tests {
             let sh = this.sheet();
             assert_eq!((sh.landscape, sh.fit_to_w, sh.fit_to_h), (true, Some(1), Some(1)));
             assert_eq!(sh.margins_mm.map(|m| m.2), Some(15.0));
+        });
+    }
+
+    #[gpui::test]
+    fn the_color_window_follows_its_fields_and_applies_the_colour(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            let a1 = Pos::parse("A1").unwrap();
+            this.cursor = a1;
+            this.sync_input();
+            this.input.insert("x");
+            assert!(this.commit());
+            this.open_color_dlg("font-color-rgb", None);
+            let f = this.form.as_mut().expect("the window opens");
+            // A typed number moves the hex field and a typed hex moves the numbers
+            f.focus = 0;
+            f.eds[0] = Editor::new("0");
+            if let crate::form::FormData::Color(d) = &mut f.data {
+                d.edited(&mut f.eds, 0);
+                assert_eq!(f.eds[3].text(), "000000");
+                f.eds[3] = Editor::new("00b0");
+                d.edited(&mut f.eds, 3);
+                assert_eq!(f.eds[3].text(), "00B0");
+                assert_eq!((f.eds[0].text(), f.eds[1].text(), f.eds[2].text()), ("0", "0", "176"));
+                f.eds[3] = Editor::new("00B050");
+                d.edited(&mut f.eds, 3);
+                assert_eq!((f.eds[1].text(), f.eds[2].text()), ("176", "80"));
+            } else {
+                panic!("not the colour window");
+            }
+            this.form_ok(cx);
+            assert!(this.form.is_none());
+            assert_eq!(this.sheet().get(a1).unwrap().fmt.color.as_deref(), Some("00B050"));
         });
     }
 

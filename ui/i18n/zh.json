@@ -2978,5 +2978,9 @@
  "sp_replaced": "搜索已完成。已替换{}处",
  "sp_no_text_found": "无法找到您搜索的数据，请调整您的搜索选项。",
  "sp_too_many": "此处显示的结果太多",
- "lp_no_comments": "文档中没有任何批注。"
+ "lp_no_comments": "文档中没有任何批注。",
+ "sp_name": "名称",
+ "cd_new": "新建",
+ "cd_current": "当前",
+ "cd_add": "添加"
 }

@@ -1570,6 +1570,12 @@ impl Calc {
         self.sp_show(false);
         cx.notify();
     }
+    /// Ctrl+H: the search panel with the replace part
+    pub(crate) fn a_find_replace(&mut self, _: &ui::FindReplace, _: &mut Window, cx: &mut Context<Self>) {
+        self.commit();
+        self.sp_show(true);
+        cx.notify();
+    }
     /// 文字飾りの割り当て(本家 Ctrl+B / I / U / 5)。リボンのボタンと同じ道
     pub(crate) fn a_bold(&mut self, _: &ui::Bold, _: &mut Window, cx: &mut Context<Self>) {
         self.run_cmd("bold", cx);

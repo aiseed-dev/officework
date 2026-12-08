@@ -32,9 +32,6 @@ pub const KEYS_COMMON: &[(&str, &str)] = &[
     ("pageup", "PageUp"),
     ("pagedown", "PageDown"),
     ("ctrl-f", "Find"),
-    // Ctrl+H(本家の「検索と置換」)も同じ口へ — ここのパネルは
-    // 探す言葉 → 置き換える言葉 の2段で、空なら検索だけ
-    ("ctrl-h", "Find"),
     ("ctrl-b", "Bold"),
     ("ctrl-i", "Italic"),
     ("ctrl-u", "Underline"),
@@ -84,6 +81,8 @@ pub const KEYS_COMMON: &[(&str, &str)] = &[
 
 /// calc だけの割り当て(受け口が calc にしか無い物)
 pub const KEYS_CALC: &[(&str, &str)] = &[
+    // Euro-Office: Ctrl+H opens the search panel with the replace part shown
+    ("ctrl-h", "FindReplace"),
     ("ctrl-up", "EdgeUp"),
     ("ctrl-down", "EdgeDown"),
     ("ctrl-shift-up", "SelectEdgeUp"),
@@ -123,6 +122,8 @@ pub const KEYS_CALC: &[(&str, &str)] = &[
 /// writer では中央揃え — **本家の手の記憶がアプリごとに違う**ので、
 /// 同じ鍵でも表を分けて別の操作に割り当てる
 pub const KEYS_WRITER: &[(&str, &str)] = &[
+    // The writer panel is one: the replace box shows when the search box is used twice
+    ("ctrl-h", "Find"),
     // Euro-Office's UpdateFields; calc's F9 is Recalc
     ("f9", "UpdateFields"),
     ("ctrl-e", "AlignCenter"),

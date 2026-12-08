@@ -11890,5 +11890,21 @@
   {
     "key": "lp_no_comments",
     "kind": "msg"
+  },
+  {
+    "key": "sp_name",
+    "kind": "msg"
+  },
+  {
+    "key": "cd_new",
+    "kind": "msg"
+  },
+  {
+    "key": "cd_current",
+    "kind": "msg"
+  },
+  {
+    "key": "cd_add",
+    "kind": "msg"
   }
 ]

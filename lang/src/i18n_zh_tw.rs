@@ -2825,4 +2825,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sp_no_text_found", "找不到您正在搜尋的資料。請調整您的搜尋選項。"),
     ("sp_too_many", "因數量過多而無法顯示部分結果"),
     ("lp_no_comments", "文件中沒有任何註解。"),
+    ("sp_name", "名稱"),
+    ("cd_new", "新增"),
+    ("cd_current", "目前"),
+    ("cd_add", "新增"),
 ];

@@ -739,8 +739,9 @@ impl Calc {
             }
             "border-color-pick" => {
                 if v.starts_with("other") {
-                    self.prompt = Some(("border-color-rgb", Editor::new("")));
-                    return; // パネルの確定まで pick_kind を戻さない
+                    let cur = self.pen_color.map(|v| format!("{v:06X}"));
+                    self.open_color_dlg("border-color-rgb", cur);
+                    return; // pick_kind stays until the window is closed
                 }
                 if let Some(hx) = v.strip_prefix('#') {
                     self.pen_color = u32::from_str_radix(hx, 16).ok();
@@ -1499,7 +1500,8 @@ impl Calc {
             }
             "font-color" => {
                 if v.starts_with("other") {
-                    self.prompt = Some(("font-color-rgb", Editor::new("")));
+                    let cur = self.last_font_color.clone().or_else(|| self.sheet().get(self.cursor).and_then(|x| x.fmt.color.clone()));
+                    self.open_color_dlg("font-color-rgb", cur);
                     return; // パネルの確定まで
                 }
                 // A colour of the palette
@@ -1524,7 +1526,8 @@ impl Calc {
             }
             "fill-color" => {
                 if v.starts_with("other") {
-                    self.prompt = Some(("fill-color-rgb", Editor::new("")));
+                    let cur = self.last_fill_color.clone().or_else(|| self.sheet().get(self.cursor).and_then(|x| x.fmt.fill.clone()));
+                    self.open_color_dlg("fill-color-rgb", cur);
                     return; // パネルの確定まで
                 }
                 // A colour of the palette: a solid fill (a pattern or a gradient goes away)
@@ -1568,7 +1571,8 @@ impl Calc {
                             ui::t!("cell_no_pattern_pick").into();
                         return;
                     }
-                    self.prompt = Some(("fill-bg-rgb", Editor::new("")));
+                    let cur = self.sheet().get(self.cursor).and_then(|x| x.fmt.fill_bg.clone());
+                    self.open_color_dlg("fill-bg-rgb", cur);
                     return;
                 }
                 if let Some((_, label, hx)) = fill_colors().iter().find(|(k, _, _)| *k == v) {
@@ -1669,7 +1673,10 @@ impl Calc {
             }
             "tab-color" => {
                 if v.starts_with("other") {
-                    self.prompt = Some(("tab-color-rgb", Editor::new("")));
+                    let cur = self.book.sheets.get(self.sheet_menu_at.unwrap_or(self.active))
+                        .and_then(|s| s.tab_color.clone())
+                        .map(|h| h.trim_start_matches("FF").to_string());
+                    self.open_color_dlg("tab-color-rgb", cur);
                     return; // the sheet stays chosen until the colour is typed
                 }
                 self.set_tab_color(v)

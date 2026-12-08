@@ -45,6 +45,8 @@ pub mod controls;
 pub mod winbar;
 /// The colour palette of Euro-Office: theme colours with tints, standard colours, recent colours
 pub mod palette;
+/// The colour picker (square and hue bar) and the preview of Euro-Office's "More colors" window
+pub mod colordlg;
 /// Ribbon widgets: large and small buttons, check box, styles gallery, collapsing card
 pub mod ribbonw;
 pub use lang::ai;
@@ -699,7 +701,7 @@ actions!(
         // **受け口を持つのは calc だけ** — 束縛があっても writer では動かない
         // (docs/sekkei/sugata.ja.md「キーの嘘 — 束縛と受け口は別」)
         EdgeUp, EdgeDown, SelectEdgeUp, SelectEdgeDown,
-        Find, DocHome, DocEnd, EditCell, Recalc, RecalcSheet, NewLine,
+        Find, FindReplace, DocHome, DocEnd, EditCell, Recalc, RecalcSheet, NewLine,
         UiBigger, UiSmaller, InsLink,
         // 文字飾りの割り当て(本家 Ctrl+B/I/U/5)。**calc と writer の
         // 両方に受け口がある** — 片方だけだと「キーの嘘」になる
@@ -800,7 +802,7 @@ fn make_binding(key: &str, name: &str, context: &'static str) -> Option<KeyBindi
         SelectUp, SelectDown, SelectHome, SelectEnd, SelectPageUp, SelectPageDown, Home, End, Enter, Undo, Redo, Save, Open, Up,
         Down, Tab, ShiftTab, Copy, Cut, Paste, PasteValues, Quit, ContextMenu,
         Cancel, WordLeft, WordRight, SelectWordLeft, SelectWordRight, PageUp,
-        PageDown, EdgeUp, EdgeDown, SelectEdgeUp, SelectEdgeDown, Find,
+        PageDown, EdgeUp, EdgeDown, SelectEdgeUp, SelectEdgeDown, Find, FindReplace,
         DocHome, DocEnd, EditCell, Recalc, RecalcSheet, NewLine, UiBigger,
         UiSmaller, InsLink, Bold, Italic, Underline, Strikeout, ArrayEnter,
         InsertFn, PercentFmt, Print, FullScreen, SaveAs, FlashFill, ZoomReset,

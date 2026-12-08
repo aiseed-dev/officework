@@ -5932,6 +5932,7 @@ impl Render for Calc {
             .on_action(cx.listener(Calc::a_fullscreen))
             .on_action(cx.listener(Calc::a_save_as))
             .on_action(cx.listener(Calc::a_find))
+            .on_action(cx.listener(Calc::a_find_replace))
             .on_action(cx.listener(Calc::a_bold))
             .on_action(cx.listener(Calc::a_italic))
             .on_action(cx.listener(Calc::a_underline))

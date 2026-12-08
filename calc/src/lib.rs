@@ -66,6 +66,7 @@ mod cfdlg;
 mod filt;
 mod filtio;
 mod form;
+mod colordlg;
 mod linkdlg;
 mod movedlg;
 mod pastedlg;

@@ -2825,4 +2825,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("sp_no_text_found", "No se pueden encontrar los datos que usted busca. Por favor, ajuste los parámetros de búsqueda."),
     ("sp_too_many", "Hay demasiados resultados para mostrar aquí"),
     ("lp_no_comments", "No hay comentarios en el documento"),
+    ("sp_name", "Nombre"),
+    ("cd_new", "Nuevo"),
+    ("cd_current", "Actual"),
+    ("cd_add", "Añadir"),
 ];
