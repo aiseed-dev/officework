@@ -288,20 +288,8 @@ pub fn check_box<V: 'static>(
     on_toggle: impl Fn(&mut V, bool, &mut Context<V>) + 'static,
 ) -> Stateful<Div> {
     let (c, s) = (*c, scale);
-    let mut bx = div()
-        .w(px(s * 16.0))
-        .h(px(s * 16.0))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(2.0))
-        .border_1()
-        .border_color(if checked { c.primary } else { c.control_border })
-        .bg(if checked { c.primary } else { c.toolbar });
-    if checked {
-        bx = bx.child(glyph(Glyph::Check, s * 12.0, gpui::rgb(0xffffff)));
-    }
+    // The box is the shared one drawn as Euro-Office's white theme
+    let bx = crate::controls::check_box(checked, true, &c, s);
     let d = div()
         .id(ElementId::Name(id.into()))
         .h(px(s * SMALL_H))

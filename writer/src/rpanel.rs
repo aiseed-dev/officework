@@ -913,11 +913,7 @@ impl Writer {
         let c = look.c;
         let us = look.us;
         div().id(SharedString::from(format!("rpk-{id}"))).flex().flex_row().items_start().gap(px(us * 6.0)).cursor_pointer()
-            .child(div().flex_none().mt(px(us * 1.0)).w(px(us * 14.0)).h(px(us * 14.0)).rounded(px(2.0)).border_1()
-                .border_color(if on { c.primary } else { c.control_border })
-                .bg(if on { c.primary } else { c.toolbar })
-                .flex().items_center().justify_center().text_size(px(us * 10.0)).text_color(gpui::white())
-                .child(if on { "\u{2713}" } else { "" }))
+            .child(div().flex_none().mt(px(us * 1.0)).child(ui::controls::check_box(on, true, &c, us)))
             .child(div().flex_1().min_w(px(0.0)).text_size(px(us * 11.0)).text_color(c.text).child(SharedString::from(label.to_string())))
             .on_click(cx.listener(move |t, _, _, cx| {
                 t.rp_toggle(id);

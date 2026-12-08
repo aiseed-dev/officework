@@ -344,12 +344,6 @@ impl Render for Writer {
             .rposition(|o| self.scroll_mm >= *o - 0.01)
             .unwrap_or(0)
             + 1;
-        let nchars = self
-            .doc
-            .body_text()
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .count();
         // A 24 px icon button of the status bar, pressed while `on`
         let sb_icon = |id: &'static str, icon: &str, on: bool, tip: &'static str| {
             div().id(id).tooltip(move |_, cx| cx.new(|_| Tip(tip.into(), us)).into()).w(px(us * 24.0)).h(px(us * 24.0)).flex().items_center().justify_center()
