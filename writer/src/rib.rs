@@ -218,6 +218,7 @@ impl Writer {
                         "paracolor" => "sp-paracolor",
                         "borders" => "sp-borders",
                         "fontcolor" => "sp-fontcolor",
+                        "hidenchars" => "sp-hidenchars",
                         _ => "sp-highlight",
                     };
                     let b = rw::split_button(
@@ -257,13 +258,20 @@ impl Writer {
                 let (label, v) = self.layout_spin_value(id);
                 let _ = v;
                 let text = self.rp_value_text(match id { "il" => "p-il", "ir" => "p-ir", "sb" => "p-sb", _ => "p-sa" });
-                let spin = ui::controls::spinner(format!("rb-spin-{id}"), text, false, ch, us, cx, move |view: &mut Writer, up, _cx| view.layout_spin(id, up));
+                // Dimmed while a picture is selected: no paragraph is selected then, as in Euro-Office
+                let locked = !selection_allows("lay-spin", self.selection_kind());
+                let spin = ui::controls::spinner(format!("rb-spin-{id}"), text, false, ch, us, cx, move |view: &mut Writer, up, _cx| {
+                    if !locked {
+                        view.layout_spin(id, up)
+                    }
+                });
                 // The label column is as wide as the longer label of the pair, as in Euro-Office
                 let lw = if id == "il" || id == "ir" { rw::text_width(ui::t!("lay_ind_left"), rw::TEXT).max(rw::text_width(ui::t!("lay_ind_right"), rw::TEXT)) } else { rw::text_width(ui::t!("lay_space_before"), rw::TEXT).max(rw::text_width(ui::t!("lay_space_after"), rw::TEXT)) };
                 let w = us * (lw + 8.0 + 66.0);
                 let el = div().flex().flex_row().items_center().gap(px(us * 8.0)).text_size(px(us * rw::TEXT)).text_color(ch.text)
                     .child(div().w(px(us * lw)).whitespace_nowrap().child(label))
-                    .child(div().w(px(us * 66.0)).child(spin));
+                    .child(div().w(px(us * 66.0)).child(spin))
+                    .when(locked, |d| d.opacity(0.4));
                 Some((el.into_any_element(), w + us * 4.0))
             }
             Sm::ZoomCap => {

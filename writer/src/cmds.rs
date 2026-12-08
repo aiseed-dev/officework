@@ -88,7 +88,7 @@ impl Writer {
     /// Home-tab buttons that are split buttons as Euro-Office's: the icon acts and the arrow
     /// opens the list `sp-<id>`.
     pub(crate) const SPLIT_IDS: &'static [&'static str] = &[
-        "markers", "numbering", "multilevels", "linespace", "paracolor", "borders", "fontcolor", "highlight",
+        "markers", "numbering", "multilevels", "linespace", "paracolor", "borders", "fontcolor", "highlight", "hidenchars",
     ];
 
     pub(crate) const MENU_IDS: &'static [&'static str] = &[
@@ -578,7 +578,7 @@ impl Writer {
             // 一覧を出さずに `insert_break("page")` を直に呼ぶ
             // The list of a split button's arrow
             "sp-markers" | "sp-numbering" | "sp-multilevels" | "sp-linespace" | "sp-fontcolor" | "sp-highlight"
-            | "sp-paracolor" | "sp-borders" | "sp-zoom" => {
+            | "sp-paracolor" | "sp-borders" | "sp-zoom" | "sp-hidenchars" => {
                 let k: &'static str = match id {
                     "sp-markers" => "sp-markers",
                     "sp-numbering" => "sp-numbering",
@@ -588,6 +588,7 @@ impl Writer {
                     "sp-highlight" => "sp-highlight",
                     "sp-paracolor" => "sp-paracolor",
                     "sp-zoom" => "sp-zoom",
+                    "sp-hidenchars" => "sp-hidenchars",
                     _ => "sp-borders",
                 };
                 let opens = self.open_list != Some(k);
@@ -920,8 +921,10 @@ impl Writer {
                 // **開いたときは今の書体の位置に居る**(表の画面と同じ)。
                 // 一覧の頭に飛ぶと、今どれなのかが分からなくなります
                 self.pick_sel = if opens {
-                    let now = self.font_name.to_string();
-                    self.list_items("fontname").iter().position(|(k, _)| *k == now).unwrap_or(0)
+                    // The name the box shows (the font that stands in for a missing one), else the document's
+                    let (shown, own) = (self.font_now().to_string(), self.font_name.to_string());
+                    let items = self.list_items("fontname");
+                    items.iter().position(|(k, _)| *k == shown).or_else(|| items.iter().position(|(k, _)| *k == own)).unwrap_or(0)
                 } else {
                     0
                 };

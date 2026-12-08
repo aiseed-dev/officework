@@ -4113,6 +4113,39 @@ mod doc_shape_tests {
         ]
     }
 
+    /// The dimming rule: what Euro-Office dims while a picture is selected is dimmed here, the
+    /// shading and the text controls stay, and the ordering buttons need a shape
+    #[gpui::test]
+    fn a_selected_picture_dims_what_euro_office_dims(cx: &mut gpui::TestAppContext) {
+        use crate::{selection_allows, SelKind};
+        // The pure rule
+        for id in ["linespace", "borders", "dropcap", "instable", "pagebreak", "blankpage", "datetime", "insequation", "inssymbol", "columns", "co-addcomment", "lay-spin"] {
+            assert!(selection_allows(id, SelKind::Text), "{id} on text");
+            assert!(!selection_allows(id, SelKind::Picture), "{id} on a picture");
+        }
+        for id in ["paracolor", "bold", "linenumbers", "hyphenation"] {
+            assert!(selection_allows(id, SelKind::Picture), "{id} stays on a picture");
+        }
+        for id in ["img-movefrwd", "img-movebkwd", "img-align", "img-group", "shapes-merge"] {
+            assert!(!selection_allows(id, SelKind::Text), "{id} on text");
+            assert!(!selection_allows(id, SelKind::Picture), "{id} on an inline picture");
+            assert!(selection_allows(id, SelKind::Shape), "{id} on a shape");
+        }
+        // Through the writer, with a picked picture
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let (px, py) = with_inline_picture(this);
+            assert!(this.can_press("linespace") && !this.can_press("img-align"), "text selected");
+            this.click_at_ctrl(px, py, false, false);
+            this.draw_drag = None;
+            assert_eq!(this.selection_kind(), SelKind::Picture);
+            for id in ["linespace", "borders", "co-addcomment", "columns", "img-movefrwd", "img-group"] {
+                assert!(!this.can_press(id), "{id} should be dimmed");
+            }
+            assert!(this.can_press("paracolor"), "shading stays");
+        });
+    }
+
     /// A picture in the line is picked, carried to a place in the text, resized (a corner keeps
     /// the proportions), deleted; each is one step of undo
     #[gpui::test]

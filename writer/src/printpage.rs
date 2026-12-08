@@ -74,6 +74,16 @@ impl Writer {
                     .unwrap_or_default();
                 (checked, vec!["opts".to_string()])
             }
+            "sp-hidenchars" => {
+                let mut checked = Vec::new();
+                if self.show_marks {
+                    checked.push("chars".to_string());
+                }
+                if self.show_table_lines {
+                    checked.push("table".to_string());
+                }
+                (checked, Vec::new())
+            }
             "sp-borders" => {
                 let b = self.rp_para().map(|p| p.border).unwrap_or_default();
                 let mut checked = Vec::new();
@@ -389,9 +399,7 @@ impl Writer {
             .child(boxed(self, "pp-orient", orient.to_string(), 150.0, cx))
             .child(label(ui::t!("pp_margins")))
             .child(boxed(self, "pp-margins", margins, 248.0, cx))
-            // A link of Euro-Office is the text in the text colour with a dotted line under it
-            .child(div().id("pp-system").mb(px(us * 9.0)).flex().flex_row().text_size(px(us * 11.0)).text_color(c.text).cursor_pointer()
-                .child(div().border_b_1().border_dashed().border_color(c.text2).child(ui::t!("pp_system")))
+            .child(ui::controls::link("pp-system", ui::t!("pp_system"), &c).mb(px(us * 9.0)).text_size(px(us * 11.0))
                 .on_click(cx.listener(|t, _, _, cx| {
                     t.print_system();
                     cx.notify()

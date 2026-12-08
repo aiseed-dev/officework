@@ -171,6 +171,7 @@ impl Writer {
             view_h_px: 800.0,
             target: Target::Body,
             show_marks: false,
+            show_table_lines: true,
             ruler: true,
             ruler_org: Default::default(),
             ruler_drag: None,

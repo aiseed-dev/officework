@@ -232,14 +232,21 @@ impl Writer {
                 .border_1().border_color(c.primary).bg(c.toolbar)
                 .text_size(px(us * 12.0)).text_color(c.text).flex().flex_col().min_h(px(us * 48.0));
             if empty {
-                field = field.child(div().text_color(c.text3).child(ui::t!("cmt_enter_hint")));
+                // The hint stands on the line of the caret, as in Euro-Office's box
+                field = field.child(div().relative().child("|")
+                    .child(div().absolute().left(px(us * 3.0)).top(px(0.0)).text_color(c.text3).child(ui::t!("cmt_enter_hint"))));
+            } else {
+                for ln in t.split('\n') {
+                    field = field.child(div().whitespace_nowrap().overflow_hidden()
+                        .child(SharedString::from(ln.to_string())));
+                }
             }
-            for ln in t.split('\n') {
-                field = field.child(div().whitespace_nowrap().overflow_hidden()
-                    .child(SharedString::from(ln.to_string())));
-            }
+            // The comment model keeps no date, so the head row has the initial and the name only
+            // (Euro-Office adds the date and time under the name). An unset name is shown as
+            // "Anonymous", as the File page shows it; the comment is stored with no author then
             let author = ui::comment_author();
-            let initial: String = author.chars().next().map(|ch| ch.to_uppercase().collect()).unwrap_or_default();
+            let initial: String = author.chars().next().map(|ch| ch.to_uppercase().collect()).unwrap_or_else(|| "?".into());
+            let shown = if author.is_empty() { ui::t!("anonymous").to_string() } else { author };
             // The card stands beside the text as in Euro-Office's popup: at the right of the page, a
             // little above the line of the caret, and inside the document area
             let card_w = us * 264.0;
@@ -286,14 +293,12 @@ impl Writer {
                 .p(px(us * 12.0)).rounded_md().bg(c.pane)
                 .border_1().border_color(c.border).shadow_md()
                 .flex().flex_col().gap_2();
-            if !author.is_empty() {
-                card = card.child(div().flex().flex_row().items_center().gap(px(us * 8.0))
-                    .child(div().w(px(us * 24.0)).h(px(us * 24.0)).rounded_full().bg(c.primary)
-                        .flex().items_center().justify_center().text_size(px(us * 11.0)).text_color(gpui::white())
-                        .child(SharedString::from(initial)))
-                    .child(div().text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text)
-                        .child(SharedString::from(author))));
-            }
+            card = card.child(div().flex().flex_row().items_center().gap(px(us * 8.0))
+                .child(div().w(px(us * 24.0)).h(px(us * 24.0)).rounded_full().bg(c.primary)
+                    .flex().items_center().justify_center().text_size(px(us * 11.0)).text_color(gpui::white())
+                    .child(SharedString::from(initial)))
+                .child(div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text)
+                    .child(SharedString::from(shown))));
             Some(card.child(field).child(btns))
         };
 
@@ -1651,7 +1656,7 @@ impl Writer {
         let want_h = if kind == "inssymbol" {
             (items.len() as f32 / 10.0).ceil() * 32.0 + 16.0
         } else {
-            items.iter().map(|(_, l)| 26.0 + 14.0 * l.matches('\n').count() as f32).sum::<f32>()
+            items.iter().map(|(_, l)| if kind == "fontname" { 28.0 } else { 26.0 } + 14.0 * l.matches('\n').count() as f32).sum::<f32>()
                 + if kind == "fontname" { 40.0 } else { 0.0 } + 12.0
         };
         // 10個 × 28 + マス目の間(9×4)+ 内側の余白ぶん
@@ -1728,7 +1733,7 @@ impl Writer {
                 },
                 // A name the font could not draw (a symbol font) stays in the UI font, as Euro-Office
                 // draws the names it cannot render in its default face
-                font: (draw_with_font && font_draws_its_name(key)).then(|| key.to_string()),
+                font: draw_with_font.then(|| if font_draws_its_name(key) { key.to_string() } else { String::new() }),
             },
             &[],
             |_| None,

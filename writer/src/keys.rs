@@ -1998,6 +1998,11 @@ impl Writer {
                 v.push(("sp-after".into(), if after > 0.001 { ui::t!("tb_rem_after") } else { ui::t!("tb_add_after") }.to_string()));
                 v
             }
+            // Euro-Office's list behind the paragraph mark button
+            "sp-hidenchars" => vec![
+                ("chars".into(), ui::t!("tb_hidden_chars").to_string()),
+                ("table".into(), ui::t!("tb_hidden_borders").to_string()),
+            ],
             "sp-markers" | "sp-multilevels" => vec![
                 ("none".into(), ui::t!("none").to_string()),
                 ("on".into(), ui::t!("bullets").to_string()),
@@ -2121,6 +2126,10 @@ impl Writer {
                     self.zoom = (v as f32 / 100.0).clamp(0.25, 5.0);
                 }
             }
+            "sp-hidenchars" => match key.as_str() {
+                "chars" => self.show_marks = !self.show_marks,
+                _ => self.show_table_lines = !self.show_table_lines,
+            },
             "sp-linespace" => match key.as_str() {
                 "opts" => self.dlg_open_para(),
                 "sp-before" | "sp-after" => {

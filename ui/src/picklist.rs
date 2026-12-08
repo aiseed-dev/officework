@@ -102,7 +102,8 @@ pub enum Width {
 pub struct Deco {
     /// 色見本。`Some(None)` は「色なし」の四角(白)
     pub swatch: Option<Option<String>>,
-    /// この項をこの書体で描く(書体の一覧)
+    /// この項をこの書体で描く(書体の一覧)。空の文字列は、書体の一覧の行で、
+    /// 名前を描けない書体のためにアプリ本来の書体のままにする印
     pub font: Option<String>,
 }
 
@@ -323,6 +324,8 @@ fn panel_inner<V: gpui::Render>(
     // The rows of a vertical list are children of the scrolling panel itself, so that
     // `ScrollHandle::scroll_to_item` can address them
     let mut rows: Vec<gpui::AnyElement> = Vec::new();
+    // Whether the rows are font names, which are all 28 px high (see below)
+    let mut font_rows = false;
     for (i, (key, label)) in items.iter().enumerate() {
         let on = i == sel; // ↑↓ の選択(絞り込み後の並びの添字)
         if let Some(g) = grid {
@@ -356,13 +359,16 @@ fn panel_inner<V: gpui::Render>(
             continue;
         }
         let d = deco(key);
+        font_rows |= d.font.is_some();
         // 「→ 」は次の段へ進むボタン — 並びの項目と見分けます
         let advance = key.starts_with("→ ");
         let (hover, border) = (look.hover, look.border);
         let mut row = div()
             .id(SharedString::from(format!("pk{i}")))
-            // A row is a ui::menu row: 26 px high, 20 px at the sides, the 11 px text
-            .min_h(px(s * crate::menu::size::ITEM_H))
+            // A row is a ui::menu row: 26 px high, 20 px at the sides, the 11 px text. A row of a
+            // list of font names is 28 px high, the height of Euro-Office's font thumbnails
+            .when(d.font.is_none(), |r| r.min_h(px(s * crate::menu::size::ITEM_H)))
+            .when(d.font.is_some(), |r| r.h(px(s * 28.0)))
             .px(px(s * crate::menu::size::PAD_X))
             .cursor_pointer()
             .hover(move |st| st.bg(hover))
@@ -370,8 +376,9 @@ fn panel_inner<V: gpui::Render>(
             .flex_row()
             .items_center()
             .gap_2()
-            // A list of font names draws each name in its own face at 16 px, as Euro-Office's
-            .text_size(px(s * if d.font.is_some() { 16.0 } else { crate::menu::size::TEXT }))
+            // A list of font names draws each name in its own face at 14 pt (18.67 px), as the
+            // thumbnails of Euro-Office's list measure
+            .text_size(px(s * if d.font.is_some() { 18.67 } else { crate::menu::size::TEXT }))
             // 選んでいる項は下地の色で示します(↑↓・Enter の相手が目で分かる)
             .when(on, |st| st.bg(look.hover))
             .text_color(if advance { look.accent } else { look.fg })
@@ -411,7 +418,7 @@ fn panel_inner<V: gpui::Render>(
             }));
         let arrow = arrows.contains(&key.as_str());
         let arrow_colour = look.dim;
-        if let Some(f) = d.font {
+        if let Some(f) = d.font.filter(|f| !f.is_empty()) {
             row = row.font_family(SharedString::from(f));
         }
         let key = key.clone();
@@ -445,6 +452,13 @@ fn panel_inner<V: gpui::Render>(
         if grid.is_none() && sc.last_sel.get() != Some(sel) {
             // A change of the selection (the arrow keys) scrolls the row into view
             sc.handle.scroll_to_item(head + sel);
+            // `scroll_to_item` needs the rows laid out once and is dropped at the first frame of a
+            // list that has just opened. The rows of a list of font names are all the same height,
+            // so the offset is set directly: the current row stands as the fourth of the list
+            if font_rows {
+                let y = (sel as f32 - 3.0).max(0.0) * 28.0 * s;
+                sc.handle.set_offset(gpui::point(px(0.0), px(-y)));
+            }
             sc.last_sel.set(Some(sel));
         }
     }

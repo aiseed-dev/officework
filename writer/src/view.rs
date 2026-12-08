@@ -829,6 +829,50 @@ impl Render for Writer {
             }
         }
 
+        // The edges of table cells that have no border, dashed on the screen only (Euro-Office's
+        // "Hidden table borders", which it draws by default). A cell edge is open when no rule
+        // lies along it
+        if self.show_table_lines && !self.page.vertical {
+            let near = |a: f32, b: f32| (a - b).abs() < 0.6;
+            let rules = &self.page.rules;
+            let h_rule = |y: f32, xm: f32| rules.iter().any(|r| near(r.at[1], y) && near(r.at[3], y) && r.at[0].min(r.at[2]) - 0.6 <= xm && xm <= r.at[0].max(r.at[2]) + 0.6);
+            let v_rule = |x: f32, ym: f32| rules.iter().any(|r| near(r.at[0], x) && near(r.at[2], x) && r.at[1].min(r.at[3]) - 0.6 <= ym && ym <= r.at[1].max(r.at[3]) + 0.6);
+            // Euro-Office's dots: 2 px on, 2 px off, in a grey-blue. Each dot is a small box, so a
+            // very large table is not dotted (the cap keeps the frame time bounded)
+            let ink = gpui::Rgba { r: 0.541, g: 0.635, b: 0.749, a: 1.0 };
+            let mut dots = 0usize;
+                'cells: for b in &self.page.cell_boxes {
+                let lm = self.left_at(b.top_mm);
+                let (x0, y0, x1, y1) = (b.x_mm, b.top_mm, b.x_mm + b.w_mm, b.top_mm + b.h_mm);
+                let (xm, ym) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+                for (open, horizontal, left, top, len) in [
+                    (!h_rule(y0, xm), true, x0, y0, x1 - x0),
+                    (!h_rule(y1, xm), true, x0, y1, x1 - x0),
+                    (!v_rule(x0, ym), false, x0, y0, y1 - y0),
+                    (!v_rule(x1, ym), false, x1, y0, y1 - y0),
+                ] {
+                    if !open {
+                        continue;
+                    }
+                    let n = (len * pxmm / 4.0) as usize;
+                    dots += n;
+                    if dots > 6000 {
+                        break 'cells;
+                    }
+                    let (px0, py0) = ((lm + left) * pxmm, top * pxmm);
+                    for k in 0..n {
+                        let o = k as f32 * 4.0;
+                        let d = div().absolute().bg(ink);
+                        paper = paper.child(if horizontal {
+                            d.left(px(px0 + o)).top(px(py0)).w(px(2.0)).h(px(1.0))
+                        } else {
+                            d.left(px(px0)).top(px(py0 + o)).w(px(1.0)).h(px(2.0))
+                        });
+                    }
+                }
+            }
+        }
+
         // 未確定(変換中)の下線は、行が持つバイト位置(byte0)で結ぶ
         // What a selection across texts takes: the body range, drawn on the
         // body lines, and whole cells, drawn as boxes (Word's way)

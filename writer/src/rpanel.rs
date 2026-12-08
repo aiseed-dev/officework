@@ -984,8 +984,7 @@ impl Writer {
         let c = look.c;
         let us = look.us;
         div().w_full().flex().justify_center().mt(px(us * 4.0)).child(
-            div().id(SharedString::from(format!("rpa-{id}"))).text_size(px(us * 11.0)).text_color(c.text).underline().cursor_pointer()
-                .hover(move |s| s.text_color(c.primary)).child(ui::t!("rp_show_advanced"))
+            ui::controls::link(SharedString::from(format!("rpa-{id}")), ui::t!("rp_show_advanced"), &c).text_size(px(us * 11.0))
                 .on_click(cx.listener(move |t, _, _, cx| {
                     t.rp_press(id);
                     cx.notify()

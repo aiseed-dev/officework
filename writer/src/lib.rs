@@ -294,6 +294,9 @@ pub struct Writer {
     target: Target,
     /// 編集記号(段落記号・空白)を見せるか
     show_marks: bool,
+    /// Whether the edges of table cells that have no border are drawn as dashed lines on the
+    /// screen (Euro-Office's "Hidden table borders"; on by default, as there)
+    show_table_lines: bool,
     /// ルーラー(mm の目盛り)を見せるか
     ruler: bool,
     /// Where the horizontal ruler's top left corner was in the window at the last frame
@@ -821,7 +824,46 @@ pub struct Writer {
     checker: ui::check::Checker,
 }
 
+/// What is selected, as far as the ribbon rules go
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SelKind {
+    /// Text, or only the caret
+    Text,
+    /// A picture
+    Picture,
+    /// A shape that stands on the page
+    Shape,
+}
+
+/// Whether the ribbon control `id` can be used for the selection, as Euro-Office locks it
+/// (`Toolbar.js` onApiFocusObject, `PageLayout.js` onApiFocusObject). While a picture is
+/// selected no paragraph is selected, so line spacing, borders, the indent and spacing boxes
+/// of the Layout tab, the comment button and the insertions that need a paragraph are
+/// dimmed; shading stays. The ordering, align, group and merge buttons need a shape: the
+/// document orders only shapes (a picture on a line is inline, which Euro-Office dims too).
+pub(crate) fn selection_allows(id: &str, sel: SelKind) -> bool {
+    match id {
+        "img-movefrwd" | "img-movebkwd" | "img-align" | "img-group" | "shapes-merge" => sel == SelKind::Shape,
+        "linespace" | "borders" | "dropcap" | "instable" | "pagebreak" | "blankpage" | "datetime"
+        | "fn-datetime" | "insequation" | "inssymbol" | "columns" | "co-addcomment" | "lay-spin" => {
+            sel != SelKind::Picture
+        }
+        _ => true,
+    }
+}
+
 impl Writer {
+    /// What is selected now
+    pub(crate) fn selection_kind(&self) -> SelKind {
+        if self.shape_sel.is_some() {
+            SelKind::Shape
+        } else if self.draw_sel.is_some_and(|(k, i)| self.drawing_is_picture(k, i)) {
+            SelKind::Picture
+        } else {
+            SelKind::Text
+        }
+    }
+
     /// **いま押せるか**(2026-08-21 の B-5「灰色をボタン単位に」)。
     /// 考え方は表の同じ関数の註のとおりです。
     pub(crate) fn can_press(&self, id: &str) -> bool {
@@ -836,16 +878,10 @@ impl Writer {
                 .doc
                 .paragraphs()
                 .any(|p| p.style == kumihan::ParaStyle::Tof),
-            // The object group of the Layout tab is dimmed while no object is selected, as in
-            // Euro-Office
-            "img-movefrwd" | "img-movebkwd" | "img-align" | "img-group" | "shapes-merge" => {
-                self.draw_sel.is_some() || self.shape_sel.is_some()
-            }
-            // Euro-Office locks paragraph and insert controls while a picture is selected
-            "linespace" | "paracolor" | "borders" | "dropcap" | "instable" | "pagebreak"
-            | "blankpage" | "datetime" | "fn-datetime" | "insequation" | "inssymbol" | "columns" => {
-                !self.draw_sel.is_some_and(|(k, i)| self.drawing_is_picture(k, i))
-            }
+            // Controls that Euro-Office locks by what is selected (see `selection_allows`)
+            "img-movefrwd" | "img-movebkwd" | "img-align" | "img-group" | "shapes-merge" | "linespace"
+            | "borders" | "dropcap" | "instable" | "pagebreak" | "blankpage" | "datetime" | "fn-datetime"
+            | "insequation" | "inssymbol" | "columns" | "co-addcomment" => selection_allows(id, self.selection_kind()),
             // コメントの削除は、いまの段落にコメントが付いているときだけ
             "co-delcomment" => self
                 .doc

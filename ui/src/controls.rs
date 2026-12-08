@@ -120,6 +120,20 @@ pub fn spinner<V: 'static>(
         .child(div().flex_none().flex().flex_col().justify_center().pr(px(s)).child(button(true, cx)).child(button(false, cx)))
 }
 
+/// A link as Euro-Office draws it (`label.link` in `common.less`): the text in the normal text
+/// colour with a dotted line under it in the secondary text colour, in the light and the night
+/// theme alike. The caller sets the size and adds the press. gpui has no dotted line, so the
+/// line is dashed.
+pub fn link(id: impl Into<ElementId>, label: impl Into<SharedString>, c: &Chrome) -> gpui::Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .text_color(c.text)
+        .cursor_pointer()
+        .child(div().border_b_1().border_dashed().border_color(c.text2).child(label.into()))
+}
+
 /// A check box as Euro-Office draws it (`checkbox.less`, `--chb-*` of the white and night
 /// themes): 14 px, 4 px corners, a 1 px line (#7f7f7f, #969696 at night) on the normal
 /// background, and a dark check mark when checked. The label is the caller's.
