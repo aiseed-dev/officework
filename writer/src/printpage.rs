@@ -449,4 +449,22 @@ mod tests {
             assert_eq!(pages(this, Some(vec![0, 2])), 2);
         });
     }
+
+    /// A tool, not a check: writes the PDF of the document named by `PDF_IN` to `PDF_OUT` through
+    /// the same path as File > Print, to look at it beside the preview
+    #[gpui::test]
+    #[ignore]
+    fn write_the_print_pdf_of_a_file(cx: &mut gpui::TestAppContext) {
+        let (Ok(i), Ok(o)) = (std::env::var("PDF_IN"), std::env::var("PDF_OUT")) else { return };
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let (doc, _) = ooxml::read(std::fs::File::open(&i).unwrap()).expect("reads");
+            this.pg = doc.page.unwrap_or_default();
+            this.set_doc(doc);
+            this.native = false;
+            this.adopt_font();
+            this.relayout_keep();
+            this.write_pdf_pages(std::path::Path::new(&o)).expect("this path applies").expect("written");
+        });
+    }
 }
