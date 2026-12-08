@@ -308,6 +308,9 @@ pub(crate) struct CfEdit {
     pub(crate) icons: usize,
     /// The points of a bar or a scale: first, middle, last
     pub(crate) vos: [CondVo; 3],
+    /// The icon set and the points of an icon set rule that is edited: the window has no
+    /// fields for them, so they are kept while the icon set stays the same
+    pub(crate) icon_keep: Option<(String, Vec<CondVo>)>,
     /// Which list is open: 0 none, 1 category, 2 rule, 3 items/percent, 4 font colour, 5 fill
     /// colour, 6..=8 scale colours, 9 icon set, 10 presets, 11..=13 the type of a point
     pub(crate) menu: u8,
@@ -506,6 +509,13 @@ impl Calc {
                 // A "top percent" rule is edited with its percent box on
                 percent: matches!(rule.as_ref().map(|r| &r.kind), Some(CondKind::More(CondMore::TopPercent(..)))),
                 look, colours: cols, icons: icons.unwrap_or(0), vos,
+                icon_keep: match rule.as_ref().map(|r| &r.kind) {
+                    Some(CondKind::Graded(b, v)) => match &**b {
+                        CondKind::Icons(n) => Some((n.clone(), v.clone())),
+                        _ => None,
+                    },
+                    _ => None,
+                },
                 menu: 0, warn: None, parent,
             }),
         });
@@ -532,11 +542,15 @@ impl Calc {
         let kind = kind.and_then(|k| {
             let pts = d.points();
             if pts.is_empty() {
-                return Ok(k);
+                // An icon set keeps the points it had
+                return Ok(match (&k, &d.icon_keep) {
+                    (CondKind::Icons(n), Some((was, vos))) if n == was => k.with_vos(vos.clone()),
+                    _ => k,
+                });
             }
             let mut vos = Vec::new();
             for i in pts {
-                let v = CondVo { kind: d.vos[i].kind, val: eds[[2usize, 3, 4][i]].text().trim().to_string() };
+                let v = CondVo { kind: d.vos[i].kind, val: eds[[2usize, 3, 4][i]].text().trim().to_string(), gte: d.vos[i].gte };
                 match v.kind {
                     CondVoKind::Min | CondVoKind::Max => vos.push(CondVo { val: String::new(), ..v }),
                     CondVoKind::Formula if v.val.is_empty() => return Err(ui::t!("cf_need_value").to_string()),

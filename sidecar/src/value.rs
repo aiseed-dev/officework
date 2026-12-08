@@ -227,6 +227,7 @@ pub(crate) fn cond_value(k: &CondKind) -> (String, Vec<String>, Option<String>) 
         CondKind::Icons(_) => ("iconSet".into(), vec![], None),
         CondKind::Graded(b, _) => match **b {
             CondKind::Bar(_) => ("dataBar".into(), vec![], None),
+            CondKind::Icons(_) => ("iconSet".into(), vec![], None),
             _ => ("colorScale".into(), vec![], None),
         },
         // 式は範囲の左上を錨にした原文のまま渡す(ずらすのは解く側の仕事)

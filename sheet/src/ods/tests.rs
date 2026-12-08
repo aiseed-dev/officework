@@ -477,3 +477,26 @@ fn the_points_of_a_data_bar_and_a_colour_scale_round_trip() {
     assert_eq!(cond[1].kind, plain);
     assert_eq!(cond[2].kind, scale);
 }
+
+#[test]
+fn the_points_of_an_icon_set_round_trip() {
+    use book::{CondKind, CondRule, CondVo, CondVoKind as K};
+    let mut b = book::Book::new();
+    for r in 0..4u32 {
+        b.sheets[0].set(Pos::new(r, 0), book::Cell::input(&format!("{}", r * 10)));
+    }
+    let range = (Pos::new(0, 0), Pos::new(3, 0));
+    let custom = CondKind::Icons("3Arrows".into())
+        .with_vos(vec![CondVo::new(K::Percent, "0"), CondVo::new(K::Num, "15"), CondVo::new(K::Percentile, "90")]);
+    assert!(matches!(custom, CondKind::Graded(..)));
+    let plain = CondKind::Icons("4Arrows".into());
+    for kind in [&custom, &plain] {
+        b.sheets[0].cond.push(CondRule { range, kind: kind.clone(), look: Default::default() });
+    }
+    let (bytes, _) = super::write(&b);
+    let (back, _) = read(bytes);
+    let cond = &back.sheets[0].cond;
+    assert_eq!(cond.len(), 2);
+    assert_eq!(cond[0].kind, custom, "the thresholds of the icon set are lost");
+    assert_eq!(cond[1].kind, plain, "an icon set with the usual thresholds stays plain");
+}

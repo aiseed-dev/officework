@@ -2875,11 +2875,15 @@ impl CondVoKind {
 pub struct CondVo {
     pub kind: CondVoKind,
     pub val: String,
+    /// `gte` of the `cfvo` (ECMA-376 18.3.1.11): the point counts when the value is greater than
+    /// or equal to it (the default); false when only a greater value counts. Only the icon
+    /// sets use it.
+    pub gte: bool,
 }
 
 impl CondVo {
     pub fn new(kind: CondVoKind, val: &str) -> CondVo {
-        CondVo { kind, val: val.to_string() }
+        CondVo { kind, val: val.to_string(), gte: true }
     }
 }
 
@@ -2901,13 +2905,26 @@ impl CondKind {
                 CondVo::new(CondVoKind::Percentile, "50"),
                 CondVo::new(CondVoKind::Max, ""),
             ],
+            // An icon set divides the range evenly (Excel: 0, 33, 67 per cent for three icons)
+            CondKind::Icons(name) => {
+                let k = Self::icon_count(name);
+                (0..k).map(|i| CondVo::new(CondVoKind::Percent, &((i * 100 + k / 2) / k).to_string())).collect()
+            }
             _ => vec![CondVo::new(CondVoKind::Min, ""), CondVo::new(CondVoKind::Max, "")],
         }
     }
 
+    /// The number of icons of an icon set, from the digit its name starts with ("3Arrows").
+    pub fn icon_count(name: &str) -> u32 {
+        name.chars().next().and_then(|c| c.to_digit(10)).unwrap_or(3).max(2)
+    }
+
     /// Wraps a bar or a scale with its points; the plain kind when they are the defaults.
     pub fn with_vos(self, vos: Vec<CondVo>) -> CondKind {
-        if vos == self.default_vos() || vos.len() != self.default_vos().len() {
+        // The points of a bar or a scale come in a fixed number; an icon set keeps whatever
+        // the file has, so that nothing of it is lost
+        let keep_any = matches!(self, CondKind::Icons(_));
+        if vos == self.default_vos() || (!keep_any && vos.len() != self.default_vos().len()) {
             self
         } else {
             CondKind::Graded(Box::new(self), vos)
@@ -3345,7 +3362,22 @@ impl CondRule {
             return None;
         }
         let Value::Number(n) = v else { return None };
-        if let CondKind::Graded(_, _) = &self.kind {
+        if let CondKind::Graded(base, vos) = &self.kind {
+            if matches!(**base, CondKind::Icons(_)) {
+                // The icon is the last point the value reaches (the first point is the lowest
+                // icon); the level is handed on as a place between 0 and 1
+                let k = aux.vo.len();
+                if k < 2 {
+                    return Some(0.0);
+                }
+                let level = (1..k)
+                    .filter(|&i| {
+                        let gte = vos.get(i).is_none_or(|v| v.gte);
+                        if gte { *n >= aux.vo[i] } else { *n > aux.vo[i] }
+                    })
+                    .count();
+                return Some(level as f64 / (k - 1) as f64);
+            }
             // Between the first and last point; a middle point sits at 0.5
             let (lo, hi) = (aux.vo.first().copied().unwrap_or(aux.min), aux.vo.last().copied().unwrap_or(aux.max));
             if let (3, Some(mid)) = (aux.vo.len(), aux.vo.get(1).copied()) {

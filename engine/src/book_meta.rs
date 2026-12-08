@@ -391,7 +391,7 @@ fn cond_kind(k: &CondKind) -> String {
         // "graded <kind>:<value>|<kind>:<value>… <the bar or scale line>"
         CondKind::Graded(base, vos) => format!(
             "graded {} {}",
-            vos.iter().map(|v| format!("{}:{}", v.kind.as_xlsx(), v.val.replace(' ', "\\s"))).collect::<Vec<_>>().join("|"),
+            vos.iter().map(|v| format!("{}{}:{}", if v.gte { "" } else { "!" }, v.kind.as_xlsx(), v.val.replace(' ', "\\s"))).collect::<Vec<_>>().join("|"),
             cond_kind(base)
         ),
         CondKind::Formula(s) => format!("formula {s}"),
@@ -434,7 +434,8 @@ fn read_cond_kind(s: &str) -> Option<CondKind> {
             let (vs, base) = rest.split_once(' ')?;
             let vos = vs.split('|').map(|v| {
                 let (k, val) = v.split_once(':')?;
-                Some(book::CondVo { kind: book::CondVoKind::from_xlsx(k)?, val: val.replace("\\s", " ") })
+                let (gte, k) = match k.strip_prefix('!') { Some(k) => (false, k), None => (true, k) };
+                Some(book::CondVo { kind: book::CondVoKind::from_xlsx(k)?, val: val.replace("\\s", " "), gte })
             }).collect::<Option<Vec<_>>>()?;
             CondKind::Graded(Box::new(read_cond_kind(base)?), vos)
         }
@@ -558,5 +559,21 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod icon_point_tests {
+    use super::*;
+    use book::{CondVo, CondVoKind as K};
+
+    #[test]
+    fn the_points_of_an_icon_set_survive_the_meta_text() {
+        let mut strict = CondVo::new(K::Num, "50");
+        strict.gte = false;
+        let k = CondKind::Icons("4Arrows".into())
+            .with_vos(vec![CondVo::new(K::Percent, "0"), CondVo::new(K::Num, "25"), strict, CondVo::new(K::Formula, "$B$1 + 1")]);
+        let text = cond_kind(&k);
+        assert_eq!(read_cond_kind(&text), Some(k));
     }
 }

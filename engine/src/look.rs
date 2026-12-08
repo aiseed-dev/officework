@@ -206,6 +206,27 @@ mod tests {
     }
 
     #[test]
+    fn an_icon_set_with_its_own_points_picks_the_icon_by_them() {
+        use book::{CondVo, CondVoKind as K};
+        let s = sheet_with(&[(0, 0.0), (1, 40.0), (2, 60.0), (3, 100.0)]);
+        // The middle icon from 50, the top icon from 90
+        let k = CondKind::Icons("3Arrows".into())
+            .with_vos(vec![CondVo::new(K::Num, "0"), CondVo::new(K::Num, "50"), CondVo::new(K::Num, "90")]);
+        let p = prep(&s, vec![rule(k, CondLook::default())]);
+        let at = |r: u32, x: f64| resolve_cond(&p, Pos::new(r, 0), &Value::Number(x)).icon.unwrap().0;
+        assert_eq!(at(0, 0.0), "↓");
+        assert_eq!(at(1, 40.0), "↓");
+        assert_eq!(at(2, 60.0), "→");
+        assert_eq!(at(3, 100.0), "↑");
+        // A point with gte="0" needs a greater value
+        let mut strict = CondVo::new(K::Num, "60");
+        strict.gte = false;
+        let k = CondKind::Icons("3Arrows".into()).with_vos(vec![CondVo::new(K::Num, "0"), strict, CondVo::new(K::Num, "90")]);
+        let p = prep(&s, vec![rule(k, CondLook::default())]);
+        assert_eq!(resolve_cond(&p, Pos::new(2, 0), &Value::Number(60.0)).icon.unwrap().0, "↓");
+    }
+
+    #[test]
     fn icon_sets_have_three_levels() {
         let s = sheet_with(&[(0, 0.0), (1, 5.0), (2, 10.0)]);
         let p = prep(&s, vec![rule(CondKind::Icons("3Arrows".into()), CondLook::default())]);

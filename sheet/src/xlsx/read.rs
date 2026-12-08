@@ -2798,13 +2798,13 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
             }
 
             // The points (`cfvo`) of a bar or a scale, kept when they are not the defaults
-            fn graded(k: book::CondKind, cf_vos: &[(String, String)]) -> book::CondKind {
+            fn graded(k: book::CondKind, cf_vos: &[(String, String, bool)]) -> book::CondKind {
                 let vos: Option<Vec<book::CondVo>> = cf_vos
                     .iter()
-                    .map(|(t, v)| {
+                    .map(|(t, v, gte)| {
                         let kind = book::CondVoKind::from_xlsx(t)?;
                         let val = if matches!(kind, book::CondVoKind::Min | book::CondVoKind::Max) { String::new() } else { v.clone() };
-                        Some(book::CondVo { kind, val })
+                        Some(book::CondVo { kind, val, gte: *gte })
                     })
                     .collect();
                 match vos {
@@ -2824,7 +2824,7 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                 dxfs: &[book::CondLook],
                 cf_colors: &[String],
                 icon_name: Option<&str>,
-                cf_vos: &[(String, String)],
+                cf_vos: &[(String, String, bool)],
                 rep: &mut Report,
             ) {
 
@@ -2888,9 +2888,8 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                             }
                         }
                     } else if tag == "icons" {
-                        Some(CondKind::Icons(
-                            icon_name.unwrap_or("3TrafficLights1").to_string(),
-                        ))
+                        // The points of the file are kept, so that a save does not change them
+                        Some(graded(CondKind::Icons(icon_name.unwrap_or("3TrafficLights1").to_string()), cf_vos))
                     } else if tag == "expr" {
                         // 数式で指定。<formula> は1本(2本目以降は Excel も見ない)。
                         // 式は範囲の左上を錨にした原文のまま貯める
@@ -2938,7 +2937,7 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
             // バー/スケール/アイコンの中身(cfRule の子から拾う)
             let mut cf_colors: Vec<String> = Vec::new();
             let mut icon_name: Option<String> = None;
-            let mut cf_vos: Vec<(String, String)> = Vec::new();
+            let mut cf_vos: Vec<(String, String, bool)> = Vec::new();
             loop {
                 match r.read_event_into(&mut buf) {
                     Ok(Event::Eof) | Err(_) => break,
@@ -2974,7 +2973,7 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                     Ok(Event::Start(e)) | Ok(Event::Empty(e))
                         if rule.is_some() && local(e.name().as_ref()) == b"cfvo" =>
                     {
-                        cf_vos.push((attr(&e, "type").unwrap_or_default(), attr(&e, "val").unwrap_or_default()));
+                        cf_vos.push((attr(&e, "type").unwrap_or_default(), attr(&e, "val").unwrap_or_default(), attr(&e, "gte").as_deref() != Some("0")));
                     }
                     // cfRule の子: <color rgb>(バー/スケール)と <iconSet iconSet=…>
                     Ok(Event::Start(e)) | Ok(Event::Empty(e))

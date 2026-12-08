@@ -2398,7 +2398,7 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                         if *below { r#" aboveAverage="0""# } else { "" }
                     ),
                     // バー/スケール/アイコンは dxf を使わない(色は中身に持つ)
-                    CondKind::Bar(_) | CondKind::Scale(..) | CondKind::Graded(..) => {
+                    CondKind::Bar(_) | CondKind::Scale(..) | CondKind::Graded(..) | CondKind::Icons(_) => {
                         let (base, vos) = match &r.kind {
                             CondKind::Graded(b, v) => ((**b).clone(), v.clone()),
                             k => (k.clone(), k.default_vos()),
@@ -2408,9 +2408,10 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                             .map(|v| match v.kind {
                                 book::CondVoKind::Min | book::CondVoKind::Max => format!(r#"<cfvo type="{}"/>"#, v.kind.as_xlsx()),
                                 _ => format!(
-                                    r#"<cfvo type="{}" val="{}"/>"#,
+                                    r#"<cfvo type="{}" val="{}"{}/>"#,
                                     v.kind.as_xlsx(),
-                                    v.val.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;")
+                                    v.val.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;"),
+                                    if v.gte { "" } else { r#" gte="0""# }
                                 ),
                             })
                             .collect();
@@ -2426,26 +2427,12 @@ pub fn write_with<R: Read + Seek, W: Write + Seek>(
                                 r#"<cfRule type="dataBar" priority="{}"><dataBar>{vo}<color rgb="FF{color}"/></dataBar></cfRule>"#,
                                 n + 1
                             ),
+                            CondKind::Icons(name) => format!(
+                                r#"<cfRule type="iconSet" priority="{}"><iconSet iconSet="{name}">{vo}</iconSet></cfRule>"#,
+                                n + 1
+                            ),
                             _ => String::new(),
                         }
-                    }
-                    CondKind::Icons(name) => {
-                        // 区切りはアイコン数で等分(3つなら 0/33/67%)
-                        let k: u32 = name
-                            .chars()
-                            .next()
-                            .and_then(|c| c.to_digit(10))
-                            .unwrap_or(3)
-                            .max(2);
-                        let vo: String = (0..k)
-                            .map(|i| {
-                                format!(r#"<cfvo type="percent" val="{}"/>"#, i * 100 / k)
-                            })
-                            .collect();
-                        format!(
-                            r#"<cfRule type="iconSet" priority="{}"><iconSet iconSet="{name}">{vo}</iconSet></cfRule>"#,
-                            n + 1
-                        )
                     }
                     // 数式で指定。**持っている原文をそのまま返す** —
                     // 画面で解くときにずらした式は、間違っても書かない

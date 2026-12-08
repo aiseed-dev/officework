@@ -1268,6 +1268,56 @@ mod link_comment_tests {
     }
 
     #[test]
+    fn the_thresholds_of_an_icon_set_are_kept_as_the_file_has_them() {
+        use book::{CondKind, CondRule, CondVo, CondVoKind as K};
+        let mut b = Book::new();
+        for (i, v) in ["10", "20", "30", "100"].iter().enumerate() {
+            b.sheets[0].set(Pos::new(i as u32, 0), Cell::input(v));
+        }
+        let range = (Pos::new(0, 0), Pos::new(3, 0));
+        // Numbers, one point that needs a greater value (gte="0"), and a formula
+        let mut second = CondVo::new(K::Num, "50");
+        second.gte = false;
+        let custom = CondKind::Icons("4TrafficLights".into()).with_vos(vec![
+            CondVo::new(K::Percent, "0"), CondVo::new(K::Num, "25"), second, CondVo::new(K::Formula, "$B$1"),
+        ]);
+        let five = CondKind::Icons("5Rating".into())
+            .with_vos(vec![
+                CondVo::new(K::Percent, "0"), CondVo::new(K::Percentile, "10"), CondVo::new(K::Percentile, "30"),
+                CondVo::new(K::Percentile, "70"), CondVo::new(K::Percentile, "90"),
+            ]);
+        let plain3 = CondKind::Icons("3Arrows".into());
+        for k in [&custom, &five, &plain3] {
+            b.sheets[0].cond.push(CondRule { range, kind: k.clone(), look: Default::default() });
+        }
+        assert!(matches!(custom, CondKind::Graded(..)) && matches!(five, CondKind::Graded(..)));
+        assert!(matches!(plain3, CondKind::Icons(_)));
+        let back = roundtrip(&b);
+        let cond = &back.sheets[0].cond;
+        assert_eq!(cond.len(), 3);
+        assert_eq!(cond[0].kind, custom, "the thresholds are lost");
+        assert_eq!(cond[1].kind, five);
+        assert_eq!(cond[2].kind, plain3, "the usual thresholds stay a plain icon set");
+        // Writing again changes nothing
+        let again = roundtrip(&back);
+        assert_eq!(again.sheets[0].cond.iter().map(|r| r.kind.clone()).collect::<Vec<_>>(),
+            cond.iter().map(|r| r.kind.clone()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn an_icon_set_written_by_excel_with_the_usual_points_is_plain() {
+        // Excel writes 0, 33 and 67 per cent for three icons
+        assert_eq!(
+            book::CondKind::Icons("3Arrows".into()).default_vos().iter().map(|v| v.val.clone()).collect::<Vec<_>>(),
+            vec!["0", "33", "67"]
+        );
+        assert_eq!(
+            book::CondKind::Icons("5Rating".into()).default_vos().iter().map(|v| v.val.clone()).collect::<Vec<_>>(),
+            vec!["0", "20", "40", "60", "80"]
+        );
+    }
+
+    #[test]
     fn the_points_of_a_bar_and_a_scale_round_trip() {
         use book::{CondKind, CondRule, CondVo, CondVoKind as K};
         let mut b = Book::new();

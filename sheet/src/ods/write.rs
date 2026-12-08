@@ -723,12 +723,10 @@ fn sheet_body(sh: &Sheet, book: &Book, st: &mut Styles, out: &mut String, rep: &
                     out.push_str("</calcext:color-scale>");
                 }
                 book::CondKind::Icons(name) => {
-                    // Thresholds at even shares, as Excel's defaults
-                    let n = name.chars().next().and_then(|c| c.to_digit(10)).unwrap_or(3);
+                    // The points of the rule (Excel's even shares unless the rule has its own)
                     let _ = write!(out, r#"<calcext:icon-set calcext:icon-set-type="{}">"#, esc(name));
-                    for k in 0..n {
-                        let share = (k as f32 * 100.0 / n as f32).round();
-                        let _ = write!(out, r#"<calcext:formatting-entry calcext:value="{share}" calcext:type="percent"/>"#);
+                    for v in &vos {
+                        out.push_str(&entry(Some(v), None));
                     }
                     out.push_str("</calcext:icon-set>");
                 }

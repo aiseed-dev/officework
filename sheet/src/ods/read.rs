@@ -379,6 +379,9 @@ fn parse_body(
     // The colour and the points (`calcext:formatting-entry`) of the data bar being read
     let mut bar_now: Option<String> = None;
     let mut bar_vo: Vec<Option<book::CondVo>> = Vec::new();
+    // The name and the points of the icon set being read
+    let mut icon_now: Option<String> = None;
+    let mut icon_vo: Vec<Option<book::CondVo>> = Vec::new();
     // Objects anchored to the page, placed on a cell once the sheet's
     // columns and rows are known
     let mut on_page: Vec<super::drawing::Capture> = Vec::new();
@@ -740,6 +743,7 @@ fn parse_body(
                         bar_vo.push(kind.map(|kind| book::CondVo {
                             val: if matches!(kind, book::CondVoKind::Min | book::CondVoKind::Max) { String::new() } else { val },
                             kind,
+                            gte: true,
                         }));
                     }
                     b"calcext:color-scale" if !empty => {
@@ -762,16 +766,40 @@ fn parse_body(
                             scale_vo.push(kind.map(|kind| book::CondVo {
                                 val: if matches!(kind, book::CondVoKind::Min | book::CondVoKind::Max) { String::new() } else { val },
                                 kind,
+                                gte: true,
                             }));
                         }
                     }
                     b"calcext:icon-set" => {
                         let name = attr(e, "calcext:icon-set-type").unwrap_or_else(|| "3Arrows".into());
-                        if let Some(sh) = sheet.as_mut() {
-                            for r in &cf_ranges {
-                                sh.cond.push(book::CondRule { range: *r, kind: book::CondKind::Icons(name.clone()), look: Default::default() });
+                        if empty {
+                            if let Some(sh) = sheet.as_mut() {
+                                for r in &cf_ranges {
+                                    sh.cond.push(book::CondRule { range: *r, kind: book::CondKind::Icons(name.clone()), look: Default::default() });
+                                }
                             }
+                        } else {
+                            // The rule is made at the end tag, when its points are known
+                            icon_now = Some(name);
+                            icon_vo.clear();
                         }
+                    }
+                    b"calcext:formatting-entry" if icon_now.is_some() => {
+                        let val = attr(e, "calcext:value").unwrap_or_default();
+                        let kind = match attr(e, "calcext:type").as_deref() {
+                            Some("number") => Some(book::CondVoKind::Num),
+                            Some("percent") => Some(book::CondVoKind::Percent),
+                            Some("percentile") => Some(book::CondVoKind::Percentile),
+                            Some("formula") => Some(book::CondVoKind::Formula),
+                            Some("minimum") | Some("auto-minimum") => Some(book::CondVoKind::Min),
+                            Some("maximum") | Some("auto-maximum") => Some(book::CondVoKind::Max),
+                            _ => None,
+                        };
+                        icon_vo.push(kind.map(|kind| book::CondVo {
+                            val: if matches!(kind, book::CondVoKind::Min | book::CondVoKind::Max) { String::new() } else { val },
+                            kind,
+                            gte: true,
+                        }));
                     }
                     b"calcext:date-is" => {
                         let per = attr(e, "calcext:date").and_then(|n| super::write::date_is_period(&n));
@@ -852,6 +880,21 @@ fn parse_body(
                         if let Some(color) = bar_now.take() {
                             let vos: Option<Vec<book::CondVo>> = bar_vo.iter().cloned().collect();
                             let kind = book::CondKind::Bar(color);
+                            let kind = match vos {
+                                Some(v) => kind.with_vos(v),
+                                None => kind,
+                            };
+                            if let Some(sh) = sheet.as_mut() {
+                                for r in &cf_ranges {
+                                    sh.cond.push(book::CondRule { range: *r, kind: kind.clone(), look: Default::default() });
+                                }
+                            }
+                        }
+                    }
+                    b"calcext:icon-set" => {
+                        if let Some(name) = icon_now.take() {
+                            let vos: Option<Vec<book::CondVo>> = icon_vo.iter().cloned().collect();
+                            let kind = book::CondKind::Icons(name);
                             let kind = match vos {
                                 Some(v) => kind.with_vos(v),
                                 None => kind,
