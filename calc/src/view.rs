@@ -1523,7 +1523,7 @@ impl Render for Calc {
             && sel_a == Pos::new(0, 0)
             && (sel_b.row, sel_b.col) == (crate::util::LAST_ROW, crate::util::LAST_COL);
         let mut head = div().flex().flex_row().flex_none()
-            .child(div().flex_none().w(px(HEAD_W)).h(px(ROW_H))
+            .child(div().flex_none().w(px(self.head_w_full())).h(px(ROW_H))
                    .bg(if all_on { (if dk { rgb(0x333333) } else { rgb(0xCFCFCF) }) } else { th_head })
                    .border_r_1().border_b_1().border_color(chrome.cell_title_border)
                    .cursor_pointer()
@@ -1573,7 +1573,7 @@ impl Render for Calc {
                     r > f.range.0.row && r <= f.range.1.row
                 });
             let mut row = div().flex().flex_row().flex_none()
-                .children(self.show_headers.then(|| div().flex_none().w(px(HEAD_W)).h(px(rh))
+                .children(self.show_headers.then(|| div().flex_none().w(px(self.head_w_full())).h(px(rh))
                     .bg(if row_on { (if dk { rgb(0x333333) } else { rgb(0xCFCFCF) }) } else { th_head })
                     .border_r_1().border_b_1()
                     .border_color(chrome.cell_title_border)
@@ -6480,6 +6480,13 @@ mod trace_tests {
             }
         }
         v
+    }
+
+    #[test]
+    fn the_row_header_column_follows_the_digits_of_the_last_row() {
+        assert_eq!(crate::util::head_width(38), 26.0);
+        assert_eq!(crate::util::head_width(999), 26.0);
+        assert_eq!(crate::util::head_width(1000), 33.0);
     }
 
     #[test]

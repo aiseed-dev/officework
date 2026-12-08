@@ -1561,7 +1561,7 @@ impl Calc {
                 let at = self
                     .cell_origin_px(self.cursor)
                     .map(|(x, y)| (x + 16.0, y + 16.0))
-                    .unwrap_or((HEAD_W + 24.0, ROW_H + 24.0));
+                    .unwrap_or((self.head_w_full() + 24.0, ROW_H + 24.0));
                 self.fmt_panel = Some(at);
             }
             // 書体: 打つほど絞られるコンボ(照合は日本語名と英語名の両方)。

@@ -2104,7 +2104,7 @@ impl Calc {
             "hyperlink" => self.open_link_dlg(),
             "fmtcells" => {
                 // メニューの出ていた場所の近くに小窓を開く
-                self.fmt_panel = Some(menu_was_at.unwrap_or((HEAD_W + 24.0, ROW_H + 24.0)));
+                self.fmt_panel = Some(menu_was_at.unwrap_or((self.head_w_full() + 24.0, ROW_H + 24.0)));
             }
             "freeze" => self.run_cmd("freeze", cx),
             // Euro-Office's freeze entry: it freezes at the cursor, or unfreezes when frozen
@@ -2314,7 +2314,7 @@ impl Calc {
         let (x, y) = self
             .cell_origin_px(self.cursor)
             .map(|(x, y)| (x + 16.0, y + 16.0))
-            .unwrap_or((HEAD_W + 16.0, ROW_H + 16.0));
+            .unwrap_or((self.head_w_full() + 16.0, ROW_H + 16.0));
         self.menu_at = Some((x, y));
         self.menu_sub = None;
         cx.notify();
@@ -5625,7 +5625,7 @@ impl Calc {
                         .iter()
                         .map(|(i, n)| (n.clone(), PathBuf::from(i.to_string())))
                         .collect();
-                    let at = self.status_pop(HEAD_W + 24.0, 190.0);
+                    let at = self.status_pop(self.head_w_full() + 24.0, 190.0);
                     self.pick = Some((
                         // シート名は帳票の持ち物 — 訳さない
                         plain(hidden.into_iter().map(|(_, n)| n)),
@@ -5659,7 +5659,7 @@ impl Calc {
             }
             "tab_colour" => {
                 self.pick_kind = "tab-color";
-                let at = self.status_pop(HEAD_W + 24.0, 190.0);
+                let at = self.status_pop(self.head_w_full() + 24.0, 190.0);
                 self.pick = Some((
                     menu(&[
                         ui::item!("no_colour"),

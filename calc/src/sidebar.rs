@@ -81,8 +81,8 @@ impl Calc {
                     this.run_cmd("show-left", cx);
                     cx.notify()
                 })));
-        // Right: the panels calc has, in Euro-Office's order (cell, shape, image), the table
-        // settings between cell and shape (ours; Euro-Office has them on its Table Design tab)
+        // Right: the panels calc has, in Euro-Office's order (cell, shape, image; the chart, paragraph,
+        // text art, slicer, signature and pivot panels are not in calc)
         let right = ui::sidestrip::strip(true, &c, s)
             .child(ui::sidestrip::button("rs-cell", "side-cell", &ui::t!("side_cell"), open && now == 0, !obj, &c, s)
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -105,6 +105,9 @@ impl Calc {
                     }
                     cx.notify()
                 })))
+            .child(div().flex_none().w(px(s * 20.0)).h(px(1.0)).bg(c.divider))
+            // Ours only, below the others: the table settings (Euro-Office has them on its Table
+            // Design tab) and the folder list
             .child(ui::sidestrip::button("rs-table", "instable", &ui::t!("table_settings"), open && now == 3, in_table && !obj, &c, s)
                 .on_click(cx.listener(|this, _, _, cx| {
                     let in_table = this.sheet().tables.iter().any(|t| t.contains(this.cursor));
@@ -113,8 +116,6 @@ impl Calc {
                     }
                     cx.notify()
                 })))
-            .child(div().flex_none().w(px(s * 20.0)).h(px(1.0)).bg(c.divider))
-            // Ours only: the folder list
             .child(ui::sidestrip::button("rs-files", "py-folder", &ui::t!("files_what_folder"), open && now == 2, true, &c, s)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.right_icon(RightFace::Files);

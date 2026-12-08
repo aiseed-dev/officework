@@ -185,7 +185,16 @@ pub(crate) fn grid_cols(top: Option<(u32, u32)>, view: Pos, n: u32) -> Vec<u32> 
     out
 }
 
-pub(crate) const HEAD_W: f32 = 46.0;
+/// Width of the row header column for up to three digits (Euro-Office: 3 digits of 7 px and 5 px
+/// of padding). `head_width` gives the width for more digits.
+pub(crate) const HEAD_W: f32 = 26.0;
+
+/// The width of the row header column when the last visible row is `last_row` (1-based): as
+/// Euro-Office, wide enough for the digits of the last row, three digits at least.
+pub(crate) fn head_width(last_row: u32) -> f32 {
+    let digits = last_row.max(1).to_string().len().max(3) as f32;
+    digits * 7.0 + 5.0
+}
 pub(crate) const ROWS: u32 = 30;
 pub(crate) const COLS: u32 = 9;
 
