@@ -209,8 +209,11 @@ impl Writer {
     pub(crate) fn rp_kind_shown(&mut self) -> RpKind {
         let auto = self.rp_kind_auto();
         if auto != self.rp_auto_last {
+            // Euro-Office keeps the paragraph panel when the caret enters a table: the table panel
+            // opens only when a table is inserted or its icon is pressed
+            let stay = auto == RpKind::Table && self.rp_auto_last == RpKind::Paragraph && self.rp_user_kind.is_none();
             self.rp_auto_last = auto;
-            self.rp_user_kind = None;
+            self.rp_user_kind = stay.then_some(RpKind::Paragraph);
             self.rp_field = None;
             self.rp_combo = None;
         }
