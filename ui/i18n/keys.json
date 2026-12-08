@@ -12106,5 +12106,317 @@
   {
     "key": "cfe_fill_colour",
     "kind": "msg"
+  },
+  {
+    "key": "cap_pivot_insert",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_instable",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_insimage",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_insshape",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_inssmartart",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_inscheckbox",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_insrecommend",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_inschart",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_inssparkline",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_co_addcomment",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_inshyperlink",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_insslicer",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_instext",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_instextart",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_edit_header",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_insequation",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_inssymbol",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_pagemargins",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_pageorient",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_pagesize",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_printarea",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_pagebreak",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_scale",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_printtitles",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_rtl_sheet",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_img_movefrwd",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_img_movebkwd",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_img_align",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_img_group",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_shapes_merge",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_colorschemas",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_insert_function",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_sum",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_fn_recent",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_fn_financial",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_fn_logical",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_fn_text",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_fn_datetime",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_fn_lookup",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_fn_math",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_fn_more",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_defname",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_calc_mode",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_watch",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_trace_prec",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_trace_dep",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_remove_arrows",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_show_formulas",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_data_from_text",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_data_external_links",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_custom_sort",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_text_column",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_rem_duplicates",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_data_validation",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_goal_seek",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_solver",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_group",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_ungroup",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_prot_encrypt",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_prot_sign",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_prot_doc",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_sheet_view",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_view_normal",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_view_pagebreak",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_freeze",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_draw_select",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_eraser",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_prot_book",
+    "kind": "msg"
+  },
+  {
+    "key": "paper_hagaki",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_print_gridlines",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_print_headings",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_formula_bar",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_show_headings",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_show_gridlines",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_show_zeros",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_show_toolbar",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_show_left",
+    "kind": "msg"
+  },
+  {
+    "key": "cap_show_right",
+    "kind": "msg"
   }
 ]

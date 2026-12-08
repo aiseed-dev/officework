@@ -32,6 +32,8 @@
 //!   こちらが持つのは**SVG の字面**だけで、これは持ち運べる
 
 pub mod combo;
+/// The paper size list both apps share
+pub mod paper;
 /// フォルダの中身を並べる(名前で種類が決まる)
 pub mod folder;
 /// プロジェクトパネルの木の状態(展開・選択・字下げつきの平坦化)

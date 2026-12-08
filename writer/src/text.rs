@@ -774,7 +774,7 @@ impl Writer {
                 });
             }
             "pagesize" => {
-                let Some((_, w, h)) = crate::printpage::PAPER_SIZES.iter().copied().find(|(n, _, _)| *n == key) else { return };
+                let Some((_, w, h)) = ui::papers::size_of(key) else { return };
                 self.set_page(move |pg| {
                     let landscape = pg.w_mm > pg.h_mm;
                     (pg.w_mm, pg.h_mm) = if landscape { (h, w) } else { (w, h) };

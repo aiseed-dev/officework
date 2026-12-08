@@ -8,33 +8,7 @@
 use crate::rpanel::Look;
 use crate::*;
 
-/// A length in mm as centimetres with at most two decimals, trailing zeros dropped
-pub(crate) fn cm(mm: f32) -> String {
-    let t = format!("{:.2}", mm / 10.0);
-    t.trim_end_matches('0').trim_end_matches('.').to_string()
-}
-
-/// The paper sizes of Euro-Office's page size list for printing (FileMenuPanels.js,
-/// `_defaultPaperSizeList`): name, width and height in mm
-pub(crate) const PAPER_SIZES: [(&str, f32, f32); 17] = [
-    ("US Letter", 215.9, 279.4),
-    ("US Legal", 215.9, 355.6),
-    ("A4", 210.0, 297.0),
-    ("A5", 148.0, 210.0),
-    ("B5", 176.0, 250.0),
-    ("Envelope #10", 104.8, 241.3),
-    ("Envelope DL", 110.0, 220.0),
-    ("Tabloid", 279.4, 431.8),
-    ("A3", 297.0, 420.0),
-    ("Tabloid Oversize", 296.9, 457.2),
-    ("ROC 16K", 196.8, 273.0),
-    ("Envelope Choukei 3", 120.0, 235.0),
-    ("Super B/A3", 305.0, 487.0),
-    ("A0", 841.0, 1189.0),
-    ("A1", 594.0, 841.0),
-    ("A2", 420.0, 594.0),
-    ("A6", 105.0, 148.0),
-];
+pub(crate) use ui::papers::cm;
 
 /// The margin presets of Euro-Office's list (key, label, top, left, bottom, right in mm).
 /// "Normal" is 2.54 cm all round in the US and Canada and 20, 30, 20, 15 mm elsewhere, as there.
@@ -50,13 +24,12 @@ pub(crate) fn margin_presets() -> [(&'static str, &'static str, [f32; 4]); 4] {
 
 /// The name of a paper size from its width and height in mm (either way round)
 fn paper_name(w: f32, h: f32) -> Option<&'static str> {
-    let (a, b) = if w <= h { (w, h) } else { (h, w) };
-    PAPER_SIZES.iter().find(|(_, pw, ph)| (a - pw).abs() < 0.1 && (b - ph).abs() < 0.1).map(|(n, _, _)| *n)
+    ui::papers::name_of(w, h)
 }
 
 /// "A4 (21 x 29.7 cm)": a size as the list shows it
 pub(crate) fn size_label(name: &str, w: f32, h: f32) -> String {
-    format!("{} ({} x {} {})", name, cm(w.min(h)), cm(w.max(h)), ui::t!("rp_cm"))
+    ui::papers::label(name, w, h)
 }
 
 /// The pages of a print range typed as "1-3, 5" (1 based), as 0 based indexes; `None` when a part
@@ -258,7 +231,7 @@ impl Writer {
                     ui::menu::Item::new("range:current", ui::t!("pp_current")).checked(self.print_range == 1),
                     ui::menu::Item::new("range:custom", ui::t!("pp_custom_pages")).checked(self.print_range == 2),
                 ],
-                "pp-size" => PAPER_SIZES
+                "pp-size" => ui::papers::SIZES
                     .iter()
                     .map(|(n, w, h)| ui::menu::Item::new(format!("size:{n}"), size_label(n, *w, *h)).checked(paper_name(self.pg.w_mm, self.pg.h_mm) == Some(*n)))
                     .collect(),
@@ -404,6 +377,34 @@ mod tests {
             assert!(w > 1.0 && h > 1.0);
             let _ = pic;
         });
+    }
+
+    /// JIS B5 (`w:pgSz` 10318 x 14570 twips) opens with the name "B5 (JIS)", not Euro-Office's B5
+    #[test]
+    fn a_docx_of_jis_b5_paper_is_named_b5_jis() {
+        let mut d = Document::plain("text");
+        d.sect_raw = Some(
+            "<w:sectPr><w:pgSz w:w=\"10318\" w:h=\"14570\"/>\
+             <w:pgMar w:top=\"1134\" w:right=\"1134\" w:bottom=\"1134\" w:left=\"1134\"/></w:sectPr>"
+                .into(),
+        );
+        let mut buf = Vec::new();
+        ooxml::write(&d, std::io::Cursor::new(&mut buf)).unwrap();
+        let (back, _) = ooxml::read(std::io::Cursor::new(&buf)).unwrap();
+        let pg = back.page.expect("the page is read");
+        assert_eq!(super::paper_name(pg.w_mm, pg.h_mm), Some("B5 (JIS)"), "{}x{}", pg.w_mm, pg.h_mm);
+        assert_eq!(super::size_label("B5 (JIS)", pg.w_mm, pg.h_mm), format!("B5 (JIS) (18.2 x 25.7 {})", ui::t!("rp_cm")));
+        // Euro-Office's B5 is ISO B5, a different paper
+        assert_eq!(super::paper_name(176.0, 250.0), Some("B5"));
+        assert_eq!(super::paper_name(257.0, 364.0), Some("B4 (JIS)"));
+    }
+
+    /// A new document keeps the paper and margins it had before Euro-Office's lists came in
+    #[test]
+    fn a_new_document_is_a4_with_its_own_margins() {
+        let pg = kumihan::PageSetup::default();
+        assert_eq!((pg.w_mm, pg.h_mm), (210.0, 297.0));
+        assert_eq!((pg.top_mm, pg.left_mm, pg.bottom_mm, pg.right_mm), (20.0, 20.0, 20.0, 20.0));
     }
 
     #[test]

@@ -1708,7 +1708,7 @@ mod paged_view_tests {
     fn the_layout_buttons_open_lists_and_a_pick_applies(cx: &mut gpui::TestAppContext) {
         let w = opens(cx);
         w.update(cx, |this, cx| {
-            for (id, n) in [("pagemargins", 4), ("pageorient", 2), ("pagesize", 17), ("columns", 3), ("hyphenation", 2)] {
+            for (id, n) in [("pagemargins", 4), ("pageorient", 2), ("pagesize", 20), ("columns", 3), ("hyphenation", 2)] {
                 this.run_cmd(id, cx);
                 assert_eq!(this.open_list, Some(id), "{id} の一覧が開かない");
                 assert_eq!(this.n_items(id), n, "{id} の項目の数");

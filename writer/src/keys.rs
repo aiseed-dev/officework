@@ -1996,10 +1996,7 @@ impl Writer {
                 ("portrait".into(), ui::t!("orient_portrait").to_string()),
                 ("landscape".into(), ui::t!("orient_landscape").to_string()),
             ],
-            "pagesize" => crate::printpage::PAPER_SIZES
-                .iter()
-                .map(|(n, w, h)| (n.to_string(), crate::printpage::size_label(n, *w, *h)))
-                .collect(),
+            "pagesize" => ui::papers::labels(),
             "columns" => vec![
                 ("1".into(), ui::t!("columns_1").to_string()),
                 ("2".into(), ui::t!("columns_2").to_string()),

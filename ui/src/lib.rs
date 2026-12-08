@@ -35,6 +35,7 @@ pub mod ruler;
 pub mod glyph;
 /// The context menu and drop-down menu
 pub mod menu;
+pub mod papers;
 /// The zoom control of the status bar
 pub mod zoom;
 /// The strips of icons at the left and right edge (Euro-Office's side menus)
