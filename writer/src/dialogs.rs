@@ -841,10 +841,21 @@ impl Writer {
         let g = px(us * 8.0);
         let internal = self.dn("d-hlk") > 0.5;
         let mut b = div().flex().flex_col().gap(g);
-        b = b.child(look.header(ui::t!("rp_link_to")));
-        b = b.child(div().flex().flex_row().gap(px(us * 24.0))
-            .child(self.rp_radio(cx, look, "d-hlk-0", ui::t!("rp_link_web")))
-            .child(self.rp_radio(cx, look, "d-hlk-1", ui::t!("rp_link_place"))));
+        // The two kinds of link are a pair of joined buttons, as in Euro-Office
+        let seg = |id: &'static str, label: &str, w: f32, on: bool, left: bool, cx: &mut Context<Self>| {
+            let d = div().id(SharedString::from(format!("rpr-{id}"))).w(px(us * w)).h(px(us * 22.0)).flex().items_center().justify_center()
+                .border_1().border_color(c.control_border).text_size(px(us * 11.0)).text_color(c.text).cursor_pointer()
+                .bg(if on { c.pressed } else { c.toolbar }).hover(move |s| s.bg(if on { c.pressed } else { c.hover }))
+                .child(SharedString::from(label.to_string()))
+                .on_click(cx.listener(move |t, _, _, cx| {
+                    t.rp_toggle(id);
+                    cx.notify()
+                }));
+            if left { d.rounded_l(px(2.0)) } else { d.rounded_r(px(2.0)) }
+        };
+        b = b.child(div().flex().flex_row()
+            .child(seg("d-hlk-0", ui::t!("rp_link_web"), 83.0, !internal, true, cx))
+            .child(seg("d-hlk-1", ui::t!("rp_link_place"), 94.0, internal, false, cx)));
         if internal {
             // The bookmarks of the document
             let mut list = div().h(px(us * 110.0)).w_full().border_1().border_color(c.control_border).rounded(px(2.0)).flex().flex_col().overflow_hidden();
@@ -870,7 +881,7 @@ impl Writer {
         }
         b = b.child(self.dlg_labeled(look, ui::t!("rp_display"), self.rp_text_field(cx, look, "s-disp")));
         b = b.child(self.dlg_labeled(look, ui::t!("rp_screen_tip"), self.rp_text_field(cx, look, "s-tip")));
-        self.dlg_window(cx, look, ui::t!("rp_link_settings"), 360.0, if internal { 420.0 } else { 330.0 }, &[""], 0, b)
+        self.dlg_window(cx, look, ui::t!("rp_link_settings"), 350.0, 432.0, &[""], 0, b)
     }
 
     fn dlg_table_window(&self, cx: &mut Context<Self>, look: &Look, dlg: &Dlg) -> gpui::Div {

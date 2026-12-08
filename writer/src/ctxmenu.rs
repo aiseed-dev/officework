@@ -177,19 +177,19 @@ impl Writer {
             MenuKind::Table => {
                 v.extend(self.menu_clip());
                 v.push(Mi::sep());
-                v.push(Mi::new("t-insert", ui::t!("rp_insert")).sub(vec![
+                v.push(Mi::new("t-insert", ui::t!("rp_insert")).icon("ctx-addcell").sub(vec![
                     Mi::new("t-col-left", ui::t!("rp_insert_col_left")),
                     Mi::new("t-col-right", ui::t!("rp_insert_col_right")),
                     Mi::new("t-row-above", ui::t!("rp_insert_row_above")),
                     Mi::new("t-row-below", ui::t!("rp_insert_row_below")),
                 ]));
-                v.push(Mi::new("t-delete", ui::t!("rp_delete")).sub(vec![
+                v.push(Mi::new("t-delete", ui::t!("rp_delete")).icon("ctx-delcell").sub(vec![
                     Mi::new("t-del-row", ui::t!("rp_delete_row")),
                     Mi::new("t-del-col", ui::t!("rp_delete_col")),
                     Mi::new("t-del-table", ui::t!("rp_delete_table")),
                 ]));
                 v.push(Mi::sep());
-                v.push(Mi::new("cell-merge", ui::t!("rp_merge_cells")).on(self.cell_can_merge()));
+                v.push(Mi::new("cell-merge", ui::t!("rp_merge_cells")).icon("ctx-merge").on(self.cell_can_merge()));
                 v.push(Mi::new("cell-split", ui::t!("rp_split_cells")).on(self.cell_can_split()));
                 v.push(Mi::sep());
                 v.push(Mi::new("t-dist-rows", ui::t!("rp_distribute_rows")));
@@ -207,7 +207,7 @@ impl Writer {
                     Mi::new("cell-just", ui::t!("justify")).check(halign == 3),
                 ]));
                 let dir = self.cell_direction();
-                v.push(Mi::new("cell-dir", ui::t!("rp_text_direction")).sub(vec![
+                v.push(Mi::new("cell-dir", ui::t!("rp_text_direction")).icon("ctx-textdir").sub(vec![
                     Mi::new("cell-dir-h", ui::t!("rp_dir_horizontal")).check(dir == 0),
                     Mi::new("cell-dir-90", ui::t!("rp_dir_rotate90")).check(dir == 1),
                     Mi::new("cell-dir-270", ui::t!("rp_dir_rotate270")).check(dir == 2),
@@ -452,7 +452,7 @@ impl Writer {
 
     /// The menu of the right click, drawn by the shared menu widget (`ui::menu`): Euro-Office's
     /// drop-down measures, the icon column, the check marks and the submenu arrows
-    pub(crate) fn ctx_menu(&self, dk: bool, win_w: f32, cx: &mut Context<Self>) -> Option<gpui::Div> {
+    pub(crate) fn ctx_menu(&self, dk: bool, win_w: f32, win_h: f32, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let (mx, my) = self.menu_at?;
         let c: Chrome = ui::theme::chrome(dk, ui::theme::App::Doc);
         let us = self.ui_scale;
@@ -470,7 +470,8 @@ impl Writer {
         let items: Vec<ui::menu::Item> = self.menu_items().iter().map(to_item).collect();
         let (w, h) = (ui::menu::width(&items, us), ui::menu::height(&items, us));
         let mx = mx.min((win_w - 28.0 - 2.0 * w).max(0.0));
-        let my = my.min((self.view_h_px - h).max(0.0));
+        // The menu stays inside the window; the coordinates are the window's
+        let my = my.min((win_h - self.menu_origin_y - h - 36.0).max(0.0));
         let m = ui::menu::menu(
             "wctx",
             &items,

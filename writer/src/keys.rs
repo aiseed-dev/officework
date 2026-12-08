@@ -964,6 +964,11 @@ impl Writer {
         self.run_cmd("underline", cx);
         cx.notify();
     }
+    /// Ctrl+K opens the hyperlink dialog, as in Euro-Office
+    pub(crate) fn do_ins_link(&mut self, _: &ui::InsLink, _: &mut Window, cx: &mut Context<Self>) {
+        self.dlg_open_link();
+        cx.notify();
+    }
     pub(crate) fn do_strikeout(&mut self, _: &ui::Strikeout, _: &mut Window, cx: &mut Context<Self>) {
         self.run_cmd("strikeout", cx);
         cx.notify();

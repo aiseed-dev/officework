@@ -248,6 +248,8 @@ pub struct Writer {
     hirosa: Option<(Ten, Ten)>,
     /// 右クリックのメニュー(出ている場所。編集領域の px)
     menu_at: Option<(f32, f32)>,
+    /// The window y of the top of the area the context menu is placed in
+    menu_origin_y: f32,
     /// The item of the context menu whose submenu is open
     menu_sub: Option<SharedString>,
     /// 選んでいるリボンのタブ

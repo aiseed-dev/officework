@@ -1451,7 +1451,7 @@ impl Render for Writer {
         // InputSink より後に描く(bubble は後に登録した方が先に走るので、
         // 項目の stop_propagation がクリック処理より先に効く — calc と同じ)
         // The items, the order and the look follow Euro-Office's menus (src/ctxmenu.rs)
-        let menu = self.ctx_menu(dk, f32::from(window.viewport_size().width), cx);
+        let menu = self.ctx_menu(dk, f32::from(window.viewport_size().width), f32::from(window.viewport_size().height), cx);
 
         // The window's base font is named so bold text finds its bold face (the default system
         // family has none here); `ui::uifont` picks it for the UI language and the OS
@@ -1537,6 +1537,7 @@ impl Render for Writer {
             .on_action(cx.listener(Writer::do_italic))
             .on_action(cx.listener(Writer::do_underline))
             .on_action(cx.listener(Writer::do_strikeout))
+            .on_action(cx.listener(Writer::do_ins_link))
             .on_action(cx.listener(Writer::a_context_menu))
             .on_action(cx.listener(Writer::a_cancel))
             .on_action(cx.listener(Writer::doc_home))
@@ -2070,6 +2071,7 @@ impl gpui::Element for InputSink {
                     w.click_at(f32::from(rel.x), f32::from(rel.y), false);
                 }
                 w.menu_sub = None;
+                w.menu_origin_y = f32::from(bounds.origin.y);
                 w.menu_at = Some((f32::from(rel.x), f32::from(rel.y)));
                 cx.notify();
             });
