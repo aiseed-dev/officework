@@ -10,8 +10,6 @@ use crate::*;
 use gpui::{div, prelude::*, px, AnyElement, Context, SharedString};
 use ui::theme::Chrome;
 
-const PAPERS: [u32; 5] = [8, 9, 11, 12, 13];
-
 // ---- page setup ----
 
 const P_ORIENT: usize = 0;
@@ -59,8 +57,9 @@ impl PageSetup {
         match slot {
             P_ORIENT => self.landscape = down,
             P_SIZE => {
-                let i = PAPERS.iter().position(|p| *p == self.paper).unwrap_or(1);
-                self.paper = PAPERS[if down { (i + 1).min(PAPERS.len() - 1) } else { i.saturating_sub(1) }];
+                let rows = crate::util::paper_rows();
+                let i = rows.iter().position(|(c, _)| *c == self.paper).unwrap_or(2);
+                self.paper = rows[if down { (i + 1).min(rows.len() - 1) } else { i.saturating_sub(1) }].0;
             }
             P_SCALING => self.scaling = if down { (self.scaling + 1).min(3) } else { self.scaling.saturating_sub(1) },
             _ => {}
@@ -177,7 +176,7 @@ impl Calc {
             div().flex().flex_col().w(px(us * w)).child(header(&ch, us, text)).child(el)
         };
         let orient: SharedString = if d.landscape { ui::t!("landscape_2") } else { ui::t!("portrait") }.into();
-        let size: SharedString = paper_mm(d.paper).map(|p| p.2).unwrap_or("A4").into();
+        let size: SharedString = crate::util::paper_label(d.paper).into();
         let scaling: SharedString = PageSetup::scaling_label(d.scaling).into();
         let mut left = div().w(px(us * 250.0)).flex_none().flex().flex_col().gap(px(us * 8.0))
             .child(labelled(ui::t!("ps_orientation"), 250.0, div().child(combo("ps-orient", orient, P_ORIENT, 1, cx))))
@@ -282,8 +281,8 @@ impl Calc {
             let kind = d.menu;
             let (items, sel, at): (Vec<(String, String)>, usize, f32) = match kind {
                 1 => (vec![("0".into(), ui::t!("portrait").to_string()), ("1".into(), ui::t!("landscape_2").to_string())], d.landscape as usize, 36.0 + 16.0 + 16.0 + 22.0),
-                2 => (PAPERS.iter().map(|p| (p.to_string(), paper_mm(*p).map(|x| x.2).unwrap_or("").to_string())).collect(),
-                    PAPERS.iter().position(|p| *p == d.paper).unwrap_or(1), 36.0 + 16.0 + 38.0 + 8.0 + 16.0 + 22.0),
+                2 => (crate::util::paper_rows().into_iter().map(|(c, t)| (c.to_string(), t)).collect(),
+                    crate::util::paper_rows().iter().position(|(c, _)| *c == d.paper).unwrap_or(2), 36.0 + 16.0 + 38.0 + 8.0 + 16.0 + 22.0),
                 _ => ((0..4).map(|i| (i.to_string(), PageSetup::scaling_label(i).to_string())).collect(), d.scaling, 36.0 + 16.0 + 38.0 * 2.0 + 16.0 + 16.0 + 22.0),
             };
             ui::picklist::panel(&look,

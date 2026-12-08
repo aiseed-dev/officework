@@ -3136,5 +3136,14 @@
  "cp_fit_rows": "將所有列調整為一頁",
  "cp_grid": "列印格線",
  "cp_headings": "列印列和欄標題",
- "cp_to_pdf": "列印為 PDF"
+ "cp_save": "存檔",
+ "cp_ignore_area": "忽略列印範圍",
+ "cp_pages": "頁數：",
+ "cp_to": "至",
+ "cp_sheet_of": "工作表：{}",
+ "cp_print_titles": "列印標題",
+ "cp_repeat_rows": "在頂部重複行",
+ "cp_repeat_cols": "在左側重複列",
+ "cp_page_invalid": "頁碼無效",
+ "cp_grid_and_headings": "網格線和標題"
 }

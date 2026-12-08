@@ -1660,14 +1660,46 @@ pub(crate) fn col_name(c: u32) -> String {
 /// xlsx の paperSize → mm と名前。**B は JIS**(ECMA-376 の表は ISO だが、
 /// 日本の事務様式と日本語版の印刷ドライバの実情は JIS。ここは日本のソフト)。
 pub(crate) fn paper_mm(code: u32) -> Option<(f32, f32, &'static str)> {
-    Some(match code {
-        8 => (297.0, 420.0, "A3"),
-        9 => (210.0, 297.0, "A4"),
-        11 => (148.0, 210.0, "A5"),
-        12 => (257.0, 364.0, "B4"),
-        13 => (182.0, 257.0, "B5"),
-        _ => return None,
-    })
+    let name = PAPER_CODES.iter().find(|(_, c)| *c == code)?.0;
+    face::paper::size_of(name).map(|(n, w, h)| (w, h, n))
+}
+
+/// The paperSize code of each size of the shared list (`face::paper::SIZES`) that the sheet can
+/// hold. Excel's codes 12 and 13 are the JIS sizes, as Japanese Excel writes them. ISO B5, A0,
+/// A1 and ROC 16K have no code the model could keep, so the lists of this program leave them
+/// out.
+pub(crate) const PAPER_CODES: [(&str, u32); 16] = [
+    ("US Letter", 1),
+    ("US Legal", 5),
+    ("A4", 9),
+    ("A5", 11),
+    ("B5 (JIS)", 13),
+    ("B4 (JIS)", 12),
+    ("Envelope #10", 20),
+    ("Envelope DL", 27),
+    ("Tabloid", 3),
+    ("A3", 8),
+    ("Tabloid Oversize", 52),
+    ("Envelope Choukei 3", 73),
+    ("Super B/A3", 58),
+    ("A2", 66),
+    ("A6", 70),
+    ("Hagaki", 43),
+];
+
+/// The text of one size as the lists show it; A4 when the code is not in the list
+pub(crate) fn paper_label(code: u32) -> String {
+    let rows = paper_rows();
+    rows.iter().find(|(c, _)| *c == code).or_else(|| rows.iter().find(|(c, _)| *c == 9)).map(|(_, t)| t.clone()).unwrap_or_default()
+}
+
+/// The rows of the paper size lists: (code, text such as "A4 (21 x 29.7 cm)"), in the order of
+/// the shared list
+pub(crate) fn paper_rows() -> Vec<(u32, String)> {
+    ui::papers::labels()
+        .into_iter()
+        .filter_map(|(n, label)| PAPER_CODES.iter().find(|(m, _)| *m == n).map(|(_, c)| (*c, label)))
+        .collect()
 }
 
 /// 条件付き書式の種類の、人に見せる名前(ルールの管理の一覧)。

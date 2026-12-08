@@ -474,6 +474,7 @@ impl Calc {
             hover_hint: None,
             file_view: 0,
             print: None,
+            pdf_opts: None,
             fd_term: Editor::new(""),
             fd_glob: Editor::new(""),
             fd_dir: None,

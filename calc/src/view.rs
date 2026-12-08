@@ -6360,7 +6360,7 @@ impl Render for Calc {
                     .children(self.terminal.clone())
             }))
             .children(watch_bar.filter(|_| !part))
-            .children((!part).then_some(sheets_bar))
+            .children((!part && (self.tab != 0 || self.embedded)).then_some(sheets_bar))
             .children(notes.filter(|_| !part))
             // **The list and the border palette go at the root of the window**
             // (2026-08-15). Inside the grid area they were clipped by `overflow_hidden`,

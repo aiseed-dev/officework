@@ -18,6 +18,10 @@ impl Calc {
     /// 文章の画面と同じ形で officework に置けるようにするためです
     pub fn file_pane(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let us = self.ui_scale;
+        // The Print page has its own layout: settings and preview, no padding, no scrolling
+        if self.file_view == 6 {
+            return self.print_view(cx).into_any_element();
+        }
         let item_bg = rgb(0xE2E6EA);
         let gray = rgb(0xB6BDC4);
         let fg = rgb(0x444B52);
@@ -25,9 +29,7 @@ impl Calc {
         let mut pane = div().id("file-pane").flex_1().overflow_y_scroll()
             .bg(gpui::white()).p_8()
             .flex().flex_col().gap_3().text_size(px(us * 12.5)).text_color(fg);
-        if self.file_view == 6 {
-            pane = pane.child(self.print_view(cx));
-        } else if self.file_view == 2 {
+        if self.file_view == 2 {
             // **詳細設定は行の表で持ちます**(統合の段8。2026-09-04)。
             // 描くのは [`ui::filemenu::options`] の1本で、文章の画面と共通です。
             //

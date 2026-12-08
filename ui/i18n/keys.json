@@ -12520,7 +12520,43 @@
     "kind": "msg"
   },
   {
-    "key": "cp_to_pdf",
+    "key": "cp_save",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_ignore_area",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_pages",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_to",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_sheet_of",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_print_titles",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_repeat_rows",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_repeat_cols",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_page_invalid",
+    "kind": "msg"
+  },
+  {
+    "key": "cp_grid_and_headings",
     "kind": "msg"
   }
 ]

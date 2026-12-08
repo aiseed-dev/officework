@@ -3136,5 +3136,14 @@
  "cp_fit_rows": "Tüm Satırları Bir Sayfaya Sığdır",
  "cp_grid": "Print gridlines",
  "cp_headings": "Print row and column headings",
- "cp_to_pdf": "Print to PDF"
+ "cp_save": "Save",
+ "cp_ignore_area": "Ignore print area",
+ "cp_pages": "Pages:",
+ "cp_to": "to",
+ "cp_sheet_of": "Sheet: {}",
+ "cp_print_titles": "Print titles",
+ "cp_repeat_rows": "Repeat rows at top",
+ "cp_repeat_cols": "Repeat columns at left",
+ "cp_page_invalid": "Sayfa numarası geçersiz",
+ "cp_grid_and_headings": "Gridlines and headings"
 }

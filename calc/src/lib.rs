@@ -514,6 +514,8 @@ pub struct Calc {
     file_view: u8,
     /// The Print page of the File menu (`file_view` 6)
     print: Option<printpage::PrintView>,
+    /// What the Print page tells the PDF writer for the next PDF (taken by the writer)
+    pdf_opts: Option<printpage::PdfOpts>,
     /// **フォルダから探す**(2026-08-17 発注者。SFIND の写真)。
     /// writer と同じ形。xlsx はセルの字を串刺しで探す
     fd_term: Editor,
@@ -667,6 +669,13 @@ impl HasEditor for Calc {
     // 小さな入力のパネル(名前の定義など)・ソルバーの小窓が開いている間は、
     // 打鍵(IME含む)はそこへ
     fn editor(&mut self) -> &mut Editor {
+        // The fields of the Print page of the File menu; keys go to a spare editor while no field has
+        // the focus
+        if self.tab == 0 && self.file_view == 6 && self.print.is_some() {
+            let p = self.print.as_mut().unwrap();
+            let i = p.focus.unwrap_or(5);
+            return &mut p.eds[i];
+        }
         // ファイルの面の「フォルダから探す」の欄(2026-08-17)
         if self.tab == 0 && self.file_view == 3 {
             return if self.fd_field == 0 { &mut self.fd_term } else { &mut self.fd_glob };

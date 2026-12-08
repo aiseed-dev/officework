@@ -3136,5 +3136,14 @@
  "cp_fit_rows": "Sesuaikan Semua Baris kedalam Satu Halaman",
  "cp_grid": "Print Garis Grid",
  "cp_headings": "Print Heading Baris dan Kolom",
- "cp_to_pdf": "Cetak ke PDF"
+ "cp_save": "Simpan",
+ "cp_ignore_area": "Abaikan Area Print",
+ "cp_pages": "Halaman:",
+ "cp_to": "sampai",
+ "cp_sheet_of": "Sheet: {}",
+ "cp_print_titles": "Print judul",
+ "cp_repeat_rows": "Ulangi baris di atas",
+ "cp_repeat_cols": "Ulangi kolom di kiri",
+ "cp_page_invalid": "Nomor halaman salah",
+ "cp_grid_and_headings": "Garis grid dan heading"
 }

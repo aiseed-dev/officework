@@ -1504,14 +1504,29 @@ pub fn sheet_to_pdf<W: Write>(
     setup: &PrintSetup,
     out: W,
 ) -> Result<u32, String> {
+    sheet_to_pdf_pages(grid, font_data, paper, setup, None, out)
+}
+
+/// [`sheet_to_pdf`] that keeps only the pages `pages_range` (first and last, 0 based, both included).
+/// The page numbers in the header and footer stay those of the whole sheet.
+pub fn sheet_to_pdf_pages<W: Write>(
+    grid: &Grid,
+    font_data: &[u8],
+    paper: Paper,
+    setup: &PrintSetup,
+    pages_range: Option<(usize, usize)>,
+    out: W,
+) -> Result<u32, String> {
     let mut board = Board::new(paper);
     // この口は書体を1つだけ受けます。名前は分からないので、置き替え先の
     // 寸法から出します(名前つきの口は [`sheet_leaves_fonts`])
     board.haba = Habakei::new(std::slice::from_ref(&font_data.to_vec()), &[], &deru_ji(grid));
     let (pages, clipped, margins) = draw_sheet(&mut board, grid, paper, setup, true);
+    let range = pages_range;
     // 1枚だけの PDF は、そのシートの頁数がそのまま総頁
     let total = pages.len();
     draw_header_footer(&mut board, grid, paper, pages, margins, 0, total, setup.default_pt);
+    keep_pages(&mut board.leaves, range);
     board.save(paper, font_data, out)?;
     Ok(clipped)
 }
@@ -1560,11 +1575,33 @@ pub fn book_to_pdf_fonts<W: Write>(
     fonts: &[(String, Vec<u8>)],
     out: W,
 ) -> Result<u32, String> {
-    let (board, clipped) = book_board(sheets, fonts, &[])?;
+    book_to_pdf_pages(sheets, fonts, None, out)
+}
+
+/// [`book_to_pdf_fonts`] that keeps only the pages `pages_range` (first and last, 0 based, both
+/// included) of the whole book.
+pub fn book_to_pdf_pages<W: Write>(
+    sheets: &[(&Grid, Paper, PrintSetup)],
+    fonts: &[(String, Vec<u8>)],
+    pages_range: Option<(usize, usize)>,
+    out: W,
+) -> Result<u32, String> {
+    let (mut board, clipped) = book_board(sheets, fonts, &[])?;
+    keep_pages(&mut board.leaves, pages_range);
     let paper1 = sheets[0].1;
     let data: Vec<&[u8]> = fonts.iter().map(|(_, d)| d.as_slice()).collect();
     board.save_fonts(paper1, &data, out)?;
     Ok(clipped)
+}
+
+/// Drops the leaves outside `range` (first and last, 0 based, both included).
+fn keep_pages(leaves: &mut Vec<pdfw::Leaf>, range: Option<(usize, usize)>) {
+    if let Some((a, b)) = range {
+        let b = b.min(leaves.len().saturating_sub(1));
+        if a <= b && a < leaves.len() {
+            *leaves = leaves.drain(a..=b).collect();
+        }
+    }
 }
 
 /// The cells and shapes of one sheet whose places on the pages are wanted,

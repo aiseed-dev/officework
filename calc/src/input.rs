@@ -1374,6 +1374,12 @@ impl Calc {
             cx.notify();
             return;
         }
+        // A field of the Print page applies what was typed
+        if self.tab == 0 && self.file_view == 6 && self.print.as_ref().is_some_and(|p| p.focus.is_some()) {
+            self.print_enter();
+            cx.notify();
+            return;
+        }
         // フォルダから探す(ファイルの面)。Enter で探す
         if self.tab == 0 && self.file_view == 3 {
             self.find_in_folder();

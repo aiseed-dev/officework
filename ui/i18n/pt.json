@@ -3136,5 +3136,14 @@
  "cp_fit_rows": "Ajustar linhas a uma página",
  "cp_grid": "Imprimir linhas de grade",
  "cp_headings": "Imprimir títulos de linhas e de colunas",
- "cp_to_pdf": "Print to PDF"
+ "cp_save": "Guardar",
+ "cp_ignore_area": "Ignorar Área de Impressão",
+ "cp_pages": "Pages:",
+ "cp_to": "to",
+ "cp_sheet_of": "Folha: {}",
+ "cp_print_titles": "Imprimir títulos",
+ "cp_repeat_rows": "Repetir linhas no topo",
+ "cp_repeat_cols": "Repetir colunas à esquerda",
+ "cp_page_invalid": "Número da página inválido",
+ "cp_grid_and_headings": "Linhas de grelha e títulos"
 }

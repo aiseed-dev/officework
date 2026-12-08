@@ -4481,7 +4481,7 @@ mod paper_tests {
     #[test]
     fn paper_codes_resolve_through_jis_b() {
         assert_eq!(paper_mm(9), Some((210.0, 297.0, "A4")));
-        assert_eq!(paper_mm(12), Some((257.0, 364.0, "B4")), "B4 は JIS の紙");
+        assert_eq!(paper_mm(12), Some((257.0, 364.0, "B4 (JIS)")), "B4 is the JIS size");
         assert_eq!(paper_mm(99), None, "知らないコードを黙って A4 にしない");
     }
 }
@@ -9328,6 +9328,93 @@ mod print_page_tests {
             this.print_set_range(crate::printpage::Range::AllSheets);
             assert!(!this.print.as_ref().unwrap().leaves.is_empty());
         });
+    }
+
+    #[gpui::test]
+    fn the_print_page_fields_set_pages_titles_and_the_print_area(cx: &mut gpui::TestAppContext) {
+        use kumihan::Editor;
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            for r in 0..150u32 {
+                this.book.sheets[this.active].set(Pos::new(r, 0), Cell::input(&format!("row {r}")));
+            }
+            this.book.sheets[this.active].print_areas = vec![(Pos::new(0, 0), Pos::new(9, 0))];
+            this.file_menu_click("f-print", cx);
+            assert_eq!(this.print.as_ref().unwrap().leaves.len(), 1, "the print area has one page");
+            // Ignoring the print area brings the other pages
+            this.print.as_mut().unwrap().ignore_area = true;
+            this.print_rebuild();
+            let n = this.print.as_ref().unwrap().leaves.len();
+            assert!(n >= 2, "{n}");
+            // The page box goes to a page; a page that does not exist is refused
+            this.print_focus(Some(0));
+            this.print.as_mut().unwrap().eds[0] = Editor::new("2");
+            this.print_commit_field();
+            assert_eq!(this.print.as_ref().unwrap().page, 1);
+            this.print.as_mut().unwrap().eds[0] = Editor::new("99");
+            this.print_commit_field();
+            assert_eq!(this.print.as_ref().unwrap().page, 1);
+            assert_eq!(this.print.as_ref().unwrap().eds[0].text(), "2");
+            // Print titles
+            this.print_focus(Some(3));
+            this.print.as_mut().unwrap().eds[3] = Editor::new("1:2");
+            this.print_commit_field();
+            assert_eq!(this.sheet().print_title_rows, Some((0, 1)));
+            assert_eq!(this.print.as_ref().unwrap().eds[3].text(), "$1:$2");
+            this.print_focus(Some(4));
+            this.print.as_mut().unwrap().eds[4] = Editor::new("$B");
+            this.print_commit_field();
+            assert_eq!(this.sheet().print_title_cols, Some((1, 1)));
+            this.print.as_mut().unwrap().eds[4] = Editor::new("");
+            this.print_commit_field();
+            assert_eq!(this.sheet().print_title_cols, None);
+            // The pages typed
+            this.print.as_mut().unwrap().eds[1] = Editor::new("2");
+            assert_eq!(this.print_pages(), Ok(Some((1, n - 1))));
+            this.print.as_mut().unwrap().eds[2] = Editor::new("1");
+            assert_eq!(this.print_pages(), Ok(Some((0, 1))), "the two are swapped");
+            this.print.as_mut().unwrap().eds[1] = Editor::new("0");
+            assert!(this.print_pages().is_err());
+        });
+    }
+
+    #[gpui::test]
+    fn the_pdf_keeps_the_pages_asked_for(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            for r in 0..150u32 {
+                this.book.sheets[this.active].set(Pos::new(r, 0), Cell::input(&format!("row {r}")));
+            }
+            this.file_menu_click("f-print", cx);
+            let p = this.print.as_ref().unwrap();
+            let n = p.leaves.len();
+            assert!(n >= 3, "{n}");
+            let (sh, paper, setup) = this.print_sheet(crate::printpage::Range::ActiveSheet);
+            let count = |range: Option<(usize, usize)>| {
+                let mut out = Vec::new();
+                paper::grid::sheet_to_pdf_pages(&sh, &p.font, paper, &setup, range, &mut out).unwrap();
+                String::from_utf8_lossy(&out).matches("/Type /Page\n").count()
+                    + String::from_utf8_lossy(&out).matches("/Type /Page ").count()
+                    + String::from_utf8_lossy(&out).matches("/Type/Page/").count()
+            };
+            let all = count(None);
+            assert_eq!(all, n);
+            assert_eq!(count(Some((1, 1))), 1);
+            assert_eq!(count(Some((1, n - 1))), n - 1);
+        });
+    }
+
+    #[test]
+    fn title_fields_are_read_as_excel_writes_them() {
+        use crate::printpage::{parse_title_cols, parse_title_rows};
+        assert_eq!(parse_title_rows("$1:$3"), Ok(Some((0, 2))));
+        assert_eq!(parse_title_rows("4"), Ok(Some((3, 3))));
+        assert_eq!(parse_title_rows(""), Ok(None));
+        assert!(parse_title_rows("0:1").is_err());
+        assert!(parse_title_rows("a").is_err());
+        assert_eq!(parse_title_cols("$A:$C"), Ok(Some((0, 2))));
+        assert_eq!(parse_title_cols("ab"), Ok(Some((27, 27))));
+        assert!(parse_title_cols("XFE").is_err());
     }
 }
 

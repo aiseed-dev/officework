@@ -1238,6 +1238,9 @@ impl Calc {
         cx.spawn(async move |this, cx| {
             let r = ask.await;
             let _ = this.update(cx, |this, cx| {
+                if r.is_none() {
+                    this.pdf_opts = None;
+                }
                 if let Some(p) = r {
                     if selection && this.anchor.is_some() {
                         let old = this.book.sheets[this.active].print_areas.clone();
@@ -1361,6 +1364,7 @@ impl Calc {
     /// どの OS でも動くので、消さずに警告だけ止めます。
     #[cfg_attr(not(unix), allow(dead_code))]
     pub(crate) fn write_book_pdf(&mut self, p: &std::path::Path) -> Result<String, String> {
+        let opts = self.pdf_opts.take().unwrap_or_default();
         let (fam, exact) = kumihan::font::for_document(None).map_err(|e| e.to_string())?;
         let data = kumihan::font::load(fam).map_err(|e| e.to_string())?;
         let prev = self.active;
@@ -1381,7 +1385,7 @@ impl Calc {
                 sh,
                 papers[i],
                 paper::grid::PrintSetup {
-                    areas: sh.print_areas.clone(),
+                    areas: if opts.ignore_area { Vec::new() } else { sh.print_areas.clone() },
                     margins_mm: sh.margins_mm,
                     date1904: self.book.date1904,
             col_basis: self.book.col_basis,
@@ -1397,7 +1401,7 @@ impl Calc {
         }
         let n_sheets = jobs.len();
         let mut buf = Vec::new();
-        let clipped = paper::grid::book_to_pdf(&jobs, &data, &mut buf)?;
+        let clipped = paper::grid::book_to_pdf_pages(&jobs, &[(String::new(), data.clone())], opts.pages, &mut buf)?;
         std::fs::write(p, buf).map_err(|e| e.to_string())?;
         Ok(format!(
             "PDF にしました — {}({} シート){}{}",
@@ -1429,6 +1433,7 @@ impl Calc {
         };
         // 帳票の印刷設定(pageSetup / pageMargins / Print_Area)に従う。
         // 効かせたものは status に言う(黙って既定で出さない)
+        let opts = self.pdf_opts.take().unwrap_or_default();
         let sh = &self.book.sheets[self.active];
         let mut paper = paper::Paper::default();
         let mut desc: Vec<String> = Vec::new();
@@ -1448,7 +1453,7 @@ impl Calc {
             std::mem::swap(&mut paper.width_mm, &mut paper.height_mm);
             desc.push(ui::t!("landscape").into());
         }
-        let areas = sh.print_areas.clone();
+        let areas = if opts.ignore_area { Vec::new() } else { sh.print_areas.clone() };
         let setup = paper::grid::PrintSetup {
             areas: areas.clone(),
             margins_mm: sh.margins_mm,
@@ -1474,11 +1479,12 @@ impl Calc {
         }
         let mut clipped = 0u32;
         let r = kumihan::atomic::save(p, |f| {
-            paper::grid::sheet_to_pdf(
+            paper::grid::sheet_to_pdf_pages(
                 &self.book.sheets[self.active],
                 &data,
                 paper,
                 &setup,
+                opts.pages,
                 std::io::BufWriter::new(f),
             )
             .map(|n| clipped = n)
