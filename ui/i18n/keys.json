@@ -11710,5 +11710,29 @@
   {
     "key": "fm_location",
     "kind": "msg"
+  },
+  {
+    "key": "ctx_unfreeze",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_select",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_sel_row",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_sel_col",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_sel_data",
+    "kind": "msg"
+  },
+  {
+    "key": "ctx_sel_table",
+    "kind": "msg"
   }
 ]

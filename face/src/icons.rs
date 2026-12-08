@@ -30,6 +30,8 @@ pub static ICONS: &[(&str, &[u8])] = &[
     ("controls", include_bytes!("../icons/controls.svg")),
     ("copy", include_bytes!("../icons/copy.svg")),
     ("copystyle", include_bytes!("../icons/copystyle.svg")),
+    ("ctx-comment", include_bytes!("../icons/ctx-comment.svg")),
+    ("ctx-function", include_bytes!("../icons/ctx-function.svg")),
     ("currency", include_bytes!("../icons/currency.svg")),
     ("custom-sort", include_bytes!("../icons/custom-sort.svg")),
     ("cut", include_bytes!("../icons/cut.svg")),

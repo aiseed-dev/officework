@@ -2780,4 +2780,10 @@ pub const TABLE: &[(&str, &str)] = &[
     ("fm_sec_other", "このアプリ"),
     ("fm_general", "共通"),
     ("fm_location", "場所"),
+    ("ctx_unfreeze", "ウインドウ枠固定の解除"),
+    ("ctx_select", "選択"),
+    ("ctx_sel_row", "行の選択"),
+    ("ctx_sel_col", "列全体"),
+    ("ctx_sel_data", "列のデータ"),
+    ("ctx_sel_table", "テーブルの選択"),
 ];

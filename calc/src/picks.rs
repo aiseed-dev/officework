@@ -2107,6 +2107,18 @@ impl Calc {
                 self.fmt_panel = Some(menu_was_at.unwrap_or((HEAD_W + 24.0, ROW_H + 24.0)));
             }
             "freeze" => self.run_cmd("freeze", cx),
+            // Euro-Office's freeze entry: it freezes at the cursor, or unfreezes when frozen
+            "freeze-ctx" => {
+                self.pick_kind = "freeze";
+                self.apply_pick(if self.frozen.is_some() { "unfreeze" } else { "freeze_cursor_rows_above" }, cx);
+            }
+            // The new rule window of Euro-Office's menu entry
+            "cond-new" => {
+                self.commit();
+                self.open_cf_edit(None, None);
+            }
+            // Select in a table: row, entire column (header to total), column data, table
+            "tsel-row" | "tsel-col" | "tsel-data" | "tsel-all" => self.table_select(id),
             // 数値の書式・関数はリボンと同じ配線を通す
             "comma" | "currency" | "percents" | "digit-inc" | "digit-dec"
             | "sum" | "average" | "count" | "max" | "min" | "insert-function" => self.run_cmd(id, cx),
@@ -2146,6 +2158,12 @@ impl Calc {
     /// **並びと名前は Euro-Office に合わせ、未実装は灰色**(リボンと同じ方針)。
     pub(crate) fn menu_sub_entries(&self, sub: &str) -> Vec<(&'static str, &'static str, bool)> {
         match sub {
+            "tsel" => vec![
+                ("tsel-row", ui::t!("ctx_sel_row"), true),
+                ("tsel-col", ui::t!("ctx_sel_col"), true),
+                ("tsel-data", ui::t!("ctx_sel_data"), true),
+                ("tsel-all", ui::t!("ctx_sel_table"), true),
+            ],
             "ins" => vec![
                 ("inscell-right", ui::t!("ctx_shift_right"), true),
                 ("inscell-down", ui::t!("ctx_shift_down"), true),

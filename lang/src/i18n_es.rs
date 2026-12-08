@@ -2780,4 +2780,10 @@ pub const TABLE: &[(&str, &str)] = &[
     ("fm_sec_other", "This program"),
     ("fm_general", "Comunes"),
     ("fm_location", "Ubicación"),
+    ("ctx_unfreeze", "Descongelar paneles"),
+    ("ctx_select", "Seleccionar"),
+    ("ctx_sel_row", "Fila"),
+    ("ctx_sel_col", "Toda la columna"),
+    ("ctx_sel_data", "Datos de columna"),
+    ("ctx_sel_table", "Tabla"),
 ];

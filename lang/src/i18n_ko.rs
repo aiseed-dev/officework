@@ -2780,4 +2780,10 @@ pub const TABLE: &[(&str, &str)] = &[
     ("fm_sec_other", "This program"),
     ("fm_general", "일반"),
     ("fm_location", "위치"),
+    ("ctx_unfreeze", "창 고정 취소"),
+    ("ctx_select", "선택"),
+    ("ctx_sel_row", "행"),
+    ("ctx_sel_col", "전체 열"),
+    ("ctx_sel_data", "열 데이터"),
+    ("ctx_sel_table", "테이블"),
 ];

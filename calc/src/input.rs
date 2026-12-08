@@ -31,6 +31,22 @@ impl Calc {
          Pos::new(a.row.max(c.row), a.col.max(c.col)))
     }
 
+    /// Euro-Office's Select in the menu of a table cell: the row of the cursor, the whole
+    /// column, the data of the column (without the header and the total row), or the table
+    pub(crate) fn table_select(&mut self, id: &str) {
+        let Some(t) = self.sheet().tables.iter().find(|t| t.contains(self.cursor)).cloned() else { return };
+        let (r0, r1) = (t.a.row + t.header as u32, t.b.row - t.totals as u32);
+        let (col, row) = (self.cursor.col, self.cursor.row);
+        let (a, b) = match id {
+            "tsel-row" => (Pos::new(row, t.a.col), Pos::new(row, t.b.col)),
+            "tsel-col" => (Pos::new(t.a.row, col), Pos::new(t.b.row, col)),
+            "tsel-data" => (Pos::new(r0.min(r1), col), Pos::new(r1.max(r0), col)),
+            _ => (t.a, t.b),
+        };
+        self.anchor = Some(a);
+        self.cursor = b;
+    }
+
     /// Shift+矢印。起点を置いてから動く
     pub(crate) fn extend(&mut self, dr: i32, dc: i32) {
         if self.anchor.is_none() {

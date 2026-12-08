@@ -2762,6 +2762,11 @@ impl Render for Calc {
                     entries.push(("clr", ui::t!("clear_menu"), "", true, true));
                 }
                 None => {
+                    // In a table the menu starts with Select (Euro-Office: row, entire column,
+                    // column data, table)
+                    if self.sheet().tables.iter().any(|t| t.contains(self.cursor)) {
+                        entries.push(("tsel", ui::t!("ctx_select"), "", true, true));
+                    }
                     entries.push(("ins", ui::t!("insert"), "", true, true));
                     entries.push(("del", ui::t!("delete"), "", true, true));
                     entries.push(("clr", ui::t!("clear_menu"), "", true, true));
@@ -2776,7 +2781,8 @@ impl Render for Calc {
             entries.push(("", "", "", false, false));
             entries.push(("fmtcells", ui::t!("ctx_format_cells"), "", true, false));
             entries.push(("numfmt", ui::t!("number_format_menu"), "", true, true));
-            entries.push(("cond", ui::t!("conditional_formatting"), "", true, true));
+            // Euro-Office opens the new rule window directly
+            entries.push(("cond-new", ui::t!("conditional_formatting"), "", true, false));
             entries.push(("picklist", ui::t!("pick_from_list"), "", true, false));
             if head.is_none() {
                 entries.push(("defname", ui::t!("define_name"), "", true, false));
@@ -2801,42 +2807,48 @@ impl Render for Calc {
                 None => {}
             }
             entries.push(("", "", "", false, false));
-            entries.push(("freeze", ui::t!("freeze_panes"), "", true, false));
-            // Ours only (Euro-Office's menu has no such lines)
+            entries.push(("freeze-ctx",
+                if self.frozen.is_some() { ui::t!("ctx_unfreeze") } else { ui::t!("freeze_panes") }, "", true, false));
+            // Ours only, and only where they apply (Euro-Office's menu has no such lines): the
+            // total of a SUM cell, the reply and the resolve mark of a comment, the hide
+            // formula mark of a formula cell. Paste special is in the Paste button's menu and
+            // the list of comments is on the left strip.
             if head.is_none() && !self.menu_shape {
-                entries.push(("", "", "", false, false));
-                entries.push(("pastesp", ui::t!("paste_special"), "", true, true));
-                entries.push(("subtotal", ui::t!("total_how"), "", total_ok, true));
-                entries.push(("comment-reply", ui::t!("add_reply"), "", has_comment, false));
-                entries.push((
-                    "comment-done",
-                    if self.sheet().comments.get(&self.cursor).is_some_and(|t| t.done) {
-                        ui::t!("unmark_resolved")
-                    } else {
-                        ui::t!("mark_resolved")
-                    },
-                    "",
-                    has_comment,
-                    false,
-                ));
-                entries.push((
-                    "comment-list",
-                    if self.comment_list.is_some() { ui::t!("close_comment_list") } else { ui::t!("comment_list") },
-                    "",
-                    self.book.sheets.iter().any(|s| !s.comments.is_empty()),
-                    false,
-                ));
-                entries.push((
-                    "cell-hide-formula",
-                    if self.sheet().get(self.cursor).is_some_and(|c| c.fmt.formula_hidden) {
-                        ui::t!("stop_hide_formula")
-                    } else {
-                        ui::t!("hide_formula_protected")
-                    },
-                    "",
-                    self.sheet().get(self.cursor).is_some_and(|c| c.formula.is_some()),
-                    false,
-                ));
+                let mut ours: Vec<(&'static str, &'static str, &'static str, bool, bool)> = Vec::new();
+                if total_ok {
+                    ours.push(("subtotal", ui::t!("total_how"), "", true, true));
+                }
+                if has_comment {
+                    ours.push(("comment-reply", ui::t!("add_reply"), "", true, false));
+                    ours.push((
+                        "comment-done",
+                        if self.sheet().comments.get(&self.cursor).is_some_and(|t| t.done) {
+                            ui::t!("unmark_resolved")
+                        } else {
+                            ui::t!("mark_resolved")
+                        },
+                        "",
+                        true,
+                        false,
+                    ));
+                }
+                if self.sheet().get(self.cursor).is_some_and(|c| c.formula.is_some()) {
+                    ours.push((
+                        "cell-hide-formula",
+                        if self.sheet().get(self.cursor).is_some_and(|c| c.fmt.formula_hidden) {
+                            ui::t!("stop_hide_formula")
+                        } else {
+                            ui::t!("hide_formula_protected")
+                        },
+                        "",
+                        true,
+                        false,
+                    ));
+                }
+                if !ours.is_empty() {
+                    entries.push(("", "", "", false, false));
+                    entries.extend(ours);
+                }
             }
             if self.menu_shape {
                 entries = shape_entries;
@@ -2900,7 +2912,7 @@ impl Render for Calc {
                     cx.notify();
                 },
                 |this: &mut Calc, sub, cx| {
-                    const SUBS: [&str; 17] = ["ins", "del", "clr", "sort", "filter", "numfmt", "cond",
+                    const SUBS: [&str; 18] = ["ins", "del", "clr", "sort", "filter", "numfmt", "cond", "tsel",
                         "pastesp", "subtotal", "rowh-sub", "colw-sub", "sh-order", "sh-align",
                         "sh-bool", "sh-rotate", "fm-hide", "fm-show"];
                     let next = sub.and_then(|s| SUBS.iter().find(|k| **k == s.as_ref()).copied());
@@ -6496,8 +6508,8 @@ fn menu_icon(id: &str, heading: bool) -> Option<&'static str> {
         "ins" if !heading => "cell-ins",
         "del" if !heading => "cell-del",
         "filter" => "setfilter",
-        "co-addcomment" => "ins-comment",
-        "insert-function" => "formula",
+        "co-addcomment" => "ctx-comment",
+        "insert-function" => "ctx-function",
         "hyperlink" => "inshyperlink",
         _ => return None,
     })

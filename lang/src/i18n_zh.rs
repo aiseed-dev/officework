@@ -2780,4 +2780,10 @@ pub const TABLE: &[(&str, &str)] = &[
     ("fm_sec_other", "This program"),
     ("fm_general", "通用"),
     ("fm_location", "位置"),
+    ("ctx_unfreeze", "取消冻结窗格"),
+    ("ctx_select", "请选择"),
+    ("ctx_sel_row", "行"),
+    ("ctx_sel_col", "整列"),
+    ("ctx_sel_data", "列数据"),
+    ("ctx_sel_table", "表格"),
 ];

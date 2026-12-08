@@ -2780,4 +2780,10 @@ pub const TABLE: &[(&str, &str)] = &[
     ("fm_sec_other", "This program"),
     ("fm_general", "Allgemein"),
     ("fm_location", "Speicherort"),
+    ("ctx_unfreeze", "Fixierung aufheben"),
+    ("ctx_select", "Wählen"),
+    ("ctx_sel_row", "Zeile"),
+    ("ctx_sel_col", "Ganze Spalte"),
+    ("ctx_sel_data", "Spaltendaten"),
+    ("ctx_sel_table", "Tabelle"),
 ];

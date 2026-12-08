@@ -2780,4 +2780,10 @@ pub const TABLE: &[(&str, &str)] = &[
     ("fm_sec_other", "This program"),
     ("fm_general", "Common"),
     ("fm_location", "Lokasyon"),
+    ("ctx_unfreeze", "Unfreeze Panes"),
+    ("ctx_select", "Seç"),
+    ("ctx_sel_row", "Satır"),
+    ("ctx_sel_col", "Tüm sütun"),
+    ("ctx_sel_data", "Sütun Verisi"),
+    ("ctx_sel_table", "Tablo"),
 ];
