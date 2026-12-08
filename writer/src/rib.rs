@@ -317,18 +317,16 @@ impl Writer {
     fn style_samples(&self, ch: &ui::theme::Chrome) -> (Vec<rw::Sample>, Vec<rw::SampleLook>) {
         let th = &self.tmpl;
         let hex = |c: &str| u32::from_str_radix(c.trim_start_matches('#'), 16).ok().map(gpui::rgb);
-        // A colour that would vanish on the ribbon's background gives way to the text colour
+        // A colour that would vanish on the sample's background gives way to the text colour.
+        // On the night theme Euro-Office draws the samples on white, like the paper, so the
+        // colours of the styles stay as they are and the plain text is black
         let lum = |c: gpui::Rgba| 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
-        // On the night theme a style colour that is dark or mid-tone is lightened, as Euro-Office
-        // does, so that blue and grey names stay readable on the dark ribbon
+        let plain = if ch.dark { gpui::rgb(0x000000) } else { ch.text };
         let fit = |c: Option<gpui::Rgba>| match c {
-            Some(c) if ch.dark => {
-                let k = if lum(c) < 0.75 { 0.55 } else { 0.0 };
-                gpui::Rgba { r: c.r + (1.0 - c.r) * k, g: c.g + (1.0 - c.g) * k, b: c.b + (1.0 - c.b) * k, a: 1.0 }
-            }
             Some(c) if lum(c) < 0.8 => c,
-            _ => ch.text,
+            _ => plain,
         };
+        let sample_bg = ch.dark.then(|| gpui::rgb(0xffffff));
         let mut items: Vec<rw::Sample> = Vec::new();
         let mut looks: Vec<rw::SampleLook> = Vec::new();
         let all_styles = || self.doc.styles.iter().chain(self.doc.styles_new.iter());
@@ -396,7 +394,7 @@ impl Writer {
                     def.and_then(|d| d.font.clone()),
                 ),
             };
-            items.push(rw::Sample { id: id.into(), label: label.into(), bg: None, fg: color, size: size.clamp(11.0, 18.0), bold, border: None });
+            items.push(rw::Sample { id: id.into(), label: label.into(), bg: sample_bg, fg: color, size: size.clamp(11.0, 18.0), bold, border: None });
             looks.push(rw::SampleLook { italic, underline, font: font.map(Into::into) });
         }
         // The document's own styles follow, in the document's order
@@ -411,7 +409,7 @@ impl Writer {
             items.push(rw::Sample {
                 id: format!("n:{}", st.id).into(),
                 label: st.name.clone().into(),
-                bg: None,
+                bg: sample_bg,
                 fg: fit(lk.color.as_deref().and_then(hex)),
                 size: lk.size_pt.unwrap_or(11.0).clamp(11.0, 18.0),
                 bold: lk.bold.unwrap_or(false),
