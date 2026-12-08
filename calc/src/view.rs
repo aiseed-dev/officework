@@ -2020,7 +2020,7 @@ impl Render for Calc {
                 // top). It is drawn as the paper draws it: in from the cell's
                 // left edge, top and bottom by `kumihan::look::BAR_INSET_PT`,
                 // and from its colour on the left to white on the right
-                let bar_lens = ck.bar_lens;
+                let (bar_lens, bar_solid) = (ck.bar_lens, ck.bar_solid);
                 if let Some((t, bc)) = cond_bar {
                     let inset = kumihan::look::BAR_INSET_PT as f32 * 96.0 / 72.0 * self.zoom;
                     let bw = (self.col_px(c) * kumihan::look::bar_share_in(t as f64, bar_lens) as f32 - inset).max(0.0);
@@ -2032,7 +2032,7 @@ impl Render for Calc {
                             .bg(gpui::linear_gradient(
                                 90.0,
                                 gpui::linear_color_stop(bc, 0.0),
-                                gpui::linear_color_stop(white, 1.0),
+                                gpui::linear_color_stop(if bar_solid { bc } else { white }, 1.0),
                             )),
                     );
                 }
@@ -5865,20 +5865,20 @@ impl Render for Calc {
             let (mx, my) = self.menu_rib_at;
             let items = self.entries_to_items(&self.rib_menu_entries());
             let mx = mx.min((self.view_w_px - ui::menu::width(&items, us) - 8.0).max(0.0));
-            let el = ui::menu::menu("ribmenu", &items, self.menu_sub, &chrome, us, cx,
+            let el = ui::menu::menu_in("ribmenu", &items, self.menu_sub, &chrome, us, cx,
                 |this: &mut Calc, id, window, cx| {
                     this.menu_action(id, window, cx);
                     cx.notify();
                 },
                 |this: &mut Calc, sub, cx| {
-                    const SUBS: [&str; 11] = ["rowh-sub", "colw-sub", "fm-hide", "fm-show", "cf-val", "cf-tb",
-                        "cf-avg", "cf-txt", "cf-date", "cf-blank", "cf-dup"];
+                    const SUBS: [&str; 14] = ["rowh-sub", "colw-sub", "fm-hide", "fm-show", "cf-val", "cf-tb",
+                        "cf-avg", "cf-txt", "cf-date", "cf-blank", "cf-dup", "cfq-bar", "cfq-scale", "cfq-icons"];
                     let next = sub.and_then(|s| SUBS.iter().find(|k| **k == s.as_ref()).copied());
                     if this.menu_sub != next {
                         this.menu_sub = next;
                         cx.notify();
                     }
-                });
+                }, mx, self.view_w_px);
             div().absolute().left(px(mx)).top(px(my)).child(el)
         });
 

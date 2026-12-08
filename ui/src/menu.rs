@@ -49,11 +49,45 @@ pub struct Item {
     /// The rows of the submenu, if there is one
     pub sub: Vec<Item>,
     pub divider: bool,
+    /// A gallery instead of a row: groups of samples that are pressed one by one (the data
+    /// bars, colour scales and icon sets of a Conditional Formatting menu)
+    pub gallery: Vec<GalleryGroup>,
+}
+
+/// A group of samples of a gallery item: an optional caption and the cells in rows of `cols`.
+#[derive(Clone, Debug, Default)]
+pub struct GalleryGroup {
+    pub caption: Option<SharedString>,
+    pub cols: usize,
+    /// The size of a cell in px at 100%
+    pub cell: (f32, f32),
+    pub cells: Vec<GalleryCell>,
+}
+
+/// One sample of a gallery; `id` is what the view gets back when it is pressed.
+#[derive(Clone, Debug)]
+pub struct GalleryCell {
+    pub id: SharedString,
+    pub sample: Sample,
+}
+
+/// What a gallery cell shows.
+#[derive(Clone, Debug)]
+pub enum Sample {
+    /// A data bar: its colour (RRGGBB), fading to white unless solid
+    Bar { rgb: u32, solid: bool },
+    /// A colour scale: two or three colours from left to right
+    Scale(Vec<u32>),
+    /// Icons side by side: the glyph and its colour
+    Glyphs(Vec<(SharedString, u32)>),
 }
 
 impl Item {
     pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Item {
         Item { id: id.into(), label: label.into(), enabled: true, ..Default::default() }
+    }
+    pub fn gallery(id: impl Into<SharedString>, groups: Vec<GalleryGroup>) -> Item {
+        Item { id: id.into(), enabled: true, gallery: groups, ..Default::default() }
     }
     pub fn separator() -> Item {
         Item { divider: true, enabled: false, ..Default::default() }
@@ -106,7 +140,15 @@ fn shifted(items: &[Item]) -> bool {
 pub fn height(items: &[Item], scale: f32) -> f32 {
     let rows: f32 = items
         .iter()
-        .map(|i| if i.divider { 2.0 * size::DIVIDER_GAP + 1.0 } else { size::ITEM_H })
+        .map(|i| {
+            if i.divider {
+                2.0 * size::DIVIDER_GAP + 1.0
+            } else if !i.gallery.is_empty() {
+                gallery_height(&i.gallery)
+            } else {
+                size::ITEM_H
+            }
+        })
         .sum();
     scale * (rows + 2.0 * size::PAD_Y) + 2.0
 }
@@ -120,12 +162,63 @@ pub fn width(items: &[Item], scale: f32) -> f32 {
         .iter()
         .filter(|i| !i.divider)
         .map(|i| {
+            if !i.gallery.is_empty() {
+                return gallery_width(&i.gallery);
+            }
             let sc = i.shortcut.as_ref().map_or(0.0, |s| em(s) + 24.0);
             let sub = if i.sub.is_empty() { 0.0 } else { 20.0 };
             left + em(&i.label) + sc + sub + size::PAD_X
         })
         .fold(0.0, f32::max);
     scale * w.max(size::MIN_W) + 2.0
+}
+
+/// Space around a gallery's cells, px at 100%
+const GALLERY_PAD: f32 = 8.0;
+const GALLERY_CAPTION_H: f32 = 22.0;
+
+fn gallery_width(groups: &[GalleryGroup]) -> f32 {
+    groups.iter().map(|g| g.cols.max(1) as f32 * g.cell.0 + 2.0 * GALLERY_PAD).fold(0.0, f32::max)
+}
+
+fn gallery_height(groups: &[GalleryGroup]) -> f32 {
+    groups
+        .iter()
+        .map(|g| {
+            let rows = g.cells.len().div_ceil(g.cols.max(1)) as f32;
+            g.caption.as_ref().map_or(0.0, |_| GALLERY_CAPTION_H) + rows * g.cell.1 + GALLERY_PAD
+        })
+        .sum::<f32>()
+        + GALLERY_PAD
+}
+
+/// What a cell of a gallery looks like.
+fn sample_view(sm: &Sample, w: f32, h: f32, s: f32) -> Div {
+    let rgb = |v: u32| gpui::rgb(v);
+    let white = gpui::Rgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
+    let fade = |from: gpui::Rgba, to: gpui::Rgba| {
+        gpui::linear_gradient(90.0, gpui::linear_color_stop(from, 0.0), gpui::linear_color_stop(to, 1.0))
+    };
+    let frame = div().w(px(s * w)).h(px(s * h)).flex().items_center().justify_center();
+    match sm {
+        Sample::Bar { rgb: c, solid } => frame.child(
+            div().w(px(s * (w - 6.0))).h(px(s * (h - 12.0))).bg(if *solid { gpui::Fill::from(rgb(*c)) } else { fade(rgb(*c), white).into() }),
+        ),
+        Sample::Scale(cols) => {
+            let mut strip = div().w(px(s * (w - 6.0))).h(px(s * (h - 6.0))).flex().flex_row();
+            for pair in cols.windows(2) {
+                strip = strip.child(div().flex_1().h_full().bg(fade(rgb(pair[0]), rgb(pair[1]))));
+            }
+            frame.child(strip)
+        }
+        Sample::Glyphs(gl) => {
+            let mut row = frame.gap(px(s * 3.0));
+            for (g, c) in gl {
+                row = row.child(div().w(px(s * 14.0)).text_size(px(s * 14.0)).text_color(rgb(*c)).flex().justify_center().child(g.clone()));
+            }
+            row
+        }
+    }
 }
 
 type OnPick<V> = Rc<dyn Fn(&mut V, &str, &mut Window, &mut Context<V>)>;
@@ -145,7 +238,25 @@ pub fn menu<V: 'static>(
     on_pick: impl Fn(&mut V, &str, &mut Window, &mut Context<V>) + 'static,
     on_sub: impl Fn(&mut V, Option<SharedString>, &mut Context<V>) + 'static,
 ) -> Div {
-    rows(&id.into(), items, open_sub, c, scale, cx, Rc::new(on_pick), Rc::new(on_sub))
+    rows(&id.into(), items, open_sub, c, scale, cx, Rc::new(on_pick), Rc::new(on_sub), None)
+}
+
+/// [`menu`] for a menu that stands at `x` px from the left of a window `window_w` px wide: a
+/// submenu that does not fit at the right of its row opens at the left of it.
+#[allow(clippy::too_many_arguments)]
+pub fn menu_in<V: 'static>(
+    id: impl Into<SharedString>,
+    items: &[Item],
+    open_sub: Option<&str>,
+    c: &Chrome,
+    scale: f32,
+    cx: &mut Context<V>,
+    on_pick: impl Fn(&mut V, &str, &mut Window, &mut Context<V>) + 'static,
+    on_sub: impl Fn(&mut V, Option<SharedString>, &mut Context<V>) + 'static,
+    x: f32,
+    window_w: f32,
+) -> Div {
+    rows(&id.into(), items, open_sub, c, scale, cx, Rc::new(on_pick), Rc::new(on_sub), Some((x, window_w)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -158,6 +269,7 @@ fn rows<V: 'static>(
     cx: &mut Context<V>,
     on_pick: OnPick<V>,
     on_sub: OnSub<V>,
+    at: Option<(f32, f32)>,
 ) -> Div {
     let c = *c;
     let shift = shifted(items);
@@ -177,6 +289,38 @@ fn rows<V: 'static>(
     for (n, it) in items.iter().enumerate() {
         if it.divider {
             col = col.child(div().h(px(1.0)).my(px(s * size::DIVIDER_GAP)).bg(c.divider));
+            continue;
+        }
+        if !it.gallery.is_empty() {
+            let mut block = div().flex().flex_col().px(px(s * GALLERY_PAD)).pt(px(s * GALLERY_PAD));
+            for (gi, g) in it.gallery.iter().enumerate() {
+                if let Some(cap) = &g.caption {
+                    block = block.child(div().h(px(s * GALLERY_CAPTION_H)).flex().items_center().text_size(px(s * size::TEXT)).text_color(c.text2).child(cap.clone()));
+                }
+                let mut wrap = div().flex().flex_row().flex_wrap().w(px(s * g.cols.max(1) as f32 * g.cell.0)).mb(px(s * GALLERY_PAD));
+                for (ci, cell) in g.cells.iter().enumerate() {
+                    let pid = cell.id.clone();
+                    let pick = on_pick.clone();
+                    wrap = wrap.child(
+                        div()
+                            .id(ElementId::Name(format!("{id}-{n}-{gi}-{ci}").into()))
+                            .cursor_pointer()
+                            .rounded(px(2.0))
+                            .hover(move |x| x.bg(c.hover))
+                            .child(sample_view(&cell.sample, g.cell.0, g.cell.1, s))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |v, _, window, cx| {
+                                    cx.stop_propagation();
+                                    pick(v, &pid, window, cx);
+                                    cx.notify();
+                                }),
+                            ),
+                    );
+                }
+                block = block.child(wrap);
+            }
+            col = col.child(block);
             continue;
         }
         let (enabled, has_sub) = (it.enabled, !it.sub.is_empty());
@@ -248,8 +392,13 @@ fn rows<V: 'static>(
             );
         // A submenu opens beside its row, 1 px into it
         if has_sub && open_sub == Some(it.id.as_ref()) {
-            let inner = rows(&SharedString::from(format!("{id}-{n}s")), &it.sub, None, &c, s, cx, on_pick.clone(), on_sub.clone());
-            row = row.child(gpui::deferred(div().absolute().left(px(w - 1.0)).top(px(-s * (size::PAD_Y + 1.0))).child(inner)).with_priority(2));
+            let sw = width(&it.sub, s);
+            // At the left of the row when the window has no room at the right and there is at the left
+            let left = at.is_some_and(|(x, win)| x + w + sw > win && x >= sw);
+            let sub_x = at.map(|(x, _)| if left { x - sw + 1.0 } else { x + w - 1.0 });
+            let inner = rows(&SharedString::from(format!("{id}-{n}s")), &it.sub, None, &c, s, cx, on_pick.clone(), on_sub.clone(), sub_x.zip(at.map(|a| a.1)));
+            let off = if left { -sw + 1.0 } else { w - 1.0 };
+            row = row.child(gpui::deferred(div().absolute().left(px(off)).top(px(-s * (size::PAD_Y + 1.0))).child(inner)).with_priority(2));
         }
         col = col.child(row);
     }

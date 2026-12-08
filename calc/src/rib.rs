@@ -97,9 +97,9 @@ impl Calc {
                 ("cf-blank", ui::t!("cfm_blank"), "", true, true),
                 ("cf-dup", ui::t!("cfc_dup"), "", true, true),
                 ("", "", "", false, false),
-                ("cfq-bar", ui::t!("cfm_data_bars"), "", true, false),
-                ("cfq-scale", ui::t!("cfm_color_scales"), "", true, false),
-                ("cfq-icons", ui::t!("cfm_icon_sets"), "", true, false),
+                ("cfq-bar", ui::t!("cfm_data_bars"), "", true, true),
+                ("cfq-scale", ui::t!("cfm_color_scales"), "", true, true),
+                ("cfq-icons", ui::t!("cfm_icon_sets"), "", true, true),
                 ("", "", "", false, false),
                 ("cfq-formula", ui::t!("cfm_formula"), "", true, false),
                 ("", "", "", false, false),
@@ -157,7 +157,10 @@ impl Calc {
             if !*ready {
                 it = it.disabled();
             }
-            if *is_sub {
+            if matches!(*id, "cfq-bar" | "cfq-scale" | "cfq-icons") {
+                // The presets of Euro-Office are galleries of samples, not rows
+                it = it.submenu(vec![ui::menu::Item::gallery(format!("{id}-g"), crate::cfdlg::gallery_groups(&id[4..]))]);
+            } else if *is_sub {
                 let subs = self.menu_sub_entries(id).into_iter().map(|(sid, sl, sr)| {
                     let x = ui::menu::Item::new(sid, sl);
                     if sr { x } else { x.disabled() }

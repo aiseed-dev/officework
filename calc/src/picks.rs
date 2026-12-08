@@ -1912,16 +1912,24 @@ impl Calc {
             }
             "dir-sheet" => self.run_cmd("rtl-sheet", cx),
             // Euro-Office's Conditional Formatting menu
-            "cfq-bar" | "cfq-scale" | "cfq-icons" | "cfq-formula" => {
-                use crate::cfdlg::Cat;
+            "cfq-formula" => {
                 self.commit();
-                let cat = match id {
-                    "cfq-bar" => Cat::Bar,
-                    "cfq-scale" => Cat::Scale3,
-                    "cfq-icons" => Cat::Icons,
-                    _ => Cat::Formula,
-                };
-                self.open_cf_edit_preset(cat, 0, false);
+                self.open_cf_edit_preset(crate::cfdlg::Cat::Formula, 0, false);
+            }
+            // A preset of the Data bars, Color scales and Icon sets galleries: the rule is put
+            // on the selection at once, as Euro-Office does
+            id if id.starts_with("cfg-") => {
+                let mut it = id["cfg-".len()..].split('-');
+                let kind = it.next().unwrap_or("");
+                let i: usize = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                if let Some((kind, opts)) = crate::cfdlg::gallery_rule(kind, i) {
+                    self.commit();
+                    self.checkpoint();
+                    let range = self.sel_rect();
+                    self.book.sheets[self.active].cond.push(book::CondRule { range, kind, look: book::CondLook { opts, ..Default::default() } });
+                    self.dirty = true;
+                    self.status = ui::t!("cf_rule_set").into();
+                }
             }
             id if id.starts_with("cfp-") => {
                 use crate::cfdlg::Cat;
@@ -2003,10 +2011,10 @@ impl Calc {
             "sh-al-l" | "sh-al-c" | "sh-al-r" | "sh-al-t" | "sh-al-m" | "sh-al-b"
             | "sh-dist-h" | "sh-dist-v" => self.shape_align(id),
             "fill-down" | "fill-right" | "fill-up" | "fill-left" | "dir-ltr" | "dir-rtl" | "dir-sheet"
-            | "cond-clear" | "cond-clear-sheet" | "cfq-bar" | "cfq-scale" | "cfq-icons" | "cfq-formula" => {
+            | "cond-clear" | "cond-clear-sheet" | "cfq-formula" => {
                 self.pick_plain(id, cx);
             }
-            id if id.starts_with("cfp-") => self.pick_plain(id, cx),
+            id if id.starts_with("cfp-") || id.starts_with("cfg-") => self.pick_plain(id, cx),
             "sort-custom" => {
                 self.commit();
                 self.open_sort_dlg();

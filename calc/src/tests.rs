@@ -10260,6 +10260,75 @@ mod cf_dialog_tests {
     }
 }
 
+mod cf_preset_tests {
+    use crate::*;
+
+    #[gpui::test]
+    fn a_preset_of_a_gallery_puts_its_rule_on_the_selection(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            this.anchor = Some(Pos::new(0, 0));
+            this.cursor = Pos::new(4, 0);
+            // The seventh data bar is the solid blue one, the third scale has a white middle,
+            // the ninth icon set of the order of Euro-Office's galleries has four icons
+            this.pick_plain("cfg-bar-6", cx);
+            this.pick_plain("cfg-scale-2", cx);
+            this.pick_plain("cfg-icons-4", cx);
+            let cond = &this.book.sheets[this.active].cond;
+            assert_eq!(cond.len(), 3);
+            assert_eq!(cond[0].kind, book::CondKind::Bar("638EC6".into()));
+            let o = &cond[0].look.opts;
+            assert_eq!((o.min_len, o.max_len), (Some(0), Some(100)));
+            assert!(o.bar.as_ref().is_some_and(|b| b.solid && !b.border));
+            assert_eq!(cond[1].kind, book::CondKind::Scale("F8696B".into(), Some("FCFCFF".into()), "63BE7B".into()));
+            assert_eq!(cond[2].kind, book::CondKind::Icons("4Arrows".into()));
+        });
+    }
+
+    #[test]
+    fn the_galleries_have_euro_offices_samples() {
+        assert_eq!(crate::cfdlg::gallery_groups("bar")[0].cells.len(), 12);
+        assert_eq!(crate::cfdlg::gallery_groups("scale")[0].cells.len(), 12);
+        let icons = crate::cfdlg::gallery_groups("icons");
+        assert_eq!(icons.iter().map(|g| g.cells.len()).collect::<Vec<_>>(), vec![7, 5, 3, 5]);
+        // Every sample of the icon gallery makes a rule
+        for i in 0..20 {
+            assert!(crate::cfdlg::gallery_rule("icons", i).is_some());
+        }
+        assert!(crate::cfdlg::gallery_rule("icons", 20).is_none());
+    }
+
+    #[gpui::test]
+    fn the_rule_window_keeps_the_points_and_options_of_an_icon_set(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, cx| {
+            use book::{CondKind, CondVo, CondVoKind as K};
+            let mut strict = CondVo::new(K::Num, "60");
+            strict.gte = false;
+            let kind = CondKind::Icons("3Arrows".into()).with_vos(vec![CondVo::new(K::Percent, "0"), CondVo::new(K::Num, "15"), strict]);
+            let look = book::CondLook { opts: book::CondOpts { reverse: true, hide_value: true, ..Default::default() }, ..Default::default() };
+            this.book.sheets[this.active].cond = vec![book::CondRule { range: (Pos::new(0, 0), Pos::new(4, 0)), kind: kind.clone(), look: look.clone() }];
+            this.open_cf_edit(Some(0), None);
+            // The boxes hold the values of the points 1 and 2; a new value is taken
+            {
+                let f = this.form.as_mut().unwrap();
+                assert_eq!((f.eds[0].text(), f.eds[1].text()), ("15", "60"));
+            }
+            this.form_ok(cx);
+            let r = &this.book.sheets[this.active].cond[0];
+            assert_eq!(r.kind, kind);
+            assert_eq!(r.look.opts, look.opts);
+            this.open_cf_edit(Some(0), None);
+            this.form.as_mut().unwrap().eds[0] = Editor::new("20");
+            this.form_ok(cx);
+            match &this.book.sheets[this.active].cond[0].kind {
+                CondKind::Graded(_, v) => assert_eq!(v[1].val, "20"),
+                k => panic!("{k:?}"),
+            }
+        });
+    }
+}
+
 mod name_dialog_tests {
     use crate::*;
 

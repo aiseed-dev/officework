@@ -203,7 +203,7 @@ impl Calc {
             FormData::NumFmt(d) => d.step(f.focus, down, &mut f.eds),
             FormData::Custom(d) => d.step(f.focus, down),
             FormData::Top10(d) => d.step(f.focus, down, &mut f.eds),
-            FormData::CfEdit(d) => d.step(f.focus, down),
+            FormData::CfEdit(d) => d.step(f.focus, down, &mut f.eds),
             FormData::CfManager(d) => d.step(down),
             FormData::NameMgr(d) => d.step(down),
             FormData::NamePaste(d) => d.step(down),

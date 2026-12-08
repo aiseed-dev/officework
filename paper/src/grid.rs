@@ -2081,7 +2081,7 @@ fn draw_sheet(
                             vec![(x0, yb), (x1, yb), (x1, yt), (x0, yt)],
                             rgb,
                             1.0,
-                            pdfw::Grad { from: (x0, yb), to: (x1, yb), stops: vec![(0.0, rgb), (1.0, (1.0, 1.0, 1.0))], alphas: Vec::new(), shape: pdfw::GradShape::Linear },
+                            pdfw::Grad { from: (x0, yb), to: (x1, yb), stops: vec![(0.0, rgb), (1.0, if ck.bar_solid { rgb } else { (1.0, 1.0, 1.0) })], alphas: Vec::new(), shape: pdfw::GradShape::Linear },
                         );
                     }
                 }

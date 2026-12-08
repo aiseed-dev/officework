@@ -38,6 +38,8 @@ pub struct CondResolved {
     /// The bar's lengths at its lowest and highest point, as shares of the cell's width
     /// (`minLength` and `maxLength`); `None` is Excel's 10% and 90%
     pub bar_lens: Option<(f64, f64)>,
+    /// A bar of one colour, not fading to white (`gradient="0"` of the Excel 2010 extension)
+    pub bar_solid: bool,
     /// A bar or an icon set that shows no value (`showValue="0"`): the cell's text is not drawn
     pub hide_value: bool,
 }
@@ -54,7 +56,7 @@ const ICON_HIGH: &str = "2E7D32";
 /// 「並べるのは画面で描き分けられる物だけ」(柄を18種→6種に絞ったのと同じ線)。
 /// 3段より細かいセット(4段・5段)も3段に丸める。**丸めたことは見れば
 /// 分かる**(矢印の向きが3つしかない)ので、黙って別の物を描くよりは良い
-fn icon_of(set: &str, t: f64) -> (&'static str, &'static str) {
+pub fn icon_of(set: &str, t: f64) -> (&'static str, &'static str) {
     let arrows = set.contains("Arrow");
     if t < 1.0 / 3.0 {
         (if arrows { "↓" } else { "●" }, ICON_LOW)
@@ -119,6 +121,7 @@ pub fn resolve_cond(prep: &[(CondRule, CondAux)], p: Pos, v: &Value) -> CondReso
                     let o = &rule.look.opts;
                     out.bar_lens = (o.min_len.is_some() || o.max_len.is_some()).then(|| o.bar_lens());
                     out.hide_value = o.hide_value;
+                    out.bar_solid = o.bar.as_ref().is_some_and(|b| b.solid);
                 }
                 CondKind::Scale(..) => {
                     if let Some(c) = rule.scale_color(t) {

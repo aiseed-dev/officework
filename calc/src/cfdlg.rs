@@ -16,7 +16,12 @@ const PALETTE: [&str; 14] = [
     "FF0000", "FFC7CE", "FFEB9C", "FFFF00", "C6EFCE", "00B050", "9BC2E6", "0070C0",
     "F4B084", "7030A0", "BFBFBF", "000000", "FFFFFF", "63BE7B",
 ];
-const ICON_SETS: [&str; 6] = ["3Arrows", "3TrafficLights1", "3Signs", "3Symbols", "4Arrows", "5Rating"];
+/// The icon sets of ECMA-376 18.18.42 (ST_IconSetType), in Euro-Office's order of the styles
+pub(crate) const ICON_SETS: [&str; 20] = [
+    "3Arrows", "3ArrowsGray", "3Flags", "3TrafficLights1", "3TrafficLights2", "3Signs", "3Symbols",
+    "3Symbols2", "3Stars", "3Triangles", "4Arrows", "4ArrowsGray", "4RedToBlack", "4Rating",
+    "4TrafficLights", "5Arrows", "5ArrowsGray", "5Rating", "5Quarters", "5Boxes",
+];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Cat {
@@ -98,6 +103,121 @@ pub(crate) const CFP: [[&str; 10]; 7] = [
     ["cfp-5-0", "cfp-5-1", "cfp-5-2", "cfp-5-3", "", "", "", "", "", ""],
     ["cfp-6-0", "cfp-6-1", "", "", "", "", "", "", "", ""],
 ];
+
+/// The data bar presets of Euro-Office's gallery (sdkjs `aDataBarStyles`): six colours as
+/// gradient bars, then the same as solid bars.
+const BAR_COLOURS: [u32; 6] = [0x638EC6, 0x63C384, 0xFF555A, 0xFFB628, 0x008AEF, 0xD6007B];
+
+/// The colour scale presets (sdkjs `aColorScaleStyles`): lowest colour, optional middle colour
+/// (50th percentile), highest colour.
+const SCALE_PRESETS: [(u32, Option<u32>, u32); 12] = [
+    (0xF8696B, Some(0xFFEB84), 0x63BE7B), (0x63BE7B, Some(0xFFEB84), 0xF8696B),
+    (0xF8696B, Some(0xFCFCFF), 0x63BE7B), (0x63BE7B, Some(0xFCFCFF), 0xF8696B),
+    (0xF8696B, Some(0xFCFCFF), 0x5A8AC6), (0x5A8AC6, Some(0xFCFCFF), 0xF8696B),
+    (0xF8696B, None, 0xFCFCFF), (0xFCFCFF, None, 0xF8696B),
+    (0xFCFCFF, None, 0x63BE7B), (0x63BE7B, None, 0xFCFCFF),
+    (0xFFEF9C, None, 0x63BE7B), (0x63BE7B, None, 0xFFEF9C),
+];
+
+/// The groups of the icon set gallery, in Euro-Office's order (Toolbar.js): the caption and
+/// the sets of the group.
+const ICON_GROUPS: [(&str, &[&str]); 4] = [
+    ("cfm_icons_directional", &["3Arrows", "3ArrowsGray", "3Triangles", "4ArrowsGray", "4Arrows", "5ArrowsGray", "5Arrows"]),
+    ("cfm_icons_shapes", &["3TrafficLights1", "3TrafficLights2", "3Signs", "4TrafficLights", "4RedToBlack"]),
+    ("cfm_icons_indicators", &["3Symbols", "3Symbols2", "3Flags"]),
+    ("cfm_icons_rating", &["3Stars", "4Rating", "5Quarters", "5Rating", "5Boxes"]),
+];
+
+fn hex6(v: u32) -> String {
+    format!("{v:06X}")
+}
+
+/// The rule a preset of the Conditional Formatting menu makes (`kind` is `bar`, `scale` or
+/// `icons`, `i` the place in its gallery), with the options it sets.
+pub(crate) fn gallery_rule(kind: &str, i: usize) -> Option<(CondKind, book::CondOpts)> {
+    match kind {
+        "bar" => {
+            let c = hex6(*BAR_COLOURS.get(i % 6)?);
+            let solid = i >= 6;
+            // Euro-Office's bar: lengths 0 to 100, a border in its colour for a gradient bar,
+            // red negative bars with their own border colour
+            let ext = book::BarExt {
+                solid,
+                border: !solid,
+                border_color: (!solid).then(|| c.clone()),
+                neg_fill: Some("FF0000".into()),
+                neg_border_color: (!solid).then(|| "FF0000".into()),
+                neg_border_own: !solid,
+                axis: Some("automatic".into()),
+                ..Default::default()
+            };
+            if i >= 12 {
+                return None;
+            }
+            Some((CondKind::Bar(c), book::CondOpts { min_len: Some(0), max_len: Some(100), bar: Some(Box::new(ext)), ..Default::default() }))
+        }
+        "scale" => {
+            let (lo, mid, hi) = *SCALE_PRESETS.get(i)?;
+            Some((CondKind::Scale(hex6(lo), mid.map(hex6), hex6(hi)), Default::default()))
+        }
+        "icons" => {
+            let name = ICON_GROUPS.iter().flat_map(|g| g.1.iter()).nth(i)?;
+            Some((CondKind::Icons(name.to_string()), Default::default()))
+        }
+        _ => None,
+    }
+}
+
+/// The galleries of the Data bars, Color scales and Icon sets submenus of the Conditional
+/// Formatting menu (ids `cfg-<kind>-<place>`).
+pub(crate) fn gallery_groups(kind: &str) -> Vec<ui::menu::GalleryGroup> {
+    use ui::menu::{GalleryCell, GalleryGroup, Sample};
+    let cell = |id: String, sample: Sample| GalleryCell { id: id.into(), sample };
+    match kind {
+        "bar" => vec![GalleryGroup {
+            caption: None,
+            cols: 6,
+            cell: (34.0, 34.0),
+            cells: (0..12).map(|i| cell(format!("cfg-bar-{i}"), Sample::Bar { rgb: BAR_COLOURS[i % 6], solid: i >= 6 })).collect(),
+        }],
+        "scale" => vec![GalleryGroup {
+            caption: None,
+            cols: 6,
+            cell: (34.0, 34.0),
+            cells: SCALE_PRESETS.iter().enumerate().map(|(i, (lo, mid, hi))| {
+                // The sample reads from the highest colour to the lowest, as the names of
+                // Euro-Office's gallery do (green - yellow - red)
+                let mut cols = vec![*hi];
+                cols.extend(*mid);
+                cols.push(*lo);
+                cell(format!("cfg-scale-{i}"), Sample::Scale(cols))
+            }).collect(),
+        }],
+        _ => {
+            let mut n = 0;
+            ICON_GROUPS.iter().map(|(cap, sets)| GalleryGroup {
+                caption: Some(match *cap {
+                    "cfm_icons_directional" => ui::t!("cfm_icons_directional"),
+                    "cfm_icons_shapes" => ui::t!("cfm_icons_shapes"),
+                    "cfm_icons_indicators" => ui::t!("cfm_icons_indicators"),
+                    _ => ui::t!("cfm_icons_rating"),
+                }.into()),
+                cols: 2,
+                cell: (106.0, 26.0),
+                cells: sets.iter().map(|name| {
+                    let k = CondKind::icon_count(name) as usize;
+                    // The highest icon first
+                    let glyphs = (0..k).rev().map(|j| {
+                        let (g, c) = kumihan::look::icon_of(name, j as f64 / (k - 1) as f64);
+                        (g.into(), u32::from_str_radix(c, 16).unwrap_or(0))
+                    }).collect();
+                    n += 1;
+                    cell(format!("cfg-icons-{}", n - 1), Sample::Glyphs(glyphs))
+                }).collect(),
+            }).collect()
+        }
+    }
+}
 
 /// Works the engine's kind out from what the editor says.
 pub(crate) fn build_kind(cat: Cat, rule: usize, r1: &str, r2: &str, percent: bool, range: (Pos, Pos), colours: &[String; 3], icons: usize) -> Result<CondKind, String> {
@@ -259,6 +379,12 @@ const E_V2: usize = 18;
 const E_T0: usize = 19;
 const E_T1: usize = 20;
 const E_T2: usize = 21;
+/// An icon set: the operator and the type combo boxes of the points 1 to 4 (the value boxes
+/// are `E_R1`, `E_R2`, `E_V0` and `E_V1`), and the two check boxes
+const E_O1: usize = 22;
+const E_I1: usize = 26;
+const E_REV: usize = 30;
+const E_ONLY: usize = 31;
 
 /// How many text fields a rule window has: two values, three point values and a spare one
 /// that takes the keys when the focus is on something that is not a field.
@@ -285,6 +411,9 @@ fn vo_kinds(i: usize) -> Vec<CondVoKind> {
     }
 }
 
+/// The types of a point of an icon set, in Euro-Office's order
+const ICON_VO_KINDS: [CondVoKind; 4] = [CondVoKind::Num, CondVoKind::Percent, CondVoKind::Formula, CondVoKind::Percentile];
+
 fn vo_name(k: CondVoKind) -> &'static str {
     match k {
         CondVoKind::Min => ui::t!("cfe_minimum"),
@@ -308,11 +437,11 @@ pub(crate) struct CfEdit {
     pub(crate) icons: usize,
     /// The points of a bar or a scale: first, middle, last
     pub(crate) vos: [CondVo; 3],
-    /// The icon set and the points of an icon set rule that is edited: the window has no
-    /// fields for them, so they are kept while the icon set stays the same
-    pub(crate) icon_keep: Option<(String, Vec<CondVo>)>,
+    /// The points of an icon set: one for each icon, the first one (the lowest icon) has no
+    /// box in the window
+    pub(crate) icon_pts: Vec<CondVo>,
     /// Which list is open: 0 none, 1 category, 2 rule, 3 items/percent, 4 font colour, 5 fill
-    /// colour, 6..=8 scale colours, 9 icon set, 10 presets, 11..=13 the type of a point
+    /// colour, 6..=8 scale colours, 9 icon set, 10 presets, 11..=13 the type of a point, 21..=24 the operator and 31..=34 the type of a point of an icon set
     pub(crate) menu: u8,
     /// What was said about a value that does not do
     pub(crate) warn: Option<String>,
@@ -376,7 +505,10 @@ impl CfEdit {
         } else if c == Cat::Bar {
             v.extend([E_T0, E_V0, E_T2, E_V2, E_C1]);
         } else if c == Cat::Icons {
-            v.push(E_C1);
+            v.extend([E_C1, E_REV, E_ONLY]);
+            for i in (1..self.icon_pts.len().min(5)).rev() {
+                v.extend([E_O1 + i - 1, [E_R1, E_R2, E_V0, E_V1][i - 1], E_I1 + i - 1]);
+            }
         }
         v
     }
@@ -387,15 +519,29 @@ impl CfEdit {
         s[if back { (i + s.len() - 1) % s.len() } else { (i + 1) % s.len() }]
     }
 
-    pub(crate) fn step(&mut self, slot: usize, down: bool) {
+    /// The value boxes of an icon set show the points of the set.
+    fn sync_icon_editors(&self, eds: &mut [Editor]) {
+        for (i, v) in self.icon_pts.iter().enumerate().skip(1).take(4) {
+            if let Some(e) = eds.get_mut(i - 1) {
+                *e = Editor::new(&v.val);
+            }
+        }
+    }
+
+    pub(crate) fn step(&mut self, slot: usize, down: bool, eds: &mut [Editor]) {
         let nudge = |v: usize, n: usize| if down { (v + 1).min(n.saturating_sub(1)) } else { v.saturating_sub(1) };
         match slot {
             E_CAT => {
                 self.cat = nudge(self.cat, CATS.len());
                 self.rule = 0;
+                if self.cat() == Cat::Icons {
+                    self.sync_icon_editors(eds);
+                }
             }
             E_RULE => self.rule = nudge(self.rule, self.cat().rules().len()),
             E_PCT => self.percent = down,
+            E_REV => self.look.opts.reverse = down,
+            E_ONLY => self.look.opts.hide_value = down,
             _ => {}
         }
     }
@@ -434,10 +580,48 @@ impl CfEdit {
             1 => {
                 self.cat = n;
                 self.rule = 0;
+                if self.cat() == Cat::Icons {
+                    self.sync_icon_editors(eds);
+                }
             }
             2 => self.rule = n,
             3 => self.percent = key == "1",
-            9 => self.icons = n,
+            9 => {
+                // A set with another number of icons has other points
+                let was = CondKind::icon_count(ICON_SETS[self.icons.min(ICON_SETS.len() - 1)]);
+                self.icons = n;
+                let now = ICON_SETS[n.min(ICON_SETS.len() - 1)];
+                if CondKind::icon_count(now) != was || self.icon_pts.len() != was as usize {
+                    self.icon_pts = CondKind::Icons(now.to_string()).default_vos();
+                    for (i, v) in self.icon_pts.iter().enumerate().skip(1).take(4) {
+                        if let Some(e) = eds.get_mut(i - 1) {
+                            *e = Editor::new(&v.val);
+                        }
+                    }
+                }
+            }
+            21..=24 => {
+                if let Some(v) = self.icon_pts.get_mut((which - 20) as usize) {
+                    v.gte = n == 0;
+                }
+            }
+            31..=34 => {
+                let i = (which - 30) as usize;
+                if let (Some(k), Some(v)) = (ICON_VO_KINDS.get(n).copied(), self.icon_pts.get_mut(i)) {
+                    v.kind = k;
+                    // A new type gets a usual value when the old one does not do for it
+                    let old = eds.get(i - 1).map(|e| e.text().to_string()).unwrap_or_default();
+                    let val = if k == CondVoKind::Formula || old.replace(',', "").parse::<f64>().is_ok() {
+                        old
+                    } else {
+                        "0".to_string()
+                    };
+                    v.val = val.clone();
+                    if let Some(e) = eds.get_mut(i - 1) {
+                        *e = Editor::new(&val);
+                    }
+                }
+            }
             10 => {
                 let (c, f) = PRESETS[n.min(PRESETS.len() - 1)];
                 self.look.color = c.map(str::to_string);
@@ -499,6 +683,17 @@ impl Calc {
         let mut eds = vec![Editor::new(&r1), Editor::new(&r2)];
         eds.extend(vos.iter().map(|v| Editor::new(&v.val)));
         eds.push(Editor::new(""));
+        // The points of an icon set go to the boxes 0 to 3 (the first is the lowest icon's)
+        let icon_pts = match rule.as_ref().map(|r| &r.kind) {
+            Some(CondKind::Graded(b, v)) if matches!(**b, CondKind::Icons(_)) => v.clone(),
+            Some(CondKind::Icons(n)) => CondKind::Icons(n.clone()).default_vos(),
+            _ => CondKind::Icons(ICON_SETS[0].to_string()).default_vos(),
+        };
+        if matches!(rule.as_ref().map(|r| &r.kind), Some(k) if matches!(k.visual(), Some(CondKind::Icons(_)))) {
+            for (i, v) in icon_pts.iter().enumerate().skip(1).take(4) {
+                eds[i - 1] = Editor::new(&v.val);
+            }
+        }
         self.form = Some(Form {
             eds,
             focus: E_CAT,
@@ -509,13 +704,7 @@ impl Calc {
                 // A "top percent" rule is edited with its percent box on
                 percent: matches!(rule.as_ref().map(|r| &r.kind), Some(CondKind::More(CondMore::TopPercent(..)))),
                 look, colours: cols, icons: icons.unwrap_or(0), vos,
-                icon_keep: match rule.as_ref().map(|r| &r.kind) {
-                    Some(CondKind::Graded(b, v)) => match &**b {
-                        CondKind::Icons(n) => Some((n.clone(), v.clone())),
-                        _ => None,
-                    },
-                    _ => None,
-                },
+                icon_pts,
                 menu: 0, warn: None, parent,
             }),
         });
@@ -542,11 +731,26 @@ impl Calc {
         let kind = kind.and_then(|k| {
             let pts = d.points();
             if pts.is_empty() {
-                // An icon set keeps the points it had
-                return Ok(match (&k, &d.icon_keep) {
-                    (CondKind::Icons(n), Some((was, vos))) if n == was => k.with_vos(vos.clone()),
-                    _ => k,
-                });
+                if let CondKind::Icons(_) = &k {
+                    // The points of the icon set: the boxes hold the values of points 1 and up
+                    let mut vos = d.icon_pts.clone();
+                    for (i, v) in vos.iter_mut().enumerate().skip(1).take(4) {
+                        let text = eds[i - 1].text().trim().to_string();
+                        match v.kind {
+                            CondVoKind::Formula if text.is_empty() => return Err(ui::t!("cf_need_value").to_string()),
+                            CondVoKind::Formula => v.val = text.trim_start_matches('=').to_string(),
+                            _ => {
+                                let n = text.replace(',', "");
+                                if n.parse::<f64>().is_err() {
+                                    return Err(ui::t!("cf_need_value").to_string());
+                                }
+                                v.val = n;
+                            }
+                        }
+                    }
+                    return Ok(k.with_vos(vos));
+                }
+                return Ok(k);
             }
             let mut vos = Vec::new();
             for i in pts {
@@ -573,7 +777,26 @@ impl Calc {
                 return;
             }
         };
-        let look = if d.cat().has_format() { d.look.clone() } else { CondLook::default() };
+        // A bar or an icon set keeps its options (what the window has no box for stays as the
+        // file had it), without what belongs to the other kind
+        let look = if d.cat().has_format() {
+            CondLook { opts: Default::default(), ..d.look.clone() }
+        } else {
+            let mut o = d.look.opts.clone();
+            match d.cat() {
+                Cat::Icons => {
+                    o.min_len = None;
+                    o.max_len = None;
+                    o.bar = None;
+                }
+                Cat::Bar => {
+                    o.reverse = false;
+                    o.not_percent = false;
+                }
+                _ => o = Default::default(),
+            }
+            CondLook { opts: o, ..Default::default() }
+        };
         let new = CondRule { range: d.range, kind, look };
         match d.parent.take() {
             Some(p) => {
@@ -876,8 +1099,59 @@ impl Calc {
             };
             body = body.child(div().mt(px(us * 14.0)).child(header(&ch, us, ui::t!("cf_preview")))).child(div().mt(px(us * 4.0)).child(strip));
         } else if cat == Cat::Icons {
-            body = body.child(div().mt(px(us * 14.0)).child(dd("cfe-icons", 9, ICON_SETS[d.icons.min(5)].into(), E_C1, 200.0,
-                ICON_SETS.iter().enumerate().map(|(i, s)| (i.to_string(), s.to_string())).collect(), d.icons, true, cx)));
+            // Euro-Office's rows: the style, the two check boxes, then a row for each icon from
+            // the highest down, with its condition (FormatRulesEditDlg.js)
+            let name = ICON_SETS[d.icons.min(ICON_SETS.len() - 1)];
+            body = body.child(div().mt(px(us * 14.0)).flex().flex_row().items_center().gap(px(us * 10.0))
+                .child(label(ui::t!("cfe_icon_style")))
+                .child(dd("cfe-icons", 9, name.into(), E_C1, 150.0,
+                    ICON_SETS.iter().enumerate().map(|(i, s)| (i.to_string(), s.to_string())).collect(), d.icons, true, cx)));
+            let chk = |id: &'static str, text: &str, on: bool, slot: usize, cx: &mut Context<Self>| {
+                ui::ribbonw::check_box(id, text, on, false, &ch, us, cx, move |this: &mut Calc, on, _| {
+                    if let Some((d, f, _)) = cfe(this) {
+                        *f = slot;
+                        d.menu = 0;
+                        if slot == E_REV { d.look.opts.reverse = on } else { d.look.opts.hide_value = on }
+                    }
+                })
+            };
+            body = body.child(div().mt(px(us * 10.0)).flex().flex_row().gap(px(us * 20.0))
+                .child(chk("cfe-rev", ui::t!("cfe_icon_reverse"), d.look.opts.reverse, E_REV, cx))
+                .child(chk("cfe-only", ui::t!("cfe_icon_only"), d.look.opts.hide_value, E_ONLY, cx)));
+            let k = d.icon_pts.len().clamp(2, 5);
+            let val_of = |i: usize| -> String {
+                let v = f.eds[[0usize, 1, 2, 3][i - 1]].text().trim().to_string();
+                if d.icon_pts[i].kind != CondVoKind::Formula && v.replace(',', "").parse::<f64>().is_ok() { v } else { ui::t!("cfe_formula").to_string() }
+            };
+            let prev_op = |i: usize| if d.icon_pts[i].gte { "<" } else { "<=" };
+            let mut rows = div().mt(px(us * 12.0)).flex().flex_col().gap(px(us * 8.0));
+            for i in (0..k).rev() {
+                // The highest icon is the one of the last point; a reversed set swaps the glyphs
+                let t = if d.look.opts.reverse { 1.0 - i as f64 / (k - 1) as f64 } else { i as f64 / (k - 1) as f64 };
+                let (glyph, gc) = kumihan::look::icon_of(name, t);
+                let text = if i == k - 1 {
+                    ui::t!("cfe_icon_when_last").to_string()
+                } else if i == 0 {
+                    ui::tf!("cfe_icon_when_first", prev_op(1), val_of(1)).to_string()
+                } else {
+                    ui::tf!("cfe_icon_when", prev_op(i + 1), val_of(i + 1)).to_string()
+                };
+                let mut row = div().flex().flex_row().items_center().gap(px(us * 8.0))
+                    .child(div().w(px(us * 18.0)).flex_none().text_size(px(us * 14.0)).text_color(hexc(gc)).child(glyph))
+                    .child(div().w(px(us * 150.0)).flex_none().text_size(px(us * 11.0)).text_color(ch.text).child(SharedString::from(text)));
+                if i > 0 {
+                    let v = &d.icon_pts[i];
+                    let sel = ICON_VO_KINDS.iter().position(|x| *x == v.kind).unwrap_or(0);
+                    row = row
+                        .child(dd(["cfe-o1", "cfe-o2", "cfe-o3", "cfe-o4"][i - 1], 20 + i as u8, if v.gte { ">=" } else { ">" }.into(), E_O1 + i - 1, 56.0,
+                            vec![("0".into(), ">=".into()), ("1".into(), ">".into())], !v.gte as usize, true, cx))
+                        .child(field(["cfe-p1", "cfe-p2", "cfe-p3", "cfe-p4"][i - 1], [E_R1, E_R2, E_V0, E_V1][i - 1], i - 1, 70.0, true, cx))
+                        .child(dd(["cfe-y1", "cfe-y2", "cfe-y3", "cfe-y4"][i - 1], 30 + i as u8, vo_name(v.kind).into(), E_I1 + i - 1, 100.0,
+                            ICON_VO_KINDS.iter().enumerate().map(|(n, x)| (n.to_string(), vo_name(*x).to_string())).collect(), sel, true, cx));
+                }
+                rows = rows.child(row);
+            }
+            body = body.child(rows);
         }
         if let Some(w) = &d.warn {
             body = body.child(div().mt(px(us * 8.0)).text_size(px(us * 11.0)).text_color(ch.primary).child(SharedString::from(w.clone())));
