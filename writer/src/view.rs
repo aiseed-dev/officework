@@ -1350,22 +1350,27 @@ impl Render for Writer {
             let here = self.drawing_rect(b);
             let held = self.draw_drag.as_ref().filter(|d| (d.kind, d.index) == (b.kind, b.index));
             let rect = held.map_or(here, |d| self.drawing_drag_rect(d));
+            // Euro-Office draws a 1 px grey (#939393) frame and 9 px white squares with a grey
+            // border (the tracking overlay of sdkjs); there is no rotation handle because the
+            // model cannot rotate a picture
+            let grey = crate::dk::lc(0x939393);
             let edge = |r: [f32; 4], wide: bool| {
                 let f = div()
                     .absolute()
-                    .left(px(r[0] * pxmm - 2.0))
-                    .top(px(r[1] * pxmm - 2.0))
-                    .w(px(r[2] * pxmm + 4.0))
-                    .h(px(r[3] * pxmm + 4.0))
-                    .border_color(crate::dk::lc(0x1B6E3C));
-                if wide { f.border_2() } else { f.border_1() }
+                    .left(px(r[0] * pxmm))
+                    .top(px(r[1] * pxmm))
+                    .w(px(r[2] * pxmm))
+                    .h(px(r[3] * pxmm))
+                    .border_1()
+                    .border_color(grey);
+                if wide { f } else { f.opacity(0.6) }
             };
             if held.is_some() {
                 paper = paper.child(edge(here, false));
             }
             paper = paper.child(edge(rect, true));
             for (hx, hy) in Self::handle_points(rect) {
-                let half = drawing_pick::HANDLE_PX / 2.0 + 1.0;
+                let half = 4.5;
                 paper = paper.child(
                     div()
                         .absolute()
@@ -1375,7 +1380,7 @@ impl Render for Writer {
                         .h(px(half * 2.0))
                         .bg(crate::dk::lc(0xFFFFFF))
                         .border_1()
-                        .border_color(crate::dk::lc(0x1B6E3C)),
+                        .border_color(grey),
                 );
             }
         }

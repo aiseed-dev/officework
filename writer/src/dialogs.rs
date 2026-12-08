@@ -891,18 +891,18 @@ impl Writer {
             0 => {
                 let usepct = self.dn("d-usepct") > 0.5;
                 let mut b = div().flex().flex_col().gap(g);
-                b = b.child(look.header(ui::t!("rp_table_size")));
+                b = b.child(self.dlg_head(look, ui::t!("rp_table_size")));
                 b = b.child(div().flex().flex_row().gap(g).items_center()
                     .child(self.rp_check(cx, look, "d-usepct", ui::t!("rp_pref_width_pct")))
                     .child(if usepct { self.rp_spin(cx, look, "d-pct", Some(90.0)) } else { self.rp_spin(cx, look, "d-w", Some(90.0)) }));
                 b = b.child(self.rp_check(cx, look, "d-autofit", ui::t!("rp_autofit")));
-                b = b.child(look.header(ui::t!("rp_default_margins")));
-                b = b.child(div().flex().flex_row().gap(g)
-                    .child(self.dlg_labeled(look, ui::t!("rp_top"), self.rp_spin(cx, look, "d-mt", None)).flex_1().min_w(px(0.0)))
-                    .child(self.dlg_labeled(look, ui::t!("rp_left"), self.rp_spin(cx, look, "d-ml", None)).flex_1().min_w(px(0.0))));
-                b = b.child(div().flex().flex_row().gap(g)
-                    .child(self.dlg_labeled(look, ui::t!("rp_bottom"), self.rp_spin(cx, look, "d-mb", None)).flex_1().min_w(px(0.0)))
-                    .child(self.dlg_labeled(look, ui::t!("rp_right"), self.rp_spin(cx, look, "d-mr", None)).flex_1().min_w(px(0.0))));
+                b = b.child(self.dlg_head(look, ui::t!("rp_default_margins")));
+                b = b.child(div().flex().flex_row().gap(px(us * 41.0))
+                    .child(self.dlg_labeled(look, ui::t!("rp_top"), self.rp_spin(cx, look, "d-mt", None)).w(px(us * 84.0)))
+                    .child(self.dlg_labeled(look, ui::t!("rp_left"), self.rp_spin(cx, look, "d-ml", None)).w(px(us * 84.0))));
+                b = b.child(div().flex().flex_row().gap(px(us * 41.0))
+                    .child(self.dlg_labeled(look, ui::t!("rp_bottom"), self.rp_spin(cx, look, "d-mb", None)).w(px(us * 84.0)))
+                    .child(self.dlg_labeled(look, ui::t!("rp_right"), self.rp_spin(cx, look, "d-mr", None)).w(px(us * 84.0))));
                 b
             }
             1 => {
@@ -921,7 +921,7 @@ impl Writer {
             }
         };
         let tabs = [ui::t!("rp_tab_table"), ui::t!("rp_tab_tbl_position"), ui::t!("rp_tab_alt")];
-        self.dlg_window(cx, look, ui::t!("rp_table_dialog_title"), 520.0, 360.0, &tabs, dlg.tab, body)
+        self.dlg_window(cx, look, ui::t!("rp_table_dialog_title"), 528.0, 440.0, &tabs, dlg.tab, body)
     }
 
     fn dlg_image_window(&self, cx: &mut Context<Self>, look: &Look, dlg: &Dlg) -> gpui::Div {
