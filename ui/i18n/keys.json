@@ -11690,5 +11690,21 @@
   {
     "key": "rp_update_style",
     "kind": "msg"
+  },
+  {
+    "key": "dlg_outline_level",
+    "kind": "msg"
+  },
+  {
+    "key": "dlg_level",
+    "kind": "msg"
+  },
+  {
+    "key": "dlg_basic_text",
+    "kind": "msg"
+  },
+  {
+    "key": "dlg_border_desc",
+    "kind": "msg"
   }
 ]

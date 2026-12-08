@@ -2775,4 +2775,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_border_colour", "Renk"),
     ("rp_print_selection", "Seçimi Yazdır"),
     ("rp_update_style", "%1 stilini güncelle"),
+    ("dlg_outline_level", "Anahat seviyesi"),
+    ("dlg_level", "Seviye"),
+    ("dlg_basic_text", "Basit Metin"),
+    ("dlg_border_desc", "Grafiğe tıklayın yada kenarlık seçmek için tuşları kullanın ve seçilen stili bunlara uygulayın"),
 ];

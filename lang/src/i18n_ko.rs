@@ -2775,4 +2775,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_border_colour", "색상"),
     ("rp_print_selection", "선택 항목 인쇄"),
     ("rp_update_style", "%1 스타일 업데이트"),
+    ("dlg_outline_level", "개요 수준"),
+    ("dlg_level", "레벨"),
+    ("dlg_basic_text", "기본 텍스트"),
+    ("dlg_border_desc", "다이어그램을 클릭하거나 단추를 사용하여 테두리를 선택하고 선택한 스타일을 적용"),
 ];

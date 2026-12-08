@@ -2775,4 +2775,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_border_colour", "色"),
     ("rp_print_selection", "選択範囲の印刷"),
     ("rp_update_style", "%1スタイルの更新"),
+    ("dlg_outline_level", "アウトラインレベル"),
+    ("dlg_level", "レベル"),
+    ("dlg_basic_text", "基本テキスト"),
+    ("dlg_border_desc", "図表をクリックするか、ボタンで枠を選択し、選択したスタイルを適用します。"),
 ];

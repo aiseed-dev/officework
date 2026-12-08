@@ -196,26 +196,28 @@ impl Writer {
             Align::Justify | Align::Distribute => 3.0,
             _ => 0.0,
         });
-        let left = if p.left_twips != 0 { p.left_twips as f32 } else { p.indent as f32 * 420.0 };
+        // The values in effect (own, style, document default), as Euro-Office's dialog shows
+        let (left, right, eff_first) = self.rp_indent_eff(&p);
         d.n.insert("d-il", cm(left));
-        d.n.insert("d-ir", cm(p.right_twips as f32));
+        d.n.insert("d-ir", cm(right));
         let fl = if let Some(ch) = p.first_line_chars {
             ch / 100.0 * p.runs.first().and_then(|r| r.size_pt).unwrap_or(10.5) * 20.0
         } else {
-            p.first_line_twips as f32
+            eff_first
         };
         d.n.insert("d-sp", if fl > 0.5 { 1.0 } else if fl < -0.5 { 2.0 } else { 0.0 });
         d.n.insert("d-isp", cm(fl.abs()));
-        d.n.insert("d-sb", p.space_before_pt / CM_PT);
-        d.n.insert("d-sa", p.space_after_pt / CM_PT);
-        match p.line_pt {
-            Some((pt, exact)) => {
+        let (sb, sa) = self.rp_space_eff(&p);
+        d.n.insert("d-sb", sb / CM_PT);
+        d.n.insert("d-sa", sa / CM_PT);
+        match self.rp_line_eff(&p) {
+            (Some((pt, exact)), _) => {
                 d.n.insert("d-lt", if exact { 2.0 } else { 1.0 });
                 d.n.insert("d-ls", pt / CM_PT);
             }
-            None => {
+            (None, mult) => {
                 d.n.insert("d-lt", 0.0);
-                d.n.insert("d-ls", p.spacing());
+                d.n.insert("d-ls", mult);
             }
         }
         d.n.insert("d-same", (p.contextual_spacing == Some(true)) as u8 as f32);
@@ -535,11 +537,16 @@ impl Writer {
         let us = look.us;
         let mut tab_list = div().flex_none().w(px(us * 150.0)).h_full().flex().flex_col().gap(px(us * 2.0)).p(px(us * 6.0))
             .border_r_1().border_color(c.divider);
+        // The page that is open has a light tint of the main colour behind it, as in Euro-Office
+        let tint = {
+            let k = if c.dark { 0.25 } else { 0.12 };
+            gpui::Rgba { r: c.toolbar.r + (c.primary.r - c.toolbar.r) * k, g: c.toolbar.g + (c.primary.g - c.toolbar.g) * k, b: c.toolbar.b + (c.primary.b - c.toolbar.b) * k, a: 1.0 }
+        };
         for (i, t) in tabs.iter().enumerate() {
             let on = i == tab;
             tab_list = tab_list.child(div().id(SharedString::from(format!("dlg-tab-{i}"))).min_h(px(us * 34.0)).px(px(us * 10.0)).flex().items_center()
                 .rounded(px(us * 4.0)).text_size(px(us * 11.0)).text_color(c.text).font_weight(if on { gpui::FontWeight::BOLD } else { gpui::FontWeight::NORMAL })
-                .bg(if on { c.pressed } else { gpui::transparent_black().into() }).cursor_pointer().hover(move |s| s.bg(if on { c.pressed } else { c.hover }))
+                .bg(if on { tint } else { gpui::transparent_black().into() }).cursor_pointer().hover(move |s| s.bg(if on { tint } else { c.hover }))
                 .child(SharedString::from(t.to_string()))
                 .on_click(cx.listener(move |t, _, _, cx| {
                     t.rp_commit();
@@ -642,9 +649,20 @@ impl Writer {
         let body = match dlg.tab {
             0 => {
                 let mut b = div().flex().flex_col().gap(g);
+                // The outline level follows the heading level of the style; Euro-Office greys the
+                // box for a paragraph that is not a heading
+                let level = match self.rp_para().map(|p| p.style) {
+                    Some(kumihan::ParaStyle::Heading(n)) => format!("{} {}", ui::t!("dlg_level"), n),
+                    _ => ui::t!("dlg_basic_text").to_string(),
+                };
+                let outline = div().h(px(us * 22.0)).px(px(us * 8.0)).flex().items_center().justify_between()
+                    .border_1().border_color(look.c.control_border).rounded(px(2.0)).opacity(look.c.disabled_opacity)
+                    .text_size(px(us * 11.0)).text_color(look.c.text)
+                    .child(SharedString::from(level))
+                    .child(div().text_size(px(us * 8.0)).text_color(look.c.text2).child("\u{25BE}"));
                 b = b.child(self.dlg_two(look,
                     self.dlg_labeled(look, ui::t!("rp_alignment"), self.rp_combo_box(cx, look, "d-align", None)),
-                    div()));
+                    self.dlg_labeled(look, ui::t!("dlg_outline_level"), outline)));
                 b = b.child(look.header(ui::t!("rp_indents")));
                 b = b.child(div().flex().flex_row().gap(g)
                     .child(self.dlg_labeled(look, ui::t!("rp_left"), self.rp_spin(cx, look, "d-il", None)).flex_1().min_w(px(0.0)))
@@ -680,13 +698,37 @@ impl Writer {
                 b = b.child(div().flex().flex_row().items_center().gap(g)
                     .child(look.label(ui::t!("rp_border_size")))
                     .child(self.rp_combo_box(cx, look, "d-bw", Some(110.0))));
-                b = b.child(look.label(ui::t!("rp_border_hint")));
+                b = b.child(look.label(ui::t!("dlg_border_desc")));
                 let on = |k: &str| self.dn(k) > 0.5;
-                b = b.child(div().flex().flex_row().gap(px(us * 6.0))
-                    .child(self.rp_tool(cx, look, "d-bt", crate::rpanel::border_glyph_pub(look, [true, false, false, false, false, false]), on("d-bt"), ui::t!("rp_tip_top")))
-                    .child(self.rp_tool(cx, look, "d-bb", crate::rpanel::border_glyph_pub(look, [false, false, true, false, false, false]), on("d-bb"), ui::t!("rp_tip_bottom")))
-                    .child(self.rp_tool(cx, look, "d-bl", crate::rpanel::border_glyph_pub(look, [false, true, false, false, false, false]), on("d-bl"), ui::t!("rp_tip_left")))
-                    .child(self.rp_tool(cx, look, "d-br", crate::rpanel::border_glyph_pub(look, [false, false, false, true, false, false]), on("d-br"), ui::t!("rp_tip_right"))));
+                // The diagram: a box with a button on each side; a side that is on draws its line
+                // in the width chosen above
+                let wpx = BORDER_W.get(self.dn("d-bw") as usize).copied().unwrap_or(0.5).max(0.5) * us * 1.4;
+                let line = look.c.text;
+                let mut diagram = div().relative().w(px(us * 120.0)).h(px(us * 80.0)).bg(look.c.toolbar).border_1().border_color(look.c.control_border);
+                if on("d-bt") { diagram = diagram.child(div().absolute().top(px(us * 6.0)).left(px(us * 6.0)).right(px(us * 6.0)).h(px(wpx)).bg(line)); }
+                if on("d-bb") { diagram = diagram.child(div().absolute().bottom(px(us * 6.0)).left(px(us * 6.0)).right(px(us * 6.0)).h(px(wpx)).bg(line)); }
+                if on("d-bl") { diagram = diagram.child(div().absolute().left(px(us * 6.0)).top(px(us * 6.0)).bottom(px(us * 6.0)).w(px(wpx)).bg(line)); }
+                if on("d-br") { diagram = diagram.child(div().absolute().right(px(us * 6.0)).top(px(us * 6.0)).bottom(px(us * 6.0)).w(px(wpx)).bg(line)); }
+                // The four edges of the diagram take a press as well as the buttons do
+                for (id, zone) in [
+                    ("d-bt", div().absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)).h(px(us * 20.0))),
+                    ("d-bb", div().absolute().bottom(px(0.0)).left(px(0.0)).right(px(0.0)).h(px(us * 20.0))),
+                    ("d-bl", div().absolute().left(px(0.0)).top(px(us * 20.0)).bottom(px(us * 20.0)).w(px(us * 20.0))),
+                    ("d-br", div().absolute().right(px(0.0)).top(px(us * 20.0)).bottom(px(us * 20.0)).w(px(us * 20.0))),
+                ] {
+                    diagram = diagram.child(zone.id(SharedString::from(format!("dgm-{id}"))).cursor_pointer()
+                        .on_click(cx.listener(move |t, _, _, cx| { t.rp_press_pub(id); cx.notify() })));
+                }
+                let mut side = |id: &'static str, edges: [bool; 6], tip: &'static str| self.rp_tool(cx, look, id, crate::rpanel::border_glyph_pub(look, edges), on(id), tip);
+                b = b.child(div().flex().flex_row().items_center().gap(px(us * 12.0))
+                    .child(diagram)
+                    .child(div().flex().flex_col().gap(px(us * 6.0))
+                        .child(div().flex().flex_row().gap(px(us * 6.0))
+                            .child(side("d-bt", [true, false, false, false, false, false], ui::t!("rp_tip_top")))
+                            .child(side("d-bb", [false, false, true, false, false, false], ui::t!("rp_tip_bottom"))))
+                        .child(div().flex().flex_row().gap(px(us * 6.0))
+                            .child(side("d-bl", [false, true, false, false, false, false], ui::t!("rp_tip_left")))
+                            .child(side("d-br", [false, false, false, true, false, false], ui::t!("rp_tip_right"))))));
                 b = b.child(self.rp_colour_button(cx, look, "d-fill", ui::t!("rp_back_colour")));
                 b
             }

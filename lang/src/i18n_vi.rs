@@ -2775,4 +2775,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_border_colour", "Màu sắc"),
     ("rp_print_selection", "In phần được chọn"),
     ("rp_update_style", "Cập nhật kiểu %1"),
+    ("dlg_outline_level", "Outline level"),
+    ("dlg_level", "Level"),
+    ("dlg_basic_text", "Basic text"),
+    ("dlg_border_desc", "Nhấp vào biểu đồ hoặc sử dụng các nút để chọn đường viền và áp dụng kiểu đã chọn cho chúng"),
 ];

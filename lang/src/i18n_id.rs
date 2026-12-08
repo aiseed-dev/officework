@@ -2775,4 +2775,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_border_colour", "Warna"),
     ("rp_print_selection", "Cetak pilihan"),
     ("rp_update_style", "Update %1 style"),
+    ("dlg_outline_level", "Level outline"),
+    ("dlg_level", "Level"),
+    ("dlg_basic_text", "Teks dasar"),
+    ("dlg_border_desc", "Klik pada diagram atau gunakan tombol untuk memilih pembatas dan menerapkan pilihan model"),
 ];

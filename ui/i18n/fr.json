@@ -2928,5 +2928,9 @@
  "rp_border_width": "Taille de bordure",
  "rp_border_colour": "Couleur",
  "rp_print_selection": "Imprimer la sélection",
- "rp_update_style": "Mettre à jour le style %1 "
+ "rp_update_style": "Mettre à jour le style %1 ",
+ "dlg_outline_level": "Niveau hiérarchique",
+ "dlg_level": "Niveau",
+ "dlg_basic_text": "Texte simple",
+ "dlg_border_desc": "Cliquez sur le diagramme ou utilisez les boutons pour sélectionner les bordures et appliquez le style choisi"
 }

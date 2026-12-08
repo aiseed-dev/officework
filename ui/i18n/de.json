@@ -2928,5 +2928,9 @@
  "rp_border_width": "Rahmenstärke",
  "rp_border_colour": "Farbe",
  "rp_print_selection": "Auswahl drucken",
- "rp_update_style": "Format aktualisieren %1"
+ "rp_update_style": "Format aktualisieren %1",
+ "dlg_outline_level": "Gliederungsebene",
+ "dlg_level": "Ebene",
+ "dlg_basic_text": "Standard text",
+ "dlg_border_desc": "Klicken Sie aufs Diagramm oder nutzen Sie die Buttons, um Umrandungen zu wählen und den gewählten Stil anzuwenden"
 }

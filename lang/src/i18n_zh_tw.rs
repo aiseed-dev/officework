@@ -2775,4 +2775,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_border_colour", "顏色"),
     ("rp_print_selection", "列印選擇"),
     ("rp_update_style", "更新%1樣式"),
+    ("dlg_outline_level", "大綱層級"),
+    ("dlg_level", "層級"),
+    ("dlg_basic_text", "基本文字"),
+    ("dlg_border_desc", "點擊圖表或使用按鈕選擇邊框以套用樣式"),
 ];

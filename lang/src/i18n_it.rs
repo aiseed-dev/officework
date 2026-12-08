@@ -2775,4 +2775,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_border_colour", "Colore"),
     ("rp_print_selection", "Stampa selezione"),
     ("rp_update_style", "Aggiorna %1 stile"),
+    ("dlg_outline_level", "Livello di contorno"),
+    ("dlg_level", "Livello"),
+    ("dlg_basic_text", "Testo di base"),
+    ("dlg_border_desc", "Clicca sul diagramma o utilizza i pulsanti per selezionare i bordi e applicare lo stile selezionato ad essi"),
 ];
