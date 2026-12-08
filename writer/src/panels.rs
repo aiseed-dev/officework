@@ -651,7 +651,7 @@ impl Writer {
                         })));
                     if items.is_empty() {
                         d = d.child(div().mt(px(us * 6.0)).text_size(px(us * 11.0)).text_color(c.text2)
-                            .child(ui::t!("no_comments")));
+                            .child(ui::t!("lp_no_comments")));
                     }
                     for (i, (_, who, text, byte)) in items.into_iter().take(30).enumerate() {
                         let b = byte;

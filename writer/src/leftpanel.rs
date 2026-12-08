@@ -59,7 +59,9 @@ impl Writer {
             return div().flex_none().h_full().flex().flex_row().bg(c.pane).child(rail).border_r_1().border_color(c.divider);
         };
         let nav = self.nav_tab == 0;
-        let mut head = div().flex_none().h(px(us * 40.0)).flex().flex_row().items_center().px(px(us * 12.0)).gap(px(us * 4.0))
+        let mut head = div().flex_none().h(px(us * 45.0)).flex().flex_row().items_center().px(px(us * 12.0)).gap(px(us * 4.0))
+            // Euro-Office draws a line under the header of the headings and comments panels
+            .when(self.nav_tab <= 1, |d| d.border_b_1().border_color(c.border))
             .child(div().flex_1().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text).child(SharedString::from(title.to_string())));
         let icon_btn = |id: &'static str, icon: &'static str, tip: String| {
             div().id(id).h(px(us * 24.0)).px(px(us * 4.0)).flex().flex_row().items_center().gap(px(us * 2.0)).rounded(px(us * 3.0))
@@ -143,6 +145,7 @@ impl Writer {
                 .text_size(px(us * fs)).text_color(c.text).hover(move |st| st.bg(c.hover))
         };
         d = d.child(row(SharedString::from("nav-begin")).pl(px(us * 28.0)).italic()
+            .bg(if current.is_none() { c.pressed } else { gpui::transparent_black().into() })
             .child(ui::t!("nav_beginning"))
             .on_click(cx.listener(|t, _, _, cx| {
                 t.switch_target(Target::Body);

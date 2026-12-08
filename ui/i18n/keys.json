@@ -532,10 +532,6 @@
     "kind": "msg"
   },
   {
-    "key": "not_found",
-    "kind": "msg"
-  },
-  {
     "key": "replacements_made",
     "kind": "msg"
   },
@@ -1252,14 +1248,6 @@
     "kind": "msg"
   },
   {
-    "key": "type_search_term",
-    "kind": "msg"
-  },
-  {
-    "key": "replacements_ctrl_z_undoes",
-    "kind": "msg"
-  },
-  {
     "key": "cant_read_choices_e",
     "kind": "msg"
   },
@@ -1804,10 +1792,6 @@
     "kind": "msg"
   },
   {
-    "key": "find_replace_search_term",
-    "kind": "msg"
-  },
-  {
     "key": "text_columns_split_what",
     "kind": "msg"
   },
@@ -1825,10 +1809,6 @@
   },
   {
     "key": "solving_which_cell_may",
-    "kind": "msg"
-  },
-  {
-    "key": "replace_what",
     "kind": "msg"
   },
   {
@@ -2277,10 +2257,6 @@
   },
   {
     "key": "fill_click_field_type",
-    "kind": "msg"
-  },
-  {
-    "key": "no_comments",
     "kind": "msg"
   },
   {
@@ -6984,31 +6960,11 @@
     "kind": "msg"
   },
   {
-    "key": "not_sheet_choose_file",
-    "kind": "msg"
-  },
-  {
-    "key": "file",
-    "kind": "msg"
-  },
-  {
-    "key": "sheet_3",
-    "kind": "msg"
-  },
-  {
     "key": "search",
     "kind": "msg"
   },
   {
-    "key": "sheet_4",
-    "kind": "msg"
-  },
-  {
     "key": "file_2",
-    "kind": "msg"
-  },
-  {
-    "key": "whole_folder_use_search",
     "kind": "msg"
   },
   {
@@ -11929,6 +11885,10 @@
   },
   {
     "key": "sp_too_many",
+    "kind": "msg"
+  },
+  {
+    "key": "lp_no_comments",
     "kind": "msg"
   }
 ]
