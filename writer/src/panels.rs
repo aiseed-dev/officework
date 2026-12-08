@@ -219,32 +219,44 @@ impl Writer {
                 d
             })
         } else {
-            // 編集のパネル(検索のパネルと同じ作法。| がキャレット)
+            // The comment card: the colours of the chrome (light and dark), the author with the
+            // round initial as in Euro-Office's card, the box with the hint while it is empty
+            let c = self.rp_look(dk).c;
+            let empty = self.cmt_ed.text().is_empty();
             let mut t = self.cmt_ed.text().to_string();
             let cur = self.cmt_ed.cursor().min(t.len());
             t.insert(cur, '|');
             let mut field = div().flex_1().px_2().py_1().rounded_sm()
-                .border_1().border_color(rgb(0xE08A00)).bg(crate::dk::lc(0xFFFFFF))
-                .text_size(px(us * 12.5)).flex().flex_col();
+                .border_1().border_color(c.primary).bg(c.toolbar)
+                .text_size(px(us * 12.0)).text_color(c.text).flex().flex_col().min_h(px(us * 48.0));
+            if empty {
+                field = field.child(div().text_color(c.text3).child(ui::t!("cmt_enter_hint")));
+            }
             for ln in t.split('\n') {
                 field = field.child(div().whitespace_nowrap().overflow_hidden()
                     .child(SharedString::from(ln.to_string())));
             }
-            Some(div().absolute().left(px(us * 16.0)).bottom(px(us * 16.0)).w(px(us * 360.0))
-                .p_3().rounded_md().bg(rgb(0xFFF6E6))
-                .border_1().border_color(rgb(0xE8D5A8))
+            let author = ui::comment_author();
+            let initial: String = author.chars().next().map(|ch| ch.to_uppercase().collect()).unwrap_or_default();
+            Some(div().absolute().left(px(us * 16.0)).bottom(px(us * 16.0)).w(px(us * 300.0))
+                .p_3().rounded_md().bg(c.pane)
+                .border_1().border_color(c.border).shadow_md()
                 .flex().flex_col().gap_2()
-                .child(div().text_size(px(us * 11.5)).font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(0x8A4B00))
-                    .child(ui::t!("comment_close_empty_remove")))
+                .child(div().flex().flex_row().items_center().gap(px(us * 8.0))
+                    .child(div().w(px(us * 24.0)).h(px(us * 24.0)).rounded_full().bg(c.primary)
+                        .flex().items_center().justify_center().text_size(px(us * 11.0)).text_color(gpui::white())
+                        .child(SharedString::from(initial)))
+                    .child(div().text_size(px(us * 11.0)).font_weight(gpui::FontWeight::BOLD).text_color(c.text)
+                        .child(SharedString::from(author))))
                 .child(field)
+                .child(div().text_size(px(us * 10.5)).text_color(c.text2).child(ui::t!("comment_close_empty_remove")))
                 .child(div().flex().flex_row()
                     .child(div().flex_1())
-                    .child(div().id("cmt-close").px_2p5().py_1().rounded_sm()
-                        .border_1().border_color(rgb(0x8A4B00)).text_color(rgb(0x8A4B00))
-                        .text_size(px(us * 11.5)).cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xF7ECD8)))
-                        .child(ui::t!("close_esc"))
+                    .child(div().id("cmt-close").h(px(us * 22.0)).px(px(us * 12.0)).flex().items_center().rounded(px(2.0))
+                        .bg(c.primary).text_color(gpui::white())
+                        .text_size(px(us * 11.0)).cursor_pointer()
+                        .hover(move |s| s.bg(c.primary_hover))
+                        .child(ui::t!("add"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cmt_edit = false;
                             this.status = "".into();

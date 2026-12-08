@@ -555,6 +555,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("close_esc", "Fermer (Esc)"),
     ("comments_paragraph_edit_via", "Commentaires de ce paragraphe (modifier via Révision > Commentaire)"),
     ("comment_close_empty_remove", "Commentaire — fermez vide pour le retirer"),
+    ("cmt_enter_hint", "Entrez votre commentaire ici"),
     ("watermark_close_empty_remove", "Filigrane — fermez vide pour le retirer"),
     ("bookmarks_type_name_add_click", "Signets — tapez un nom puis Ajouter ; cliquez pour y aller"),
     ("add_enter", "Ajouter (Enter)"),

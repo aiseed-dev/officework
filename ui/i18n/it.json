@@ -553,6 +553,7 @@
  "close_esc": "Chiudi (Esc)",
  "comments_paragraph_edit_via": "Commenti su questo paragrafo (modificabili da Revisione > Commento)",
  "comment_close_empty_remove": "Commento — chiudere vuoto per rimuoverlo",
+ "cmt_enter_hint": "Inserisci il tuo commento qui",
  "watermark_close_empty_remove": "Filigrana — chiudere vuoto per rimuoverla",
  "bookmarks_type_name_add_click": "Segnalibri — digitare un nome e Aggiungi; clic su uno per andarci",
  "add_enter": "Aggiungi (Enter)",

@@ -2212,6 +2212,10 @@
   "kind": "msg"
  },
  {
+  "key": "cmt_enter_hint",
+  "kind": "msg"
+ },
+ {
   "key": "watermark_close_empty_remove",
   "kind": "msg"
  },

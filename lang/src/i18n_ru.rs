@@ -555,6 +555,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("close_esc", "Закрыть (Esc)"),
     ("comments_paragraph_edit_via", "Примечания к этому абзацу (правка: Рецензирование > Примечание)"),
     ("comment_close_empty_remove", "Примечание — закройте пустым, чтобы убрать"),
+    ("cmt_enter_hint", "Введите здесь свой комментарий"),
     ("watermark_close_empty_remove", "Подложка — закройте пустой, чтобы убрать"),
     ("bookmarks_type_name_add_click", "Закладки — введите имя и нажмите «Добавить»; щелчок — переход"),
     ("add_enter", "Добавить (Enter)"),
