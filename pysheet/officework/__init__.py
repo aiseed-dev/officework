@@ -97,9 +97,32 @@ def sock_path(app):
     import tempfile
 
     uid = os.stat("/proc/self").st_uid if os.path.exists("/proc/self") else 0
-    return os.path.join(
-        tempfile.gettempdir(), "officework-{}".format(uid), app + ".sock"
-    )
+    folder = os.path.join(tempfile.gettempdir(), "officework-{}".format(uid))
+    # The folder has a predictable name, so use it only when it is ours and
+    # private (a real folder, owned by this user, closed to group and others).
+    # The same rule as sock_dir_is_private in ops: a folder of ours that others
+    # could read but never write (0755, made by older versions) is narrowed
+    # to 0700 and used
+    try:
+        st = os.lstat(folder)
+    except FileNotFoundError:
+        st = None
+    if st is not None:
+        import stat
+
+        mode = stat.S_IMODE(st.st_mode)
+        if (
+            not stat.S_ISDIR(st.st_mode)
+            or st.st_uid != os.geteuid()
+            or mode & 0o022
+        ):
+            raise OfficeworkError(
+                "フォルダー {} は他の人のものか、他の人も書けるので、"
+                "使いません".format(folder)
+            )
+        if mode & 0o077:
+            os.chmod(folder, 0o700)
+    return os.path.join(folder, app + ".sock")
 
 
 def app_name(単体="calc"):

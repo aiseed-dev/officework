@@ -1586,7 +1586,7 @@ impl Writer {
                     gpui::ImageFormat::Bmp => "bmp",
                     _ => "png",
                 };
-                let path = std::env::temp_dir().join(format!("officework-paste.{ext}"));
+                let path = pyrun::private_tmp().join(format!("officework-paste.{ext}"));
                 // A picture copied in this program keeps its own size
                 let own = copied_size(&im.bytes);
                 match std::fs::write(&path, &im.bytes) {

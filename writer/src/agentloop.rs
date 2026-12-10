@@ -609,10 +609,6 @@ impl Writer {
         }
         let name: String =
             name.chars().map(|ch| if ch.is_alphanumeric() || ch == '_' || ch == '-' { ch } else { '_' }).collect();
-        if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
-            std::fs::write(dir.join(format!("{name}.py")), code.as_bytes())
-                .map_err(|e| format!("マクロを置けません: {e}"))?;
-        }
         self.flush_target();
         let script = doc_macro_script(code);
         let dir = pyrun::cage_work_dir(&format!("jo-wagent{}", crate::doc::next_macro_run()));
@@ -633,6 +629,19 @@ impl Writer {
                 ui::t!("os_no_sandbox_code").to_string()
             });
         };
+        // The visible .py is written only now that the sandbox exists, and a file
+        // the agent did not write is never overwritten
+        if let Some(folder) = self.path.as_ref().and_then(|p| p.parent()) {
+            if let Err(e) = pyrun::write_agent_macro(&folder.join(format!("{name}.py")), code.as_bytes()) {
+                let _ = std::fs::remove_dir_all(&dir);
+                return Err(match e {
+                    pyrun::AgentMacroErr::Exists => format!(
+                        "同じ名前のファイル {name}.py がフォルダーに既にあります。別の名前を選んでください"
+                    ),
+                    pyrun::AgentMacroErr::Io(e) => format!("マクロを置けません: {e}"),
+                });
+            }
+        }
         cmd.arg(&py_path);
         if let Some(p) = &self.path {
             cmd.env("OFFICEWORK_DOC", p);

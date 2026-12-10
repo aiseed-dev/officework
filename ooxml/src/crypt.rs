@@ -106,19 +106,12 @@ impl Ecb {
     }
 }
 
-fn urandom(n: usize) -> Vec<u8> {
+/// Random bytes from the OS. There is no fallback: if the OS gives no
+/// randomness, encryption fails instead of using a weak key or salt.
+fn urandom(n: usize) -> Result<Vec<u8>, String> {
     let mut buf = vec![0u8; n];
-    if std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut buf))
-        .is_err()
-    {
-        // 予備(乱数装置の無い環境)。塩の質は落ちるが動きはする
-        let seed = std::process::id() as u64 ^ &buf as *const _ as u64;
-        for (i, b) in buf.iter_mut().enumerate() {
-            *b = (seed.wrapping_mul(6364136223846793005).wrapping_add(i as u64) >> 33) as u8;
-        }
-    }
-    buf
+    getrandom::fill(&mut buf).map_err(|e| format!("乱数を得られません: {e}"))?;
+    Ok(buf)
 }
 
 fn le32(b: &[u8], at: usize) -> u32 {
@@ -127,8 +120,8 @@ fn le32(b: &[u8], at: usize) -> u32 {
 
 /// 平文の docx(zip の丸ごと)をパスワードで包む。
 pub fn encrypt(plain: &[u8], password: &str) -> Result<Vec<u8>, String> {
-    let salt = urandom(16);
-    let verifier = urandom(16);
+    let salt = urandom(16)?;
+    let verifier = urandom(16)?;
     let key = derive_key(&salt, password, 16);
     let ecb = Ecb::new(&key)?;
 
@@ -554,15 +547,15 @@ fn agile_decrypt(xml: &str, package: &[u8], password: &str) -> Result<Vec<u8>, S
 /// Excel/Word 2013+ が既定で書くのと同じ形。
 pub fn encrypt_agile(plain: &[u8], password: &str) -> Result<Vec<u8>, String> {
     let h = Hasher::S512;
-    let (kd_salt, ek_salt) = (urandom(16), urandom(16));
-    let ikey = urandom(32); // 中身の鍵(乱数)
+    let (kd_salt, ek_salt) = (urandom(16)?, urandom(16)?);
+    let ikey = urandom(32)?; // 中身の鍵(乱数)
     let ecb = Ecb::new(&ikey)?;
     let spin = 100_000u32;
     let spun = agile_spin(h, &ek_salt, password, spin);
     let iv = agile_iv(h, &ek_salt, None, 16);
 
     // 照合と鍵の包み
-    let verifier = urandom(16);
+    let verifier = urandom(16)?;
     let mut vin = verifier.clone();
     cbc_enc(&Ecb::new(&agile_block_key(h, &spun, &BK_VER_INPUT, 32))?, &iv, &mut vin);
     let mut vval = h.digest(&[&verifier]);
@@ -582,7 +575,7 @@ pub fn encrypt_agile(plain: &[u8], password: &str) -> Result<Vec<u8>, String> {
     }
 
     // 完全性(HMAC-SHA512 を中身の流れ全体に)
-    let hmac_key = urandom(64);
+    let hmac_key = urandom(64)?;
     let hv = hmac(h, &hmac_key, &package);
     let mut ehk = hmac_key.clone();
     cbc_enc(&ecb, &agile_iv(h, &kd_salt, Some(&BK_HMAC_KEY), 16), &mut ehk);
@@ -629,6 +622,15 @@ pub fn encrypt_agile(plain: &[u8], password: &str) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn urandom_gives_distinct_non_constant_bytes() {
+        let a = urandom(32).unwrap();
+        let b = urandom(32).unwrap();
+        assert_eq!(a.len(), 32);
+        assert_ne!(a, b, "two calls returned the same bytes");
+        assert!(a.iter().any(|&x| x != a[0]), "all bytes are one value");
+    }
 
     #[test]
     fn encrypt_decrypt_matches_and_wrong_password_fails() {

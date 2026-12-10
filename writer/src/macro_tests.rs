@@ -326,6 +326,25 @@ fn run_agent_code(this: &mut Writer, code: &str) -> Option<Result<String, String
     Some(r)
 }
 
+/// A file the agent did not write is refused and left unchanged (with or without a
+/// sandbox: both refuse before anything is written)
+#[gpui::test]
+fn the_macro_of_an_agent_never_overwrites_a_file_of_the_user(cx: &mut gpui::TestAppContext) {
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let b = scratch("agent-exists");
+    let file = b.join("報告.docx");
+    write_file(&form(), &file);
+    std::fs::write(b.join("json.py"), "# the user's own\n").unwrap();
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    w.update(cx, |this, _| {
+        this.open(file.clone());
+        let r = this.macro_prepare("print(1)\n", "json");
+        assert!(r.is_err(), "the existing file was taken");
+        assert_eq!(std::fs::read_to_string(b.join("json.py")).unwrap(), "# the user's own\n");
+    });
+    let _ = std::fs::remove_dir_all(&b);
+}
+
 /// The macro of an agent edits the open document by block in one step, an error
 /// comes back as text for the model, and the binder is read-only in its sandbox
 #[gpui::test]

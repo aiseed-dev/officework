@@ -3293,13 +3293,26 @@ impl Calc {
     /// in.xlsx に書いて、走らせるスクリプトを組む。走らせるのは
     /// [`Self::macro_run`]、結果を入れるのは [`Self::macro_apply`]
     pub(crate) fn macro_prepare(&mut self, code: &str, name: &str) -> Result<MacroPrep, String> {
-        // 見える .py として置く(見えないコードは運ばない)。置き場は
-        // 綴りのフォルダ(ブックの隣)。名前は1つの語に丸める
+        // The code is put down as a visible .py (invisible code is not carried):
+        // in the binder folder, next to the book. The name is rounded to one word.
         let name: String =
             name.chars().map(|ch| if ch.is_alphanumeric() || ch == '_' || ch == '-' { ch } else { '_' }).collect();
+        // Refuse before anything is written when no sandbox can be built
+        if !pyrun::cage_works() {
+            return Err(if cfg!(target_os = "linux") {
+                ui::t!("cant_build_sandbox_code").to_string()
+            } else {
+                ui::t!("os_no_sandbox_code").to_string()
+            });
+        }
         let visible = self.path.as_ref().and_then(|p| p.parent()).map(|d| d.join(format!("{name}.py")));
         if let Some(p) = &visible {
-            std::fs::write(p, code.as_bytes()).map_err(|e| format!("マクロを置けません: {e}"))?;
+            pyrun::write_agent_macro(p, code.as_bytes()).map_err(|e| match e {
+                pyrun::AgentMacroErr::Exists => format!(
+                    "同じ名前のファイル {name}.py がフォルダーに既にあります。別の名前を選んでください"
+                ),
+                pyrun::AgentMacroErr::Io(e) => format!("マクロを置けません: {e}"),
+            })?;
         }
         if !self.commit() {
             return Err("編集を確定できません".into());
@@ -3310,10 +3323,13 @@ impl Calc {
         let out_x = dir.join("out.xlsx");
         let original: Option<std::io::Cursor<Vec<u8>>> =
             self.path.as_ref().and_then(|old| std::fs::read(old).ok()).map(std::io::Cursor::new);
-        std::fs::File::create(&in_x)
+        let handed = std::fs::File::create(&in_x)
             .map_err(|e| e.to_string())
-            .and_then(|f| sheet::xlsx::write_with(&self.book, original, std::io::BufWriter::new(f)))
-            .map_err(|e| format!("表を渡せません: {e}"))?;
+            .and_then(|f| sheet::xlsx::write_with(&self.book, original, std::io::BufWriter::new(f)));
+        if let Err(e) = handed {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err(format!("表を渡せません: {e}"));
+        }
         let so_dir = std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
@@ -3343,6 +3359,8 @@ impl Calc {
     /// **マクロを走らせる**(待つ。主スレッドでは呼ばない)。サンドボックスが
     /// 組めなければ走らせない(そう言う)。返りは結果の xlsx の中身と print の出力
     pub(crate) fn macro_run(p: MacroPrep) -> Result<(Vec<u8>, String), String> {
+        // The work folder goes away after the last read of out.xlsx (every return path)
+        let _clean = crate::py::CleanOnDrop(p.dir.clone());
         let py_path = p.dir.join("run.py");
         std::fs::write(&py_path, p.script).map_err(|e| e.to_string())?;
         let py = pyrun::find_python();

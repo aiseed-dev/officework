@@ -258,7 +258,17 @@ pub(crate) fn workdir(name: &str) -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static INDEX_OF: AtomicU64 = AtomicU64::new(0);
     let n = INDEX_OF.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("jo-{name}-{}-{n}", std::process::id()))
+    pyrun::private_tmp().join(format!("jo-{name}-{}-{n}", std::process::id()))
+}
+
+/// Removes a work folder when dropped, so every return path of a background
+/// task (success and error) cleans up after the last read of its files.
+pub(crate) struct CleanOnDrop(pub(crate) std::path::PathBuf);
+
+impl Drop for CleanOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 #[derive(Clone)]
@@ -764,6 +774,7 @@ impl Calc {
         let at = self.chart_dest.take().unwrap_or_else(|| Pos::new(a.row, b.col + 1));
         self.status = ui::t!("drawing_chart").into();
         let task = cx.background_executor().spawn(async move {
+            let _clean = CleanOnDrop(dir.clone());
             let json_path = dir.join("chart.json");
             let py_path = dir.join("chart.py");
             std::fs::write(&json_path, json).map_err(|e| e.to_string())?;
@@ -1161,6 +1172,7 @@ impl Calc {
                 sheet::xlsx::write_with(&self.book, original, std::io::BufWriter::new(f))
             });
         if let Err(e) = w {
+            let _ = std::fs::remove_dir_all(&dir);
             self.status = ui::tf!("cant_hand_python", e).into();
             return;
         }
@@ -1192,6 +1204,7 @@ impl Calc {
         );
         self.status = ui::t!("running_python").into();
         let task = cx.background_executor().spawn(async move {
+            let _clean = CleanOnDrop(dir.clone());
             let py_path = dir.join("run.py");
             std::fs::write(&py_path, script).map_err(|e| e.to_string())?;
             let py = find_python();
@@ -1451,6 +1464,7 @@ impl Calc {
         }
         self.udf_busy = true;
         let task = cx.background_executor().spawn(async move {
+            let _clean = CleanOnDrop(dir.clone());
             let py = find_python();
             let mut results = Vec::new();
             for (i, py_path, out_path, script) in scripts {
@@ -1609,6 +1623,7 @@ impl Calc {
             ui::tf!("running", name.clone()).into()
         };
         let task = cx.background_executor().spawn(async move {
+            let _clean = CleanOnDrop(dir.clone());
             let mut c = entry_command(&dir, &script, binder_dir.as_deref())?;
             // 時間制限つき(60秒)。返りは (終わったか, 出力, 誤り)
             run_with_timeout(&mut c, 60)
@@ -1747,6 +1762,7 @@ impl Calc {
         let job = cx.background_executor().spawn(async move {
             let dir = workdir("csv");
             let _ = std::fs::create_dir_all(&dir);
+            let _clean = CleanOnDrop(dir.clone());
             // csv.py という名前は標準ライブラリの csv を隠してしまう(踏んだ)
             let py_path = dir.join("jo_csv.py");
             if std::fs::write(&py_path, CSV_PY).is_err() {
@@ -1977,6 +1993,7 @@ impl Calc {
         let task = cx.background_executor().spawn(async move {
             let dir = workdir("forecast");
             let _ = std::fs::create_dir_all(&dir);
+            let _clean = CleanOnDrop(dir.clone());
             let jp = dir.join("spec.json");
             let pp = dir.join("jo_forecast.py");
             std::fs::write(&jp, json).map_err(|e| e.to_string())?;
@@ -2024,6 +2041,7 @@ impl Calc {
         let job = cx.background_executor().spawn(async move {
             let dir = workdir("pdf");
             let _ = std::fs::create_dir_all(&dir);
+            let _clean = CleanOnDrop(dir.clone());
             let py_path = dir.join("jo_pdf.py");
             if std::fs::write(&py_path, pyrun::PDF_TABLE_PY).is_err() {
                 return Err(ui::t!("cant_write_temporary_file").to_string());
@@ -2187,6 +2205,7 @@ impl Calc {
         self.status = ui::t!("typesetting").into();
         let task = cx.background_executor().spawn(async move {
             let _ = std::fs::create_dir_all(&dir);
+            let _clean = CleanOnDrop(dir.clone());
             let json_path = dir.join("eq.json");
             let py_path = dir.join("eq.py");
             std::fs::write(&json_path, json).map_err(|e| e.to_string())?;
@@ -2587,6 +2606,7 @@ impl Calc {
         };
         let task = cx.background_executor().spawn(async move {
             let _ = std::fs::create_dir_all(&dir);
+            let _clean = CleanOnDrop(dir.clone());
             let json_path = dir.join("solver.json");
             let py_path = dir.join("solver.py");
             std::fs::write(&json_path, json).map_err(|e| e.to_string())?;

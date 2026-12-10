@@ -301,20 +301,111 @@ pub fn cage_kind() -> Cage {
     }
 }
 
-/// サンドボックスつき実行の作業場(交換用の読み書き領域)。Flatpak の --sandbox-expose は
-/// **~/.var/app/$ID/sandbox の下しか見せられない**ので、置き場がサンドボックスで変わる
+/// The work folder of one sandboxed run (the place the run reads and writes).
+/// Flatpak's `--sandbox-expose` can only show folders under
+/// `~/.var/app/$ID/sandbox`, so the place depends on the kind of sandbox.
+///
+/// Every call gives a new name (a counter that only goes up): the caller removes
+/// the folder when its run is over, and two runs at the same time (two open
+/// books) must not share one.
 pub fn cage_work_dir(tag: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static RUN: AtomicU64 = AtomicU64::new(0);
+    let name = format!("{tag}-{}-{}", std::process::id(), RUN.fetch_add(1, Ordering::Relaxed));
     match cage_kind() {
         Cage::Flatpak => {
-            // XDG_DATA_HOME = ~/.var/app/$ID/data(Flatpak が設定する)。
-            // その親の sandbox/ が flatpak-spawn に見せられる場所
+            // XDG_DATA_HOME is ~/.var/app/$ID/data (set by Flatpak). The sandbox/
+            // folder next to it is what flatpak-spawn can show
             let app = std::env::var_os("XDG_DATA_HOME")
                 .map(PathBuf::from)
                 .and_then(|d| d.parent().map(|p| p.to_path_buf()))
                 .unwrap_or_else(std::env::temp_dir);
-            app.join("sandbox").join(format!("{tag}-{}", std::process::id()))
+            app.join("sandbox").join(name)
         }
-        _ => std::env::temp_dir().join(format!("{tag}-{}", std::process::id())),
+        _ => private_tmp().join(name),
+    }
+}
+
+/// A temporary folder that only this process (and this user) can use.
+///
+/// It is created once per process under `std::env::temp_dir()` with a random
+/// name (`officework-<16 hex chars>`) by a non-recursive create, so an entry
+/// that somebody else planted with the same name makes the create fail instead
+/// of being reused. On Unix the mode is 0700. If every attempt fails, this
+/// falls back to `temp_dir()` itself so that nothing panics.
+pub fn private_tmp() -> PathBuf {
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let base = std::env::temp_dir();
+        for _ in 0..8 {
+            let mut b = [0u8; 8];
+            if getrandom::fill(&mut b).is_err() {
+                break;
+            }
+            let name: String = b.iter().map(|x| format!("{x:02x}")).collect();
+            let p = base.join(format!("officework-{name}"));
+            if create_private_dir(&p).is_ok() {
+                return p;
+            }
+        }
+        base
+    })
+    .clone()
+}
+
+/// Why [`write_agent_macro`] did not write.
+#[derive(Debug)]
+pub enum AgentMacroErr {
+    /// A file with this name is already there and this process did not write it
+    Exists,
+    Io(std::io::Error),
+}
+
+/// Paths of the `.py` files that agent macros wrote in this process.
+fn agent_macro_paths() -> &'static std::sync::Mutex<std::collections::HashSet<PathBuf>> {
+    static SET: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<PathBuf>>> =
+        std::sync::OnceLock::new();
+    SET.get_or_init(Default::default)
+}
+
+/// Writes the visible `.py` of an agent macro next to the document.
+///
+/// A file this process wrote earlier (the model fixing and re-running its own
+/// macro) is overwritten. Any other existing entry is never touched: the file is
+/// created with `create_new`, so a file of the user's (or a link) makes this
+/// return [`AgentMacroErr::Exists`].
+pub fn write_agent_macro(path: &std::path::Path, code: &[u8]) -> Result<(), AgentMacroErr> {
+    use std::io::Write;
+    let mine = agent_macro_paths().lock().unwrap_or_else(|e| e.into_inner()).contains(path);
+    let r = if mine {
+        std::fs::write(path, code)
+    } else {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .and_then(|mut f| f.write_all(code))
+    };
+    match r {
+        Ok(()) => {
+            agent_macro_paths().lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf());
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(AgentMacroErr::Exists),
+        Err(e) => Err(AgentMacroErr::Io(e)),
+    }
+}
+
+/// Non-recursive create: fails when the path already exists.
+fn create_private_dir(p: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(p)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir(p)
     }
 }
 
@@ -1913,6 +2004,37 @@ mod venv_tests {
 #[cfg(test)]
 mod cage_tests {
     use super::*;
+
+    #[test]
+    fn agent_macro_never_overwrites_a_foreign_file() {
+        let d = private_tmp().join("agent-macro-test");
+        std::fs::create_dir_all(&d).unwrap();
+        let theirs = d.join("json.py");
+        std::fs::write(&theirs, "mine").unwrap();
+        assert!(matches!(write_agent_macro(&theirs, b"x"), Err(AgentMacroErr::Exists)));
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "mine");
+        // A new name is written, and the same name can be written again
+        let ours = d.join("fresh.py");
+        write_agent_macro(&ours, b"one").unwrap();
+        write_agent_macro(&ours, b"two").unwrap();
+        assert_eq!(std::fs::read_to_string(&ours).unwrap(), "two");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn private_tmp_is_one_private_folder() {
+        let a = private_tmp();
+        assert!(a.is_dir());
+        assert_eq!(a, private_tmp());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if a != std::env::temp_dir() {
+                let m = std::fs::metadata(&a).unwrap().permissions().mode();
+                assert_eq!(m & 0o777, 0o700);
+            }
+        }
+    }
 
     fn args_of(c: &std::process::Command) -> Vec<String> {
         std::iter::once(c.get_program().to_string_lossy().to_string())

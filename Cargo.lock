@@ -5396,6 +5396,7 @@ dependencies = [
  "aes",
  "book",
  "cfb",
+ "getrandom 0.3.4",
  "kumihan",
  "printpdf",
  "quick-xml 0.36.2",
@@ -5429,6 +5430,7 @@ dependencies = [
  "ed25519-dalek",
  "getrandom 0.3.4",
  "kumihan",
+ "libc",
  "paper",
  "pivot",
  "pyrun",
@@ -6840,6 +6842,7 @@ name = "pyrun"
 version = "0.0.1"
 dependencies = [
  "book",
+ "getrandom 0.3.4",
  "toml_edit 0.25.13+spec-1.1.0",
 ]
 

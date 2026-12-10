@@ -103,6 +103,9 @@ ruby -I vendor/asciidoctor/lib vendor/asciidoctor/bin/asciidoctor -o /dev/null <
 
 ## 追随待ち(直したら消す)
 
+- macro-manual(en): 日本語版の「どの OS でも変わらないこと」の3つと、macOS・Windows の
+  説明が英語版にありません。サンドボックスの節は docs/sekkei/anzen.ja.adoc の
+  「進める順」の手引きの直しで、両方の言語を一緒に書き直します
 - 英語版がまだ無いのは commands/(263枚)。ダイアログの節の流し込みが
   済んでから作る
 - calc-manual(ja/en): 2026-08-07〜08 の突き合わせ分の総ざらい —

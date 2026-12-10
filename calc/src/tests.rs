@@ -1258,6 +1258,23 @@ mod pivot_tests {
         });
     }
 
+    /// A `.py` the agent did not write is refused and left unchanged (with or
+    /// without a sandbox: both refuse before anything is written)
+    #[gpui::test]
+    fn the_macro_of_an_agent_never_overwrites_a_file_of_the_user(cx: &mut gpui::TestAppContext) {
+        let dir = pyrun::private_tmp().join(format!("calc-agent-exists-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("json.py"), "# the user's own\n").unwrap();
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, _| {
+            this.path = Some(dir.join("book.xlsx"));
+            let r = this.macro_prepare("print(1)\n", "json");
+            assert!(r.is_err(), "the existing file was taken");
+            assert_eq!(std::fs::read_to_string(dir.join("json.py")).unwrap(), "# the user's own\n");
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// **受け口のマクロは、始めて番号を返し、様子は別の動詞で見る**
     /// (2026-09-05。パネルから起こした officework-mcp の run_macro の道)。
     /// 走らせる中身(サンドボックス)はこの機械の都合で変わるので、ここでは

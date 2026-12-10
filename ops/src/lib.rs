@@ -59,6 +59,43 @@ pub fn sock_path(app: &str) -> PathBuf {
     std::env::temp_dir().join(format!("officework-{uid}")).join(format!("{app}.sock"))
 }
 
+/// True when the socket is in the fallback folder `<temp>/officework-<uid>`
+/// (the folder under `XDG_RUNTIME_DIR` is named just `officework`).
+#[cfg(unix)]
+fn is_fallback_sock(path: &std::path::Path) -> bool {
+    path.parent()
+        .and_then(|d| d.file_name())
+        .is_some_and(|n| n.to_string_lossy().starts_with("officework-"))
+}
+
+/// Checks that the folder of a fallback socket is ours and private: a real
+/// directory (not a link), owned by the effective uid, with no group or other
+/// permission bits. Anything else (planted by another user) is not used.
+///
+/// A folder of ours that others could read but never write (0755, what the
+/// versions before 2026-12-11 made) is narrowed to 0700 and used: nobody else
+/// could have put a socket into it. One that others could write is refused.
+#[cfg(unix)]
+fn sock_dir_is_private(dir: &std::path::Path) -> Result<(), String> {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+    let m = std::fs::symlink_metadata(dir).map_err(|e| e.to_string())?;
+    if !m.file_type().is_dir() {
+        return Err("not a plain folder".into());
+    }
+    // SAFETY: geteuid has no preconditions and cannot fail
+    if m.uid() != unsafe { libc::geteuid() } {
+        return Err("owned by another user".into());
+    }
+    let mode = m.permissions().mode();
+    if mode & 0o022 != 0 {
+        return Err("writable by other users".into());
+    }
+    if mode & 0o077 != 0 {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 // ---- JSON の小さな読み書き(依存を増やさない — ooxml/crypt と同じ流儀) ----
 
 /// ごく浅い JSON の値。この口の語彙(文字列・数・真偽・null・2次元の並び)だけ
@@ -2006,11 +2043,49 @@ pub fn stale_recovers(ext: &str) -> Vec<(String, PathBuf)> {
     out
 }
 
+/// Writes a file that only this user may read (mode 0600 on Unix), creating its
+/// parent folder if it is missing. The recovery copies hold the plain content,
+/// even of password-protected documents, so they go through here. When the parent
+/// is the recovery folder itself it is made 0700 as well; no other parent is
+/// ever changed. On other systems this is a plain write.
+pub fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+        #[cfg(unix)]
+        if d == recover_dir() {
+            use std::os::unix::fs::PermissionsExt as _;
+            if std::fs::metadata(d)?.permissions().mode() & 0o077 != 0 {
+                std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700))?;
+            }
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::io::Write as _;
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        // A file that already existed keeps its old mode in open(), so narrow it
+        if f.metadata()?.permissions().mode() & 0o077 != 0 {
+            f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
+        f.write_all(bytes)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, bytes)
+    }
+}
+
 /// 控えの隣に「元はどのファイルか」を書き添えます。復旧のときに
 /// 「どのファイルの控えか」を言うためです
 pub fn note_recover_origin(record: &std::path::Path, orig: Option<&std::path::Path>) {
     if let Some(o) = orig {
-        let _ = std::fs::write(record.with_extension("path"), o.to_string_lossy().as_bytes());
+        let _ = write_private(&record.with_extension("path"), o.to_string_lossy().as_bytes());
     }
 }
 
@@ -2209,7 +2284,12 @@ pub type Queue = std::sync::Arc<std::sync::Mutex<Vec<Req>>>;
 #[cfg(unix)]
 pub fn ask(app: &str, line: &str) -> Option<String> {
     use std::io::{BufRead as _, Write as _};
-    let mut c = std::os::unix::net::UnixStream::connect(sock_path(app)).ok()?;
+    let path = sock_path(app);
+    if is_fallback_sock(&path) {
+        // Do not talk to a socket in a folder that is not ours
+        sock_dir_is_private(path.parent()?).ok()?;
+    }
+    let mut c = std::os::unix::net::UnixStream::connect(path).ok()?;
     let wait_for = Some(std::time::Duration::from_millis(500));
     let _ = c.set_read_timeout(wait_for);
     let _ = c.set_write_timeout(wait_for);
@@ -2238,7 +2318,18 @@ pub fn listen(app: &'static str, queue: Queue) -> bool {
     use std::io::{BufRead as _, Write as _};
     let path = sock_path(app);
     if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
+        if is_fallback_sock(&path) {
+            // The name is predictable, so the folder must be ours and private:
+            // create it with mode 0700 and check what is there afterwards
+            use std::os::unix::fs::DirBuilderExt as _;
+            let _ = std::fs::DirBuilder::new().mode(0o700).create(dir);
+            if let Err(e) = sock_dir_is_private(dir) {
+                eprintln!("officework の受け口が開けません({app}): フォルダー {} は使えません({e})", dir.display());
+                return false;
+            }
+        } else {
+            let _ = std::fs::create_dir_all(dir);
+        }
     }
     // **動いている本体の受け口を取り上げません**(2026-08-20 に見つけた)。
     // 前は残骸かどうかを見ずに消していたので、2つ目を起こすと1つ目の
@@ -2356,9 +2447,63 @@ mod sign_tests {
     }
 }
 
+#[cfg(all(test, unix))]
+mod sock_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    #[test]
+    fn sock_dir_check_wants_our_private_real_folder() {
+        let base = pyrun::private_tmp().join(format!("ops-sockdir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let d = base.join("officework-1");
+        std::fs::create_dir(&d).unwrap();
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(sock_dir_is_private(&d).is_ok());
+        // Readable by others but never writable: narrowed and used
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(sock_dir_is_private(&d).is_ok());
+        assert_eq!(std::fs::metadata(&d).unwrap().permissions().mode() & 0o777, 0o700);
+        // Writable by others: refused
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(sock_dir_is_private(&d).is_err());
+        // A link to a good folder is refused too
+        let good = base.join("good");
+        std::fs::create_dir(&good).unwrap();
+        std::fs::set_permissions(&good, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&good, &link).unwrap();
+        assert!(sock_dir_is_private(&link).is_err());
+        assert!(is_fallback_sock(&d.join("writer.sock")));
+        assert!(!is_fallback_sock(&base.join("officework").join("writer.sock")));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
 #[cfg(test)]
 mod recover_tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn write_private_narrows_a_wide_file_to_0600() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let d = pyrun::private_tmp().join(format!("ops-wp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("copy.xlsx");
+        std::fs::write(&f, "old old old").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&f, b"new").unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"new");
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        // A new file in a missing folder is made too
+        let g = d.join("sub").join("n.path");
+        write_private(&g, b"x").unwrap();
+        assert_eq!(std::fs::metadata(&g).unwrap().permissions().mode() & 0o777, 0o600);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     /// **控えの道は元のファイルごとに決まる。** 同じファイルを開き直したら
     /// 同じ控えを指し、別のファイルなら別の控えになります。

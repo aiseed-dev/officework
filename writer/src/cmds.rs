@@ -2176,8 +2176,11 @@ impl Writer {
         w_mm: Option<f32>,
         cx: &mut Context<Self>,
     ) {
+        // The work folder is the one the caller made `out` in (every call of
+        // cage_work_dir gives a new folder, so it is not asked for again here)
+        let dir = out.parent().map(|d| d.to_path_buf()).unwrap_or_else(|| pyrun::cage_work_dir(name));
+        let work = dir.clone();
         let task = cx.background_executor().spawn(async move {
-            let dir = pyrun::cage_work_dir(name);
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let json_path = dir.join(format!("{name}.json"));
             let py_path = dir.join(format!("{name}.py"));
@@ -2227,6 +2230,9 @@ impl Writer {
                 }
                 cx.notify();
             });
+            // The picture has been read into the document (or the run failed):
+            // the work folder is not needed any more
+            let _ = std::fs::remove_dir_all(&work);
         })
         .detach();
     }

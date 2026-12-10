@@ -29,3 +29,7 @@ getrandom = "0.3"
 [dev-dependencies]
 # For examples/ods_pdf.rs: read a workbook file to print it
 sheet = { path = "../sheet" }
+
+# The effective uid, for the ownership check of the socket folder under the temp dir
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

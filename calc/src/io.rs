@@ -756,15 +756,12 @@ impl Calc {
         let book = self.book.clone();
         let orig = self.path.clone();
         let task = cx.background_executor().spawn(async move {
-            if let Some(d) = dst.parent() {
-                std::fs::create_dir_all(d).ok()?;
-            }
             let mut buf = std::io::Cursor::new(Vec::new());
             sheet::xlsx::write(&book, &mut buf).ok()?;
-            std::fs::write(&dst, buf.into_inner()).ok()?;
-            // 元の道を添える(復旧のときに「どのファイルの控えか」を言う)
+            ops::write_private(&dst, &buf.into_inner()).ok()?;
+            // Note the original path (so that a recovery can say which file the copy is of)
             if let Some(o) = &orig {
-                std::fs::write(dst.with_extension("path"), o.to_string_lossy().as_bytes()).ok()?;
+                ops::write_private(&dst.with_extension("path"), o.to_string_lossy().as_bytes()).ok()?;
             }
             Some(())
         });

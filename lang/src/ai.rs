@@ -201,7 +201,7 @@ pub fn codex_cli() -> Option<std::path::PathBuf> {
 /// 先に手で確かめること
 fn codex_ask(system: &str, user: &str) -> Result<String, String> {
     let exe = codex_cli().ok_or("codex が見つかりません")?;
-    let dir = std::env::temp_dir().join("officework-ai").join("codex");
+    let dir = pyrun::private_tmp().join("officework-ai").join("codex");
     std::fs::create_dir_all(&dir).map_err(|e| format!("置き場を作れません: {e}"))?;
     // git のリポジトリでないと断られる。無ければ作る(空のままでよい)
     if !dir.join(".git").exists() {
@@ -306,7 +306,7 @@ pub fn ask(b: Backend, system: &str, user: &str) -> Result<String, String> {
 /// line. It is written to a temporary JSON file, only the path is passed on,
 /// and the file is deleted when the work is done.
 fn agent_sdk_ask(system: &str, user: &str) -> Result<String, String> {
-    let dir = std::env::temp_dir().join("officework-ai");
+    let dir = pyrun::private_tmp().join("officework-ai");
     std::fs::create_dir_all(&dir).map_err(|e| format!("置き場を作れません: {e}"))?;
     // 同じ名前で重ならないように、頼みの指紋を混ぜる
     let mut h = std::collections::hash_map::DefaultHasher::new();

@@ -20,7 +20,28 @@ where
         .unwrap_or_else(|| "out".into());
     let tmp = path.with_file_name(format!(".{name}.saving"));
 
-    let f = std::fs::File::create(&tmp).map_err(|e| format!("書けません: {e}"))?;
+    // Never follow or reuse an entry that already sits at the temporary name:
+    // remove it first (a symlink is removed itself, not its target), then
+    // create the file exclusively.
+    match std::fs::remove_file(&tmp) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("書けません: {e}")),
+    }
+    let f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|e| format!("書けません: {e}"))?;
+    // Keep the permission bits of an existing regular file (a 0600 document
+    // must not become 0644). This is done before the content is written, so
+    // the content is never in a file that is wider than the document.
+    #[cfg(unix)]
+    if let Ok(m) = std::fs::metadata(path) {
+        if m.is_file() {
+            let _ = std::fs::set_permissions(&tmp, m.permissions());
+        }
+    }
     if let Err(e) = write(f) {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
@@ -94,6 +115,54 @@ mod tests {
         })
         .unwrap();
         assert_eq!(std::fs::read(&p).unwrap(), b"new content");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    fn unique_dir(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("office-atomic-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_at_the_temporary_name_is_not_followed() {
+        let dir = unique_dir("symlink");
+        let other = dir.join("other.txt");
+        std::fs::write(&other, b"untouched").unwrap();
+        let target = dir.join("x");
+        std::fs::write(&target, b"old").unwrap();
+        std::os::unix::fs::symlink(&other, dir.join(".x.saving")).unwrap();
+
+        save(&target, |mut f| {
+            use std::io::Write;
+            f.write_all(b"new").map_err(|e| e.to_string())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(&other).unwrap(), b"untouched");
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_permission_bits_of_the_target_are_kept() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = unique_dir("mode");
+        let target = dir.join("secret.docx");
+        std::fs::write(&target, b"old").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+        save(&target, |mut f| {
+            use std::io::Write;
+            f.write_all(b"new").map_err(|e| e.to_string())
+        })
+        .unwrap();
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -4505,10 +4505,7 @@ impl Writer {
         let text = self.adoc_text();
         let orig = self.path.clone();
         let task = cx.background_executor().spawn(async move {
-            if let Some(d) = dst.parent() {
-                std::fs::create_dir_all(d).ok()?;
-            }
-            std::fs::write(&dst, text).ok()?;
+            ops::write_private(&dst, text.as_bytes()).ok()?;
             ops::note_recover_origin(&dst, orig.as_deref());
             Some(())
         });
