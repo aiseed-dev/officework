@@ -48,7 +48,7 @@ impl W<'_> {
         use kumihan::ImgVAlign as V;
         // The same pairs LibreOffice writes for each place in the line
         let (pos, rel, y_attr) = match img.valign {
-            V::Baseline => ("top", "baseline", String::new()),
+            V::Baseline | V::Effect { .. } => ("top", "baseline", String::new()),
             V::BaselineMiddle => ("middle", "baseline", String::new()),
             V::BaselineBottom => ("bottom", "baseline", String::new()),
             V::LineTop => ("top", "line", String::new()),

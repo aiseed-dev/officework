@@ -1651,6 +1651,85 @@ pub fn grid_up(mm: f32, pitch_pt: f32) -> f32 {
     ((mm - GRID_YURUSU_PT * PT_TO_MM) / p).ceil().max(1.0) * p
 }
 
+/// **The line of a paragraph that holds a drawing and nothing else** (picture, inline shape,
+/// SmartArt): its height in mm and the distance from the line's top to the top of the drawing.
+/// `h` is the height of the tallest drawing and `sizen` the natural height of a text line of the
+/// paragraph's face (the paragraph mark counts). `None` leaves the line as the caller had it.
+///
+/// Measured in Word 16.0 build 20625 (Windows, 2026-12-11, `tools/word_grid_samples.py`), docx
+/// files of one drawing alone in a paragraph, MS Mincho 10.5pt, which is 13.62pt a line:
+///
+/// * On a grid (`w:docGrid` `lines` or `linesAndChars`, `w:snapToGrid` on) the line is the
+///   natural height `max(h, text line)` rounded up to a multiple of `w:linePitch`, and the
+///   drawing is centred in it. With 18pt pitch: 10pt, 14pt, 17pt and 18pt give 18pt, 19pt
+///   gives 36pt, 50pt gives 54pt, 100pt and 101pt give 108pt, 240pt gives 252pt; the drawing
+///   stands (line - h) / 2 below the top. With 14.6pt pitch: 14pt gives 14.6pt, 17pt 29.2pt,
+///   100pt 102.2pt, 240pt 248.2pt. Pictures and inline shapes give the same numbers.
+/// * A multiple (`w:lineRule="auto"`) takes the larger of pitch x factor and the rounded
+///   height (1.5 at 18pt: 14pt gives 27pt, 50pt and 100pt give 54pt and 108pt; 0.8 gives 18pt,
+///   54pt, 108pt), the drawing still centred.
+/// * `atLeast` of 20pt: the rounded height, or 20pt when that is more, with the extra above the
+///   drawing (14pt picture: line 20pt, drawing 4pt below the top). `atLeast` of 0 and
+///   `w:snapToGrid` off do not touch the grid: the line is `max(h, text line)`.
+/// * `exact` of 20pt: the line is 20pt whatever the drawing is (50pt and 100pt are not larger),
+///   and the drawing's bottom is 0.8 of the line below its top (16pt), with or without a grid.
+/// * Without a grid the line is `max(h, text line)` and a drawing lower than the text line
+///   stands at its bottom (a 10pt picture is 3.62pt below the top of a 13.62pt line). A
+///   multiple adds (factor - 1) text lines: 1.5 gives 20.8pt for a 14pt picture with the
+///   drawing at the top, 0.8 gives 11.3pt with the drawing at the bottom.
+///
+/// ECMA-376 17.6.5 (docGrid), 17.3.1.32 (snapToGrid) and 17.3.1.33 (spacing) fix the pitch, the
+/// snapping and the three line rules but not where the drawing stands in the line.
+pub(super) fn picture_line(para: &Paragraph, h: f32, sizen: f32, pitch_pt: f32) -> Option<(f32, f32)> {
+    let n = h.max(sizen);
+    let snap = pitch_pt > 0.0 && para.snaps_to_grid();
+    match para.line_pt {
+        Some((pt, true)) => {
+            let l = pt * PT_TO_MM;
+            Some((l, 0.8 * l - h))
+        }
+        Some((pt, false)) if pt <= 0.0 => Some((n, n - h)),
+        Some((pt, false)) => {
+            let v = pt * PT_TO_MM;
+            if snap {
+                let g = grid_up(n, pitch_pt);
+                let l = v.max(g);
+                Some((l, (l - g) + (g - h) / 2.0))
+            } else {
+                let l = v.max(n);
+                Some((l, l - h))
+            }
+        }
+        None if snap => {
+            let g = grid_up(n, pitch_pt);
+            let l = if para.spacing() != 1.0 { (pitch_pt * PT_TO_MM * para.spacing()).max(g) } else { g };
+            Some((l, (l - h) / 2.0))
+        }
+        None if (para.spacing() - 1.0).abs() < 1e-3 => Some((n, n - h)),
+        // Without a grid a multiple adds (factor - 1) of a text line: below the drawing when
+        // it is over 1, and taking from the top (the drawing stands at the bottom) when it is
+        // under 1 (14pt: 20.8pt at 1.5 and 11.3pt at 0.8; 50pt: 56.8pt and 47.3pt)
+        None => {
+            let l = n + (para.spacing() - 1.0) * sizen;
+            Some((l, if para.spacing() < 1.0 { l - h } else { 0.0 }))
+        }
+    }
+}
+
+/// The height of a line that holds a drawing standing on the text's baseline, with text beside
+/// it, on a grid, and the distance the line's content stands below the line's top:
+/// `natural` is the height without the grid (the drawing's part above the baseline plus what
+/// the text has below it). Word 16.0 build 20625 (2026-12-11): the line is `natural` rounded up
+/// to the pitch (a multiple of the pitch times the factor for `w:lineRule="auto"`) and the
+/// content is centred in it. A 14pt picture beside 10.5pt MS Mincho (natural 17.1pt) gives 18pt
+/// with the picture 0.48pt below the top at 18pt pitch, 29.2pt and 6.1pt at 14.6pt; 50pt gives
+/// 54pt and 58.4pt; 100pt gives 108pt and 116.8pt.
+pub(super) fn picture_text_line(para: &Paragraph, natural: f32, pitch_pt: f32) -> (f32, f32) {
+    let g = grid_up(natural, pitch_pt);
+    let l = if para.spacing() != 1.0 { (pitch_pt * PT_TO_MM * para.spacing()).max(g) } else { g };
+    (l, (l - natural) / 2.0)
+}
+
 /// **空の段落しか無い頁は作らない**(2026-09-20)。
 ///
 /// `<w:br w:type="page"/>` の後に空の段落が並び、そこで節が切れる形では、
@@ -2405,6 +2484,42 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                             }
                         }
                     }
+                    // **Lines that hold a drawing on a document grid** (Word 16.0 build 20625,
+                    // 2026-12-11, [`picture_line`] and [`picture_text_line`]). A drawing alone
+                    // makes the line the grid-rounded height with the drawing centred; a
+                    // drawing beside text rounds the whole line up to the pitch and centres
+                    // its content. Text-only lines are as before
+                    let sizen_nat = syotai_lh_mm(para, base, pfont.as_deref())
+                        .unwrap_or(frame.line_height_mm * para_scale(para));
+                    // The extent a drawing asks for above and below (`wp:effectExtent`) counts in
+                    // its line, but not in an `exact` one (the drawing's own height rules there)
+                    let (box_h, box_t) = if gazou_dake && !matches!(para.line_pt, Some((_, true))) {
+                        para_eff.images.iter().chain(para_eff.images_new.iter())
+                            .filter(|im| im.off == 0)
+                            .map(|im| { let (t, b) = im.valign.effect_mm(); (im.h_mm + t + b, t) })
+                            .fold((e_h, 0.0f32), |a, b| if b.0 > a.0 { b } else { a })
+                    } else {
+                        (e_h, 0.0)
+                    };
+                    let pic_alone = if gazou_dake && !doc.odf_source {
+                        picture_line(para, box_h, sizen_nat, pitch).map(|(l, top)| (l, top + box_t))
+                    } else {
+                        None
+                    };
+                    let pic_text = if !gazou_dake && e_h > agari && !doc.odf_source && para.line_pt.is_none()
+                        && pitch > 0.0 && para.snaps_to_grid()
+                    {
+                        let natural = (e_h - agari) + sizen_nat + down_extra;
+                        Some(picture_text_line(para, natural, pitch))
+                    } else {
+                        None
+                    };
+                    // The text of such a line is centred with the drawing, not in a grid
+                    // line of its own
+                    let sage_pic = if pic_text.is_some() { (grid_up(sizen_nat, pitch) - sizen_nat) / 2.0 } else { 0.0 };
+                    if let Some((_, shift)) = pic_text {
+                        y += shift;
+                    }
                     if cells.is_empty() {
                         // 空の段落も**行として持つ**。持たないと、後ろの行の
                         // バイト勘定が1つずつずれて、カーソルが本文とずれる
@@ -2412,8 +2527,12 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         // start, so an empty centred paragraph keeps it in
                         // the middle and an indented one at the indent
                         let aki0 = (measure - indent_of).max(0.0);
+                        // The line is recorded at the drawing's top, which the pager looks for
+                        // (a drawing above the line, in an `exact` line, stays where it is)
+                        let t_pic = pic_alone.map_or(0.0, |(_, t)| t);
+                        let y_line = y + t_pic.max(0.0);
                         sheet.lines.push(Line {
-                            cells: Vec::new(), y_mm: y, from_body: true,
+                            cells: Vec::new(), y_mm: y_line, from_body: true,
                             para0: para_byte0,
                             keep_next: para.keep_next == Some(true), keep_lines: para.keep_lines == Some(true), widow: para.widow_control != Some(false),
                             x0_mm: indent_mm + cap_shift + indent_of + match para.align {
@@ -2435,7 +2554,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                                 if im.off != 0 {
                                     continue;
                                 }
-                                oku_gazou(&mut sheet, im, [ix, y - BASE_UP_MM, im.w_mm, im.h_mm]);
+                                oku_gazou(&mut sheet, im, [ix, y_line - BASE_UP_MM + (t_pic - t_pic.max(0.0)), im.w_mm, im.h_mm]);
                                 ix += im.w_mm;
                             }
                         }
@@ -2453,7 +2572,11 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         // 2.0cm pictures; checked in its PDFs on 2026-11-11). Over 100% it adds
                         // a part that depends on the face, which is not done here
                         let gazou_mm = if doc.odf_source && para.line_pt.is_none() { odf_picture_line_mm(e_h, hikui, para.spacing()) } else { e_h };
-                        y += if gazou_dake { gazou_mm.max(hikui) } else { hikui };
+                        y += match pic_alone {
+                            Some((l, _)) => l,
+                            None if gazou_dake => gazou_mm.max(hikui),
+                            None => hikui,
+                        };
                         continue;
                     }
                     // 揃え。**行の幅と行長の差を、どこに置くか**の話でしかない
@@ -2490,7 +2613,12 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                                 continue;
                             }
                             // 絵の下端を行のベースラインに合わせます(Word と同じ)
-                            oku_gazou(&mut sheet, im, [ix, y - im.h_mm, im.w_mm, im.h_mm]);
+                            let base_y = if pic_text.is_some() {
+                                y + dip_of(para, frame, base, pfont.as_deref(), cells.iter().map(|c| c.size_pt).fold(0.0f32, f32::max).max(1.0), pitch) - sage_pic
+                            } else {
+                                y
+                            };
+                            oku_gazou(&mut sheet, im, [ix, base_y - im.h_mm, im.w_mm, im.h_mm]);
                             ix += im.w_mm;
                         }
                         // Floating drawings hang from this paragraph
@@ -2506,7 +2634,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                     if !mid_by_line[line_no].is_empty() {
                         let size_pt = cells.iter().map(|c| c.size_pt).fold(0.0f32, f32::max);
                         let size_pt = if size_pt > 0.0 { size_pt } else { base * para_scale(para) };
-                        let dip = dip_of(para, frame, base, pfont.as_deref(), size_pt, pitch);
+                        let dip = dip_of(para, frame, base, pfont.as_deref(), size_pt, pitch) - sage_pic;
                         put_mid_images(&mut sheet, para_eff, &cells, &mid_by_line[line_no], y + dip, moji_ue, moji_shita);
                     }
                     // ルビ。同じ読みの連なりの上に、半分の大きさの行を置く。
@@ -2601,7 +2729,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                     } else {
                         (size_pt, pfont.clone())
                     };
-                    let dip_mm = dip_of(para, frame, base, dip_font.as_deref(), dip_size, pitch);
+                    let dip_mm = dip_of(para, frame, base, dip_font.as_deref(), dip_size, pitch) - sage_pic;
                     sheet.lines.push(Line { cells, y_mm: y, from_body: true, x0_mm: x,
                                             para0: para_byte0, keep_next: para.keep_next == Some(true), keep_lines: para.keep_lines == Some(true), widow: para.widow_control != Some(false), byte0,
                                             cell: None, dip_mm,
@@ -2613,7 +2741,10 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                                             // (an odt with `AddParaTableSpacingAtStart` false keeps no space at the top of a page)
                                             before_mm: if line_no == 0 && doc.space_at_page_start() { space_before_mm(para, base) } else { 0.0 },
                                             head: if line_no == 0 { marker_len } else { 0 } });
-                    y += lh_of(para, frame, base, pfont.as_deref(), pitch) + down_extra;
+                    y += match pic_text {
+                        Some((l, shift)) => l - (e_h - agari) - shift,
+                        None => lh_of(para, frame, base, pfont.as_deref(), pitch) + down_extra,
+                    };
                 }
                 // A paragraph with fewer lines than its drop cap covers is as high as the cap:
                 // the capital hangs down the lines the text does not fill (LibreOffice pads the

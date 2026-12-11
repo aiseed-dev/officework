@@ -531,9 +531,22 @@ pub enum ImgVAlign {
     LineBottom,
     /// Top of the picture this far (mm, down is positive) from the baseline
     FromBaseline(f32),
+    /// A docx `wp:inline` whose `wp:effectExtent` (ECMA-376 20.4.2.6) is taller than 0 above or
+    /// below: it stands on the baseline as `Baseline` does, and the extent above and below it
+    /// (mm) counts in the height of the line it stands alone in (Word 16.0 build 20625,
+    /// 2026-12-11: a 100pt picture with 4.5pt below it is a 104.5pt line)
+    Effect { top_mm: f32, bottom_mm: f32 },
 }
 
 impl ImgVAlign {
+    /// The extent above and below the picture that counts in its line (mm)
+    pub fn effect_mm(self) -> (f32, f32) {
+        match self {
+            ImgVAlign::Effect { top_mm, bottom_mm } => (top_mm, bottom_mm),
+            _ => (0.0, 0.0),
+        }
+    }
+
     /// The top of a picture of height `h` relative to the baseline (down is
     /// positive), for a line whose text goes `asc` above and `desc` below the
     /// baseline
@@ -546,6 +559,7 @@ impl ImgVAlign {
             ImgVAlign::LineMiddle => (desc - asc) / 2.0 - h / 2.0,
             ImgVAlign::LineBottom => desc - h,
             ImgVAlign::FromBaseline(y) => y,
+            ImgVAlign::Effect { .. } => -h,
         }
     }
 }

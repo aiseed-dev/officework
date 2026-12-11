@@ -1692,7 +1692,8 @@ mod table_layout_tests {
     }
 
     /// An ODF line of a picture alone under a proportional spacing of less than 100% is the
-    /// picture's height times the factor (LibreOffice 25.2, checked 2026-11-11); a docx's is not
+    /// picture's height times the factor (LibreOffice 25.2, checked 2026-11-11); a docx's takes 0.2 of a
+    /// text line off at 0.8 (Word 16.0 build 20625, 2026-12-11, `grid_picture_tests`)
     #[test]
     fn an_odf_picture_line_shrinks_with_the_proportional_spacing() {
         let data = test_font();
@@ -1711,7 +1712,7 @@ mod table_layout_tests {
         let full = text_y(true, 0.0);
         assert!((full - text_y(true, 0.8) - 4.0).abs() < 0.05, "{full} {}", text_y(true, 0.8));
         assert!((full - text_y(true, 0.5) - 10.0).abs() < 0.05);
-        assert!((text_y(false, 0.0) - text_y(false, 0.8)).abs() < 0.05);
+        assert!((text_y(false, 0.0) - text_y(false, 0.8) - 0.2 * 6.0).abs() < 0.05);
     }
 
     /// The pictures inside an inline drawn shape are placed in its box
@@ -6609,4 +6610,179 @@ fn a_picture_is_named_by_its_own_format() {
     assert_eq!(crate::adoc::image_ext(b"II*\x00\x08\x00\x00\x00"), "tiff");
     assert_eq!(crate::adoc::image_ext(b"RIFF\x10\x00\x00\x00WEBPVP8 "), "webp");
     assert_eq!(crate::adoc::image_ext(b"unknown"), "png");
+}
+
+/// **Lines that hold a drawing, on a document grid and off it.** The numbers are from Word 16.0
+/// build 20625 (Windows, 2026-12-11): `tools/word_grid_samples.py` makes docx files of one
+/// drawing in a paragraph of MS Mincho 10.5pt (a text line of 13.62pt) at heights 10 to 240pt
+/// and Word's PDFs give the line height and where the drawing stands. See
+/// [`crate::layout::picture_line`].
+#[cfg(test)]
+mod grid_picture_tests {
+    use super::*;
+    use crate::layout::{picture_line, picture_text_line};
+
+    const MM: f32 = 25.4 / 72.0;
+    const TEXT: f32 = 13.62 * MM;
+
+    fn close(a: f32, pt: f32, what: &str) {
+        assert!((a / MM - pt).abs() < 0.05, "{what}: {} pt, Word {pt} pt", a / MM);
+    }
+
+    fn line(p: &Paragraph, h_pt: f32, pitch: f32) -> (f32, f32) {
+        let (l, t) = picture_line(p, h_pt * MM, TEXT, pitch).expect("a rule");
+        (l / MM, t / MM)
+    }
+
+    #[test]
+    fn a_drawing_alone_fills_whole_grid_lines_and_stands_in_the_middle() {
+        let p = Paragraph::default();
+        // (height, line, distance of the drawing from the top of the line) at 18pt pitch
+        for (h, l, off) in [(10.0, 18.0, 4.0), (14.0, 18.0, 2.0), (17.0, 18.0, 0.5), (18.0, 18.0, 0.0),
+                            (19.0, 36.0, 8.5), (36.0, 36.0, 0.0), (50.0, 54.0, 2.0), (100.0, 108.0, 4.0),
+                            (101.0, 108.0, 3.5), (240.0, 252.0, 6.0)] {
+            let (got_l, got_off) = line(&p, h, 18.0);
+            assert!((got_l - l).abs() < 0.05 && (got_off - off).abs() < 0.05, "{h}pt: {got_l} {got_off}, Word {l} {off}");
+        }
+        // 292 twips = 14.6pt
+        for (h, l, off) in [(10.0, 14.6, 2.3), (14.0, 14.6, 0.3), (17.0, 29.2, 6.1), (36.0, 43.8, 3.9),
+                            (50.0, 58.4, 4.2), (100.0, 102.2, 1.1), (240.0, 248.2, 4.1)] {
+            let (got_l, got_off) = line(&p, h, 14.6);
+            assert!((got_l - l).abs() < 0.05 && (got_off - off).abs() < 0.1, "{h}pt at 14.6: {got_l} {got_off}, Word {l} {off}");
+        }
+    }
+
+    #[test]
+    fn a_multiple_and_at_least_keep_the_grid_and_exact_does_not() {
+        let mut p = Paragraph::default();
+        p.line_spacing = 1.5;
+        assert_eq!(p.spacing(), 1.5);
+        for (h, l) in [(14.0, 27.0), (50.0, 54.0), (100.0, 108.0)] {
+            let (got_l, off) = line(&p, h, 18.0);
+            assert!((got_l - l).abs() < 0.05 && (off - (l - h) / 2.0).abs() < 0.05, "x1.5 {h}pt: {got_l} {off}");
+        }
+        p.line_spacing = 0.8;
+        for (h, l) in [(14.0, 18.0), (50.0, 54.0), (100.0, 108.0)] {
+            assert!((line(&p, h, 18.0).0 - l).abs() < 0.05, "x0.8 {h}pt");
+        }
+        // at least 20pt: the rounded height, or 20pt, the extra above the drawing
+        p.line_spacing = 1.0;
+        p.line_pt = Some((20.0, false));
+        let (l, off) = line(&p, 14.0, 18.0);
+        assert!((l - 20.0).abs() < 0.05 && (off - 4.0).abs() < 0.05, "atLeast 20, 14pt: {l} {off}");
+        let (l, off) = line(&p, 50.0, 18.0);
+        assert!((l - 54.0).abs() < 0.05 && (off - 2.0).abs() < 0.05, "atLeast 20, 50pt: {l} {off}");
+        // at least 0 does not snap
+        p.line_pt = Some((0.0, false));
+        close(picture_line(&p, 14.0 * MM, TEXT, 18.0).unwrap().0, 14.0, "atLeast 0, 14pt");
+        // exact 20pt: 20pt whatever the drawing, its bottom 16pt below the top, grid or not
+        p.line_pt = Some((20.0, true));
+        for pitch in [18.0, 0.0] {
+            for (h, off) in [(14.0, 2.0), (50.0, -34.0), (100.0, -84.0)] {
+                let (l, o) = line(&p, h, pitch);
+                assert!((l - 20.0).abs() < 0.05 && (o - off).abs() < 0.05, "exact {h}pt pitch {pitch}: {l} {o}");
+            }
+        }
+        // w:snapToGrid off: no grid
+        p.line_pt = None;
+        p.no_grid = Some(true);
+        for h in [14.0, 50.0, 100.0] {
+            let (l, off) = line(&p, h, 18.0);
+            assert!((l - h).abs() < 0.05 && off.abs() < 0.05, "snapToGrid off {h}pt: {l} {off}");
+        }
+    }
+
+    #[test]
+    fn without_a_grid_a_low_drawing_stands_at_the_bottom_of_the_text_line() {
+        let mut p = Paragraph::default();
+        let (l, off) = line(&p, 10.0, 0.0);
+        assert!((l - 13.62).abs() < 0.05 && (off - 3.62).abs() < 0.05, "10pt: {l} {off}");
+        let (l, off) = line(&p, 100.0, 0.0);
+        assert!((l - 100.0).abs() < 0.05 && off.abs() < 0.05, "100pt: {l} {off}");
+        // a multiple adds (factor - 1) text lines: 14pt gives 20.82pt at 1.5, 11.34pt at 0.8
+        p.line_spacing = 1.5;
+        let (l, off) = line(&p, 14.0, 0.0);
+        assert!((l - 20.82).abs() < 0.1 && off.abs() < 0.05, "x1.5: {l} {off}");
+        p.line_spacing = 0.8;
+        let (l, off) = line(&p, 14.0, 0.0);
+        assert!((l - 11.28).abs() < 0.1 && (off - (l - 14.0)).abs() < 0.05, "x0.8: {l} {off}");
+    }
+
+    #[test]
+    fn a_line_of_a_drawing_and_text_rounds_up_to_the_pitch_and_centres_its_content() {
+        let p = Paragraph::default();
+        // MS Mincho 10.5pt: the line of a 14pt, 50pt and 100pt picture beside text is the
+        // picture plus 3.1pt below the baseline
+        for (pitch, natural, l, off) in [(18.0, 17.1, 18.0, 0.45), (18.0, 53.1, 54.0, 0.45), (18.0, 103.1, 108.0, 2.45),
+                                         (14.6, 17.1, 29.2, 6.05), (14.6, 53.1, 58.4, 2.65), (14.6, 103.1, 116.8, 6.85)] {
+            let (got_l, got_off) = picture_text_line(&p, natural * MM, pitch);
+            assert!((got_l / MM - l).abs() < 0.05 && (got_off / MM - off).abs() < 0.05, "{natural} at {pitch}: {} {}", got_l / MM, got_off / MM);
+        }
+    }
+
+    /// `wp:effectExtent` above and below counts in the line (Word 16.0 build 20625, 2026-12-11):
+    /// 100pt with 4.5pt below is 104.5pt, 108pt at 18pt pitch, the drawing 1.75pt from the top;
+    /// 180pt with 4.5pt below is 198pt with the drawing 6.75pt from the top; with 4.5pt above
+    /// the drawing stands 4.5pt lower
+    #[test]
+    fn the_effect_extent_of_a_drawing_counts_in_its_line() {
+        let Ok((fam, _)) = crate::tests::test_family() else { return };
+        let Ok(data) = crate::font::load(fam) else { return };
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 150.0, line_height_mm: 13.62 * MM, y0_mm: 24.0 };
+        let page = PageSetup { w_mm: 210.0, h_mm: 297.0, left_mm: 20.0, right_mm: 20.0, top_mm: 20.0, bottom_mm: 20.0,
+            columns: 1, line_pitch_pt: 18.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0,
+            top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, even_top_mm: None,
+            even_bottom_mm: None, page_fmt: Default::default(), header_gap_mm: 0.0, footer_gap_mm: 0.0 };
+        for (h, t, b, l_pt, off_pt) in [(100.0f32, 0.0f32, 4.5f32, 108.0f32, 1.75f32), (180.0, 0.0, 4.5, 198.0, 6.75),
+                                        (100.0, 4.5, 0.0, 108.0, 6.25), (100.0, 1.5, 4.5, 108.0, 2.5)] {
+            let mut d = Document::default();
+            d.page = Some(page.clone());
+            let mut p = Paragraph::default();
+            p.images_new.push(crate::InlineImage { shape: None, bytes: std::sync::Arc::new(vec![1]), w_mm: 30.0, h_mm: h * MM,
+                tex: None, src: None, off: 0, fill: None, parts: Vec::new(),
+                valign: crate::ImgVAlign::Effect { top_mm: t * MM, bottom_mm: b * MM } });
+            d.push_para(p);
+            d.push_para(Paragraph { runs: vec![Run { text: "次".into(), size_pt: Some(10.5), font: None, fmt: Default::default() }],
+                ..Default::default() });
+            let s = layout(&d, &m, &frame);
+            let next = s.lines.iter().find(|l| l.text().contains('次')).expect("next line").y_mm;
+            let from_top = (s.lines[0].y_mm - 24.0) / MM;
+            assert!((from_top - off_pt).abs() < 0.1, "{h}+{t}+{b}: drawing {from_top} pt from the top, Word {off_pt}");
+            assert!(((next - 24.0) / MM - l_pt).abs() < 0.1, "{h}+{t}+{b}: line {} pt, Word {l_pt}", (next - 24.0) / MM);
+        }
+    }
+
+    /// The whole path: a 100pt drawing alone in a paragraph on an 18pt grid is a 108pt line
+    /// with the drawing 4pt below its top, and the next paragraph starts 108pt later
+    #[test]
+    fn a_picture_paragraph_on_a_grid_is_laid_to_words_numbers() {
+        let Ok((fam, _)) = crate::tests::test_family() else { return };
+        let Ok(data) = crate::font::load(fam) else { return };
+        let m = Metrics::new(&data).unwrap();
+        // the text line of MS Mincho 10.5pt in Word: 13.62pt
+        let frame = Frame { measure_mm: 150.0, line_height_mm: 13.62 * MM, y0_mm: 24.0 };
+        let page = PageSetup { w_mm: 210.0, h_mm: 297.0, left_mm: 20.0, right_mm: 20.0, top_mm: 20.0, bottom_mm: 20.0,
+            columns: 1, line_pitch_pt: 18.0, header_mm: 15.0, footer_mm: 17.5, char_grid: false, char_space_pt: 0.0,
+            top_fixed: false, bottom_fixed: false, first_top_mm: None, first_bottom_mm: None, even_top_mm: None,
+            even_bottom_mm: None, page_fmt: Default::default(), header_gap_mm: 0.0, footer_gap_mm: 0.0 };
+        for (h_pt, l_pt, off_pt) in [(100.0f32, 108.0f32, 4.0f32), (240.0, 252.0, 6.0), (14.0, 18.0, 2.0)] {
+            let mut d = Document::default();
+            d.page = Some(page.clone());
+            let mut p = Paragraph::default();
+            p.images_new.push(crate::InlineImage { shape: None, bytes: std::sync::Arc::new(vec![1]), w_mm: 30.0, h_mm: h_pt * MM,
+                tex: None, src: None, off: 0, fill: None, parts: Vec::new(), valign: Default::default() });
+            d.push_para(p);
+            d.push_para(Paragraph { runs: vec![Run { text: "次".into(), size_pt: Some(10.5), font: None, fmt: Default::default() }],
+                ..Default::default() });
+            let s = layout(&d, &m, &frame);
+            // The line is recorded at the drawing's top (the pager finds the drawing by it)
+            let top = s.images[0].1[1];
+            assert!((top - (s.lines[0].y_mm - crate::BASE_UP_MM)).abs() < 0.01, "{h_pt}pt: the line is not at the drawing's top");
+            let next = s.lines.iter().find(|l| l.text().contains('次')).expect("next line").y_mm;
+            // the line began `off_pt` above the drawing, and the next one is `l_pt` below that
+            assert!(((next - s.lines[0].y_mm) / MM + off_pt - l_pt).abs() < 0.1, "{h_pt}pt: line {} pt, Word {l_pt}", (next - s.lines[0].y_mm) / MM + off_pt);
+            assert!((s.lines[0].y_mm - 24.0) / MM - off_pt < 0.1 && (s.lines[0].y_mm - 24.0) / MM - off_pt > -0.1, "{h_pt}pt: drawing {} pt below the line top, Word {off_pt}", (s.lines[0].y_mm - 24.0) / MM);
+        }
+    }
 }

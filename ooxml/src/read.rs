@@ -1737,6 +1737,23 @@ fn inline_group_pictures(
 /// The display image of a SmartArt whose drawing part was read (kept in `media` under its
 /// `r:dm`, see `read`): an inline one stands in the line, a floating one is placed by its
 /// anchor on the paper side (`off == usize::MAX`, no bytes). `None` for any other drawing
+/// The vertical `wp:effectExtent` of an inline drawing (ECMA-376 20.4.2.6) as the way it
+/// stands in its line; the default when it has none or the drawing floats
+pub(super) fn effect_valign(raw: &str) -> kumihan::ImgVAlign {
+    if !raw.contains("<wp:inline") {
+        return Default::default();
+    }
+    let Some(i) = raw.find("<wp:effectExtent") else { return Default::default() };
+    let head = &raw[i..i + raw[i..].find('>').unwrap_or(0)];
+    let emu = |k: &str| attr_str_opt(head, k).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0).max(0.0) / 36000.0;
+    let (top_mm, bottom_mm) = (emu("t"), emu("b"));
+    if top_mm > 0.0 || bottom_mm > 0.0 {
+        kumihan::ImgVAlign::Effect { top_mm, bottom_mm }
+    } else {
+        Default::default()
+    }
+}
+
 pub(super) fn diagram_image(
     raw: &str,
     media: &std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>,
@@ -1759,7 +1776,7 @@ pub(super) fn diagram_image(
         shape: Some(disp),
         fill: None,
         parts: Vec::new(),
-        valign: Default::default(),
+        valign: effect_valign(raw),
     })
 }
 
@@ -1839,7 +1856,7 @@ pub(super) fn image_of(
             shape: Some(raw.to_string()),
             fill: None,
             parts: inline_group_pictures(raw, media),
-            valign: Default::default(),
+            valign: effect_valign(raw),
         });
     }
     let rid = grab("r:embed=\"").or_else(|| if vml { grab("<v:imagedata r:id=\"") } else { None });
@@ -1867,7 +1884,7 @@ pub(super) fn image_of(
                 shape: Some(raw.to_string()),
                 fill: None,
                 parts: Vec::new(),
-                valign: Default::default(),
+                valign: effect_valign(raw),
             });
         }
     };
@@ -1896,7 +1913,7 @@ pub(super) fn image_of(
         .filter(|d| d.starts_with(TEX_SIRUSI))
         .map(|d| unesc(&d[TEX_SIRUSI.len()..]));
     Some(kumihan::InlineImage { bytes, w_mm: cx / 36000.0, h_mm: cy / 36000.0, tex, src: None,
-        off: 0, shape: None, fill: fill_rect_of(raw), parts: Vec::new(), valign: Default::default() })
+        off: 0, shape: None, fill: fill_rect_of(raw), parts: Vec::new(), valign: effect_valign(raw) })
 }
 
 /// The fill rectangle of a stretched picture (`a:stretch/a:fillRect`, ECMA-376
