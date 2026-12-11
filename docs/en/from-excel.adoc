@@ -541,7 +541,7 @@ The house rule is *never block input with a rule we cannot evaluate* — rules w
 
 == What-If analysis
 
-There is no What-If Analysis roll-up menu. *Goal Seek* and *Solver* sit directly on the Data tab, with no add-in to register.
+There is no What-If Analysis roll-up menu. *Goal Seek* sits directly on the Data tab, with no add-in to register.
 
 [cols="1,1,1"]
 |===
@@ -550,10 +550,7 @@ There is no What-If Analysis roll-up menu. *Goal Seek* and *Solver* sit directly
 |Goal Seek |Different |Two questions in sequence: "cell = target value", then "cell to change". The search runs on a copy of the sheet, so the real one is never dirtied
 |OK / Cancel on the result |Different |No confirmation window. It writes the answer straight away, reports on the status bar, and a single Ctrl+Z undoes it
 |When no solution is found |Same |It says so plainly, and writes no half-converged value
-|Solver (max / min / value, variables, constraints) |Same |Set it up in a small window and press Solve. Ctrl+Z undoes it
-|GRG Nonlinear, Evolutionary |By design |One solving method: the simplex LP. If the model is not linear it says so and declines. For nonlinear work, call scipy directly from =PY or from plugins
-|Integer and binary constraints |Same |The constraint operators include integer and binary. Neither takes a right-hand side, and the left-hand side must be a variable cell or it is refused. The answer from branch and bound can carry a small fraction, so integer variables are rounded before they are put in the cells
-|The Solver Results window |Different |It does not appear. To back out, Ctrl+Z
+|Solver (max / min / value, variables, constraints) |By design |There is no Solver button. Solve the problem in Python (for example with scipy.optimize.linprog) and write the answers into cells. The macro manual has an example
 |Data Table (sensitivity table) |Different |Data > Data Table asks for the column input cell, then the row input cell — press Enter on an empty prompt for a one-variable table. The layout is Excel's (one variable: input values down the left column, the formula along the top row; two variables: the formula in the corner). Rather than Excel's TABLE array formula, it fills in the values as of that moment, so when you change an input, press it again
 |Scenario Manager |Same |"Scenario" on the Data tab. Select the cells you want to vary and compare, give them a name, and their current values are kept. Press a name in the list and those values are written back. Only values are written back; formulas and formatting are left alone. Cells holding formulas are not kept (writing a formula back as text would erase the formula you are comparing against the moment it is applied). Round-trips as the xlsx scenarios
 |Forecast Sheet |Same |"Forecast Sheet" on the Data tab. It asks how many periods ahead, then lays out period, actual, forecast, lower bound and upper bound on a new sheet with a line chart. Underneath is additive exponential smoothing, and the season length is chosen automatically (a length with fewer than three full cycles in the data is not tried, and if the seasonal swing doesn't reach twice the noise, no season is used). The interval is a 95% estimate, not a promise, and the sheet says so too
@@ -758,7 +755,7 @@ See "Collaboration tab and plugins" and "@-commands" in the link:calc-manual.ado
 |Adding and enabling add-ins (Options > Add-ins) |Different |There is no add-in dialog and no registry. Putting a .py in the document's folder and declaring it *is* the installation; it is listed in the View > Macros dialog and runs when you run it (it is code you installed yourself — plain Python; *reading it before you place it* is the gate). The same file is reachable as `@name` from Data > Python
 |Office Add-ins from the Store (web add-ins) |By design |We have neither a store nor an execution surface for web add-ins (a webview) — the native-first choice not to drag in browser-derived layers. Extension is always a local plugins .py, and we build no door through which a workbook or something that arrived from outside becomes the origin of execution
 |Managing COM add-ins |By design |COM is a Windows-Excel-specific door and doesn't exist here. xlwings assets are accepted through a one-line swap over a socket, and Excel's add-in machinery (`@xw.func`, `@xw.sub`, `Book.caller`) is honestly reported as "not supported" — plugins .py fills the same role
-|Loading the Solver add-in |Different |There is no add-in-registration ritual to get through first — Solver and Goal Seek sit directly on the Data tab from the start. The one method is simplex LP; nonlinear problems are refused honestly
+|Loading the Solver add-in |By design |There is no Solver button, so there is nothing to load
 |The Analysis ToolPak |Not yet |Nothing corresponds to it yet, and even the comparison against Excel's help is still outstanding. For now, reach scipy and statsmodels directly from =PY or a plugins procedure (everything installed on the machine is available)
 |Writing and distributing your own add-in (.xlam / .xla) |Different |The home for "a feature I want from every workbook" is plugins — put a .py there and call `@name` (procedures) or `=fname(…)` (cell functions). Distribution is handing over the .py; the recipient reads it, then places it in their own plugins. Code embedded in an old workbook can only be pulled out with `@export` — never executed
 |Removing, disabling, or not finding an add-in |Different |The list simply reads the files in the folder, so deleting (or moving away) a .py is the whole of removal and disabling. "It isn't showing up" only ever means "it isn't in the folder", and when the folder is empty the status bar tells you its path. With nothing resident and nothing auto-loaded, the accident where an add-in breaks startup can't occur

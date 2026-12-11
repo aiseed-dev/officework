@@ -24,7 +24,7 @@ macOS、Windows、bwrap が使えない Linux では、サンドボックス無�
 . フォルダーの `.venv/bin/python` を、そのまま Python として起動します。
 +
 `pyrun::find_python` は、開いているフォルダーの `.venv` を先に使います。その次に、起動した場所の `.venv` を使います。
-グラフ、CSV の取り込み、予測、PDF の取り込み、ソルバーなどの 6 か所は、どの OS でもサンドボックス無しで起動します(`calc/src/py.rs` の `Command::new(find_python())`)。
+グラフ、CSV の取り込み、予測、PDF の取り込みの 4 か所は、どの OS でもサンドボックス無しで起動します(`calc/src/py.rs` の `Command::new(find_python())`)。
 . Linux のサンドボックスが、外と切れていません(`pyrun::caged_python_open`)。
 * `/run/user/<uid>` が中から見えます。同じ引数の bwrap の中から、D-Bus、ssh-agent、キーリングのソケットに接続できました。
 * 環境変数がそのまま渡ります。API キーが中のコードから読めます。

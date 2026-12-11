@@ -235,7 +235,6 @@ Names are alphanumeric plus `_` (must not look like a cell reference) and can be
 * *Text to data* (Data): pours CSV/TSV in at the cursor. Encoding (including CP932) and delimiter are auto-detected. File > Open also accepts a .csv: it is read with the encoding and delimiter chosen under Data > CSV format, into a new values-only workbook
 * *External links* (Data): imports another workbook's values *as values*. No live links, so a form cannot break when a link dies
 * *Goal seek* (Data)
-* *Solver* (Data): the same "Solver parameters" dialog as ONLYOFFICE — target cell (max/min/value), variable cells (a range or comma-separated, up to 64), constraints (cell / <= = >= / number or cell), then "Solve". The method is *simplex LP* (backed by scipy). Coefficients are measured on a copy of the sheet, and *nonlinear problems are refused* (as in the original). The solution lands in the variable cells; one Ctrl+Z restores
 * *Subtotals* (Data): select a table with headings and it asks for the grouping column (e.g. department) → columns to total (empty Enter = every numeric column) → the function (sum / average / count / max / min). Inserts "〜 小計" rows (the chosen function) per group and a grand total at the end, and groups *only the detail rows*. *Collapse to show just the subtotals and grand total.* They're formulas, so edits flow through. Sort first to bring groups together (as in Excel). All of it is one Ctrl+Z
 * *Grouping* (Data): drag across row headings, then "Group". **Hide detail **collapses, *Show detail* expands (with no selection, the group containing the cursor). Works on columns too. Grouping again deepens the nesting (up to 7). Depth and collapsed state round-trip through xlsx outlineLevel / hidden, so Excel shows a normal outline. Collapsed rows/columns don't print (PDF) either. Unlike filtering, this *persists in the file*. A collapsed ledger stays collapsed for the next person. The heading of the row just after a group shows a *+/− button*; click to collapse or expand (like Excel's outline margin)
 * *Pivot tables* (Pivot Table tab): select a table with headings and press Insert; it asks for row headings (multiple allowed) → column headings (optional) → value and aggregation (sum/average/count/max/min). polars does the aggregation and the result is placed *as values* in the empty space to the right of the source (further right if occupied — nothing is overwritten silently). The definition is stored in the workbook (custom part xl/joPivot.xml), so when the source changes, put the cursor on the pivot and press *Refresh* (Refresh All does the whole workbook). *Grand totals *(rows, and columns if you spread by column), *subtotals*, *blank rows *(with 2+ row headings), and *report layout* (tabular ⇔ compact) toggle and re-place on each press. *Select* selects the whole pivot. Every operation re-aggregates from the source data with polars, so even averages in the grand total are correct (not averages of averages). Each is one Ctrl+Z. If Excel re-saves the file the definition part disappears — the pivot then can't refresh and becomes a plain table of values (honest degradation)
@@ -246,8 +245,6 @@ Names are alphanumeric plus `_` (must not look like a cell reference) and can be
 * *Table*: creates a bordered table frame with a header row in one go
 * *Images*: PNG / JPEG. Shapes (rectangle, rounded, ellipse, arrow, diamond, line — text inside works too), symbols, text boxes, sparklines
 * *Chart / recommended chart*: matplotlib draws the selected range and floats it on the sheet as an image. Recommended chart lists column, bar, line, area, pie and scatter in the order that fits the shape of the range (rows, number of series, whether the first column is numbers or dates, negative values) and draws the one you pick (first column = labels, remaining columns = series; a heading row becomes series names). Japanese fonts are registered from the machine so no tofu. If Python is missing, the status bar explains what to install
-* *SmartArt*: pick a category (list / process / cycle / hierarchy / relationship / matrix / pyramid) then a layout. Categories, order, and names match Euro-Office. What's inserted is *a group of shapes*, so each shape can be selected, Enter to edit text, drag to move, Del to delete — and the whole thing is one Ctrl+Z. Saved to xlsx as ordinary shapes (Excel shows them as shapes; they are not native SmartArt parts — in exchange, any tool can open and edit them). The list shows *only layouts this method can build*
-* *Text art*: decorative text — drawn bold with an outline and floated as an image (matplotlib)
 * Draw tab *pen / highlighter / eraser*: press to arm the tool, drag over the grid to draw (pen: thin black; highlighter: wide translucent yellow). The eraser removes *one stroke at a time*. Press the button again or Esc to return to cell operations. Strokes are saved as *ordinary polyline shapes*, so Excel shows them, Ctrl+Z steps back stroke by stroke, and they print (PDF)
 * *Checkbox*: placed on an empty cell it becomes ☑/☐ and *toggles with the space key* (the value is TRUE/FALSE — usable from formulas: `=E4`, `=COUNTIF(E:E,TRUE)`). Any TRUE/FALSE cell displays as ☑/☐. Occupied cells are refused. Excel shows the TRUE/FALSE values
 * *Slicer*: a panel listing the values of the cursor's column as buttons; press one to filter to those rows (≡ multi-select, ✕ clear, Esc close). Like filtering, *display only* — the saved data doesn't change
@@ -712,7 +709,7 @@ Configure on the Layout tab, then File > Print writes a PDF.
 == All commands
 
 // ribbon:gen:start(generated by tools/ribbon\_doc.py --write)
-All ribbon buttons. 200 of 200 are wired (0 are greyed out).
+All ribbon buttons. 197 of 197 are wired (0 are greyed out).
 
 *File*
 
@@ -794,7 +791,6 @@ All ribbon buttons. 200 of 200 are wired (0 are greyed out).
 |Insert table |yes
 |Insert image |yes
 |Insert shape |yes
-|Insert SmartArt |yes
 |Checkbox |yes
 |Insert recommended chart |yes
 |Insert chart |yes
@@ -803,7 +799,6 @@ All ribbon buttons. 200 of 200 are wired (0 are greyed out).
 |Add link |yes
 |Insert slicer |yes
 |Insert text box |yes
-|Insert Text Art |yes
 |Header & Footer |yes
 |Insert equation |yes
 |Insert symbol |yes
@@ -895,7 +890,6 @@ All ribbon buttons. 200 of 200 are wired (0 are greyed out).
 |Goal Seek |yes
 |Scenario |yes
 |Forecast Sheet |yes
-|Solver |yes
 |Group |yes
 |Ungroup |yes
 |Show details |yes

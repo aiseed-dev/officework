@@ -25,14 +25,7 @@ Python の探し方: JO\_PYTHON → .venv/bin/python → python3。
 |===
 
   画面は大きさを織り込んだ SVG を都度ラスタ化(拡大しても鮮明)、xlsx へはDrawingML の prstGeom で書く = Excel でも本物の図形。
-読みは prstGeom の部分集合を SVG に写して表示、知らない図形は原文持ち越しのまま表示だけ諦める) | | SmartArt | *ボタンあり*(2026-08-04 発注者提案「ONLYOFFICE からデータを取得したら」:分類・並び・日本語名は web-apps の define.js + ja.json の現物から。
-挿入は**うちの図形(SVG 方式)の集まり**として組む — 各図形が普通に動かせ、xlsx へは prstGeom で入る。
-本物の SmartArt 部品(diagram XML)は作らない。
-一覧には組める形だけを出す。
-図形にアンカーセルからの px のずらし(dx/dy)を新設し、oneCellAnchor の colOff/rowOff と往復 — セルの粗さに縛られず組める) | | ソルバー / ゴールシーク | *ボタンあり*(2026-08-04 発注者確定: ソルバーの入力画面はONLYOFFICE の「ソルバーのパラメータ」と同じ形の小窓。
-解法も本家と同じ**単体法 LP だけ** — 係数は表の複製から測り(全0→単位ベクトル→全1の検算)、線形でなければ正直に断る。
-解くのは scipy.optimize.linprog(highs)。
-ゴールシークは割線法で実装済み) | | テキストからデータ / 区切り位置 | polars.read\_csv(SJIS は先に文字コードを直してから) | | 外部リンク(他ブックの参照) | 取り込みは Python でやり、値として渡す(リンク切れの帳票を作らない) | | (ピボット集計・予測・統計) | polars の group\_by・pivot / statsmodels |
+読みは prstGeom の部分集合を SVG に写して表示、知らない図形は原文持ち越しのまま表示だけ諦める) | | ゴールシーク | *ボタンあり*(割線法で実装済み。SmartArt・テキストアート・ソルバーのボタンは 2026-12-11 に外した) | | テキストからデータ / 区切り位置 | polars.read\_csv(SJIS は先に文字コードを直してから) | | 外部リンク(他ブックの参照) | 取り込みは Python でやり、値として渡す(リンク切れの帳票を作らない) | | (ピボット集計・予測・統計) | polars の group\_by・pivot / statsmodels |
 
 * ボタンは**灰色のまま残す**(Euro-Office の並びは崩さない)
 * 開いた帳票にあるもの(グラフ・図形・外部参照)は**保存で壊さない**(原文持ち越し済み)
@@ -932,10 +925,8 @@ writer の 145 項目を、画面の並びのまま書き出しました。
 |表の挿入 |`instable` |Doc.add_table
 |画像を挿入 |`insimage` |Doc.add_picture
 |図形を挿入 |`insshape` |*無い*
-|SmartArtの挿入 |`inssmartart` |*無い*
 |グラフを挿入 |`inschart` |*無い*
 |テキストボックスの挿入 |`instext` |*無い*
-|テキストアートの挿入 |`instextart` |*無い*
 |ドロップキャップの挿入 |`dropcap` |*無い*
 |ファイルからのテキスト |`text-from-file` |*無い*
 |ヘッダーの編集 |`edit-header` |Doc.header

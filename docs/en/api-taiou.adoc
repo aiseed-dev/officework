@@ -168,10 +168,8 @@ package" in link:python-manual.adoc[the Python manual].
 |image:../../face/icons/instable.svg[,16,16] Insert table |表の挿入 |✅ |d.add_table(行, 列) / s.add_table(…) |d.add_table(行, 列) |ws.add_table(…)
 |image:../../face/icons/insimage.svg[,16,16] Insert image |画像を挿入 |✅ |d.add_picture(径路) |d.add_picture(径路) |ws.add_image(…)
 |image:../../face/icons/insshape.svg[,16,16] Insert shape |図形を挿入 | |— |— |—
-|image:../../face/icons/inssmartart.svg[,16,16] Insert SmartArt |SmartArtの挿入 | |— |— |—
 |image:../../face/icons/inschart.svg[,16,16] Insert chart |グラフを挿入 | |— |— |ws.add_chart(…)
 |image:../../face/icons/instext.svg[,16,16] Insert text box |テキストボックスの挿入 | |— |— |—
-|image:../../face/icons/instextart.svg[,16,16] Insert Text Art |テキストアートの挿入 | |— |— |—
 |image:../../face/icons/dropcap.svg[,16,16] Insert drop cap |ドロップキャップの挿入 | |— |— |—
 |image:../../face/icons/text-from-file.svg[,16,16] Text from File |ファイルからのテキスト |✍ |d.add_paragraph(open('メモ.txt').read()) |— |—
 |image:../../face/icons/edit-header.svg[,16,16] Edit header / image:../../face/icons/edit-footer.svg[,16,16] Edit footer |ヘッダーの編集 / フッターの編集 |✅ |d.header / d.footer |section.header / section.footer |ws.oddHeader
@@ -276,7 +274,6 @@ package" in link:python-manual.adoc[the Python manual].
 |image:../../face/icons/goal-seek.svg[,16,16] Goal Seek |ゴールシーク | |— |— |—
 |image:../../face/icons/scenario.svg[,16,16] Scenario |シナリオ | |— |— |—
 |image:../../face/icons/forecast.svg[,16,16] Forecast Sheet |予測シート | |— |— |—
-|image:../../face/icons/solver.svg[,16,16] Solver |ソルバー | |— |— |—
 |image:../../face/icons/group.svg[,16,16] Group / image:../../face/icons/ungroup.svg[,16,16] Ungroup |グループ化 / グループ解除 |✅ |*Same as Layout* — s.row_dimensions.group(始, 終) |— |ws.column_dimensions[…].outline_level
 |image:../../face/icons/show-details.svg[,16,16] Show details |詳細の表示 |✅ |s.row_dimensions.group(始, 終, hidden=False) |— |ws.column_dimensions[…].outline_level
 |image:../../face/icons/hide-details.svg[,16,16] Hide detail |詳細の非表示 |✅ |s.row_dimensions.group(始, 終, hidden=True) |— |ws.column_dimensions[…].outline_level

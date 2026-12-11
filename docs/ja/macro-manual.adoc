@@ -168,6 +168,54 @@ print(xw.ui_state()["status"])
 
 灰色のボタンと知らない名前は断られます。
 
+=== 図を描いて画像として貼る
+
+SmartArt や飾り文字を作るボタンはありません。
+そのような図は、matplotlib で描いて、画像としてシートに貼ります。
+`pictures.add` は、matplotlib の図、画像ファイルのパス、PNG の bytes のどれでも受け取ります。
+matplotlib は、フォルダーの `.venv` に入れておきます(Python の手引きの「パッケージを足す」)。
+日本語の字を描くときは、その字を持つ書体が要ります。
+
+[source,python]
+----
+from officework import calc as xw
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+s = xw.Book.caller().sheets.active
+fig, ax = plt.subplots(figsize=(4, 1.5))
+ax.text(0.5, 0.5, "DRAFT", ha="center", va="center",
+        fontsize=48, fontweight="bold", color="#1B6E3C")
+ax.axis("off")
+s.pictures.add(fig, anchor="E2")    # 画像の左上が E2 に来る
+----
+
+=== 最適化を解いて、答えをセルに書く
+
+ソルバーのボタンはありません。
+`scipy.optimize.linprog` で解いて、答えをセルに書きます。
+scipy は、フォルダーの `.venv` に入れておきます。
+次の例は、x + y <= 4 と x + 3y <= 6、x と y は 0 以上、という条件で 2x + 3y を最大にします。
+目的の係数は B1:C1 に、制約は B3:D4 に1行ずつ置きます(x の係数、y の係数、上限)。
+
+[source,python]
+----
+from officework import calc as xw
+from scipy.optimize import linprog
+
+s = xw.Book.caller().sheets.active
+c = s["B1:C1"].value                  # [2, 3]
+rows = s["B3:D4"].value               # [[1, 1, 4], [1, 3, 6]]
+res = linprog([-v for v in c],        # linprog は最小化なので、符号を逆にする
+              A_ub=[r[:2] for r in rows], b_ub=[r[2] for r in rows],
+              bounds=[(0, None), (0, None)])
+if not res.success:
+    raise SystemExit("解がありません: " + res.message)
+s["B6:C6"].value = [[round(v, 6) for v in res.x]]   # x と y: 3 と 1
+s["D6"].value = round(-res.fun, 6)                  # 最大の値: 9
+----
+
 == 文書のマクロ — 開いている文書をブロックで読み書きする
 
 文書のマクロは、写しではなく、*開いている文書*を直します。`officework.writer` で文書につなぎ、ブロック(段落・見出し・箇条書きの1項目・表)の単位で読み書きします。

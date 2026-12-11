@@ -161,10 +161,8 @@ def 大文字にする(段落):
 |image:../../face/icons/instable.svg[,16,16] Insert table |link:commands/挿入/表の挿入.adoc[表の挿入] |✅ |d.add_table(行, 列) / s.add_table(…) |d.add_table(行, 列) |ws.add_table(…)
 |image:../../face/icons/insimage.svg[,16,16] Insert image |link:commands/挿入/画像を挿入.adoc[画像を挿入] |✅ |d.add_picture(径路) |d.add_picture(径路) |ws.add_image(…)
 |image:../../face/icons/insshape.svg[,16,16] Insert shape |link:commands/挿入/図形を挿入.adoc[図形を挿入] | |— |— |—
-|image:../../face/icons/inssmartart.svg[,16,16] Insert SmartArt |link:commands/挿入/SmartArtの挿入.adoc[SmartArtの挿入] | |— |— |—
 |image:../../face/icons/inschart.svg[,16,16] Insert chart |link:commands/挿入/グラフを挿入.adoc[グラフを挿入] | |— |— |ws.add_chart(…)
 |image:../../face/icons/instext.svg[,16,16] Insert text box |link:commands/挿入/テキストボックスの挿入.adoc[テキストボックスの挿入] | |— |— |—
-|image:../../face/icons/instextart.svg[,16,16] Insert Text Art |link:commands/挿入/テキストアートの挿入.adoc[テキストアートの挿入] | |— |— |—
 |image:../../face/icons/dropcap.svg[,16,16] Insert drop cap |link:commands/挿入/ドロップキャップの挿入.adoc[ドロップキャップの挿入] | |— |— |—
 |image:../../face/icons/text-from-file.svg[,16,16] Text from File |link:commands/挿入/ファイルからのテキスト.adoc[ファイルからのテキスト] |✍ |d.add_paragraph(open('メモ.txt').read()) |— |—
 |image:../../face/icons/edit-header.svg[,16,16] Edit header / image:../../face/icons/edit-footer.svg[,16,16] Edit footer |link:commands/挿入/ヘッダーの編集.adoc[ヘッダーの編集] / link:commands/挿入/フッターの編集.adoc[フッターの編集] |✅ |d.header / d.footer |section.header / section.footer |ws.oddHeader
@@ -269,7 +267,6 @@ def 大文字にする(段落):
 |image:../../face/icons/goal-seek.svg[,16,16] Goal Seek |link:commands/データ/ゴールシーク.adoc[ゴールシーク] | |— |— |—
 |image:../../face/icons/scenario.svg[,16,16] Scenario |link:commands/データ/シナリオ.adoc[シナリオ] | |— |— |—
 |image:../../face/icons/forecast.svg[,16,16] Forecast Sheet |link:commands/データ/予測シート.adoc[予測シート] | |— |— |—
-|image:../../face/icons/solver.svg[,16,16] Solver |link:commands/データ/ソルバー.adoc[ソルバー] | |— |— |—
 |image:../../face/icons/group.svg[,16,16] Group / image:../../face/icons/ungroup.svg[,16,16] Ungroup |link:commands/データ/グループ化.adoc[グループ化]・link:commands/レイアウト/グループ化.adoc[レイアウト] / link:commands/データ/グループ解除.adoc[グループ解除] |✅ |*レイアウトと同じ* — s.row_dimensions.group(始, 終) |— |ws.column_dimensions[…].outline_level
 |image:../../face/icons/show-details.svg[,16,16] Show details |link:commands/データ/詳細の表示.adoc[詳細の表示] |✅ |s.row_dimensions.group(始, 終, hidden=False) |— |ws.column_dimensions[…].outline_level
 |image:../../face/icons/hide-details.svg[,16,16] Hide detail |link:commands/データ/詳細の非表示.adoc[詳細の非表示] |✅ |s.row_dimensions.group(始, 終, hidden=True) |— |ws.column_dimensions[…].outline_level

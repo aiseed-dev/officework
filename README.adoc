@@ -149,7 +149,7 @@ Building office software is no longer hard. The reasoning goes like this.
 The highlights only — the full list lives in the link:docs/en/writer-manual.adoc[writer manual] and the link:docs/en/calc-manual.adoc[calc manual], which describe only what works today.
 
 * *writer (documents)* — Japanese typesetting up to vertical writing, ruby (furigana) and distributed justification. Form fields (build a form, protect it, hand it out), TOC, track changes, comments, drawing, printing where the paper changes partway, PDF. A docx can be opened, edited and saved back
-* *calc (spreadsheets)* — about 400 functions (incl. dynamic arrays), recalculation with circular-reference detection, multiple sheets, pivot tables, conditional formatting, data validation, charts (11 types, drawn as shapes), a solver, protection and encryption, PDF. An xlsx can too
+* *calc (spreadsheets)* — about 400 functions (incl. dynamic arrays), recalculation with circular-reference detection, multiple sheets, pivot tables, conditional formatting, data validation, charts (11 types, drawn as shapes), protection and encryption, PDF. An xlsx can too
 
 The ribbon layout follows Euro-Office, so people who switch don't have to relearn where things are. *Commands that don't work yet are shown grayed out* — we never make something look usable when it isn't.
 
@@ -272,9 +272,9 @@ cargo run --release --bin office-spell -- --furigana draft.txt
 
 == Division of labor with Python
 
-*The app is for shaping things while you look at them; Python is for producing data and drawings.* There are buttons for charts, SmartArt, equations, pivots and the solver.
+*The app is for shaping things while you look at them; Python is for producing data and drawings.* There are buttons for charts, equations and pivots.
 Charts and pivots are done by the engine itself now — charts as shapes, pivots by Rust polars — so they work without Python installed.
-SmartArt, equations and the solver still call Python (matplotlib, scipy).
+Figures such as SmartArt or text art are drawn in Python and placed as pictures. For optimisation (a solver), solve it in Python and write the answers into cells.
 For heavier analysis, use polars or statsmodels directly.
 
 *The engine alone is on PyPI. You do not need the apps for it.*

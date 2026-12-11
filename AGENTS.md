@@ -191,8 +191,9 @@ PYO3_PYTHON=$PWD/.venv/bin/python cargo build -q --release --bin officework
 - Debian の PC では、`DYLD_FALLBACK_LIBRARY_PATH` の代わりに `LD_LIBRARY_PATH=$PWD/.venv/lib` を
   使います。Word と Excel は Windows 11 の仮想マシンのものを使います(`HIKITSUGI.adoc`「環境の注意」)。
 - 全部のテストは回しません。触った crate のテストと、workspace の check を回します。
-- calc のテストのうち 5 件は、`.venv` に matplotlib と scipy が無いと失敗します
-  (`equation_tests`・`solver_tests`・`recalc_tests` の一部)。環境の問題なので、
+- `cargo test -p calc --lib` の 2 件は、`.venv` に matplotlib と scipy(numpy)が無いと失敗します
+  (どちらも `recalc_tests`。`the_forecast_sheet_lays_actuals_and_forecast_on_a_new_sheet` は scipy、
+  `a_pivot_chart_redraws_with_its_pivot` は matplotlib を使います)。環境の問題なので、
   報告ではそう書きます。
 - 紙面の回帰テスト(`paper/tests/kaiki.rs`)が落ちたら、`target/kaiki/` の絵を見て、
   正しいと確かめてから `KAIKI=とりなおす cargo test -p paper --features e --test kaiki`
