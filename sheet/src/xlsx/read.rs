@@ -601,31 +601,98 @@ pub(super) fn diagram_drawing_rel_id(data_xml: &str) -> Option<String> {
     }
 }
 
+/// A group's transform for the shapes inside it: `world = a * child + b` on each axis
+/// (ECMA-376 20.1.7.6 xfrm: `a:off`/`a:ext` place the group, `a:chOff`/`a:chExt` are the
+/// coordinates of its children)
+#[derive(Clone, Copy)]
+struct GroupXf {
+    ax: f64,
+    bx: f64,
+    ay: f64,
+    by: f64,
+}
+
+impl GroupXf {
+    const ID: GroupXf = GroupXf { ax: 1.0, bx: 0.0, ay: 1.0, by: 0.0 };
+
+    /// The transform of a child group whose own `a:xfrm` holds `v` = (off, ext, chOff, chExt),
+    /// inside the group `self`
+    fn inside(&self, v: [f64; 8]) -> GroupXf {
+        let [ox, oy, w, h, cox, coy, cw, ch] = v;
+        let cw = if cw > 0.0 { cw } else { w.max(1.0) };
+        let ch = if ch > 0.0 { ch } else { h.max(1.0) };
+        let (sx, sy) = (w / cw, h / ch);
+        GroupXf {
+            ax: self.ax * sx,
+            bx: self.ax * ox + self.bx - cox * self.ax * sx,
+            ay: self.ay * sy,
+            by: self.ay * oy + self.by - coy * self.ay * sy,
+        }
+    }
+}
+
 /// The shapes of a diagram drawing part (`dsp:drawing`, MS-ODRAWXML 2.1.3; schema in 5.6),
 /// as (x, y, cx, cy in EMU relative to the frame, shape). Each `dsp:sp` is
 /// read by the code that reads an `xdr:sp`, so the result is the same book
 /// shape: the `dsp:sp` is wrapped in a synthetic one-cell anchor at its own
-/// offset. `dsp:style` (theme references that the spPr already spells out) and
-/// `dsp:txXfrm` (the text rectangle) are cut out first, since they would be
-/// read as a fill and as the shape's rotation. A shape inside a `dsp:grpSp`
-/// keeps its own offset (the group transform is not applied).
+/// offset. `dsp:txXfrm` (the text rectangle) is cut out first, since it would be
+/// read as the shape's rotation. `dsp:style` stays: the reader takes the text colour
+/// from its `fontRef`, and a fill or line colour only when the shape's own `spPr` says
+/// none. A shape inside a `dsp:grpSp` is moved and scaled by the group's transform.
 pub(super) fn parse_diagram_drawing(
     xml: &str,
     theme: &[String],
 ) -> Vec<(i64, i64, i64, i64, book::SheetShape)> {
-    // Byte ranges of the outermost `sp` elements
+    // Byte ranges of the outermost `sp` elements, with the transform of the groups around each
     let mut r = Reader::from_str(xml);
     let mut buf = Vec::new();
-    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut spans: Vec<(usize, usize, GroupXf)> = Vec::new();
     let mut depth = 0u32;
     let mut begin = 0usize;
     let mut last = 0usize;
+    // the groups open now: their transform (once their `grpSpPr` is read) and, while it is
+    // being read, the numbers of the `a:xfrm`
+    let mut groups: Vec<GroupXf> = Vec::new();
+    let mut pending: Option<[f64; 8]> = None;
+    let mut in_grp_pr = false;
     loop {
         let before = last;
         let ev = r.read_event_into(&mut buf);
         last = r.buffer_position() as usize;
         match ev {
             Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Start(e)) if depth == 0 && local(e.name().as_ref()) == b"grpSp" => {
+                let outer = groups.last().copied().unwrap_or(GroupXf::ID);
+                groups.push(outer);
+            }
+            Ok(Event::Start(e)) if depth == 0 && local(e.name().as_ref()) == b"grpSpPr" => {
+                in_grp_pr = true;
+                pending = Some([0.0; 8]);
+            }
+            Ok(Event::Empty(e)) | Ok(Event::Start(e)) if in_grp_pr => {
+                let n = |k: &str| attr(&e, k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+                if let Some(v) = pending.as_mut() {
+                    match local(e.name().as_ref()) {
+                        b"off" => (v[0], v[1]) = (n("x"), n("y")),
+                        b"ext" => (v[2], v[3]) = (n("cx"), n("cy")),
+                        b"chOff" => (v[4], v[5]) = (n("x"), n("y")),
+                        b"chExt" => (v[6], v[7]) = (n("cx"), n("cy")),
+                        _ => {}
+                    }
+                }
+            }
+            Ok(Event::End(e)) if local(e.name().as_ref()) == b"grpSpPr" && in_grp_pr => {
+                in_grp_pr = false;
+                if let (Some(v), true) = (pending.take(), groups.len() >= 1) {
+                    // the group started with its parent's transform; now it has its own
+                    let n = groups.len();
+                    let parent = if n >= 2 { groups[n - 2] } else { GroupXf::ID };
+                    groups[n - 1] = parent.inside(v);
+                }
+            }
+            Ok(Event::End(e)) if depth == 0 && local(e.name().as_ref()) == b"grpSp" => {
+                groups.pop();
+            }
             Ok(Event::Start(e)) if local(e.name().as_ref()) == b"sp" => {
                 if depth == 0 {
                     begin = before;
@@ -635,7 +702,7 @@ pub(super) fn parse_diagram_drawing(
             Ok(Event::End(e)) if local(e.name().as_ref()) == b"sp" && depth > 0 => {
                 depth -= 1;
                 if depth == 0 {
-                    spans.push((begin, last));
+                    spans.push((begin, last, groups.last().copied().unwrap_or(GroupXf::ID)));
                 }
             }
             _ => {}
@@ -643,8 +710,8 @@ pub(super) fn parse_diagram_drawing(
         buf.clear();
     }
     let mut wrapped = String::new();
-    for (a, b) in spans {
-        let sp = strip_elements(&xml[a..b], &[b"style", b"txXfrm"]);
+    for (a, b, gx) in spans {
+        let sp = strip_elements(&xml[a..b], &[b"txXfrm"]);
         // The shape's own offset and extent (the first a:off and a:ext)
         let (mut off, mut ext) = (None::<(i64, i64)>, None::<(i64, i64)>);
         let mut r = Reader::from_str(&sp);
@@ -671,6 +738,8 @@ pub(super) fn parse_diagram_drawing(
             buf.clear();
         }
         let (Some((x, y)), Some((cx, cy))) = (off, ext) else { continue };
+        let (x, y) = ((gx.ax * x as f64 + gx.bx).round() as i64, (gx.ay * y as f64 + gx.by).round() as i64);
+        let (cx, cy) = ((gx.ax * cx as f64).round() as i64, (gx.ay * cy as f64).round() as i64);
         wrapped.push_str(&format!(
             "<oneCellAnchor><from><col>0</col><colOff>{x}</colOff><row>0</row><rowOff>{y}</rowOff></from><ext cx=\"{cx}\" cy=\"{cy}\"/>{sp}</oneCellAnchor>"
         ));
@@ -1253,6 +1322,11 @@ pub(super) fn parse_drawing_anchors_with(
     // 字の色です。国税庁の消費税の表の縦書きの箱が、これで真っ黒に
     // 塗り潰されていました
     let mut in_body = false;
+    // `xdr:style` (and `dsp:style`): which reference is open (0 none, 1 lnRef, 2 fillRef,
+    // 3 effectRef, 4 fontRef), and whether it is idx 0 ("no line" / "no fill")
+    let (mut in_style, mut style_ref, mut style_none) = (false, 0u8, false);
+    // inside a run's `a:rPr` / `a:defRPr`, and whether a run already gave the text colour
+    let (mut in_rpr, mut run_clr) = (false, false);
     // `<a:noFill/>` を見たら、そこで決まりです。後から来る色で塗りません
     let (mut fill_kimatta, mut line_kimatta) = (false, false);
     let mut cur: Vec<u8> = Vec::new();
@@ -1320,6 +1394,8 @@ pub(super) fn parse_drawing_anchors_with(
                     shadow = false;
                     in_effect = false;
                     in_body = false;
+                    (in_style, style_ref, style_none) = (false, 0, false);
+                    (in_rpr, run_clr) = (false, false);
                     fill_kimatta = false;
                     line_kimatta = false;
                     dash = None;
@@ -1333,7 +1409,44 @@ pub(super) fn parse_drawing_anchors_with(
                 }
                 // コネクタ(cxnSp)も図形と同じ持ち物(spPr に prstGeom)。
                 // 同じ道で読む — 酒税の様式の直線はこれで入っている
-                b"sp" | b"cxnSp" => in_sp = true,
+                b"sp" | b"cxnSp" => {
+                    in_sp = true;
+                    tfmt.color = None;
+                    (in_style, style_ref, style_none) = (false, 0, false);
+                    (in_rpr, run_clr) = (false, false);
+                }
+                b"style" if in_sp => in_style = true,
+                b"lnRef" | b"fillRef" | b"effectRef" | b"fontRef" if in_style => {
+                    style_ref = match local(e.name().as_ref()) {
+                        b"lnRef" => 1,
+                        b"fillRef" => 2,
+                        b"effectRef" => 3,
+                        _ => 4,
+                    };
+                    // idx 0 means no line / no fill (ECMA-376 20.1.4.2.19 fillRef, 20.1.4.2.19 lnRef)
+                    style_none = style_ref <= 2 && attr(&e, "idx").as_deref() == Some("0");
+                }
+                // A colour of the style: the font reference gives the text colour; the line
+                // and fill references give a line or fill only where the shape's own `spPr`
+                // said nothing. The effect reference gives none.
+                b"srgbClr" | b"sysClr" | b"schemeClr" if in_style => match style_ref {
+                    4 if tfmt.color.is_none() => tfmt.color = dml_base(&e, theme),
+                    1 | 2 if !style_none => {
+                        let for_line = style_ref == 1;
+                        let free = if for_line { line.is_none() && !line_kimatta } else { fill.is_none() && !fill_kimatta };
+                        if free {
+                            clr = dml_base(&e, theme).map(|b| (b, for_line, Vec::new()));
+                        }
+                    }
+                    _ => {}
+                },
+                // The colour of a run (`a:rPr/a:solidFill`) wins over the style's font colour
+                b"srgbClr" | b"sysClr" | b"schemeClr" if in_rpr && !run_clr => {
+                    if let Some(c) = dml_base(&e, theme) {
+                        tfmt.color = Some(c);
+                        run_clr = true;
+                    }
+                }
                 // **束(grpSp)。** 名前 `jogrp{番号}` が束の番号です。
                 // 中の図形は1つの入れ物に並ぶので、子ごとに押し出します
                 // (2026-08-29 発注者「グループ化」)
@@ -1390,10 +1503,11 @@ pub(super) fn parse_drawing_anchors_with(
                         line_w = w / 12700.0;
                     }
                 }
-                b"bodyPr" | b"pPr" | b"buChar" | b"buAutoNum" | b"buNone" | b"rPr"
+                b"bodyPr" | b"pPr" | b"buChar" | b"buAutoNum" | b"buNone" | b"rPr" | b"defRPr"
                     if in_sp =>
                 {
                     text_fmt_attr(&e, &mut tfmt);
+                    in_rpr = matches!(local(e.name().as_ref()), b"rPr" | b"defRPr");
                 }
                 b"blip" => {
                     if embed.is_none() {
@@ -1515,6 +1629,18 @@ pub(super) fn parse_drawing_anchors_with(
                 }
                 // A colour with no children: its base is the colour
                 // (a:schemeClr refers to the theme, ECMA-376 20.1.2.3.29)
+                b"srgbClr" | b"sysClr" | b"schemeClr" if in_style => match style_ref {
+                    4 if tfmt.color.is_none() => tfmt.color = dml_base(&e, theme),
+                    1 if !style_none && line.is_none() && !line_kimatta => line = dml_base(&e, theme),
+                    2 if !style_none && fill.is_none() && !fill_kimatta => fill = dml_base(&e, theme),
+                    _ => {}
+                },
+                b"srgbClr" | b"sysClr" | b"schemeClr" if in_rpr && !run_clr => {
+                    if let Some(c) = dml_base(&e, theme) {
+                        tfmt.color = Some(c);
+                        run_clr = true;
+                    }
+                }
                 b"srgbClr" | b"sysClr" | b"schemeClr" if in_sp && !in_effect && !in_body => {
                     let v = dml_base(&e, theme);
                     if in_ln {
@@ -1625,6 +1751,9 @@ pub(super) fn parse_drawing_anchors_with(
                     }
                 }
                 b"txBody" => in_body = false,
+                b"style" => (in_style, style_ref, style_none) = (false, 0, false),
+                b"lnRef" | b"fillRef" | b"effectRef" | b"fontRef" => (style_ref, style_none) = (0, false),
+                b"rPr" | b"defRPr" => in_rpr = false,
                 // Each paragraph starts a new line (ECMA-376 21.1.2.2.6); an
                 // empty paragraph keeps its line
                 b"p" if in_body => text.push('\n'),

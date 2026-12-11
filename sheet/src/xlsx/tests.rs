@@ -5192,6 +5192,48 @@ mod smartart_tests {
         assert_eq!(sh.shapes[2].dy_px, 700_000.0 / 9525.0);
     }
 
+    /// `dsp:style/a:fontRef` gives the text colour (white here, theme lt1); a run's own colour
+    /// wins over it, and the style's fill reference never replaces the shape's own fill
+    #[test]
+    fn a_smartart_text_takes_the_font_reference_colour() {
+        let (b, _) = read(Cursor::new(xlsx_with_smartart(true))).unwrap();
+        for s in &b.sheets[0].shapes {
+            assert_eq!(s.text_fmt.color.as_deref(), Some("FFFFFF"), "{:?}", s.name);
+        }
+        let own = format!(
+            r#"<dsp:drawing xmlns:dsp="{DSP}" xmlns:a="{A}"><dsp:spTree>{}</dsp:spTree></dsp:drawing>"#,
+            sp("x", 0, 0, "4472C4", "T").replace(
+                r#"<a:rPr lang="en-US"/>"#,
+                r#"<a:rPr lang="en-US"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:rPr>"#
+            )
+        );
+        let theme: Vec<String> = book::theme::OFFICE.iter().map(|s| s.to_string()).collect();
+        let v = parse_diagram_drawing(&own, &theme);
+        assert_eq!(v[0].4.text_fmt.color.as_deref(), Some("FF0000"));
+        assert_eq!(v[0].4.fill.as_deref(), Some("4472C4"));
+    }
+
+    /// A shape in a `dsp:grpSp` is placed by the group's `a:xfrm` (ECMA-376 20.1.7.6): its
+    /// offset and size are scaled from the child coordinates (`chOff`, `chExt`) to the group's
+    #[test]
+    fn a_shape_in_a_group_follows_the_group_transform() {
+        let one = sp("g", 1000, 500, "4472C4", "G");
+        let xml = format!(
+            r#"<dsp:drawing xmlns:dsp="{DSP}" xmlns:a="{A}"><dsp:spTree><dsp:nvGrpSpPr/><dsp:grpSpPr/>
+<dsp:grpSp><dsp:nvGrpSpPr/><dsp:grpSpPr><a:xfrm><a:off x="10000" y="20000"/><a:ext cx="2000000" cy="1000000"/><a:chOff x="500" y="100"/><a:chExt cx="1000000" cy="500000"/></a:xfrm></dsp:grpSpPr>{one}</dsp:grpSp>
+{}</dsp:spTree></dsp:drawing>"#,
+            sp("free", 7, 8, "ED7D31", "F")
+        );
+        let theme: Vec<String> = book::theme::OFFICE.iter().map(|s| s.to_string()).collect();
+        let v = parse_diagram_drawing(&xml, &theme);
+        assert_eq!(v.len(), 2);
+        // scale 2 on both axes: x = 10000 + (1000 - 500) * 2, y = 20000 + (500 - 100) * 2
+        assert_eq!((v[0].0, v[0].1), (11000, 20800));
+        assert_eq!((v[0].2, v[0].3), (1_905_000, 952_500));
+        // the shape outside the group keeps its own place
+        assert_eq!((v[1].0, v[1].1, v[1].2), (7, 8, 952_500));
+    }
+
     #[test]
     fn a_smartart_without_the_drawing_part_shows_nothing_and_is_not_a_chart() {
         let (b, rep) = read(Cursor::new(xlsx_with_smartart(false))).unwrap();
