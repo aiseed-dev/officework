@@ -87,6 +87,10 @@ try {
   # 5. WordArt
   $r = $d.Paragraphs.Item($d.Paragraphs.Count).Range
   $wa = $d.Shapes.AddTextEffect(0, 'ワードアート', 'MS Gothic', 36, 0, 0, 72, 560, $r)
+  # AddTextEffect's Left/Top are relative to the paragraph; put it on the page
+  $wa.RelativeHorizontalPosition = 1
+  $wa.RelativeVerticalPosition = 1
+  $wa.Left = 72; $wa.Top = 640
   Log ('wordart ' + $wa.Name)
 
   [string]$path = Join-Path $out 'sa_word.docx'
