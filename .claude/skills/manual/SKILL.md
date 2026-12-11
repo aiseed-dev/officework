@@ -103,9 +103,6 @@ ruby -I vendor/asciidoctor/lib vendor/asciidoctor/bin/asciidoctor -o /dev/null <
 
 ## 追随待ち(直したら消す)
 
-- macro-manual(en): 日本語版の「どの OS でも変わらないこと」の3つと、macOS・Windows の
-  説明が英語版にありません。サンドボックスの節は docs/sekkei/anzen.ja.adoc の
-  「進める順」の手引きの直しで、両方の言語を一緒に書き直します
 - python-manual: 日本語版の「別の Python を使いたいとき」が英語版にありません。日本語版の
   探す順には、設定の「Python の場所」が抜けています
 - python-manual(en): 日本語版の `xw.press`・`xw.ui_state` の段落が英語版にありません

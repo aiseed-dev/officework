@@ -319,7 +319,7 @@ Open it with *View tab > Left panel*.
 
 * *The selected range is what you are asking about* (with nothing selected, the request still goes through — some questions need no range)
 * *Requests that change the sheet are carried out by the AI on the spot.* Writing a range, formatting, and fitting column widths go straight into the workbook. Each such line is marked as one step and is *one Ctrl+Z* away. There is no "are you sure" beforehand
-* *Bigger requests become a macro (.py) that the AI writes and runs.* The file sits next to the workbook where you can read it. It runs inside the sandbox. If it fails, the error comes back into the conversation and the AI corrects it and runs again
+* *Bigger requests become a macro (.py) that the AI writes and runs.* The file sits next to the workbook where you can read it. It runs inside the sandbox. On a machine without a sandbox the macro is not written and not run. If it fails, the error comes back into the conversation and the AI corrects it and runs again
 * Requests that don't change the sheet (what does this mean, write me one formula) are simply answered
 * *The only thing you press is Save.* When the AI asks to save, a confirmation button appears
 * *The conversation continues.* "Now sort that ascending instead" works — everything since the last "New conversation" is sent along
@@ -405,6 +405,7 @@ Think of it as VS Code and Excel merged: the sheet is an .xlsx, the code is a .p
 * What people exchange is *data only*. A workbook you receive contains no code
 * Cell functions and procedures (macros) live in `macros/*.py` of the document's folder and are listed under `officework.funcs` and `officework.plugins` in its `pyproject.toml`. Macros of installed packages work too
 * So "opening a file runs someone else's code" cannot happen by construction
+* The macros of a folder are used only after you have trusted that folder (macro-manual.adoc, "The macros of a folder are used only after you trust the folder")
 * A macro you placed and pressed runs in the sandbox on Linux with bubblewrap, and without one on macOS and Windows (the "Sandbox" part of macro-manual.adoc)
 
 === Setup
@@ -518,8 +519,8 @@ s["A30"] = "Sample Trading Co., Ltd."   # value only; formatting is left alone
 |`@del name` |drop code embedded in an old workbook
 |===
 
-`@name net` is gone (with no sandbox there is no network distinction).
-Typing it says so.
+`@name net` is gone.
+Typing it says so. Inside the sandbox a macro has no network (macro-manual.adoc, "The sandbox").
 
 === Editing a .py inside calc
 
@@ -678,7 +679,7 @@ Three paths run Python:
 
 |Macros > List, and `@name(...)` in a cell |*only .py from the folder*
 |Data > Python (typing) |*what you just typed*; no file is read
-|Left panel conversation |*a macro the AI wrote*. It is placed next to the workbook as a .py and runs in the sandbox
+|Left panel conversation |*a macro the AI wrote*. It is placed next to the workbook as a .py and runs in the sandbox. Without a sandbox it is not run
 |===
 
 Every one starts with a person choosing, typing, or pressing. *Workbooks never carry code* — opening one never runs anything.
