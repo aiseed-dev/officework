@@ -464,6 +464,14 @@ pub fn binder_binds(
     let canon = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let mut ro: Vec<PathBuf> = Vec::new();
     let mut rw: Vec<PathBuf> = Vec::new();
+    // The binder's own .venv: its `.pth` targets are shown only when they are
+    // inside the binder (the user did not install that venv himself)
+    let own_venv: Option<PathBuf> = binder
+        .filter(|b| trust::is_trusted(b))
+        .map(|b| b.join(".venv"))
+        .filter(|v| v.is_dir())
+        .map(|v| canon(&v));
+    let binder_canon: Option<PathBuf> = binder.map(canon);
     let mut venvs: Vec<PathBuf> = Vec::new();
     if let Some(b) = binder.filter(|b| trust::is_trusted(b)) {
         venvs.push(b.join(".venv"));
@@ -478,7 +486,14 @@ pub fn binder_binds(
     for v in venvs {
         if v.is_dir() {
             let v = canon(&v);
-            ro.extend(editable_paths(&v));
+            let mut targets = editable_paths(&v);
+            if own_venv.as_ref() == Some(&v) {
+                match &binder_canon {
+                    Some(b) => targets.retain(|t| canon(t).starts_with(b)),
+                    None => targets.clear(),
+                }
+            }
+            ro.extend(targets);
             ro.push(v);
         }
     }
@@ -563,6 +578,22 @@ pub fn caged_python_with(
     caged_python_open(kind, py, dir, ro_binds, &[], allow_net)
 }
 
+/// The variables of the parent process that the sandbox passes on. API keys and
+/// tokens are not in this list and so never reach the code inside. Variables
+/// starting with `LC_` are passed too. `XDG_RUNTIME_DIR` stays because the
+/// Python package finds the app socket through it.
+const CAGE_ENV: &[&str] = &[
+    "PATH",
+    "LANG",
+    "LANGUAGE",
+    "TZ",
+    "PYTHONPATH",
+    "PYTHONUTF8",
+    "PYTHONIOENCODING",
+    "LD_LIBRARY_PATH",
+    "XDG_RUNTIME_DIR",
+];
+
 /// 読み書きできる場所も見せる形。`rw_binds` は作業場のほかに書ける場所です。
 ///
 /// 使うのは **calc のソケットの置き場**(`$XDG_RUNTIME_DIR/officework`)です。
@@ -580,9 +611,36 @@ pub fn caged_python_open(
 ) -> Option<std::process::Command> {
     match kind {
         Cage::Bwrap => {
-            // サンドボックス: / は読み取り専用、ホームは空、書けるのは作業場だけ
+            // The sandbox: / is read-only, the home folder, /tmp and /run are
+            // empty, and only the work folder (and what the caller lists) is writable
             let mut c = std::process::Command::new("/usr/bin/bwrap");
-            c.args(["--ro-bind", "/", "/", "--tmpfs", "/home", "--tmpfs", "/tmp"]);
+            // Only the allow-list reaches the child. Callers add their own
+            // variables with `.env(..)` afterwards, which keeps working
+            c.env_clear();
+            for (k, v) in std::env::vars_os() {
+                let ks = k.to_string_lossy();
+                if CAGE_ENV.contains(&ks.as_ref()) || ks.starts_with("LC_") {
+                    c.env(&k, &v);
+                }
+            }
+            c.args([
+                "--ro-bind", "/", "/", "--tmpfs", "/home", "--tmpfs", "/tmp", "--tmpfs", "/run",
+            ]);
+            // A home folder outside /home is hidden too (the mounts below come after)
+            if let Some(h) = std::env::var_os("HOME").and_then(|h| std::fs::canonicalize(h).ok()) {
+                let hidden = ["/home", "/tmp", "/run"];
+                if h != std::path::Path::new("/") && !hidden.iter().any(|d| h.starts_with(d)) {
+                    c.arg("--tmpfs").arg(&h);
+                }
+            }
+            // Name resolution needs /etc/resolv.conf, which is often a link into /run
+            if allow_net {
+                if let Ok(r) = std::fs::canonicalize("/etc/resolv.conf") {
+                    if r.starts_with("/run") {
+                        c.arg("--ro-bind").arg(&r).arg(&r);
+                    }
+                }
+            }
             // The read-write places go first and the read-only ones after them,
             // so that a read-only place inside a read-write one (the binder's
             // .venv inside the binder) stays read-only: the later mount wins
@@ -600,6 +658,7 @@ pub fn caged_python_open(
             if !allow_net {
                 c.arg("--unshare-net");
             }
+            c.args(["--unshare-pid", "--unshare-ipc"]);
             c.args([
                 "--dev",
                 "/dev",
@@ -1842,6 +1901,17 @@ mod cage_tests {
         assert_eq!(a[0], "/usr/bin/bwrap");
         assert!(a.contains(&"--unshare-net".into()), "網が切れていない: {a:?}");
         assert!(a.contains(&"--die-with-parent".into()));
+        // /run is hidden, and processes and IPC are separate
+        let i = a.iter().position(|x| x == "/run").expect("/run is not hidden");
+        assert_eq!(a[i - 1], "--tmpfs");
+        assert!(a.contains(&"--unshare-pid".into()), "{a:?}");
+        assert!(a.contains(&"--unshare-ipc".into()), "{a:?}");
+        // The environment is cleared and only the allow-list is copied
+        let envs: Vec<_> = c.get_envs().collect();
+        assert!(envs.iter().all(|(k, _)| {
+            let k = k.to_string_lossy();
+            CAGE_ENV.contains(&k.as_ref()) || k.starts_with("LC_")
+        }), "{envs:?}");
         // net を許したときだけ網が通る
         let c2 = caged_python_with(Cage::Bwrap, py, &d, &[], true).unwrap();
         assert!(!args_of(&c2).contains(&"--unshare-net".into()));
@@ -1872,6 +1942,137 @@ mod cage_tests {
         )
         .unwrap();
         assert!(!args_of(&c2).iter().any(|x| x.contains("nonexistent")));
+    }
+
+    /// The tmpfs mounts come before the binds, or a bind would be hidden again
+    #[test]
+    fn bwrap_hides_run_before_the_binds() {
+        let d = PathBuf::from("/tmp/jo-py-3");
+        let py = std::path::Path::new("python3");
+        let sock = std::env::current_dir().unwrap();
+        let c = caged_python_open(Cage::Bwrap, py, &d, &[], std::slice::from_ref(&sock), false).unwrap();
+        let a = args_of(&c);
+        let run = a.iter().position(|x| x == "/run").unwrap();
+        let bind = a.iter().position(|x| *x == sock.to_string_lossy()).unwrap();
+        assert!(run < bind, "{a:?}");
+        // The home folder outside /home is hidden, before the binds
+        if let Some(h) = std::env::var_os("HOME").and_then(|h| std::fs::canonicalize(h).ok()) {
+            let outside = h != std::path::Path::new("/")
+                && !["/home", "/tmp", "/run"].iter().any(|d| h.starts_with(d));
+            let hs = h.to_string_lossy().to_string();
+            let hidden = a.windows(2).any(|w| w[0] == "--tmpfs" && w[1] == hs);
+            assert_eq!(hidden, outside, "{a:?}");
+        }
+    }
+
+    /// Runs `prog args` in the sandbox and returns its stdout; None when the
+    /// sandbox cannot start on this machine.
+    fn run_caged(
+        prog: &str,
+        args: &[&str],
+        rw: &[PathBuf],
+        envs: &[(&str, &str)],
+    ) -> Option<String> {
+        if !cage_works() {
+            eprintln!("no sandbox on this machine - skipped");
+            return None;
+        }
+        let dir = std::env::temp_dir();
+        let mut c =
+            caged_python_open(cage_kind(), std::path::Path::new(prog), &dir, &[], rw, false)?;
+        c.args(args);
+        for (k, v) in envs {
+            c.env(k, v);
+        }
+        let o = c.output().ok()?;
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        Some(String::from_utf8_lossy(&o.stdout).to_string())
+    }
+
+    #[test]
+    fn the_sandbox_passes_only_the_allow_list() {
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if !cage_works() {
+            eprintln!("no sandbox on this machine - skipped");
+            return;
+        }
+        unsafe { std::env::set_var("OW_TEST_SECRET_KEY", "x") };
+        let out = run_caged("/usr/bin/env", &[], &[], &[("OFFICEWORK_BINDER", "/some/where")]);
+        unsafe { std::env::remove_var("OW_TEST_SECRET_KEY") };
+        let out = out.unwrap();
+        assert!(!out.contains("OW_TEST_SECRET_KEY"), "{out}");
+        if std::env::var_os("PATH").is_some() {
+            assert!(out.lines().any(|l| l.starts_with("PATH=")), "{out}");
+        }
+        assert!(out.contains("OFFICEWORK_BINDER=/some/where"), "{out}");
+        assert!(out.lines().any(|l| l == "HOME=/tmp"), "{out}");
+    }
+
+    #[test]
+    fn the_sandbox_hides_run_but_shows_a_listed_folder() {
+        if !cage_works() {
+            eprintln!("no sandbox on this machine - skipped");
+            return;
+        }
+        let out = run_caged("/bin/ls", &["-A", "/run"], &[], &[]).unwrap();
+        assert_eq!(out.trim(), "", "/run is not empty: {out}");
+        let Some(xdg) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_dir())
+        else {
+            eprintln!("no XDG_RUNTIME_DIR - the socket folder part is skipped");
+            return;
+        };
+        let sub = xdg.join(format!("officework-cage-test-{}", std::process::id()));
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("a.txt"), "hi").unwrap();
+        let s = sub.to_string_lossy().to_string();
+        let out = run_caged(
+            "/bin/sh",
+            &["-c", &format!("cat '{s}/a.txt' && echo w > '{s}/b.txt' && echo ok")],
+            std::slice::from_ref(&sub),
+            &[],
+        );
+        let written = sub.join("b.txt").exists();
+        let _ = std::fs::remove_dir_all(&sub);
+        let out = out.unwrap();
+        assert!(out.contains("hi") && out.contains("ok"), "{out}");
+        assert!(written, "the listed folder is not writable");
+    }
+
+    #[test]
+    fn the_sandbox_has_its_own_process_list() {
+        if !cage_works() {
+            eprintln!("no sandbox on this machine - skipped");
+            return;
+        }
+        let out = run_caged("/bin/ls", &["/proc"], &[], &[]).unwrap();
+        let pids: Vec<u32> = out.lines().filter_map(|l| l.parse().ok()).collect();
+        assert!(!pids.contains(&std::process::id()), "host PID visible: {pids:?}");
+        assert!(pids.len() <= 5, "too many processes visible: {pids:?}");
+        let comm = run_caged("/bin/cat", &["/proc/1/comm"], &[], &[]).unwrap();
+        assert_eq!(comm.trim(), "bwrap");
+    }
+
+    #[test]
+    fn binder_pth_targets_are_shown_only_inside_the_binder() {
+        let d = std::fs::canonicalize(private_tmp()).unwrap().join("pth-test");
+        let _ = std::fs::remove_dir_all(&d);
+        let sp = d.join(".venv/lib/python3.99/site-packages");
+        std::fs::create_dir_all(&sp).unwrap();
+        let inside = d.join("src-inside");
+        let outside = std::fs::canonicalize(private_tmp()).unwrap().join("pth-test-outside");
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(
+            sp.join("x.pth"),
+            format!("{}\n{}\n", inside.display(), outside.display()),
+        )
+        .unwrap();
+        super::trust::trust_in_memory(&d);
+        let (ro, _) = binder_binds(std::path::Path::new("/nonexistent/bin/python"), Some(&d), true);
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&outside);
+        assert!(ro.contains(&inside), "{ro:?}");
+        assert!(!ro.contains(&outside), "{ro:?}");
     }
 
     /// 組めない種類は試すまでもなく偽

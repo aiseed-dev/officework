@@ -327,7 +327,7 @@ pub(crate) fn import_delims() -> Vec<(&'static str, &'static str, &'static str)>
 ///   `pip install -e` points at, the folder of the Python in use
 /// * read-write: the work folder `dir`, the **calc socket folder** (a macro
 ///   writes the open book through the socket, so `cannot connect to officework`
-///   appears without it) and, when `write_binder` is set, the binder (a macro
+///   appears without it; a cell function gets no socket, `with_socket` is false) and, when `write_binder` is set, the binder (a macro
 ///   the user pressed writes its output files there; a cell function only
 ///   reads it). Nothing wider than the binder is opened.
 pub(crate) fn caged_or_plain(
@@ -335,14 +335,35 @@ pub(crate) fn caged_or_plain(
     dir: &std::path::Path,
     binder: Option<&std::path::Path>,
     write_binder: bool,
+    with_socket: bool,
 ) -> std::process::Command {
     // The socket is unix only (Windows has no such sandbox either)
     #[cfg(unix)]
-    let rw: Vec<std::path::PathBuf> =
-        ops::sock_path("calc").parent().map(|d| vec![d.to_path_buf()]).unwrap_or_default();
+    let rw: Vec<std::path::PathBuf> = if with_socket {
+        ops::sock_path("calc").parent().map(|d| vec![d.to_path_buf()]).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     #[cfg(not(unix))]
-    let rw: Vec<std::path::PathBuf> = Vec::new();
+    let rw: Vec<std::path::PathBuf> = {
+        let _ = with_socket;
+        Vec::new()
+    };
     pyrun::binder_command(py, dir, binder, write_binder, &rw)
+}
+
+/// The command that runs the cell functions of a sheet: the binder is read-only
+/// and the app socket is neither shown nor named (`XDG_RUNTIME_DIR` is removed,
+/// so the package does not know where the socket would be). A function only
+/// returns a value.
+pub(crate) fn udf_command(
+    py: &std::path::Path,
+    dir: &std::path::Path,
+    binder: Option<&std::path::Path>,
+) -> std::process::Command {
+    let mut c = caged_or_plain(py, dir, binder, false, false);
+    c.env_remove("XDG_RUNTIME_DIR");
+    c
 }
 
 /// The Command that runs an entry's script: the script is written into the
@@ -357,7 +378,7 @@ pub(crate) fn entry_command(
     let py_path = dir.join("plugin.py");
     std::fs::write(&py_path, script).map_err(|e| e.to_string())?;
     let py = find_python();
-    let mut c = caged_or_plain(&py, dir, binder, true);
+    let mut c = caged_or_plain(&py, dir, binder, true, true);
     c.arg(&py_path);
     Ok(c)
 }
@@ -1535,7 +1556,7 @@ impl Calc {
                 // 掛からない。funcs の置き場は読み取り専用で見せる。
                 // 時間制限つき(30秒)。関数は値の計算だけ — それより長いのは異常
                 // The binder is shown read-only: a cell function only computes
-                let mut c = caged_or_plain(&py, &dir, data.as_deref(), false);
+                let mut c = udf_command(&py, &dir, data.as_deref());
                 let (ok, _, err) = run_with_timeout(c.arg(&py_path), 30)?;
                 if !ok {
                     let last = err

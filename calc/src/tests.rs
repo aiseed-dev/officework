@@ -10127,11 +10127,33 @@ mod binder_macro_tests {
             let _ = std::fs::create_dir_all(&dir);
             let out = dir.join("out.txt");
             let script = crate::py::build_udf_script(Some(&b), &["macros.計算".to_string()], &calls, &out);
-            let mut cmd = crate::py::entry_command(&dir, &script, Some(&b)).unwrap();
+            let py_path = dir.join("run.py");
+            std::fs::write(&py_path, &script).unwrap();
+            let mut cmd = crate::py::udf_command(&pyrun::find_python(), &dir, Some(&b));
+            cmd.arg(&py_path);
+            // A cell function gets no socket folder and does not learn where it would be
+            let sock = ops::sock_path("calc");
+            let sock_dir = sock.parent().unwrap().to_string_lossy().to_string();
+            assert!(
+                !cmd.get_args().any(|a| a.to_string_lossy() == sock_dir),
+                "the socket folder is in the arguments of a cell function"
+            );
+            assert!(
+                !cmd.get_envs().any(|(k, v)| k == "XDG_RUNTIME_DIR" && v.is_some()),
+                "XDG_RUNTIME_DIR is not removed"
+            );
             let o = cmd.output().unwrap();
             assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
             let results = crate::py::parse_udf_output(&std::fs::read_to_string(&out).unwrap());
             assert_eq!(results[0].1[0][0], "42");
+            // A macro the user pressed does get the socket folder (when a sandbox exists)
+            if pyrun::cage_works() && std::path::Path::new(&sock_dir).exists() {
+                let m = crate::py::entry_command(&dir, &script, Some(&b)).unwrap();
+                assert!(
+                    m.get_args().any(|a| a.to_string_lossy() == sock_dir),
+                    "a macro does not get the socket folder"
+                );
+            }
             let _ = std::fs::remove_dir_all(&dir);
         });
         let _ = std::fs::remove_dir_all(&b);

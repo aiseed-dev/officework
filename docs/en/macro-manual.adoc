@@ -287,6 +287,9 @@ Macros run inside a bubblewrap sandbox: *no network*, an empty-looking home, and
 * The socket a spreadsheet macro talks to the app through (it never leaves this machine) does work from inside the sandbox. Only the socket's directory is exposed inside the sandbox
 * All three groups (`officework.funcs`, `officework.ribbon`, `officework.plugins`) run inside the sandbox. The document folder is visible: a macro that was pressed can write output files there, a cell function can only read it. Functions called from cells run once per sheet per recalculation, so the sandbox start-up is not paid per cell
 * The macro folders and `.venv` are visible read-only. A macro cannot write into its own folder
+* A function called from a cell does not get the socket. It only returns a value
+* Environment variables are not passed to a macro, apart from a few such as `PATH` and the language settings. An API key set in your shell does not reach a macro
+* `/run` is empty inside, so a macro cannot reach the services of the desktop (D-Bus, the ssh agent). A macro does not see the other processes of the machine either
 * On Linux without bubblewrap, the macros you placed run without a sandbox (the same treatment as macOS and Windows in the table below). The same applies on a machine where bubblewrap is installed but cannot start (on Ubuntu 24.04 and later, AppArmor forbids user namespaces by default). The status line says "in the sandbox" when it ran there
 
 == When something goes wrong
