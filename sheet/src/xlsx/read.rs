@@ -582,7 +582,7 @@ pub(super) fn parse_rels(xml: &str) -> Vec<(String, String, String, bool)> {
 const DIAGRAM_URI: &str = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
 
 /// The relationship id of the laid-out drawing, from the data part's
-/// `dsp:dataModelExt@relId` (MS-ODRAWXML 2.1.3 dataModelExt). The id names a
+/// `dsp:dataModelExt@relId` (MS-ODRAWXML dataModelExt; schema in 5.6). The id names a
 /// relationship of the part that holds the frame.
 pub(super) fn diagram_drawing_rel_id(data_xml: &str) -> Option<String> {
     let mut r = Reader::from_str(data_xml);
@@ -601,7 +601,7 @@ pub(super) fn diagram_drawing_rel_id(data_xml: &str) -> Option<String> {
     }
 }
 
-/// The shapes of a diagram drawing part (`dsp:drawing`, MS-ODRAWXML 2.10),
+/// The shapes of a diagram drawing part (`dsp:drawing`, MS-ODRAWXML 2.1.3; schema in 5.6),
 /// as (x, y, cx, cy in EMU relative to the frame, shape). Each `dsp:sp` is
 /// read by the code that reads an `xdr:sp`, so the result is the same book
 /// shape: the `dsp:sp` is wrapped in a synthetic one-cell anchor at its own
@@ -3652,7 +3652,7 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                     // original drawing keeps the graphicFrame and the diagram parts,
                     // and a save with the original writes only that (the read
                     // shapes are not written then, as for every shape read).
-                    // MS-ODRAWXML 2.1.3 (dataModelExt), 2.10 (drawing)
+                    // MS-ODRAWXML 2.1.3 (the diagram drawing part); schema in 5.6
                     DrawKind::SmartArt(dm) => {
                         let drawing = dmap
                             .iter()

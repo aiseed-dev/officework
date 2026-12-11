@@ -5071,7 +5071,7 @@ mod dynamic_array_marks {
     }
 }
 
-/// SmartArt in a received xlsx (MS-ODRAWXML 2.1.3 and 2.10): the laid-out
+/// SmartArt in a received xlsx (MS-ODRAWXML 2.1.3; schema in 5.6): the laid-out
 /// drawing part is shown as shapes, the frame is not a chart, and a save with
 /// the original writes the frame and the diagram parts once.
 #[cfg(test)]

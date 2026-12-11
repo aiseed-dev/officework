@@ -2,7 +2,7 @@
 //!
 //! A `w:drawing` whose `a:graphicData` is a diagram (ECMA-376 21.4) names its data part
 //! with `dgm:relIds r:dm`. Word also saves the laid-out result as a drawing part
-//! (`dsp:drawing`, [MS-ODRAWXML] 2.1.3 / 2.10), which the data part points at with
+//! (`dsp:drawing`, [MS-ODRAWXML] 2.1.3, its schema in 5.6), which the data part points at with
 //! `dsp:dataModelExt relId` and which the document part holds as a relationship of type
 //! `http://schemas.microsoft.com/office/2007/relationships/diagramDrawing`.
 //!
@@ -260,7 +260,7 @@ fn shape(el: &El, xf: &Xf, out: &mut String) {
 }
 
 /// The text of a shape: its paragraphs as `w:txbxContent`, and the insets of the text
-/// rectangle (`dsp:txXfrm`, [MS-ODRAWXML] 2.10) against the shape's own box
+/// rectangle (`dsp:txXfrm`, [MS-ODRAWXML] 5.6 schema) against the shape's own box
 fn text_body(tb: &El, tx: Option<&El>, xf: &Xf, (px, py, pw, ph): (f64, f64, f64, f64)) -> String {
     let kids = children(tb.inner);
     let body_head = kids.iter().find(|k| k.name == "a:bodyPr").map_or("", |k| k.head);
