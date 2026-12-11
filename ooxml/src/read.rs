@@ -1780,10 +1780,26 @@ pub(super) fn diagram_image(
     })
 }
 
+/// Does the drawing wrap text around itself (`wp:wrapSquare`, `wp:wrapTight`, `wp:wrapThrough`
+/// or `wp:wrapTopAndBottom`, ECMA-376 20.4.2.17 to 20.4.2.20)?
+pub(super) fn wraps_text(raw: &str) -> bool {
+    ["<wp:wrapSquare", "<wp:wrapTight", "<wp:wrapThrough", "<wp:wrapTopAndBottom"].iter().any(|w| raw.contains(w))
+}
+
 /// 原文から表示用の画像を引く。EMU(914400/inch)→ mm は ÷36000。
 pub(super) fn image_of(
     raw: &str,
     media: &std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>,
+) -> Option<kumihan::InlineImage> {
+    image_of_in(raw, media, true)
+}
+
+/// [`image_of`]; `in_body` is false inside a table cell, where a picture that wraps text still
+/// stands in its line (the lines of a cell are not wrapped around floating drawings)
+pub(super) fn image_of_in(
+    raw: &str,
+    media: &std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>,
+    in_body: bool,
 ) -> Option<kumihan::InlineImage> {
     let grab = |pat: &str| -> Option<String> {
         let i = raw.find(pat)? + pat.len();
@@ -1808,7 +1824,11 @@ pub(super) fn image_of(
     // The same for DrawingML: `wp:anchor` with `wp:wrapNone` floats over or
     // behind the text (ECMA-376 20.4.2.3). Word's resume template puts a
     // page-sized background picture in a cell that way
-    if raw.contains("<wp:anchor") && raw.contains("<wp:wrapNone") {
+    //
+    // A picture that wraps text (`wrapSquare`, `wrapTight`, `wrapThrough`, `wrapTopAndBottom`)
+    // floats in the body too: the layout wraps the lines around it ([`kumihan::wrap`]) and the
+    // paper side places it by its anchor. In a table cell it stays in the line as before
+    if raw.contains("<wp:anchor") && (raw.contains("<wp:wrapNone") || (in_body && wraps_text(raw))) {
         // A floating picture keeps its bytes and its anchor XML; the paper
         // side places it by the anchor, outside the text flow (2026-09-20:
         // the flowers of Word's menu template, the photos of its reports)
@@ -4330,7 +4350,7 @@ pub(super) fn parse_document_rels_num(
                             // SmartArt with a drawing part: the shapes Word laid out, shown from
                             // a display copy (the original is what a save writes)
                             let diagram = diagram_image(raw, media);
-                            if let Some(mut im) = diagram.or_else(|| image_of(raw, media)) {
+                            if let Some(mut im) = diagram.or_else(|| image_of_in(raw, media, stack.is_empty())) {
                                 // **字の中のどこに居るか**を覚えます。
                                 // 段落の頭に在る絵は行の中に置きます
                                 // (a floating picture keeps usize::MAX: it has no place in the text)
@@ -5370,7 +5390,7 @@ pub(super) fn parse_document_rels_num(
                         let uku = !karappo
                             && images.iter().all(|im| im.off == usize::MAX)
                             && anchors.iter().all(|a| {
-                                (a.contains("<wp:anchor") && a.contains("<wp:wrapNone"))
+                                (a.contains("<wp:anchor") && (a.contains("<wp:wrapNone") || wraps_text(a)))
                                     || a.contains("position:absolute")
                             });
                         if let Some(runs) = para.take() {
