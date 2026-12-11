@@ -384,7 +384,7 @@ impl ToolHost for QueueHost {
                 queue
                     .lock()
                     .expect("受け口の錠")
-                    .push(ops::Req { line: line.to_string(), reply: tx });
+                    .push(ops::Req { line: line.to_string(), reply: tx, scope: None });
                 rx.recv_timeout(timeout)
                     .unwrap_or_else(|_| ops::err("アプリが応じません(汲み取りが止まっています)"))
             },

@@ -140,9 +140,11 @@ Two habits:
 
 The full bridge surface (`Range` formatting, sheets, saving, …) is in the link:python-manual.adoc[Python manual].
 
-=== Pressing ribbon buttons from a macro
+=== Pressing ribbon buttons from a script
 
-`xw.press("button-id")` does what clicking that ribbon button does. The id is the button's name (`bold`, `align-center`, `instable`, `autosum`, and so on, the same names as in the list of all operations). When the front tab is a document, the document's buttons apply; when it is a sheet, the sheet's. `xw.press("escape")` is the same as Esc and closes an open list or dialog. `xw.ui_state()` returns what is open and the status line, so a macro can check what happened.
+This works in a script you run yourself, in the Terminal pane, a terminal or a notebook. A macro that the app runs cannot press buttons; `xw.press` and `xw.ui_state` are refused there (see <<The sandbox>>).
+
+`xw.press("button-id")` does what clicking that ribbon button does. The id is the button's name (`bold`, `align-center`, `instable`, `autosum`, and so on, the same names as in the list of all operations). When the front tab is a document, the document's buttons apply; when it is a sheet, the sheet's. `xw.press("escape")` is the same as Esc and closes an open list or dialog. `xw.ui_state()` returns what is open and the status line, so a script can check what happened.
 
 [source,python]
 ----
@@ -284,7 +286,10 @@ The `.py` can be read at any time. The machine writes, a person can read, the sa
 Macros run inside a bubblewrap sandbox: *no network*, an empty-looking home, and the only writable place is the macro's workspace. Libraries in `.venv` (polars, …) are available.
 
 * `~/customers.csv` cannot be read. Put data in the script, or take it from the document or the sheet
-* The socket a spreadsheet macro talks to the app through (it never leaves this machine) does work from inside the sandbox. Only the socket's directory is exposed inside the sandbox
+* A macro talks to the app through a socket of its own (it never leaves this machine). The app makes the socket for that run and removes it when the run ends. The app's own socket is not visible inside the sandbox
+* Through its socket a macro reads and writes the workbook or the document it was started from, and nothing else. It cannot open a file or another tab, make a new workbook, press a ribbon button, change a setting or start another macro. Such a request is refused with the reason
+* A macro you pressed can write a copy by path (`save(path)`, `to_pdf`, `export`) only inside the open folder. Build the path from the environment variable `OFFICEWORK_BINDER`. Saving where the file is (`save()`) works too
+* A macro the AI wrote and ran by itself cannot save at all, neither where the file is nor to a path. Saving waits for you
 * All three groups (`officework.funcs`, `officework.ribbon`, `officework.plugins`) run inside the sandbox. The document folder is visible: a macro that was pressed can write output files there, a cell function can only read it. Functions called from cells run once per sheet per recalculation, so the sandbox start-up is not paid per cell
 * The macro folders and `.venv` are visible read-only. A macro cannot write into its own folder
 * A function called from a cell does not get the socket. It only returns a value

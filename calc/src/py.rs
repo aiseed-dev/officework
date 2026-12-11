@@ -325,43 +325,38 @@ pub(crate) fn import_delims() -> Vec<(&'static str, &'static str, &'static str)>
 /// What the sandbox shows:
 /// * read-only: the `.venv` of the binder and of the user, the folders that
 ///   `pip install -e` points at, the folder of the Python in use
-/// * read-write: the work folder `dir`, the **calc socket folder** (a macro
-///   writes the open book through the socket, so `cannot connect to officework`
-///   appears without it; a cell function gets no socket, `with_socket` is false) and, when `write_binder` is set, the binder (a macro
-///   the user pressed writes its output files there; a cell function only
+/// * read-write: the work folder `dir`, the folder of the macro's own socket
+///   `sock` (a macro writes its open book through that socket and nothing else;
+///   a cell function gets none) and, when `write_binder` is set, the binder (a
+///   macro the user pressed writes its output files there; a cell function only
 ///   reads it). Nothing wider than the binder is opened.
+///
+/// With a socket the command gets the environment variable `OFFICEWORK_SOCK`.
 pub(crate) fn caged_or_plain(
     py: &std::path::Path,
     dir: &std::path::Path,
     binder: Option<&std::path::Path>,
     write_binder: bool,
-    with_socket: bool,
+    sock: Option<&ops::MacroSock>,
 ) -> std::process::Command {
-    // The socket is unix only (Windows has no such sandbox either)
-    #[cfg(unix)]
-    let rw: Vec<std::path::PathBuf> = if with_socket {
-        ops::sock_path("calc").parent().map(|d| vec![d.to_path_buf()]).unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-    #[cfg(not(unix))]
-    let rw: Vec<std::path::PathBuf> = {
-        let _ = with_socket;
-        Vec::new()
-    };
-    pyrun::binder_command(py, dir, binder, write_binder, &rw)
+    let rw: Vec<std::path::PathBuf> = sock.map(|s| vec![s.dir().to_path_buf()]).unwrap_or_default();
+    let mut c = pyrun::binder_command(py, dir, binder, write_binder, &rw);
+    if let Some(s) = sock {
+        c.env("OFFICEWORK_SOCK", s.path());
+    }
+    c
 }
 
 /// The command that runs the cell functions of a sheet: the binder is read-only
-/// and the app socket is neither shown nor named (`XDG_RUNTIME_DIR` is removed,
-/// so the package does not know where the socket would be). A function only
-/// returns a value.
+/// and no socket is shown or named (`XDG_RUNTIME_DIR` is removed, so the plain
+/// Python fallback, which inherits the environment, does not find the app
+/// socket either). A function only returns a value.
 pub(crate) fn udf_command(
     py: &std::path::Path,
     dir: &std::path::Path,
     binder: Option<&std::path::Path>,
 ) -> std::process::Command {
-    let mut c = caged_or_plain(py, dir, binder, false, false);
+    let mut c = caged_or_plain(py, dir, binder, false, None);
     c.env_remove("XDG_RUNTIME_DIR");
     c
 }
@@ -369,16 +364,18 @@ pub(crate) fn udf_command(
 /// The Command that runs an entry's script: the script is written into the
 /// work folder `dir`, and the command is the sandbox of [`caged_or_plain`].
 /// The binder is shown read-write (a macro writes output files there); the
-/// sandbox hides the home folder, so without it `import` fails.
+/// sandbox hides the home folder, so without it `import` fails. `sock` is the
+/// socket of this macro run, if one could be opened.
 pub(crate) fn entry_command(
     dir: &std::path::Path,
     script: &str,
     binder: Option<&std::path::Path>,
+    sock: Option<&ops::MacroSock>,
 ) -> Result<std::process::Command, String> {
     let py_path = dir.join("plugin.py");
     std::fs::write(&py_path, script).map_err(|e| e.to_string())?;
     let py = find_python();
-    let mut c = caged_or_plain(&py, dir, binder, true, true);
+    let mut c = caged_or_plain(&py, dir, binder, true, sock);
     c.arg(&py_path);
     Ok(c)
 }
@@ -1705,9 +1702,14 @@ impl Calc {
         } else {
             ui::tf!("running", name.clone()).into()
         };
+        // The socket of this run: it reaches this book only. When it cannot be
+        // opened the macro still runs, and its calls fail with "cannot connect"
+        let sock = ops::MacroSock::open(ops::Scope { tab: self.tab_id, agent: false, folder: data.clone() }).ok();
         let task = cx.background_executor().spawn(async move {
             let _clean = CleanOnDrop(dir.clone());
-            let mut c = entry_command(&dir, &script, data.as_deref())?;
+            // The socket lives until the process has ended
+            let _sock = sock;
+            let mut c = entry_command(&dir, &script, data.as_deref(), _sock.as_ref())?;
             // 時間制限つき(60秒)。返りは (終わったか, 出力, 誤り)
             run_with_timeout(&mut c, 60)
         });

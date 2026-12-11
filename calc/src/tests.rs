@@ -9817,8 +9817,9 @@ mod binder_macro_tests {
     }
 
     /// Runs the entry the way the app does (the script and the sandbox command
-    /// of `run_entry`) and serves the calc socket on this thread while it runs,
-    /// so the macro writes the live book of `this`. Returns (ok, stdout, stderr).
+    /// of `run_entry`, with the socket of this one run) and serves that socket on
+    /// this thread while it runs, so the macro writes the live book of `this`.
+    /// Returns (ok, stdout, stderr).
     fn run_against_live_book(
         this: &mut Calc,
         binder: &Path,
@@ -9827,13 +9828,14 @@ mod binder_macro_tests {
     ) -> (bool, String, String) {
         let found = pyrun::entry::discover_here();
         let e = found.get(group, name).unwrap_or_else(|| panic!("{name} is not in {group}: {:?}", found.entries));
-        // The socket first: the sandbox shows the socket folder only when it exists
-        let queue: ops::Queue = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        assert!(ops::listen("calc", queue.clone()), "the test socket did not open");
+        // The socket first: the sandbox shows its folder only when it exists
+        let sock = ops::MacroSock::open(ops::Scope { tab: this.tab_id, agent: false, folder: Some(binder.to_path_buf()) })
+            .expect("the macro socket did not open");
+        let queue = ops::queue();
         let script = pyrun::entry::run_script(Some(binder), &e.module, &e.attr);
         let dir = cage_work_dir("jo-plugin-test");
         let _ = std::fs::create_dir_all(&dir);
-        let mut cmd = crate::py::entry_command(&dir, &script, Some(binder)).unwrap();
+        let mut cmd = crate::py::entry_command(&dir, &script, Some(binder), Some(&sock)).unwrap();
         cmd.stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
@@ -9842,7 +9844,15 @@ mod binder_macro_tests {
         loop {
             let reqs: Vec<ops::Req> = std::mem::take(&mut *queue.lock().unwrap());
             for req in reqs {
-                let resp = ops::handle(this, &req.line);
+                // What the app does with a request of a macro socket
+                let resp = match req.scope.as_deref() {
+                    Some(sc) => match ops::macro_gate(sc, &req.line) {
+                        Err(e) => e,
+                        Ok(()) if sc.tab != this.tab_id => ops::err("the document of this macro is closed"),
+                        Ok(()) => ops::handle(this, &req.line),
+                    },
+                    None => ops::handle(this, &req.line),
+                };
                 let _ = req.reply.send(resp);
             }
             if child.try_wait().unwrap().is_some() {
@@ -9855,6 +9865,7 @@ mod binder_macro_tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let o = child.wait_with_output().unwrap();
+        drop(sock);
         let _ = std::fs::remove_dir_all(&dir);
         (
             o.status.success(),
@@ -9864,19 +9875,10 @@ mod binder_macro_tests {
     }
 
     fn with_env<T>(binder: &Path, f: impl FnOnce() -> T) -> T {
-        let xdg = std::env::temp_dir().join(format!("ow-xdg-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&xdg);
-        let old = std::env::var_os("XDG_RUNTIME_DIR");
-        unsafe { std::env::set_var("XDG_RUNTIME_DIR", &xdg) };
         pyrun::set_work_dir(Some(binder.to_path_buf()));
         pyrun::trust::trust_in_memory(binder);
         let r = f();
         pyrun::set_work_dir(None);
-        match old {
-            Some(v) => unsafe { std::env::set_var("XDG_RUNTIME_DIR", v) },
-            None => unsafe { std::env::remove_var("XDG_RUNTIME_DIR") },
-        }
-        let _ = std::fs::remove_dir_all(&xdg);
         r
     }
 
@@ -10131,7 +10133,11 @@ mod binder_macro_tests {
             std::fs::write(&py_path, &script).unwrap();
             let mut cmd = crate::py::udf_command(&pyrun::find_python(), &dir, Some(&b));
             cmd.arg(&py_path);
-            // A cell function gets no socket folder and does not learn where it would be
+            // A cell function gets no socket at all and does not learn where the app socket is
+            assert!(
+                !cmd.get_envs().any(|(k, v)| k == "OFFICEWORK_SOCK" && v.is_some()),
+                "a cell function got a socket"
+            );
             let sock = ops::sock_path("calc");
             let sock_dir = sock.parent().unwrap().to_string_lossy().to_string();
             assert!(
@@ -10146,17 +10152,77 @@ mod binder_macro_tests {
             assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
             let results = crate::py::parse_udf_output(&std::fs::read_to_string(&out).unwrap());
             assert_eq!(results[0].1[0][0], "42");
-            // A macro the user pressed does get the socket folder (when a sandbox exists)
-            if pyrun::cage_works() && std::path::Path::new(&sock_dir).exists() {
-                let m = crate::py::entry_command(&dir, &script, Some(&b)).unwrap();
+            // A macro the user pressed gets its own socket, and not the folder of the app socket
+            let ms = ops::MacroSock::open(ops::Scope { tab: 1, agent: false, folder: Some(b.clone()) }).unwrap();
+            let m = crate::py::entry_command(&dir, &script, Some(&b), Some(&ms)).unwrap();
+            assert!(
+                m.get_envs().any(|(k, v)| k == "OFFICEWORK_SOCK" && v == Some(ms.path().as_os_str())),
+                "a macro does not get OFFICEWORK_SOCK"
+            );
+            if pyrun::cage_works() {
+                let own = ms.dir().to_string_lossy().to_string();
+                assert!(m.get_args().any(|a| a.to_string_lossy() == own), "a macro does not get its socket folder");
                 assert!(
-                    m.get_args().any(|a| a.to_string_lossy() == sock_dir),
-                    "a macro does not get the socket folder"
+                    !m.get_args().any(|a| a.to_string_lossy() == sock_dir),
+                    "a macro got the folder of the app socket"
                 );
             }
             let _ = std::fs::remove_dir_all(&dir);
         });
         let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// A macro the user pressed calls `open` on its socket: the socket refuses it,
+    /// and a write of its own cell still works.
+    #[gpui::test]
+    fn a_pressed_macro_cannot_open_a_file_through_its_socket(cx: &mut gpui::TestAppContext) {
+        let Some(_) = test_python("a_pressed_macro_cannot_open_a_file_through_its_socket") else { return };
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let toml = "[project]\nname = \"t\"\nversion = \"0.1.0\"\n\n\
+            [project.entry-points.\"officework.plugins\"]\n\"拒否\" = \"macros.拒否:main\"\n";
+        let code = "import officework\nfrom officework import calc as xw\n\n\ndef main():\n    \
+            xw.Book.attach().sheets.active[\"A1\"].value = 7\n    \
+            for cmd in (\"open\", \"press\", \"option\"):\n        \
+            try:\n            officework.call(\"officework\", cmd, path=\"/etc/hostname\", id=\"x\")\n            \
+            print(\"ALLOWED\", cmd)\n        \
+            except officework.OfficeworkError as e:\n            print(\"REFUSED\", cmd, e)\n";
+        let b = binder_with("refuse", toml, &[("拒否", code)]);
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        with_env(&b, || {
+            c.update(cx, |this, _cx| {
+                let (ok, out, err) = run_against_live_book(this, &b, pyrun::entry::PLUGINS, "拒否");
+                assert!(ok, "the macro failed: {out}\n{err}");
+                assert_eq!(this.sheet().get(Pos::new(0, 0)).map(|c| c.value.display()), Some("7".to_string()));
+                for cmd in ["open", "press", "option"] {
+                    assert!(
+                        out.contains(&format!("REFUSED {cmd} this command is not available to a macro: {cmd}")),
+                        "{cmd} was not refused: {out}\n{err}"
+                    );
+                }
+                assert!(!out.contains("ALLOWED"), "{out}");
+            });
+        });
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// The command of a pressed macro carries the path of its own socket and shows
+    /// the folder of that socket, never the folder of the app socket.
+    #[test]
+    fn a_pressed_macros_command_names_its_own_socket() {
+        let dir = cage_work_dir("jo-sockcmd-test");
+        let _ = std::fs::create_dir_all(&dir);
+        let ms = ops::MacroSock::open(ops::Scope { tab: 1, agent: false, folder: None }).unwrap();
+        let m = crate::py::entry_command(&dir, "pass\n", None, Some(&ms)).unwrap();
+        assert!(m.get_envs().any(|(k, v)| k == "OFFICEWORK_SOCK" && v == Some(ms.path().as_os_str())));
+        if pyrun::cage_works() {
+            let own = ms.dir().to_string_lossy().to_string();
+            let app = ops::sock_path("calc").parent().unwrap().to_string_lossy().to_string();
+            assert!(m.get_args().any(|a| a.to_string_lossy() == own));
+            assert!(!m.get_args().any(|a| a.to_string_lossy() == app), "the app socket folder is shown");
+        }
+        let none = crate::py::entry_command(&dir, "pass\n", None, None).unwrap();
+        assert!(!none.get_envs().any(|(k, _)| k == "OFFICEWORK_SOCK"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A received folder declares a cell function but the user did not trust it:

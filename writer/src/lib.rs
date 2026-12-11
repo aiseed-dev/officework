@@ -179,6 +179,8 @@ pub(crate) enum FlJob {
 }
 
 pub struct Writer {
+    /// Identity of this document tab for the sockets of its macros (see `ops::next_tab_id`)
+    tab_id: u64,
     focus: FocusHandle,
     doc: Document,
     /// **1つのファイルに入っている他の文書**(2026-08-19 発注者「同時に

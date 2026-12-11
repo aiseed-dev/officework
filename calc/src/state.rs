@@ -328,10 +328,16 @@ impl Calc {
         }
     }
 
+    /// The identity of this book tab (see `ops::next_tab_id`)
+    pub fn tab_id(&self) -> u64 {
+        self.tab_id
+    }
+
     pub fn new(path: Option<PathBuf>, cx: &mut Context<Self>) -> Calc {
         #[cfg(test)]
         crate::tests::scratch_home();
         let mut c = Calc {
+            tab_id: ops::next_tab_id(),
             press: None,
             focus: cx.focus_handle(),
             book: Book::new(),

@@ -74,6 +74,11 @@ face / ui / ops → エンジン(engine / sheet / ooxml / lang)。
   フォルダーを `sys.path` に足す所は、`pyrun::trusted_work_dir()` を使う。
   信用の一覧は `pyrun::trust` が持つ(`docs/sekkei/anzen.ja.adoc` の決め 1)。
   試験では `pyrun::trust::trust_in_memory` を使い、一覧のファイルは書かない
+* **マクロには、専用のソケットを渡す。** アプリが動かすマクロは、`ops::MacroSock` の
+  ソケットでアプリと話す。使えるコマンドは `ops::MACRO_VERBS` の一覧にある物だけで、
+  対象はマクロを動かしたブックか文書だけになる。ソケットのコマンドを新しく足したときは、
+  そのコマンドがそのブックか文書だけを読み書きして、ファイルのパスを取らないなら、
+  一覧に足す。そうでなければ足さない(`docs/sekkei/anzen.ja.adoc` の決め 3)
 * **原本の持ち越し。** docx / xlsx は読めなかった部品を捨てずに持ち越し、
   `unsupported` で自己申告する(ooxml / sheet)
 * **計算の道は1本。** 再計算は `book::calc` の1本道を通る

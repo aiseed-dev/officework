@@ -18,7 +18,7 @@
 //! tools) stay in [`Host::extra`]. Opening the socket, the thread and the 30ms
 //! polling stay in the app (calc/src/rpc.rs); only the meaning lives here.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// 文書の中の表で、セル関数を使う(SEKKEI「エンジンの統一」3段目)
 /// 上書きの前の控え(バージョン履歴)。writer と calc で1本
@@ -2264,6 +2264,125 @@ fn target(h: &impl Host, o: &Jobj) -> Result<(usize, book::Pos, book::Pos), Stri
 pub struct Req {
     pub line: String,
     pub reply: std::sync::mpsc::Sender<String>,
+    /// None: the request came from the app socket, where every command is allowed.
+    /// Some: it came from the socket of one macro run, which may use only the
+    /// commands of [`MACRO_VERBS`] on the book or document named by the scope.
+    pub scope: Option<std::sync::Arc<Scope>>,
+}
+
+/// What a connection on a macro socket may do.
+pub struct Scope {
+    /// Identity of the book or document the macro was started from (see
+    /// [`next_tab_id`]).
+    pub tab: u64,
+    /// True for code an agent wrote and the app ran by itself.
+    pub agent: bool,
+    /// The open folder. A macro the user pressed may save to a path inside it.
+    /// None: no save to a path.
+    pub folder: Option<PathBuf>,
+}
+
+/// The one queue of the process. The app socket and every macro socket push
+/// their requests into it, and the main thread of the app drains it.
+pub fn queue() -> Queue {
+    static Q: std::sync::OnceLock<Queue> = std::sync::OnceLock::new();
+    Q.get_or_init(Queue::default).clone()
+}
+
+/// A new identity for a book or document tab (a counter that starts at 1).
+pub fn next_tab_id() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(1);
+    N.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The commands a macro may send on its own socket. Everything not listed is
+/// refused (fail closed). Missing on purpose: `new`, `open`, `close`,
+/// `macro_start`, `macro_status`, `press`, `option`, `ribbon`, `ui_state`,
+/// `choose`, `drag` and `delete_picked`, which open files, drive the screen or
+/// change settings.
+pub const MACRO_VERBS: &[&str] = &[
+    // book
+    "ping", "book_info", "save", "get", "get_formula", "set", "expand", "calculate",
+    "selection", "select", "activate_sheet", "status", "to_pdf", "copy_sheet",
+    "delete_sheet", "freeze", "sheet_visible", "table_schema", "table_head",
+    "table_query", "sheet_tables", "table_style", "table_total", "table_to_range",
+    "read_only_rec", "page_setup", "set_page_setup", "note", "hyperlink", "group",
+    "array_info", "layout", "move_range", "autofit", "insert_rows", "delete_rows",
+    "insert_cols", "delete_cols", "pictures", "add_image", "names", "define_name",
+    "delete_name", "merges", "merge", "unmerge", "merge_area", "clear",
+    "clear_contents", "get_fmt", "set_fmt", "clear_formats", "col_width",
+    "row_height", "end",
+    // document
+    "text", "set_text", "fields", "merge_fields", "fill_field", "fill_one",
+    "set_style", "adoc", "macro_begin", "macro_end", "export", "outline",
+    "read_blocks", "replace_blocks", "format_blocks", "insert_blocks",
+    "delete_blocks", "drawings", "edit_drawing", "drawing_boxes", "delete_drawing",
+    "find", "fill_fields",
+];
+
+/// Decides whether a request from a macro socket may be handled. `Err` is the
+/// complete JSON reply line.
+pub fn macro_gate(scope: &Scope, line: &str) -> Result<(), String> {
+    let Some(o) = Jobj::parse(line) else {
+        return Err(err("the line is not JSON"));
+    };
+    let Some(cmd) = o.str("cmd") else {
+        return Err(err("cmd is missing"));
+    };
+    if !MACRO_VERBS.contains(&cmd.as_str()) {
+        return Err(err(&format!("this command is not available to a macro: {cmd}")));
+    }
+    // Saving a file waits for the confirmation of the person when an agent
+    // works, so code an agent wrote must not save at all
+    if scope.agent && cmd == "save" {
+        return Err(err("a macro an agent wrote cannot save; saving waits for the person"));
+    }
+    // The file a command writes: `path` for save and to_pdf, `out` for export
+    let key = match cmd.as_str() {
+        "save" | "to_pdf" => "path",
+        "export" => "out",
+        _ => return Ok(()),
+    };
+    let Some(path) = o.str(key) else {
+        // `save` without a path writes to the file the book already has
+        return Ok(());
+    };
+    if scope.agent {
+        return Err(err("a macro an agent wrote cannot save to a path"));
+    }
+    let Some(folder) = scope.folder.as_deref() else {
+        return Err(err("this macro has no open folder to save into"));
+    };
+    let path = Path::new(&path);
+    if !path.is_absolute() {
+        return Err(err(
+            "the path must be absolute; build it from the environment variable OFFICEWORK_BINDER",
+        ));
+    }
+    let outside = || Err(err("a macro can save only inside the open folder"));
+    let Ok(folder) = folder.canonicalize() else {
+        return outside();
+    };
+    // Resolve links first, so that a link inside the folder that points outside
+    // is refused. This also holds for a link whose target does not exist yet:
+    // it fails to resolve and is refused, because a plain write would follow it.
+    // A file that does not exist yet is judged by its parent.
+    let resolved = if std::fs::symlink_metadata(path).is_ok() {
+        path.canonicalize()
+    } else {
+        let name = path.file_name().filter(|_| {
+            matches!(path.components().next_back(), Some(std::path::Component::Normal(_)))
+        });
+        match (path.parent(), name) {
+            (Some(parent), Some(name)) => parent.canonicalize().map(|p| p.join(name)),
+            _ => return outside(),
+        }
+    };
+    match resolved {
+        Ok(r) if r.starts_with(&folder) => Ok(()),
+        _ => outside(),
+    }
 }
 
 /// 溜まった要求。アプリの主スレッドが取り出して捌きます。
@@ -2315,7 +2434,6 @@ pub fn ask(app: &str, line: &str) -> Option<String> {
 /// 増やしません。
 #[cfg(unix)]
 pub fn listen(app: &'static str, queue: Queue) -> bool {
-    use std::io::{BufRead as _, Write as _};
     let path = sock_path(app);
     if let Some(dir) = path.parent() {
         if is_fallback_sock(&path) {
@@ -2352,32 +2470,144 @@ pub fn listen(app: &'static str, queue: Queue) -> bool {
     std::thread::spawn(move || {
         for conn in listener.incoming() {
             let Ok(conn) = conn else { continue };
-            let q = queue.clone();
-            std::thread::spawn(move || {
-                let Ok(mut w) = conn.try_clone() else { return };
-                let r = std::io::BufReader::new(conn);
-                for line in r.lines() {
-                    let Ok(line) = line else { break };
-                    if line.trim().is_empty() {
-                        continue;
-                    }
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    q.lock().expect("受け口の錠").push(Req { line, reply: tx });
-                    // 主スレッドが捌くのを待つ(5秒で諦める)
-                    let resp = rx
-                        .recv_timeout(std::time::Duration::from_secs(5))
-                        .unwrap_or_else(|_| {
-                            format!("{{\"err\":\"{app} が応じません(忙しいか、閉じかけ)\"}}")
-                        });
-                    if w.write_all(resp.as_bytes()).is_err() {
-                        break;
-                    }
-                    let _ = w.write_all(b"\n");
-                }
-            });
+            serve_connection(conn, queue.clone(), app, None, None);
         }
     });
     true
+}
+
+/// Serves one connection on its own thread: every line becomes a [`Req`] in the
+/// queue, and the answer of the main thread goes back to the client. The app
+/// socket and the macro sockets share this function.
+#[cfg(unix)]
+fn serve_connection(
+    conn: std::os::unix::net::UnixStream,
+    queue: Queue,
+    app: &'static str,
+    scope: Option<std::sync::Arc<Scope>>,
+    stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+) {
+    use std::io::{BufRead as _, Write as _};
+    std::thread::spawn(move || {
+        let Ok(mut w) = conn.try_clone() else { return };
+        let r = std::io::BufReader::new(conn);
+        for line in r.lines() {
+            let Ok(line) = line else { break };
+            if line.trim().is_empty() {
+                continue;
+            }
+            // The socket of a macro run is over: a process that outlived the
+            // run gets no more answers on a connection it still holds
+            if stop.as_ref().is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed)) {
+                break;
+            }
+            let (tx, rx) = std::sync::mpsc::channel();
+            queue.lock().expect("socket queue lock").push(Req { line, reply: tx, scope: scope.clone() });
+            // Wait for the main thread to handle it (give up after 5 seconds)
+            let resp = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap_or_else(|_| {
+                format!("{{\"err\":\"{app} does not answer (busy, or closing)\"}}")
+            });
+            if w.write_all(resp.as_bytes()).is_err() {
+                break;
+            }
+            let _ = w.write_all(b"\n");
+        }
+    });
+}
+
+/// The socket of one macro run. Its connections may only use the commands of
+/// [`MACRO_VERBS`] on the book or document of the [`Scope`].
+///
+/// The socket lies in its own short folder (`pyrun::cage_work_dir("s")`, mode
+/// 0700) and not in the work folder of the macro, because an AF_UNIX path may
+/// be at most 104 bytes on macOS and the work folder names are too long under
+/// the TMPDIR of the Mac. Show [`MacroSock::dir`] to the sandbox as writable and
+/// give the path in the environment variable `OFFICEWORK_SOCK`. Dropping the
+/// value stops the listener and removes the folder.
+#[cfg(unix)]
+pub struct MacroSock {
+    dir: PathBuf,
+    path: PathBuf,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[cfg(unix)]
+impl MacroSock {
+    pub fn open(scope: Scope) -> Result<MacroSock, String> {
+        use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+        use std::sync::atomic::Ordering;
+        let dir = pyrun::cage_work_dir("s");
+        let path = dir.join("s");
+        if path.as_os_str().len() > 100 {
+            return Err("the path of the macro socket is too long".into());
+        }
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| e.to_string())?;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        let listener = match std::os::unix::net::UnixListener::bind(&path) {
+            Ok(l) => l,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                return Err(e.to_string());
+            }
+        };
+        if let Err(e) = listener.set_nonblocking(true) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err(e.to_string());
+        }
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let scope = std::sync::Arc::new(scope);
+        let flag = stop.clone();
+        std::thread::spawn(move || {
+            while !flag.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((conn, _)) => {
+                        let _ = conn.set_nonblocking(false);
+                        serve_connection(conn, queue(), "officework", Some(scope.clone()), Some(flag.clone()));
+                    }
+                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
+                }
+            }
+        });
+        Ok(MacroSock { dir, path, stop })
+    }
+
+    /// The socket.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The folder to show to the sandbox as writable.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+}
+
+#[cfg(unix)]
+impl Drop for MacroSock {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Where there is no unix socket, a macro has no socket at all: `open` always
+/// fails and the macro runs without one.
+#[cfg(not(unix))]
+pub struct MacroSock {
+    dir: PathBuf,
+}
+
+#[cfg(not(unix))]
+impl MacroSock {
+    pub fn open(_scope: Scope) -> Result<MacroSock, String> {
+        Err("a macro socket needs a unix system".into())
+    }
+    pub fn path(&self) -> &Path {
+        &self.dir
+    }
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
 }
 
 /// **`HOME` を触る試験を直列に回すための錠**(2026-08-21)。
@@ -2655,3 +2885,136 @@ mod macro_verb_tests {
     }
 }
 
+
+#[cfg(all(test, unix))]
+mod macro_sock_tests {
+    use super::*;
+    use std::io::{BufRead as _, Write as _};
+
+    /// The tests that drain the one process-wide queue run one at a time
+    static QUEUE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn scope(agent: bool, folder: Option<&Path>) -> Scope {
+        Scope { tab: 7, agent, folder: folder.map(|p| p.to_path_buf()) }
+    }
+
+    fn temp_folder(tag: &str) -> PathBuf {
+        let d = pyrun::cage_work_dir(tag);
+        std::fs::create_dir_all(&d).unwrap();
+        d.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn macro_gate_allows_listed_verbs_only() {
+        let s = scope(false, None);
+        assert!(macro_gate(&s, r#"{"cmd":"get","a1":"A1"}"#).is_ok());
+        assert!(macro_gate(&s, r#"{"cmd":"set","a1":"A1","value":"1"}"#).is_ok());
+        for c in ["open", "press", "option", "macro_start", "new", "close", "ribbon", "bogus"] {
+            let r = macro_gate(&s, &format!("{{\"cmd\":\"{c}\"}}")).unwrap_err();
+            assert!(r.contains("not available to a macro"), "{c}: {r}");
+        }
+        assert!(macro_gate(&s, "not json").unwrap_err().contains("\"err\""));
+        assert!(macro_gate(&s, r#"{"a":1}"#).unwrap_err().contains("\"err\""));
+    }
+
+    #[test]
+    fn macro_gate_keeps_saves_inside_the_folder() {
+        let dir = temp_folder("g");
+        let other = temp_folder("o");
+        std::fs::write(dir.join("old.ods"), b"x").unwrap();
+        std::fs::write(other.join("secret.ods"), b"x").unwrap();
+        std::os::unix::fs::symlink(&other, dir.join("link")).unwrap();
+        let s = scope(false, Some(&dir));
+        let save = |p: &str| macro_gate(&s, &format!("{{\"cmd\":\"save\",\"path\":\"{p}\"}}"));
+        assert!(save(&format!("{}/new.ods", dir.display())).is_ok());
+        assert!(save(&format!("{}/old.ods", dir.display())).is_ok());
+        assert!(save(&format!("{}/secret.ods", other.display())).is_err());
+        assert!(save(&format!("{}/../x.ods", dir.display())).is_err());
+        assert!(save(&format!("{}/link/secret.ods", dir.display())).is_err());
+        assert!(save(&format!("{}/link/new.ods", dir.display())).is_err());
+        assert!(save(&format!("{}/missing/new.ods", dir.display())).is_err());
+        assert!(save(&format!("{}/..", dir.display())).is_err());
+        // A link whose target does not exist yet is refused too: a plain write
+        // would follow it and make the file outside
+        std::os::unix::fs::symlink(other.join("not-yet.ods"), dir.join("dangling.ods")).unwrap();
+        assert!(save(&format!("{}/dangling.ods", dir.display())).is_err());
+        let r = save("rel.ods").unwrap_err();
+        assert!(r.contains("OFFICEWORK_BINDER"), "{r}");
+        let none = scope(false, None);
+        let r = macro_gate(&none, r#"{"cmd":"save","path":"/tmp/a.ods"}"#);
+        assert!(r.is_err());
+        // save without a path is for everyone who is not an agent
+        assert!(macro_gate(&none, r#"{"cmd":"save"}"#).is_ok());
+        // export uses `out`, to_pdf uses `path`
+        let ex = |o: &str| macro_gate(&s, &format!("{{\"cmd\":\"export\",\"out\":\"{o}\"}}"));
+        assert!(ex(&format!("{}/a.pdf", dir.display())).is_ok());
+        assert!(ex(&format!("{}/a.pdf", other.display())).is_err());
+        let r = macro_gate(&s, &format!("{{\"cmd\":\"to_pdf\",\"path\":\"{}/a.pdf\"}}", other.display()));
+        assert!(r.is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn macro_gate_refuses_every_save_of_an_agent() {
+        let dir = temp_folder("a");
+        let s = scope(true, Some(&dir));
+        let r = macro_gate(&s, r#"{"cmd":"save"}"#).unwrap_err();
+        assert!(r.contains("waits for the person"), "{r}");
+        let line = format!("{{\"cmd\":\"export\",\"out\":\"{}/a.pdf\"}}", dir.display());
+        assert!(macro_gate(&s, &line).is_err());
+        let line = format!("{{\"cmd\":\"to_pdf\",\"path\":\"{}/a.pdf\"}}", dir.display());
+        assert!(macro_gate(&s, &line).is_err());
+        // editing is still allowed
+        assert!(macro_gate(&s, r#"{"cmd":"replace_blocks"}"#).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn macro_sock_carries_its_scope_and_goes_away() {
+        let _g = QUEUE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        queue().lock().unwrap().clear();
+        let sock = MacroSock::open(scope(true, None)).expect("open");
+        let (path, dir) = (sock.path().to_path_buf(), sock.dir().to_path_buf());
+        assert!(path.starts_with(&dir) && path.exists());
+        let mut c = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        c.write_all(b"{\"cmd\":\"ping\"}\n").unwrap();
+        let req = loop {
+            if let Some(r) = queue().lock().unwrap().pop() {
+                break r;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        let sc = req.scope.as_ref().expect("scope");
+        assert!(sc.tab == 7 && sc.agent && sc.folder.is_none());
+        assert_eq!(req.line, "{\"cmd\":\"ping\"}");
+        req.reply.send("{\"ok\":true}".into()).unwrap();
+        let mut reply = String::new();
+        std::io::BufReader::new(c).read_line(&mut reply).unwrap();
+        assert_eq!(reply.trim(), "{\"ok\":true}");
+        // A connection that is still open gets no answer once the run is over
+        let mut held = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        drop(sock);
+        assert!(!path.exists() && !dir.exists());
+        held.write_all(b"{\"cmd\":\"ping\"}\n").unwrap();
+        let mut late = String::new();
+        let n = std::io::BufReader::new(held).read_line(&mut late).unwrap_or(0);
+        assert_eq!(n, 0, "a request after the end of the run was answered: {late}");
+        assert!(queue().lock().unwrap().is_empty());
+    }
+
+    /// `table_query` is on the allow-list and runs SQL. The SQL functions that
+    /// read a file (`read_csv` and the like) must stay out of the build: with
+    /// them a macro could read any file the app can read.
+    #[cfg(feature = "df")]
+    #[test]
+    fn macro_table_query_cannot_read_a_file() {
+        let head = vec!["a".to_string()];
+        let body = vec![vec!["1".to_string()]];
+        assert!(pivot::table::query("t", &head, &body, "SELECT a FROM t", 10).is_ok());
+        for f in ["read_csv", "read_parquet", "read_ipc", "read_json"] {
+            let sql = format!("SELECT * FROM {f}('/etc/hostname')");
+            assert!(pivot::table::query("t", &head, &body, &sql, 10).is_err(), "{f} is available");
+        }
+    }
+}

@@ -22,6 +22,13 @@ fn file_to_open(line: &str) -> Option<String> {
     (o.str("cmd")? == "open").then(|| o.str("path"))?
 }
 
+/// Whether the line is the `ping` command. The command is read from the line:
+/// a search for the text would also match a cell value "ping".
+#[cfg(unix)]
+fn is_ping(line: &str) -> bool {
+    ops::Jobj::parse(line).and_then(|o| o.str("cmd")).as_deref() == Some("ping")
+}
+
 /// **宛先の道**(命令に付いた `path`。統合の段10)。
 ///
 /// 道具(MCP・Python の橋)が「開いてから操作する」を1往復でできるように
@@ -131,6 +138,15 @@ impl Pane {
         match self {
             Pane::Doc(v) => v.read(cx).opened_path().map(|p| p.to_path_buf()),
             Pane::Sheet(v) => v.read(cx).opened_path().map(|p| p.to_path_buf()),
+        }
+    }
+
+    /// The identity of this tab for the sockets of macros (see `ops::next_tab_id`).
+    #[cfg(unix)]
+    fn tab_id(&self, cx: &App) -> u64 {
+        match self {
+            Pane::Doc(v) => v.read(cx).tab_id(),
+            Pane::Sheet(v) => v.read(cx).tab_id(),
         }
     }
 
@@ -589,10 +605,10 @@ impl Office {
     /// **Windows では作りません**(2026-08-20 発注者。ops::listen の注記)。
     #[cfg(unix)]
     fn inlet(view: gpui::Entity<Office>, cx: &mut App) {
-        let queue: ops::Queue = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        if !ops::listen("officework", queue.clone()) {
-            return;
-        }
+        let queue = ops::queue();
+        // Even when the app socket cannot be opened (another app runs), the
+        // sockets of macros still need their answers
+        let _ = ops::listen("officework", queue.clone());
         cx.spawn(async move |cx| {
             loop {
                 cx.background_executor()
@@ -605,7 +621,7 @@ impl Office {
                 }
                 view.update(cx, |this, cx| {
                     for req in reqs {
-                        let resp = this.handle_it(&req.line, cx);
+                        let resp = this.handle_it(&req.line, req.scope.as_deref(), cx);
                         let _ = req.reply.send(resp);
                     }
                     cx.notify();
@@ -617,9 +633,31 @@ impl Office {
 
     /// 1要求を、いま見せている画面へ渡す。
     #[cfg(unix)]
-    fn handle_it(&mut self, line: &str, cx: &mut Context<Self>) -> String {
+    fn handle_it(&mut self, line: &str, scope: Option<&ops::Scope>, cx: &mut Context<Self>) -> String {
+        // A request from the socket of a macro goes to the tab the macro was
+        // started from and nowhere else: the `doc` and `path` of the line never
+        // choose or open a tab
+        if let Some(scope) = scope {
+            if let Err(e) = ops::macro_gate(scope, line) {
+                return e;
+            }
+            let Some(peer) = self.tabs.iter().position(|t| t.tab_id(cx) == scope.tab) else {
+                return ops::err("the document of this macro is closed");
+            };
+            if is_ping(line) {
+                let showing = match &self.tabs[peer] {
+                    Pane::Doc(_) => "doc",
+                    Pane::Sheet(_) => "sheet",
+                };
+                return format!(
+                    "{{\"ok\":true,\"app\":\"officework\",\"showing\":\"{showing}\",\"version\":\"{}\"}}",
+                    env!("CARGO_PKG_VERSION")
+                );
+            }
+            return self.hand_to_tab(peer, line, cx);
+        }
         // `ping` だけはここで答える(どちらを見ているかを言うため)
-        if line.contains("\"ping\"") {
+        if is_ping(line) {
             let showing = match self.showing() {
                 Pane::Doc(_) => "doc",
                 Pane::Sheet(_) => "sheet",
@@ -660,6 +698,12 @@ impl Office {
                 }
             }
         };
+        self.hand_to_tab(peer, line, cx)
+    }
+
+    /// Runs one line on the tab `peer` (a request of the app socket or of a macro socket).
+    #[cfg(unix)]
+    fn hand_to_tab(&mut self, peer: usize, line: &str, cx: &mut Context<Self>) -> String {
         match &self.tabs[peer] {
             Pane::Doc(v) => v.update(cx, |w, cx| {
                 let r = writer::rpc::handle(w, line);
@@ -1177,7 +1221,7 @@ mod tests {
                 subs: Vec::new(),
             })
         });
-        let send = |cx: &mut gpui::TestAppContext, line: String| office.update(cx, |this, cx| this.handle_it(&line, cx));
+        let send = |cx: &mut gpui::TestAppContext, line: String| office.update(cx, |this, cx| this.handle_it(&line, None, cx));
         let esc = |p: &std::path::Path| ops::jesc(&p.to_string_lossy());
         let adoc = |cx: &mut gpui::TestAppContext, p: &std::path::Path| send(cx, format!("{{\"cmd\":\"adoc\",\"doc\":\"{}\"}}", esc(p)));
         let (before_a, before_b) = (adoc(cx, &a), adoc(cx, &b));
@@ -1194,6 +1238,55 @@ mod tests {
         let r = send(cx, "{\"cmd\":\"insert_blocks\",\"at\":2,\"adoc\":\"丁\\n\"}".to_string());
         assert!(r.contains("\"ok\":true"), "{r}");
         assert!(adoc(cx, &a).contains("丁") && !adoc(cx, &b).contains("丁"), "a request with no doc did not go to the shown tab");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A request of a macro socket goes to the tab of its scope, whatever `doc`
+    /// says and whichever tab is shown; it can open nothing and it never reaches
+    /// a tab that is gone.
+    #[gpui::test]
+    fn a_scoped_request_reaches_the_tab_of_its_scope_only(cx: &mut gpui::TestAppContext) {
+        let d = std::env::temp_dir().join(format!("jo-scope-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (a, b) = (d.join("一つ目.md"), d.join("二つ目.md"));
+        std::fs::write(&a, "# 一つ目\n\n甲\n").unwrap();
+        std::fs::write(&b, "# 二つ目\n\n乙\n").unwrap();
+        let office = cx.update(|cx| {
+            cx.new(|cx| Office {
+                tabs: vec![Pane::Doc(doc_to_make(Some(a.clone()), cx)), Pane::Doc(doc_to_make(Some(b.clone()), cx))],
+                at: 0,
+                move_focus: false,
+                subs: Vec::new(),
+            })
+        });
+        let ids = office.read_with(cx, |o, cx| (o.tabs[0].tab_id(cx), o.tabs[1].tab_id(cx)));
+        assert_ne!(ids.0, ids.1);
+        let scope = |tab: u64| ops::Scope { tab, agent: false, folder: None };
+        let send = |cx: &mut gpui::TestAppContext, sc: &ops::Scope, line: String| {
+            office.update(cx, |this, cx| this.handle_it(&line, Some(sc), cx))
+        };
+        let esc = |p: &std::path::Path| ops::jesc(&p.to_string_lossy());
+        // The scope names tab 2 while tab 1 is shown, and `doc` names tab 1: tab 2 is edited
+        let line = format!("{{\"cmd\":\"insert_blocks\",\"at\":2,\"adoc\":\"丙\\n\",\"doc\":\"{}\"}}", esc(&a));
+        let r = send(cx, &scope(ids.1), line);
+        assert!(r.contains("\"ok\":true"), "{r}");
+        let adoc = |cx: &mut gpui::TestAppContext, p: &std::path::Path| {
+            office.update(cx, |this, cx| this.handle_it(&format!("{{\"cmd\":\"adoc\",\"doc\":\"{}\"}}", esc(p)), None, cx))
+        };
+        assert!(adoc(cx, &b).contains("丙"), "tab 2 was not edited");
+        assert!(!adoc(cx, &a).contains("丙"), "tab 1 was edited");
+        office.read_with(cx, |o, _| assert_eq!(o.at, 0, "the shown tab moved"));
+        // ping reports the kind of the macro's own tab
+        let r = send(cx, &scope(ids.1), "{\"cmd\":\"ping\"}".into());
+        assert!(r.contains("\"showing\":\"doc\""), "{r}");
+        // open is refused and opens no tab
+        let line = format!("{{\"cmd\":\"open\",\"path\":\"{}\"}}", esc(&d.join("三つ目.md")));
+        let r = send(cx, &scope(ids.0), line);
+        assert!(r.contains("not available to a macro"), "{r}");
+        office.read_with(cx, |o, _| assert_eq!(o.tabs.len(), 2));
+        // A scope whose tab is gone gets the error
+        let r = send(cx, &scope(u64::MAX), "{\"cmd\":\"text\"}".into());
+        assert!(r.contains("is closed"), "{r}");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -49,6 +49,8 @@ const AGENT_SYSTEM_FILE: &str = "\
 pub(crate) struct MacroPrep {
     pub(crate) dir: std::path::PathBuf,
     pub(crate) cmd: std::process::Command,
+    /// The socket of this run; it goes away with the value, after the run
+    pub(crate) sock: Option<ops::MacroSock>,
 }
 
 /// One macro started from the socket (`Writer::macro_jobs`). The result is what
@@ -616,11 +618,9 @@ impl Writer {
         let py_path = dir.join("run.py");
         std::fs::write(&py_path, script).map_err(|e| e.to_string())?;
         let py = pyrun::find_python();
-        #[cfg(unix)]
-        let rw: Vec<std::path::PathBuf> =
-            ops::sock_path("writer").parent().map(|d| vec![d.to_path_buf()]).unwrap_or_default();
-        #[cfg(not(unix))]
-        let rw: Vec<std::path::PathBuf> = Vec::new();
+        // Code an agent wrote reaches only this document, and never saves to a path
+        let sock = ops::MacroSock::open(ops::Scope { tab: self.tab_id, agent: true, folder: None }).ok();
+        let rw: Vec<std::path::PathBuf> = sock.iter().map(|s| s.dir().to_path_buf()).collect();
         let Some(mut cmd) = pyrun::binder_command_caged(&py, &dir, pyrun::work_dir().as_deref(), false, &rw) else {
             let _ = std::fs::remove_dir_all(&dir);
             return Err(if cfg!(target_os = "linux") {
@@ -643,13 +643,16 @@ impl Writer {
             }
         }
         cmd.arg(&py_path);
+        if let Some(s) = &sock {
+            cmd.env("OFFICEWORK_SOCK", s.path());
+        }
         if let Some(p) = &self.path {
             cmd.env("OFFICEWORK_DOC", p);
         }
         self.macro_batch = Some(std::time::Instant::now());
         self.acted = false;
         self.status = ui::t!("running_python").into();
-        Ok(MacroPrep { dir, cmd })
+        Ok(MacroPrep { dir, cmd, sock })
     }
 
     /// **Run the macro** (waits: not on the main thread, which has to answer the

@@ -23,10 +23,9 @@ use ops::{Host, J, Jobj};
 #[cfg(unix)]
 pub(crate) fn start(view: gpui::Entity<Calc>, cx: &mut gpui::App) {
     // **ソケットの世話は ops に1本**(2026-08-19)。writer も同じ物を使います
-    let queue: ops::Queue = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    if !ops::listen("calc", queue.clone()) {
-        return;
-    }
+    let queue = ops::queue();
+    // A failed listen (another app runs) still leaves the macro sockets to answer
+    let _ = ops::listen("calc", queue.clone());
     // 30ms ごとに溜まった要求をメインスレッドで捌く
     cx.spawn(async move |cx| {
         loop {
@@ -39,7 +38,17 @@ pub(crate) fn start(view: gpui::Entity<Calc>, cx: &mut gpui::App) {
             }
             view.update(cx, |calc, cx| {
                 for req in reqs {
-                    let resp = ops::handle(calc, &req.line);
+                    let resp = match req.scope.as_deref() {
+                        None => ops::handle(calc, &req.line),
+                        // A macro socket: only the macro's own book, only the allowed commands
+                        Some(sc) => match ops::macro_gate(sc, &req.line) {
+                            Err(e) => e,
+                            Ok(()) if sc.tab != calc.tab_id => {
+                                ops::err("the document of this macro is closed")
+                            }
+                            Ok(()) => ops::handle(calc, &req.line),
+                        },
+                    };
                     // 「押す」(press)は受け口では受けるだけで、ここで実行する
                     // (run_cmd は画面の文脈 cx が要る)
                     if let Some(id) = calc.press.take() {

@@ -21,9 +21,12 @@ pub(crate) fn next_macro_run() -> u64 {
 /// The command that runs one entry of the binder: a script in a work folder that
 /// puts the code folder on `sys.path`, imports the module and calls the function.
 /// It is the sandbox of `pyrun::binder_command` where there is one (the data folder
-/// writable, the socket folder writable so that the macro reaches the open
-/// document), a plain Python where there is none. `OFFICEWORK_DOC` tells the macro
-/// its document.
+/// writable, and the folder of the macro's own socket writable so that the macro
+/// reaches the open document and nothing else), a plain Python where there is none.
+/// `OFFICEWORK_SOCK` names that socket and `OFFICEWORK_DOC` tells the macro its
+/// document. The socket is returned with the command: it must live until the
+/// process has ended. It is None when it could not be opened (the macro then
+/// runs, and its calls fail with "cannot connect").
 ///
 /// `code` is the trusted folder whose macros run (on `sys.path`); `data` is the
 /// open folder as a place for files (shown to the sandbox, `OFFICEWORK_BINDER`).
@@ -33,23 +36,25 @@ pub(crate) fn macro_command(
     module: &str,
     attr: &str,
     doc: Option<&std::path::Path>,
-) -> Result<(std::process::Command, PathBuf), String> {
+    tab_id: u64,
+) -> Result<(std::process::Command, PathBuf, Option<ops::MacroSock>), String> {
     let script = pyrun::entry::run_script(code, module, attr);
     let dir = pyrun::cage_work_dir(&format!("jo-wmacro{}", next_macro_run()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let py_path = dir.join("run.py");
     std::fs::write(&py_path, script).map_err(|e| e.to_string())?;
     let py = find_python();
-    #[cfg(unix)]
-    let rw: Vec<PathBuf> = ops::sock_path("writer").parent().map(|d| vec![d.to_path_buf()]).unwrap_or_default();
-    #[cfg(not(unix))]
-    let rw: Vec<PathBuf> = Vec::new();
+    let sock = ops::MacroSock::open(ops::Scope { tab: tab_id, agent: false, folder: data.map(|d| d.to_path_buf()) }).ok();
+    let rw: Vec<PathBuf> = sock.iter().map(|s| s.dir().to_path_buf()).collect();
     let mut cmd = pyrun::binder_command(&py, &dir, data, true, &rw);
+    if let Some(s) = &sock {
+        cmd.env("OFFICEWORK_SOCK", s.path());
+    }
     cmd.arg(&py_path);
     if let Some(p) = doc {
         cmd.env("OFFICEWORK_DOC", p);
     }
-    Ok((cmd, dir))
+    Ok((cmd, dir, sock))
 }
 
 /// Numbers the work folders of the macro runs
@@ -125,8 +130,14 @@ impl Look {
 }
 
 impl Writer {
+    /// The identity of this document tab (see `ops::next_tab_id`)
+    pub fn tab_id(&self) -> u64 {
+        self.tab_id
+    }
+
     pub fn new(path: Option<PathBuf>, cx: &mut Context<Self>) -> Writer {
         let mut w = Writer {
+            tab_id: ops::next_tab_id(),
             press: None,
             focus: cx.focus_handle(),
             doc: Document::default(),
@@ -1737,7 +1748,7 @@ impl Writer {
         let binder = crate::py::binder();
         let data = crate::py::data_dir();
         let doc_path = self.path.clone();
-        let (mut cmd, dir) = match macro_command(binder.as_deref(), data.as_deref(), &module, &attr, doc_path.as_deref()) {
+        let (mut cmd, dir, sock) = match macro_command(binder.as_deref(), data.as_deref(), &module, &attr, doc_path.as_deref(), self.tab_id) {
             Ok(c) => c,
             Err(e) => {
                 self.status = ui::tf!("macro", e).into();
@@ -1756,6 +1767,8 @@ impl Writer {
             ui::tf!("running", name.clone()).into()
         };
         let task = cx.background_executor().spawn(async move {
+            // The socket lives until the process has ended
+            let _sock = sock;
             let r = pyrun::run_with_timeout(&mut cmd, MACRO_LIMIT_SECS).map_err(|e| match e {
                 pyrun::RunErr::Spawn(e) => ui::tf!("cant_start_python", e).to_string(),
                 pyrun::RunErr::Timeout(s) => ui::tf!("stopped_after_seconds_endless", s).to_string(),

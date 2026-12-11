@@ -136,6 +136,8 @@ impl Hikae {
 
 
 pub struct Calc {
+    /// Identity of this book tab for the sockets of its macros (see `ops::next_tab_id`)
+    tab_id: u64,
     focus: FocusHandle,
     book: Book,
     active: usize,

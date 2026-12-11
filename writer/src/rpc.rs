@@ -41,10 +41,9 @@ pub(crate) const MACRO_BATCH_LIMIT_SECS: u64 = 120;
 /// OS を問わず組む(エージェントのパネルが直に呼ぶ)
 #[cfg(unix)]
 pub(crate) fn start(view: gpui::Entity<Writer>, cx: &mut gpui::App) {
-    let queue: ops::Queue = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    if !ops::listen("writer", queue.clone()) {
-        return;
-    }
+    let queue = ops::queue();
+    // A failed listen (another app runs) still leaves the macro sockets to answer
+    let _ = ops::listen("writer", queue.clone());
     // 30ms ごとに溜まった要求を主スレッドで捌く(calc と同じ刻み)
     cx.spawn(async move |cx| {
         loop {
@@ -57,7 +56,17 @@ pub(crate) fn start(view: gpui::Entity<Writer>, cx: &mut gpui::App) {
             }
             view.update(cx, |w, cx| {
                 for req in reqs {
-                    let resp = handle(w, &req.line);
+                    let resp = match req.scope.as_deref() {
+                        None => handle(w, &req.line),
+                        // A macro socket: only the macro's own document, only the allowed commands
+                        Some(sc) => match ops::macro_gate(sc, &req.line) {
+                            Err(e) => e,
+                            Ok(()) if sc.tab != w.tab_id => {
+                                ops::err("the document of this macro is closed")
+                            }
+                            Ok(()) => handle(w, &req.line),
+                        },
+                    };
                     // 「押す」(press)はここで実行する(run_cmd は画面の文脈が要る)
                     if let Some(id) = w.press.take() {
                         w.run_pressed(&id, cx);

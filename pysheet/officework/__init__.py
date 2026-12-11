@@ -15,10 +15,12 @@ dropped silently). A pptx engine is planned in the same namespace
 (officework.slide).
 
 The **connection** is pure Python. It sends JSON one line at a time to a socket
-($XDG_RUNTIME_DIR/officework/officework.sock, or officework-UID/ in the system's
-temporary folder when the
-path would go over the 108-character limit of AF_UNIX). It stays **inside this
-machine** and never goes out to the network.
+(the path in the environment variable OFFICEWORK_SOCK when a macro of the app set
+it, otherwise $XDG_RUNTIME_DIR/officework/officework.sock, or officework-UID/ in
+the system's temporary folder when the path would go over the 108-character limit
+of AF_UNIX). A macro of the app gets its own socket, which reaches only its own
+book or document. The connection stays **inside this machine** and never goes
+out to the network.
 
 For spreadsheets, use `from officework import calc as xw` (Book / Range in the
 xlwings style). For documents, use `from officework import writer`
@@ -85,6 +87,10 @@ def sock_path(app):
             "使えません。エンジン(officework.sheet / officework.doc)は"
             "そのまま使えます"
         )
+    # A macro the app started gets the path of its own socket here
+    own = os.environ.get("OFFICEWORK_SOCK")
+    if own:
+        return own
     base = os.environ.get("XDG_RUNTIME_DIR")
     if base:
         p = os.path.join(base, "officework", app + ".sock")
@@ -134,7 +140,7 @@ def app_name(単体="calc"):
 
     どちらも動いていなければ `officework` を返します(起こす相手)。
     """
-    if os.name == "nt":
+    if os.name == "nt" or os.environ.get("OFFICEWORK_SOCK"):
         return "officework"
     for 名 in ("officework", 単体):
         try:

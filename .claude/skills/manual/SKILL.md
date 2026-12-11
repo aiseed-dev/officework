@@ -108,6 +108,8 @@ ruby -I vendor/asciidoctor/lib vendor/asciidoctor/bin/asciidoctor -o /dev/null <
   「進める順」の手引きの直しで、両方の言語を一緒に書き直します
 - python-manual: 日本語版の「別の Python を使いたいとき」が英語版にありません。日本語版の
   探す順には、設定の「Python の場所」が抜けています
+- python-manual(en): 日本語版の `xw.press`・`xw.ui_state` の段落が英語版にありません
+  (macro-manual には両方の言語にあります)
 - 英語版がまだ無いのは commands/(263枚)。ダイアログの節の流し込みが
   済んでから作る
 - calc-manual(ja/en): 2026-08-07〜08 の突き合わせ分の総ざらい —

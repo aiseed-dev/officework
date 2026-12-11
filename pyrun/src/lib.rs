@@ -515,7 +515,7 @@ pub fn binder_binds(
 /// (code an AI wrote does not run outside the sandbox).
 ///
 /// `extra_rw` is for places outside the binder that must be writable (the
-/// socket folder of an app). The environment variable `OFFICEWORK_BINDER` tells
+/// folder of the socket of one macro run). The environment variable `OFFICEWORK_BINDER` tells
 /// the script which folder its binder is.
 pub fn binder_command_caged(
     py: &std::path::Path,
@@ -580,8 +580,9 @@ pub fn caged_python_with(
 
 /// The variables of the parent process that the sandbox passes on. API keys and
 /// tokens are not in this list and so never reach the code inside. Variables
-/// starting with `LC_` are passed too. `XDG_RUNTIME_DIR` stays because the
-/// Python package finds the app socket through it.
+/// starting with `LC_` are passed too. `XDG_RUNTIME_DIR` is not in it: the code
+/// inside learns where its own socket is from `OFFICEWORK_SOCK`, which the
+/// caller sets, and never finds the socket of the app.
 const CAGE_ENV: &[&str] = &[
     "PATH",
     "LANG",
@@ -591,16 +592,15 @@ const CAGE_ENV: &[&str] = &[
     "PYTHONUTF8",
     "PYTHONIOENCODING",
     "LD_LIBRARY_PATH",
-    "XDG_RUNTIME_DIR",
 ];
 
 /// 読み書きできる場所も見せる形。`rw_binds` は作業場のほかに書ける場所です。
 ///
-/// 使うのは **calc のソケットの置き場**(`$XDG_RUNTIME_DIR/officework`)です。
-/// 表のマクロは開いているブックをソケット越しに書きます。ソケットの置き場が
-/// `/tmp` の下に落ちている機械では、`--tmpfs /tmp` で隠れて繋がらないので、
-/// 置き場をそのまま見せます(bwrap だけ。Flatpak は `--sandbox-expose` の
-/// 制限で見せられません)
+/// The caller uses it for the folder of the socket of one macro run
+/// (`ops::MacroSock`): the macro writes its own book or document through that
+/// socket. The folder may lie under `/tmp`, which `--tmpfs /tmp` hides, so it is
+/// shown as it is (bwrap only; Flatpak cannot show it because of the limit of
+/// `--sandbox-expose`)
 pub fn caged_python_open(
     kind: Cage,
     py: &std::path::Path,
@@ -1997,14 +1997,21 @@ mod cage_tests {
             return;
         }
         unsafe { std::env::set_var("OW_TEST_SECRET_KEY", "x") };
+        let xdg = std::env::var_os("XDG_RUNTIME_DIR");
+        unsafe { std::env::set_var("XDG_RUNTIME_DIR", "/run/user/1") };
         let out = run_caged("/usr/bin/env", &[], &[], &[("OFFICEWORK_BINDER", "/some/where")]);
         unsafe { std::env::remove_var("OW_TEST_SECRET_KEY") };
+        match xdg {
+            Some(v) => unsafe { std::env::set_var("XDG_RUNTIME_DIR", v) },
+            None => unsafe { std::env::remove_var("XDG_RUNTIME_DIR") },
+        }
         let out = out.unwrap();
         assert!(!out.contains("OW_TEST_SECRET_KEY"), "{out}");
         if std::env::var_os("PATH").is_some() {
             assert!(out.lines().any(|l| l.starts_with("PATH=")), "{out}");
         }
         assert!(out.contains("OFFICEWORK_BINDER=/some/where"), "{out}");
+        assert!(!out.contains("XDG_RUNTIME_DIR"), "{out}");
         assert!(out.lines().any(|l| l == "HOME=/tmp"), "{out}");
     }
 
@@ -2016,12 +2023,7 @@ mod cage_tests {
         }
         let out = run_caged("/bin/ls", &["-A", "/run"], &[], &[]).unwrap();
         assert_eq!(out.trim(), "", "/run is not empty: {out}");
-        let Some(xdg) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_dir())
-        else {
-            eprintln!("no XDG_RUNTIME_DIR - the socket folder part is skipped");
-            return;
-        };
-        let sub = xdg.join(format!("officework-cage-test-{}", std::process::id()));
+        let sub = private_tmp().join(format!("officework-cage-test-{}", std::process::id()));
         std::fs::create_dir_all(&sub).unwrap();
         std::fs::write(sub.join("a.txt"), "hi").unwrap();
         let s = sub.to_string_lossy().to_string();

@@ -6,7 +6,7 @@
 use crate::*;
 use std::path::{Path, PathBuf};
 
-/// The socket folder and the work folder are process-wide: one test at a time
+/// The work folder and the queue of the sockets are process-wide: one test at a time
 pub(crate) static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn python(test: &str) -> Option<PathBuf> {
@@ -42,19 +42,28 @@ fn binder(tag: &str, macros: &[(&str, &str)]) -> PathBuf {
     b
 }
 
+/// What the app does with one request: the gate of a macro socket, then the document
+fn serve(this: &mut Writer, req: &ops::Req) -> String {
+    match req.scope.as_deref() {
+        Some(sc) => match ops::macro_gate(sc, &req.line) {
+            Err(e) => e,
+            Ok(()) if sc.tab != this.tab_id() => ops::err("the document of this macro is closed"),
+            Ok(()) => crate::rpc::handle(this, &req.line),
+        },
+        None => crate::rpc::handle(this, &req.line),
+    }
+}
+
 /// Runs the entry the way the app does (the command of `macro_command`, one group
 /// of undo) and serves the socket on this thread while it runs.
 /// Returns (finished, stdout, stderr).
 fn run_entry(this: &mut Writer, b: &Path, name: &str, secs: u64) -> (bool, String, String) {
-    let xdg = std::env::temp_dir().join(format!("ow-wx-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&xdg);
-    std::fs::create_dir_all(&xdg).unwrap();
-    unsafe { std::env::set_var("XDG_RUNTIME_DIR", &xdg) };
-    let queue: ops::Queue = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    assert!(ops::listen("writer", queue.clone()), "the test socket did not open");
+    let queue = ops::queue();
     let found = pyrun::entry::discover_here_in(Some(b));
     let e = found.get(pyrun::entry::PLUGINS, name).unwrap_or_else(|| panic!("{name} is not found: {:?}", found.entries)).clone();
-    let (mut cmd, dir) = crate::doc::macro_command(Some(b), Some(b), &e.module, &e.attr, this.path.as_deref()).unwrap();
+    let (mut cmd, dir, sock) =
+        crate::doc::macro_command(Some(b), Some(b), &e.module, &e.attr, this.path.as_deref(), this.tab_id()).unwrap();
+    assert!(sock.is_some(), "the macro socket did not open");
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     for (k, v) in pyrun::py_env() {
         cmd.env(k, v);
@@ -67,7 +76,7 @@ fn run_entry(this: &mut Writer, b: &Path, name: &str, secs: u64) -> (bool, Strin
     loop {
         let reqs: Vec<ops::Req> = std::mem::take(&mut *queue.lock().unwrap());
         for req in reqs {
-            let resp = crate::rpc::handle(this, &req.line);
+            let resp = serve(this, &req);
             let _ = req.reply.send(resp);
         }
         if child.try_wait().unwrap().is_some() {
@@ -83,8 +92,8 @@ fn run_entry(this: &mut Writer, b: &Path, name: &str, secs: u64) -> (bool, Strin
     this.macro_batch = None;
     this.acted = false;
     let o = child.wait_with_output().unwrap();
+    drop(sock);
     let _ = std::fs::remove_dir_all(&dir);
-    let _ = std::fs::remove_dir_all(&xdg);
     (
         finished && o.status.success(),
         String::from_utf8_lossy(&o.stdout).to_string(),
@@ -299,12 +308,7 @@ fn the_traceback_of_a_macro_names_its_own_line(cx: &mut gpui::TestAppContext) {
 /// Runs the macro of an agent the way the panel does (the sandbox with the binder
 /// read-only, `d` attached) and serves the socket meanwhile
 fn run_agent_code(this: &mut Writer, code: &str) -> Option<Result<String, String>> {
-    let xdg = std::env::temp_dir().join(format!("ow-wx-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&xdg);
-    std::fs::create_dir_all(&xdg).unwrap();
-    unsafe { std::env::set_var("XDG_RUNTIME_DIR", &xdg) };
-    let queue: ops::Queue = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    assert!(ops::listen("writer", queue.clone()), "the test socket did not open");
+    let queue = ops::queue();
     let prep = match this.macro_prepare(code, "agent_macro") {
         Ok(p) => p,
         Err(e) => {
@@ -317,14 +321,13 @@ fn run_agent_code(this: &mut Writer, code: &str) -> Option<Result<String, String
     while !h.is_finished() {
         let reqs: Vec<ops::Req> = std::mem::take(&mut *queue.lock().unwrap());
         for req in reqs {
-            let resp = crate::rpc::handle(this, &req.line);
+            let resp = serve(this, &req);
             let _ = req.reply.send(resp);
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     let r = h.join().unwrap();
     this.macro_finished();
-    let _ = std::fs::remove_dir_all(&xdg);
     Some(r)
 }
 
@@ -376,6 +379,62 @@ fn the_macro_of_an_agent_edits_by_block_and_its_error_goes_back(cx: &mut gpui::T
         assert!(this.macro_batch.is_none());
     });
     pyrun::set_work_dir(None);
+    let _ = std::fs::remove_dir_all(&b);
+}
+
+/// A pressed macro may export into its binder and is refused outside it; a macro
+/// an agent wrote can edit blocks but cannot save, export or write a PDF anywhere.
+#[gpui::test]
+fn a_pressed_macro_exports_only_into_its_binder(cx: &mut gpui::TestAppContext) {
+    let Some(_) = python("a_pressed_macro_exports_only_into_its_binder") else { return };
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let outside = scratch("export-outside");
+    let code = format!(
+        "import os\nfrom officework import writer\n\ndef main():\n    d = writer.Doc.attach()\n    \
+         d.export(os.path.join(os.environ['OFFICEWORK_BINDER'], 'in.pdf'))\n    print('inside ok')\n    \
+         try:\n        d.export({:?})\n        print('outside ALLOWED')\n    \
+         except Exception as e:\n        print('outside refused', e)\n",
+        outside.join("out.pdf").to_string_lossy()
+    );
+    let b = binder("export-gate", &[("書き出す", &code)]);
+    let file = b.join("報告.docx");
+    write_file(&form(), &file);
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    w.update(cx, |this, _| {
+        this.open(file.clone());
+        let (ok, out, err) = run_entry(this, &b, "書き出す", 60);
+        assert!(ok, "{out}\n{err}");
+        assert!(out.contains("inside ok") && b.join("in.pdf").exists(), "{out}");
+        assert!(out.contains("outside refused") && out.contains("only inside the open folder"), "{out}");
+        assert!(!outside.join("out.pdf").exists(), "a file was written outside the binder");
+    });
+    let _ = std::fs::remove_dir_all(&b);
+    let _ = std::fs::remove_dir_all(&outside);
+}
+
+#[gpui::test]
+fn the_macro_of_an_agent_cannot_save_or_export_and_can_still_edit(cx: &mut gpui::TestAppContext) {
+    let Some(_) = python("the_macro_of_an_agent_cannot_save_or_export") else { return };
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let b = scratch("agent-gate");
+    let file = b.join("報告.docx");
+    write_file(&form(), &file);
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    w.update(cx, |this, _| {
+        this.open(file.clone());
+        let code = format!(
+            "import os\nfor name, f in (('save', lambda: d.save()), ('export', lambda: d.export({:?}))):\n    \
+             try:\n        f()\n        print(name, 'ALLOWED')\n    except Exception as e:\n        print(name, 'refused', e)\n\
+             d.replace_blocks(1, 1, 'x edited')\nprint('edited')\n",
+            b.join("agent.pdf").to_string_lossy()
+        );
+        let Some(r) = run_agent_code(this, &code) else { return };
+        let out = r.expect("the macro failed");
+        assert!(out.contains("save refused") && out.contains("waits for the person"), "{out}");
+        assert!(out.contains("export refused") && !out.contains("ALLOWED"), "{out}");
+        assert!(out.contains("edited") && this.doc.body_text().contains("x edited"), "{out}");
+        assert!(!b.join("agent.pdf").exists());
+    });
     let _ = std::fs::remove_dir_all(&b);
 }
 
