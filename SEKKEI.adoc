@@ -9089,8 +9089,20 @@ Word と Excel は、SmartArt を並べ終えた結果を、別の部品(描画�
 * 図形の位置は、SmartArt の枠(`wp:extent`)の左上からの距離です。グループ(`dsp:grpSp`)の中の図形は、グループの座標から枠の座標に直します。
 * 文字を置く長方形(`dsp:txXfrm`)は、図形の中の余白として扱います。
 * 行の中に置いた SmartArt と、紙面に浮かせた SmartArt を、どちらも描きます。
+* 浮かせた SmartArt が四角に折り返す指定(`wp:wrapSquare`、`wp:wrapTight`、`wp:wrapThrough`。ECMA-376 の 20.4.2.17 から 20.4.2.19)のとき、その横に入らない図だけの行は、SmartArt の下へ送ります。
+* 折り返しの範囲は、大きさ、`wp:effectExtent`、`distT`、`distB`、`distL`、`distR` を足した四角です。
+* 横の基準が `column` か `margin`、縦の基準が `paragraph` で、どちらも `wp:posOffset` で位置を決めている場合だけ、折り返します。
+* 字の行は、まだ折り返しません。
+* 文字の色は、その図形自身の `dsp:style` の `a:fontRef` から取ります。中が空の `a:fontRef`(つなぎ線)は、色を持ちません。
+* Word 16.0(ビルド 20625)の PDF と、2026-12-11 に比べました。浮かせた SmartArt の位置は 0.1pt 以内で合っています。
+* 浮かせた SmartArt の下へ送った行は、Word より 4pt 上に出ます。Word は、行の高さを文字グリッドの行送りの倍数に切り上げて、図をその中央に置くためです。
 * 並べ直す処理は作りません。描画の部品が無い SmartArt は、今までどおり何も描きません。
 * 立体と、図形の中の画像は描きません。影は、図形自身が書いている場合だけ描きます。
+* VML で保存された飾り文字(`v:shape` の中の `v:textpath`。ECMA-376 第 4 部の 19.1.2.19 と 19.1.2.23)は、曲げずに普通の字で描きます。
+* 位置と大きさは `style` の `margin-left`、`margin-top`、`width`、`height` と `mso-position-*` から取ります。
+* 大きさは、`book::fontwork_size_pt` で箱に 1 行で入る大きさにします。
+* 字の色は、輪郭がある図形(`stroked` が偽でない)では輪郭の色、無ければ塗りの色です。
+* 保存では、元の `w:pict` を書かれたとおりに書き戻します。
 * 保存では、元の SmartArt と部品を、そのまま書き戻します。表示用に作った図形は書きません。
 * xlsx の SmartArt も、Excel が保存した同じ部品から描きます。図形は表計算の普通の図形として表に置き、画面と印刷の両方に出ます。
 * xlsx の SmartArt は、グラフとして数えません。前は、`a:graphicData` の `uri` を見ずに、どの `graphicFrame` もグラフとして数えていました。
