@@ -1506,6 +1506,59 @@ mod tests {
         assert_eq!(v[0].page, 0, "the shape went to the next page");
     }
 
+    /// SmartArt Word has laid out is drawn from its drawing part ([MS-ODRAWXML] 2.1.3): one
+    /// shape per `dsp:sp`, inside the frame of the graphic, with its fill and its text. A
+    /// floating one and one in the line draw the same shapes; one without a drawing part
+    /// draws nothing
+    #[test]
+    fn a_smartart_is_drawn_from_its_drawing_part() {
+        const DSP: &str = r#"<dsp:drawing><dsp:spTree><dsp:nvGrpSpPr/><dsp:grpSpPr/>
+<dsp:sp modelId="{A}"><dsp:nvSpPr/><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1800000" cy="900000"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></dsp:spPr>
+<dsp:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="1800"/><a:t>Plan</a:t></a:r></a:p></dsp:txBody></dsp:sp>
+<dsp:sp modelId="{B}"><dsp:nvSpPr/><dsp:spPr><a:xfrm><a:off x="1800000" y="0"/><a:ext cx="1800000" cy="900000"/></a:xfrm><a:prstGeom prst="rightArrow"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></dsp:spPr></dsp:sp>
+</dsp:spTree></dsp:drawing>"#;
+        let graphic = r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:relIds r:dm="rId7" r:lo="rId8" r:qs="rId9" r:cs="rId10"/></a:graphicData></a:graphic>"#;
+        let floating = format!(r#"<w:drawing><wp:anchor><wp:positionH relativeFrom="page"><wp:posOffset>720000</wp:posOffset></wp:positionH>
+<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="3600000" cy="900000"/><wp:wrapNone/><wp:docPr id="1" name="d"/>{graphic}</wp:anchor></w:drawing>"#);
+        let inline = format!(r#"<w:drawing><wp:inline><wp:extent cx="3600000" cy="900000"/><wp:docPr id="1" name="d"/>{graphic}</wp:inline></w:drawing>"#);
+        let image = |raw: &str, off: usize| {
+            let shape = ooxml::diagram_display(raw, DSP).expect("no display copy");
+            kumihan::InlineImage { bytes: std::sync::Arc::new(Vec::new()), w_mm: 100.0, h_mm: 25.0, tex: None, src: None, off, shape: Some(shape), fill: None, parts: Vec::new(), valign: Default::default() }
+        };
+        let doc_with = |raw: &str, img: Option<kumihan::InlineImage>| {
+            let mut d = kumihan::Document::default();
+            let mut p = kumihan::Paragraph {
+                runs: vec![kumihan::Run { text: "x".into(), size_pt: None, font: None, fmt: Default::default() }],
+                ..Default::default()
+            };
+            p.anchors.push(raw.into());
+            p.images.extend(img);
+            d.push_para(p);
+            d
+        };
+        let drawn = |d: &kumihan::Document| {
+            let (sheet, page, _) = doc_to_sheet(d, None).expect("not laid out");
+            foreign_shapes(d, &sheet, page)
+        };
+        for (raw, off) in [(&floating, usize::MAX), (&inline, 0)] {
+            let v = drawn(&doc_with(raw, Some(image(raw, off))));
+            assert_eq!(v.len(), 2, "{v:?}");
+            assert_eq!((v[0].look.kind.as_str(), v[0].look.fill.as_deref()), ("roundRect", Some("FF0000")));
+            assert_eq!((v[1].look.kind.as_str(), v[1].look.fill.as_deref()), ("rightArrow", Some("0000FF")));
+            assert_eq!(v[0].look.text.as_deref(), Some("Plan"));
+            assert!((v[0].w_mm - 50.0).abs() < 0.1 && (v[1].w_mm - 50.0).abs() < 0.1, "{v:?}");
+            // the second shape is right of the first by its own width, on the same line
+            assert!((v[1].x_mm - v[0].x_mm - 50.0).abs() < 0.1 && (v[1].y_mm - v[0].y_mm).abs() < 0.1, "{v:?}");
+        }
+        // the floating one starts 20mm from the page's left edge
+        let v = drawn(&doc_with(&floating, Some(image(&floating, usize::MAX))));
+        assert!((v[0].x_mm - 20.0).abs() < 0.1, "{v:?}");
+        // without a drawing part there is nothing to draw, and nothing fails
+        for raw in [&floating, &inline] {
+            assert!(drawn(&doc_with(raw, None)).is_empty());
+        }
+    }
+
     /// The shapes of the header are drawn on the pages that show their part, and a page is odd
     /// or even by the number it prints: a document that starts at page 2 shows its even header
     /// on its first page (ECMA-376 17.15.1.35), for the shapes as for the text
@@ -5178,6 +5231,22 @@ fn font_ref_colour(xml: &str, palette: &[String]) -> Option<String> {
     ooxml::theme::dml_iro(&xml[i..e], palette)
 }
 
+/// The display copies of the floating SmartArt of the document (made by the reader from the
+/// drawing parts Word saved; see `ooxml::diagram_display`), body and table cells
+fn diagram_copies(doc: &kumihan::Document) -> Vec<&str> {
+    let mut paras: Vec<&kumihan::Paragraph> = doc.paragraphs().collect();
+    for t in doc.tables() {
+        paras.extend(t.all_paragraphs());
+    }
+    paras
+        .into_iter()
+        .flat_map(|p| p.images.iter())
+        .filter(|im| im.off == usize::MAX)
+        .filter_map(|im| im.shape.as_deref())
+        .filter(|s| s.contains("name=\"jodiagram:"))
+        .collect()
+}
+
 pub fn foreign_shapes(
     doc: &kumihan::Document,
     sheet: &kumihan::Sheet,
@@ -5278,13 +5347,17 @@ pub fn foreign_shapes(
     // layout put their paragraphs. Until 2026-09-19 only body paragraphs
     // were found (by byte offset), so a band anchored in a table cell,
     // as in Word's resume template, never appeared
+    let diagrams = diagram_copies(doc);
     for (a, x_para, y_sheet) in &sheet.anchors_at {
         let (kami0, soko) = kami_no(*y_sheet);
         // `paragraph` counts from the top of the paragraph's first line
         // box; the recorded y is BASE_UP_MM below that (the line's y_mm)
         let y_para = y_sheet - soko - kumihan::BASE_UP_MM;
         let x_moto = page.left_mm + x_para;
-        for (part, z) in split_anchors_z(a, &page) {
+        // A floating SmartArt is drawn from the shapes Word laid out: its graphic is
+        // swapped for the group of shapes the reader made from the drawing part
+        let swapped = ooxml::diagram_swap(a, &diagrams);
+        for (part, z) in split_anchors_z(swapped.as_deref().unwrap_or(a), &page) {
             // an inline drawing is placed by the layout itself (a lone one
             // comes back whole from split_anchors, wrapped in its run)
             if (part.contains("<wp:inline") && !part.contains("<wp:anchor")) || part.contains("<pic:pic") {

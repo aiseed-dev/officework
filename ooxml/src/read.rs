@@ -432,6 +432,32 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
             }
         }
     }
+    // The drawing part of each SmartArt Word laid out ([MS-ODRAWXML] 2.1.3): the data part's
+    // `dsp:dataModelExt relId` names it among the document's relationships. It is kept in
+    // `media` under the id of the data part (`r:dm`), which no picture uses
+    for r in rels.split("<Relationship").skip(1) {
+        let r = &r[..r.find('>').unwrap_or(r.len())];
+        let (Some(id), Some(ty), Some(t)) = (attr_str_opt(r, "Id"), attr_str_opt(r, "Type"), attr_str_opt(r, "Target")) else { continue };
+        if !ty.ends_with("/diagramData") {
+            continue;
+        }
+        let path = |t: &str| match t.strip_prefix('/') {
+            Some(x) => x.to_string(),
+            None => format!("word/{t}"),
+        };
+        let mut data = String::new();
+        if zip.by_name(&path(&t)).ok().and_then(|mut f| f.read_to_string(&mut data).ok()).is_none() {
+            continue;
+        }
+        let Some(i) = data.find("<dsp:dataModelExt") else { continue };
+        let head = &data[i..data[i..].find('>').map_or(data.len(), |e| i + e)];
+        let Some(drel) = attr_str_opt(head, "relId") else { continue };
+        let Some(target) = targets.get(&drel) else { continue };
+        let mut buf = Vec::new();
+        if zip.by_name(&path(target)).ok().and_then(|mut f| f.read_to_end(&mut buf).ok()).is_some() {
+            media.insert(id, std::sync::Arc::new(buf));
+        }
+    }
     // 文書の情報(docProps/core.xml)。作成者・タイトルなど
     let mut pxml = String::new();
     if let Ok(mut f) = zip.by_name("docProps/core.xml") {
@@ -1706,6 +1732,35 @@ fn inline_group_pictures(
         out.push((bytes, [(x - ox) / cw, (y - oy) / ch, w / cw, h / ch]));
     }
     out
+}
+
+/// The display image of a SmartArt whose drawing part was read (kept in `media` under its
+/// `r:dm`, see `read`): an inline one stands in the line, a floating one is placed by its
+/// anchor on the paper side (`off == usize::MAX`, no bytes). `None` for any other drawing
+pub(super) fn diagram_image(
+    raw: &str,
+    media: &std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>,
+) -> Option<kumihan::InlineImage> {
+    let dm = super::diagram::diagram_data_id(raw)?;
+    let dsp = String::from_utf8(media.get(&dm)?.to_vec()).ok()?;
+    let disp = super::diagram::diagram_display(raw, &dsp)?;
+    let i = raw.find("<wp:extent")?;
+    let head = &raw[i..i + raw[i..].find('>')?];
+    let emu = |k: &str| attr_str_opt(head, k).and_then(|v| v.parse::<f32>().ok());
+    let (w_mm, h_mm) = (emu("cx")? / 36000.0, emu("cy")? / 36000.0);
+    let floating = raw.contains("<wp:anchor");
+    Some(kumihan::InlineImage {
+        bytes: std::sync::Arc::new(Vec::new()),
+        w_mm,
+        h_mm,
+        tex: None,
+        src: None,
+        off: if floating { usize::MAX } else { 0 },
+        shape: Some(disp),
+        fill: None,
+        parts: Vec::new(),
+        valign: Default::default(),
+    })
 }
 
 /// 原文から表示用の画像を引く。EMU(914400/inch)→ mm は ÷36000。
@@ -4255,7 +4310,10 @@ pub(super) fn parse_document_rels_num(
                             // 原文が使う接頭辞の宣言を、包む run に付ける。
                             // 付けないと保存した XML が「未宣言の接頭辞」で壊れる
                             // 表示用: 画像の実体と大きさが分かれば拾う
-                            if let Some(mut im) = image_of(raw, media) {
+                            // SmartArt with a drawing part: the shapes Word laid out, shown from
+                            // a display copy (the original is what a save writes)
+                            let diagram = diagram_image(raw, media);
+                            if let Some(mut im) = diagram.or_else(|| image_of(raw, media)) {
                                 // **字の中のどこに居るか**を覚えます。
                                 // 段落の頭に在る絵は行の中に置きます
                                 // (a floating picture keeps usize::MAX: it has no place in the text)
@@ -6731,6 +6789,13 @@ fn shape_look(a: &str, palette: &[String], lines: &[f32]) -> Option<book::SheetS
                 sp.text_fmt.color = Some(v);
             }
         }
+        // A colour in DrawingML form (`jo:iro`, made for a SmartArt's text): the theme decides it
+        if sp.text_fmt.color.is_none() {
+            if let Some(i) = naka.find("<jo:iro>") {
+                let e = naka[i..].find("</jo:iro>").map_or(naka.len(), |e| i + e);
+                sp.text_fmt.color = crate::theme::dml_iro(&naka[i + 8..e], palette);
+            }
+        }
         // 段落の揃え(`w:jc`)。図形の `a:pPr@algn` と同じ働きです
         if let Some(i) = naka.find("<w:jc ") {
             let e = naka[i..].find('>').map(|e| i + e).unwrap_or(naka.len());
@@ -7029,6 +7094,14 @@ fn free_form_points(a: &str) -> Vec<book::PathPoint> {
 }
 
 /// タグの属性を字で。無ければ空。
+/// The value of `key="…"` in a tag, when the tag has it
+fn attr_str_opt(tag: &str, key: &str) -> Option<String> {
+    let pat = format!(" {key}=\"");
+    let i = tag.find(&pat)? + pat.len();
+    let e = tag[i..].find('"')? + i;
+    Some(tag[i..e].to_string())
+}
+
 fn attr_str(tag: &str, key: &str) -> String {
     let pat = format!("{key}=\"");
     match tag.find(&pat) {

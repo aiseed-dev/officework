@@ -696,6 +696,12 @@ impl Paragraph {
         }
         let im = &self.images[s.1];
         if let Some(raw) = &im.shape {
+            // The display copy of a SmartArt is not the text of its anchor: it names the
+            // anchor's data part (`r:dm`) in the name of its group
+            if let Some(dm) = raw.split("name=\"jodiagram:").nth(1).and_then(|r| r.split('"').next()) {
+                let pat = format!("r:dm=\"{dm}\"");
+                return self.anchors.iter().position(|a| a.contains(&pat));
+            }
             return self.anchors.iter().position(|a| a.contains(raw.as_str()));
         }
         let same = |a: &str, w: f32, h: f32| {
