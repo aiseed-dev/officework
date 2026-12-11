@@ -1622,7 +1622,10 @@ mod tests {
         assert!((v[0].look.text_fmt.size_pt.unwrap_or(0.0) - want).abs() < 0.6, "{v:?} {want}");
     }
 
-    /// A floating SmartArt with square wrapping keeps a drawing in the line below it when
+    /// A drawing that stands alone in its line is a whole word for the general rule (a word that
+    /// does not fit beside a floating drawing goes below it), and stays a test of its own because
+    /// such a line is placed by the drawing's width, not by text. A floating SmartArt with square
+    /// wrapping keeps a drawing in the line below it when
     /// that drawing does not fit beside it (ECMA-376 20.4.2.17 wrapSquare), as Word does with
     /// the inline SmartArt of its file (Word 16.0 build 20625, 2026-12-11: the float is 213 pt
     /// wide at 299.7 pt from the column and the inline one 360 pt wide, which moves below). One
@@ -1653,6 +1656,36 @@ mod tests {
         // 60 mm wide: it ends before the float's left edge (299.7 - 3 - 9 pt = 101 mm), so it stays
         let (top, y) = laid(60.0);
         assert!(top < y + 20.0, "a drawing that fits beside the float moved to {top} mm (line at {y})");
+    }
+
+    /// The general rule behind the test above (Word 16.0 build 20625, 2026-12-11, 186 samples; see
+    /// SEKKEI.adoc): the lines of text beside the same floating SmartArt are set left of it only,
+    /// since the stretch right of it is under 18 pt, and the lines below its lower edge have the
+    /// whole width again
+    #[test]
+    fn text_lines_beside_a_floating_smartart_are_set_left_of_it() {
+        let float = r#"<w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="114300"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>3806190</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="2540000" cy="1143000"/><wp:effectExtent l="38100" t="0" r="50800" b="0"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="f"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:relIds r:dm="rId4"/></a:graphicData></a:graphic></wp:anchor></w:drawing>"#;
+        let mut d = kumihan::Document::default();
+        let mut p = kumihan::Paragraph {
+            runs: vec![kumihan::Run { text: "あいうえおかきくけこさしすせそたちつてと".repeat(30), size_pt: None, font: None, fmt: Default::default() }],
+            ..Default::default()
+        };
+        p.anchors.push(float.into());
+        d.push_para(p);
+        let (sheet, _, _) = doc_to_sheet(&d, None).expect("not laid out");
+        let (_, _, y0) = sheet.anchors_at[0];
+        let top = y0 - kumihan::BASE_UP_MM;
+        let bottom = top + 90.0 * 25.4 / 72.0;
+        // the float's left edge: 299.7 pt, less the effect extent 3 pt and distL 9 pt
+        let edge = (299.7 - 3.0 - 9.0) * 25.4 / 72.0;
+        let right = |l: &kumihan::Line| l.cells.iter().map(|c| c.x_mm + c.w_mm).fold(0.0f32, f32::max);
+        let beside: Vec<&kumihan::Line> = sheet.lines.iter().filter(|l| l.y_mm - kumihan::BASE_UP_MM + 0.01 < bottom && !l.cells.is_empty()).collect();
+        assert!(beside.len() >= 4, "{} lines beside the float", beside.len());
+        for l in &beside {
+            assert!(right(l) <= edge + 0.2, "a line reaches {} mm, the float starts at {edge} mm", right(l));
+        }
+        let below = sheet.lines.iter().find(|l| l.y_mm - kumihan::BASE_UP_MM > bottom + 0.1).expect("a line below the float");
+        assert!(right(below) > edge + 20.0, "the line below reaches only {} mm", right(below));
     }
 
     /// The shapes of the header are drawn on the pages that show their part, and a page is odd
