@@ -57,6 +57,12 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("name", "name"),
 ];
 
+/// Fields of `SheetShape` that are deliberately not carried, with the reason.
+/// `kept` marks a display copy of an object kept from a received ods
+/// (Fontwork); a format that does not write the kept object writes the copy as
+/// an ordinary shape, so it reads back as one (kept = false).
+pub const NOT_CARRIED: &[(&str, &str)] = &[("kept", "display copy of a kept object")];
+
 /// 1つの図形を (項目, 値) の並びにする。**既定のままの欄は出しません。**
 pub fn to_rows(s: &SheetShape) -> Vec<(&'static str, String)> {
     let d = SheetShape::default();
@@ -495,7 +501,7 @@ mod tests {
             .collect();
         for f in &fields {
             assert!(
-                FIELDS.iter().any(|(k, _)| k == f),
+                FIELDS.iter().any(|(k, _)| k == f) || NOT_CARRIED.iter().any(|(k, _)| k == f),
                 "SheetShape の欄「{f}」が shape::FIELDS に無い。往復しません"
             );
         }
