@@ -1097,13 +1097,14 @@ mod pivot_tests {
         });
     }
 
-    /// The text handed to the "Claude Code" destination carries the path of the Python
-    /// it may run and the way to connect to the running calc (no tools are handed
-    /// over. 2026-09-08)
+    /// The text handed to the "Claude Code" destination names the one script file
+    /// it may write and the one command it may run, and the way to connect to the
+    /// running calc (no tools are handed over. 2026-09-08; in the sandbox since
+    /// 2026-12-11)
     #[test]
     fn the_claude_code_prompt_names_the_python_and_the_way_in() {
-        let s = crate::state::agent_system_python(std::path::Path::new("/x/.venv/bin/python"));
-        assert!(s.contains("/x/.venv/bin/python -c"), "{s}");
+        let s = crate::state::agent_system_python(std::path::Path::new("/c/run"), std::path::Path::new("/c/w/run.py"));
+        assert!(s.contains("/c/w/run.py") && s.contains("/c/run"), "{s}");
         assert!(s.contains("xw.books.active"), "{s}");
         assert!(s.contains("Ctrl+Z"), "{s}");
     }
@@ -9831,7 +9832,6 @@ mod binder_macro_tests {
         // The socket first: the sandbox shows its folder only when it exists
         let sock = ops::MacroSock::open(ops::Scope { tab: this.tab_id, agent: false, folder: Some(binder.to_path_buf()) })
             .expect("the macro socket did not open");
-        let queue = ops::queue();
         let script = pyrun::entry::run_script(Some(binder), &e.module, &e.attr);
         let dir = cage_work_dir("jo-plugin-test");
         let _ = std::fs::create_dir_all(&dir);
@@ -9839,7 +9839,17 @@ mod binder_macro_tests {
         cmd.stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
-        let mut child = cmd.spawn().expect("python did not start");
+        let child = cmd.spawn().expect("python did not start");
+        let r = serve_child(this, child);
+        drop(sock);
+        let _ = std::fs::remove_dir_all(&dir);
+        r
+    }
+
+    /// Serves the macro sockets on this thread, the way the app does, until the
+    /// child has ended. Returns (ok, stdout, stderr).
+    fn serve_child(this: &mut Calc, mut child: std::process::Child) -> (bool, String, String) {
+        let queue = ops::queue();
         let start = std::time::Instant::now();
         loop {
             let reqs: Vec<ops::Req> = std::mem::take(&mut *queue.lock().unwrap());
@@ -9865,8 +9875,6 @@ mod binder_macro_tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let o = child.wait_with_output().unwrap();
-        drop(sock);
-        let _ = std::fs::remove_dir_all(&dir);
         (
             o.status.success(),
             String::from_utf8_lossy(&o.stdout).to_string(),
@@ -10203,6 +10211,47 @@ mod binder_macro_tests {
             });
         });
         let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// The script Claude Code writes for the sheet panel runs through the launcher:
+    /// inside the sandbox, on the socket of the conversation. It reads and writes
+    /// the live book the way the system text shows, and it cannot save.
+    #[gpui::test]
+    fn the_launcher_of_claude_code_reaches_the_book_and_cannot_save(cx: &mut gpui::TestAppContext) {
+        let Some(py) = test_python("the_launcher_of_claude_code_reaches_the_book_and_cannot_save") else { return };
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, _cx| {
+            // The sandbox needs the path of the interpreter as it is (the link in the
+            // .venv, not what it points at)
+            let py = std::path::absolute(&py).unwrap();
+            let conv = agent::claude_code::conversation_dir().unwrap();
+            let sock = ops::MacroSock::open(ops::Scope { tab: this.tab_id, agent: true, folder: None }).unwrap();
+            let Some(agent::claude_code::Give::Script { run, script, .. }) =
+                agent::claude_code::sheet_script(&conv, &py, None, Some((sock.dir(), sock.path())))
+            else {
+                eprintln!("NOT RUN the_launcher_of_claude_code_reaches_the_book_and_cannot_save: no sandbox");
+                return;
+            };
+            let code = "from officework import calc as xw\n\
+                s = xw.books.active.sheets.active\n\
+                s.range('B2').value = 5\n\
+                print('read', s.range('A1:B2').value)\n\
+                try:\n    xw.books.active.save()\n    print('save ALLOWED')\n\
+                except Exception as e:\n    print('save refused', e)\n";
+            std::fs::write(&script, code).unwrap();
+            let mut cmd = std::process::Command::new(&run);
+            cmd.stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped());
+            let (ok, out, err) = serve_child(this, cmd.spawn().expect("the launcher did not start"));
+            assert!(ok, "the script failed: {out}\n{err}");
+            assert_eq!(this.sheet().get(Pos::new(1, 1)).map(|c| c.value.display()), Some("5".to_string()));
+            assert!(out.contains("read") && out.contains("5"), "{out}");
+            assert!(out.contains("save refused") && out.contains("waits for the person"), "{out}\n{err}");
+            drop(sock);
+            let _ = std::fs::remove_dir_all(&conv);
+        });
     }
 
     /// The command of a pressed macro carries the path of its own socket and shows

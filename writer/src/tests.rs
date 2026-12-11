@@ -144,7 +144,7 @@ mod menu_run_tests {
             let (d, _) = kumihan::adoc::parse_full("= 報告\n\n== 概況\n\n受注は3件。\n").unwrap();
             this.set_doc(d);
             let path = this.agent_file_write().unwrap();
-            assert!(path.ends_with("文書.adoc"), "名前の無い文書は「文書」: {path:?}");
+            assert!(path.ends_with("document.adoc"), "the work file has a fixed name: {path:?}");
             let text = std::fs::read_to_string(&path).unwrap();
             assert!(text.contains("受注は3件"), "文書がファイルに写らない: {text}");
             // 変わっていなければ何もしない
@@ -163,6 +163,29 @@ mod menu_run_tests {
             this.agent_file_reload();
             assert!(this.doc.body_text().contains("受注は3件"));
             assert!(this.ai_chat_log.iter().any(|r| matches!(r, ChatRow::Tool(t, false) if t.contains("AsciiDoc"))), "断りが出ない");
+        });
+    }
+
+    /// The work file of a conversation with Claude Code lies in a folder of its
+    /// own, not in the settings folder, and a new conversation gets a new folder.
+    /// The removal when the `ClaudeCode` is dropped is tested in the `agent`
+    /// crate (`a_fake_claude_round_trips_through_stdin_and_stdout`); here the
+    /// folder is removed by forgetting the file before a child was started.
+    #[gpui::test]
+    fn the_work_file_of_claude_code_lies_in_a_private_folder_of_the_conversation(cx: &mut gpui::TestAppContext) {
+        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+        w.update(cx, |this, _cx| {
+            let first = this.agent_file_write().unwrap();
+            assert!(!first.starts_with(pyrun::config_dir()), "{first:?}");
+            let dir = first.parent().unwrap().to_path_buf();
+            // The later rounds of the conversation reuse the folder
+            assert_eq!(this.agent_file_write().unwrap(), first);
+            this.agent_forget_file();
+            assert!(this.agent_file.is_none() && this.agent_conv.is_none());
+            assert!(!dir.exists(), "the folder of a conversation that did not start is removed");
+            let second = this.agent_file_write().unwrap();
+            assert_ne!(second.parent(), Some(dir.as_path()), "a new conversation, a new folder");
+            this.agent_forget_file();
         });
     }
 

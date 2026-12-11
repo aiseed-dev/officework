@@ -539,6 +539,7 @@ impl Calc {
             agent_calls: Vec::new(),
             agent_save: None,
             agent_cc: None,
+            agent_cc_macro_only: false,
             terminal: None,
             terminal_open: false,
             terminal_focus: false,
@@ -3051,25 +3052,58 @@ impl Calc {
             let model = self.agent_dest_row().map(|r| r.model).unwrap_or_default();
             let near = self.path.as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf()));
             let py = cc::python_for(near.as_deref());
-            let system = agent_system_python(&py);
-            let launch = match cc::launch_for(&model, &system, None, cc::Give::Python(py)) {
+            let fail = |this: &mut Self, e: String| {
+                this.ai_busy = false;
+                this.agent_state = AgentState::Failed;
+                this.chat_push(ChatRow::Ai(format!("({e})")));
+                this.status = format!("AI: {e}").into();
+            };
+            let conv = match cc::conversation_dir() {
+                Ok(d) => d,
+                Err(e) => return fail(self, e),
+            };
+            // Code Claude Code writes is code from elsewhere: it runs only in the
+            // sandbox, on a socket that reaches this book alone and cannot save.
+            // Without a sandbox it runs nothing and only writes a macro
+            let sock = ops::MacroSock::open(ops::Scope { tab: self.tab_id(), agent: true, folder: None }).ok();
+            let route = cc::sheet_script(
+                &conv,
+                &py,
+                pyrun::work_dir().as_deref(),
+                sock.as_ref().map(|s| (s.dir(), s.path())),
+            );
+            let macro_only = route.is_none();
+            let (give, system) = match route {
+                Some(give) => {
+                    let system = match &give {
+                        cc::Give::Script { run, script, .. } => agent_system_python(run, script),
+                        _ => agent_system_macro_only(),
+                    };
+                    (give, system)
+                }
+                None => (cc::Give::None, agent_system_macro_only()),
+            };
+            let launch = match cc::launch_for(&model, &system, None, give, conv.clone()) {
                 Ok(l) => l,
                 Err(e) => {
-                    self.ai_busy = false;
-                    self.agent_state = AgentState::Failed;
-                    self.chat_push(ChatRow::Ai(format!("({e})")));
-                    self.status = format!("AI: {e}").into();
-                    return;
+                    let _ = std::fs::remove_dir_all(&conv);
+                    return fail(self, e);
                 }
             };
             match cc::ClaudeCode::spawn(&launch) {
-                Ok(p) => self.agent_cc = Some(p),
+                Ok(mut p) => {
+                    p.remove_at_end(conv);
+                    if !macro_only {
+                        if let Some(s) = sock {
+                            p.keep(s);
+                        }
+                    }
+                    self.agent_cc_macro_only = macro_only;
+                    self.agent_cc = Some(p);
+                }
                 Err(e) => {
-                    self.ai_busy = false;
-                    self.agent_state = AgentState::Failed;
-                    self.chat_push(ChatRow::Ai(format!("({e})")));
-                    self.status = format!("AI: {e}").into();
-                    return;
+                    let _ = std::fs::remove_dir_all(&conv);
+                    return fail(self, e);
                 }
             }
         }
@@ -3096,6 +3130,18 @@ impl Calc {
         .detach();
     }
 
+    /// Puts the macro Claude Code wrote into the macros dialog as a generated
+    /// macro (the dialog is opened when it is not), the way the AI button does
+    fn agent_macro_to_dialog(&mut self, code: String) {
+        if self.macro_dlg.is_none() {
+            self.ensure_binder();
+            let ai_ready = self.macro_ai_ready();
+            self.macro_dlg = Some(ui::macrodlg::MacroDialog::open(true, binder(), ai_ready));
+        }
+        self.status =
+            ui::macrodlg::finish_ai(self.macro_dlg.as_mut(), true, binder(), Ok(code)).into();
+    }
+
     /// 子プロセスの返りを拾って画面へ。1往復が終わったら true
     fn agent_cc_poll(&mut self) -> bool {
         use agent::claude_code::Cc;
@@ -3119,6 +3165,14 @@ impl Calc {
                     } else {
                         self.agent_state = AgentState::Connected;
                         self.status = ui::t!("answered_left_panel").into();
+                        // Where no sandbox exists the answer may hold one macro:
+                        // it goes into the macros dialog, where the user reads
+                        // it and presses Run
+                        if self.agent_cc_macro_only {
+                            if let Some(code) = ui::macrodlg::fenced_python(&text) {
+                                self.agent_macro_to_dialog(code);
+                            }
+                        }
                     }
                     self.ai_busy = false;
                     done = true;
@@ -3128,6 +3182,7 @@ impl Calc {
                     self.agent_state = AgentState::Failed;
                     self.ai_busy = false;
                     self.agent_cc = None;
+                    self.agent_cc_macro_only = false;
                     done = true;
                 }
             }
@@ -3740,22 +3795,49 @@ const AGENT_SYSTEM: &str = "あなたは表計算アプリの中で働く助手�
 保存(save)は利用者がはっきり頼んだときだけ呼びます。\
 答えは利用者の言語に合わせて、短く書きます。";
 
-/// 宛先「Claude Code」の system の文。道具は渡さず、指定の Python だけを Bash で
-/// 走らせて、動いている calc に `officework.calc` でつながせる
-/// (2026-09-08 発注者「1 の形で作り直して」)
-pub(crate) fn agent_system_python(py: &std::path::Path) -> String {
-    let py = py.to_string_lossy();
+/// The system text of the destination "Claude Code" for the sheet, where a
+/// sandbox exists. Claude Code writes the script to `script` with the Write tool
+/// and runs only the launcher `run`, which starts the script inside the sandbox
+/// on the socket of this conversation (docs/sekkei/anzen.ja.adoc, decision 4).
+pub(crate) fn agent_system_python(run: &std::path::Path, script: &std::path::Path) -> String {
+    let run = run.to_string_lossy();
+    let script = script.to_string_lossy();
     format!(
-        "あなたは表計算アプリの中で働く助手です。いま開いているブックには Python でつながります。\
-使える命令は {py} から始まる物だけです。例:\n\
-{py} -c \"from officework import calc as xw; s = xw.books.active.sheets.active; print(s.range('A1:D10').value)\"\n\
-書き替えは s.range('B2').value = 5 や s.range('A1').value = [[…], […]] のようにします。\
+        "あなたは表計算アプリの中で働く助手です。いま開いているブックには Python でだけつながります。\
+Python を動かすときは、スクリプト全体を Write で {script} に書いてから、Bash で {run} という命令をそのまま、何も足さずに実行します。\
+それ以外の命令と、それ以外のファイルは使えません。\
+スクリプトはサンドボックスの中で動きます。ネットワークにも、この機械のファイルにもつながりません。\
+スクリプトの例:\n\
+from officework import calc as xw\n\
+s = xw.books.active.sheets.active\n\
+print(s.range('A1:D10').value)\n\
+書き替えは s.range('B2').value = 5 のようにします。\
 1回の書き替えが1手として入り、利用者が Ctrl+Z で戻せます。\
 まず様子を見てから触り、長い表は必要な範囲だけ読みます。\
 値を自分で作らないでください。決まっている値は、人が言った物か、人が指した資料にある物だけです。\
-保存は利用者がはっきり頼んだときだけ wb.save() を呼びます。\
+保存はできません。保存は利用者がします。\
 答えは利用者の言語に合わせて、短く書きます。"
     )
+}
+
+/// The system text where no sandbox exists: Claude Code runs nothing and only
+/// writes one macro, which the app puts into the macros dialog
+pub(crate) fn agent_system_macro_only() -> String {
+    "あなたは表計算アプリの中で働く助手です。この機械では、あなたは何も実行できません。\
+開いているブックも、メッセージに書いてある以上のことは読めません。\
+利用者がブックの変更を頼んだときは、マクロを1つ書きます。\
+マクロは officework.calc を使う Python で、```python で始まる囲みを1つだけ書きます。例:\n\
+```python\n\
+from officework import calc as xw\n\
+s = xw.books.active.sheets.active\n\
+s.range('B2').value = 5\n\
+```\n\
+囲みの外に、そのマクロが何をするかを1、2文で書きます。\
+アプリはそのマクロをマクロのダイアログに入れます。利用者がそこで中身を読み、実行ボタンを押します。\
+そうでない質問には、ふつうに答えます。\
+値を自分で作らないでください。決まっている値は、人が言った物か、人が指した資料にある物だけです。\
+答えは利用者の言語に合わせて、短く書きます。"
+        .to_string()
 }
 
 /// 一覧と「最後に使った名前」から、いま使う宛先を選ぶ。
@@ -3874,6 +3956,7 @@ impl Calc {
         if let Some(mut cc) = self.agent_cc.take() {
             cc.stop();
         }
+        self.agent_cc_macro_only = false;
         self.agent_shown = 0;
         self.agent_calls.clear();
         self.agent_save = None;

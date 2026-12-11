@@ -622,6 +622,9 @@ pub struct Calc {
     /// 宛先「Claude Code」の子プロセス(1つの会話 = 1つのプロセス。
     /// `agent::claude_code`)。他の宛先では None
     pub(crate) agent_cc: Option<agent::claude_code::ClaudeCode>,
+    /// The conversation of `agent_cc` runs where no sandbox exists: Claude Code
+    /// runs nothing and only writes a macro for the macros dialog
+    pub(crate) agent_cc_macro_only: bool,
     /// **端末のパネル**(表示 > ターミナル。2026-09-08)
     pub(crate) terminal: Option<gpui::Entity<term::TermView>>,
     pub(crate) terminal_open: bool,

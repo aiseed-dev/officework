@@ -624,6 +624,9 @@ pub struct Writer {
     /// **Claude Code に直させる文書のファイル**(作業フォルダの `<名前>.adoc`)と、
     /// 本体が最後に書いた・入れた字。字が違えば Claude Code が直した印
     pub(crate) agent_file: Option<(std::path::PathBuf, String)>,
+    /// The private folder of the conversation with Claude Code (it holds the
+    /// work file); removed when the conversation ends
+    pub(crate) agent_conv: Option<std::path::PathBuf>,
     /// **端末のパネル**(表示 > ターミナル。2026-09-08)。開いた時に起こし、
     /// 閉じても殺さない(もう一度開くと続きから)
     pub(crate) terminal: Option<gpui::Entity<term::TermView>>,

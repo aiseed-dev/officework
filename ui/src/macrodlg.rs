@@ -920,6 +920,35 @@ pub fn strip_code_fence(s: &str) -> String {
     body.trim_end().trim_end_matches("```").trim_end().to_string()
 }
 
+/// The code of the first fenced Python block of a text: a block that a line
+/// starting with three backticks opens (followed by `python`, `py` or nothing)
+/// up to the closing fence. None when there is no such block or it is empty.
+pub fn fenced_python(s: &str) -> Option<String> {
+    let mut lines = s.lines();
+    while let Some(l) = lines.next() {
+        let Some(info) = l.trim_start().strip_prefix("```") else { continue };
+        if !matches!(info.trim().to_ascii_lowercase().as_str(), "" | "python" | "py") {
+            // A block of another language: skip it up to its closing fence
+            for l in lines.by_ref() {
+                if l.trim_start().starts_with("```") {
+                    break;
+                }
+            }
+            continue;
+        }
+        let mut code: Vec<&str> = Vec::new();
+        for l in lines.by_ref() {
+            if l.trim_start().starts_with("```") {
+                break;
+            }
+            code.push(l);
+        }
+        let code = code.join("\n");
+        return if code.trim().is_empty() { None } else { Some(code.trim_end().to_string()) };
+    }
+    None
+}
+
 /// The text for a folder that cannot take a new macro: none is open, or its
 /// macros are stopped because the user did not trust it.
 fn no_folder_message(e: &pyrun::NewMacroErr) -> String {
@@ -2024,6 +2053,20 @@ fn tail_lines(t: &str, n: usize) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fenced_python_takes_the_first_python_block() {
+        let t = "Here:\n```python\nprint(1)\nprint(2)\n```\nand\n```python\nprint(3)\n```";
+        assert_eq!(fenced_python(t).as_deref(), Some("print(1)\nprint(2)"));
+        assert_eq!(fenced_python("```\nx = 1\n```").as_deref(), Some("x = 1"));
+        assert_eq!(fenced_python("```py\nx = 2\n```").as_deref(), Some("x = 2"));
+        // A block of another language is skipped; the python one after it is taken
+        assert_eq!(fenced_python("```bash\nls\n```\n```python\ny = 1\n```").as_deref(), Some("y = 1"));
+        assert_eq!(fenced_python("no block here"), None);
+        assert_eq!(fenced_python("```python\n```"), None);
+        // An unclosed block runs to the end
+        assert_eq!(fenced_python("```python\nz = 1\n").as_deref(), Some("z = 1"));
+    }
+
     use super::*;
 
     /// The first macro and function names of a new dialog, in the language of the run

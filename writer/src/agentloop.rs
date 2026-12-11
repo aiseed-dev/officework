@@ -35,8 +35,8 @@ const AGENT_SYSTEM: &str = "\
 /// when we start it
 const AGENT_SYSTEM_FILE: &str = "\
 あなたは文書を作るアプリの中で働く助手です。開いている文書は AsciiDoc の字で、\
-下に書いたファイルにあります。Read で読み、Edit で直します(Write で丸ごと書き直しても\
-構いません)。見出しは = と ==、段落は空行で区切り、表は |=== で囲みます。\
+下に書いたファイルにあります。読めるのも直せるのも、このファイル1つだけです。\
+Read で読み、Edit で直します(Write で丸ごと書き直しても構いません)。見出しは = と ==、段落は空行で区切り、表は |=== で囲みます。\
 直した分は本体がすぐ読み直して文書に入れ、利用者が Ctrl+Z で戻せます。\
 長い文書は必要な所だけ読んでください。\
 **値を自分で作らないでください。** 記入欄・数値・日付・氏名のような\
@@ -179,6 +179,7 @@ impl Writer {
         if let Some(mut cc) = self.agent_cc.take() {
             cc.stop();
         }
+        self.agent_forget_file();
         self.agent_shown = 0;
         self.agent_calls.clear();
         self.agent_save = None;
@@ -251,6 +252,7 @@ impl Writer {
             let path = match self.agent_file_write() {
                 Ok(p) => p,
                 Err(e) => {
+                    self.agent_forget_file();
                     self.ai_busy = false;
                     self.agent_state = AgentState::Failed;
                     self.chat_push(ChatRow::Ai(format!("({e})")));
@@ -258,10 +260,12 @@ impl Writer {
                     return;
                 }
             };
+            let conv = self.agent_conv.clone().expect("agent_file_write made the folder");
             let system = format!("{AGENT_SYSTEM_FILE}{}", path.display());
-            let launch = match cc::launch_for(&model, &system, None, cc::Give::File) {
+            let launch = match cc::launch_for(&model, &system, None, cc::Give::File(path), conv.clone()) {
                 Ok(l) => l,
                 Err(e) => {
+                    self.agent_forget_file();
                     self.ai_busy = false;
                     self.agent_state = AgentState::Failed;
                     self.chat_push(ChatRow::Ai(format!("({e})")));
@@ -270,8 +274,12 @@ impl Writer {
                 }
             };
             match cc::ClaudeCode::spawn(&launch) {
-                Ok(p) => self.agent_cc = Some(p),
+                Ok(mut p) => {
+                    p.remove_at_end(conv);
+                    self.agent_cc = Some(p);
+                }
                 Err(e) => {
+                    self.agent_forget_file();
                     self.ai_busy = false;
                     self.agent_state = AgentState::Failed;
                     self.chat_push(ChatRow::Ai(format!("({e})")));
@@ -350,6 +358,7 @@ impl Writer {
                     self.agent_state = AgentState::Failed;
                     self.ai_busy = false;
                     self.agent_cc = None;
+                    self.agent_forget_file();
                     done = true;
                 }
             }
@@ -357,23 +366,42 @@ impl Writer {
         done
     }
 
-    /// **文書を Claude Code のファイルに写す。** 作業フォルダ(設定の置き場の
-    /// `agent/`)の `<名前>.adoc`。書いた字を控えて、後で変わったかを見る
+    /// **Copies the document to the work file of Claude Code.** The file is
+    /// `document.adoc` in the folder of this conversation (a private folder made
+    /// at the first round and removed when the conversation ends; it is not the
+    /// settings folder). The text written is remembered, to see later whether it
+    /// changed.
     pub(crate) fn agent_file_write(&mut self) -> Result<std::path::PathBuf, String> {
         self.flush_target();
-        let dir = agent::claude_code::work_dir()?;
-        let name = self
-            .path
-            .as_ref()
-            .and_then(|p| p.file_stem())
-            .map(|s| s.to_string_lossy().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "文書".into());
-        let path = dir.join(format!("{name}.adoc"));
+        let dir = match &self.agent_conv {
+            Some(d) => d.clone(),
+            None => {
+                let d = agent::claude_code::conversation_dir()?;
+                self.agent_conv = Some(d.clone());
+                d
+            }
+        };
+        // The name is fixed. The path goes into a permission rule of Claude Code
+        // (`Read(//path)`), whose text is a pattern: a document named
+        // `report (1)` or `a*b` would break the rule or widen it
+        let path = dir.join("document.adoc");
         let text = self.adoc_text();
         std::fs::write(&path, &text).map_err(|e| format!("文書を渡せません: {e}"))?;
         self.agent_file = Some((path.clone(), text));
         Ok(path)
+    }
+
+    /// Forgets the work file and its folder, so that a new conversation starts
+    /// with a new folder. The folder itself is removed by the `ClaudeCode` that
+    /// owns it; when no conversation was started (the start failed) it is
+    /// removed here.
+    pub(crate) fn agent_forget_file(&mut self) {
+        self.agent_file = None;
+        if let Some(d) = self.agent_conv.take() {
+            if self.agent_cc.is_none() {
+                let _ = std::fs::remove_dir_all(&d);
+            }
+        }
     }
 
     /// **Claude Code が直したファイルを読み直す。** 字が変わっていれば、

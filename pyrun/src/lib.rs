@@ -536,6 +536,40 @@ pub fn binder_command_caged(
     Some(c)
 }
 
+/// One word of a `/bin/sh` command line in single quotes (a `'` inside becomes
+/// `'\''`).
+pub fn sh_quote(s: &std::ffi::OsStr) -> String {
+    format!("'{}'", s.to_string_lossy().replace('\'', "'\\''"))
+}
+
+/// Renders a command as the text of a `/bin/sh` command line:
+/// `exec env -i K='V' ... 'program' 'arg' ...`, every word in single quotes
+/// (a `'` inside becomes `'\''`).
+///
+/// It is only right for a command whose environment was cleared, like the
+/// sandbox command of [`binder_command_caged`]: `env -i` drops everything the
+/// shell has, and the variables set on the command are the only ones passed.
+/// For a command that inherits the environment it would lose that inheritance.
+pub fn command_as_sh(cmd: &std::process::Command) -> String {
+    let q = sh_quote;
+    let mut out = String::from("exec env -i");
+    for (k, v) in cmd.get_envs() {
+        if let Some(v) = v {
+            out.push(' ');
+            out.push_str(&k.to_string_lossy());
+            out.push('=');
+            out.push_str(&q(v));
+        }
+    }
+    out.push(' ');
+    out.push_str(&q(cmd.get_program()));
+    for a in cmd.get_args() {
+        out.push(' ');
+        out.push_str(&q(a));
+    }
+    out
+}
+
 /// Like [`binder_command_caged`], but a plain Python where no sandbox can be
 /// built (macOS, Windows, or a machine that forbids user namespaces): a macro
 /// the user pressed in his own binder still runs there.
@@ -1854,6 +1888,28 @@ mod venv_tests {
 #[cfg(test)]
 mod cage_tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn command_as_sh_quotes_every_word() {
+        let mut c = std::process::Command::new("/usr/bin/pro gram");
+        c.env_clear();
+        c.env("A", "it's");
+        c.env("B", "x y");
+        c.args(["a b", "c'd", "$HOME;`x`"]);
+        let sh = command_as_sh(&c);
+        assert!(sh.starts_with("exec env -i "), "{sh}");
+        assert!(sh.contains("A='it'\\''s'"), "{sh}");
+        assert!(sh.contains("B='x y'"), "{sh}");
+        assert!(sh.ends_with("'/usr/bin/pro gram' 'a b' 'c'\\''d' '$HOME;`x`'"), "{sh}");
+        // The shell reads it back as the same words
+        let out = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(command_as_sh(std::process::Command::new("/usr/bin/printf").env_clear().args(["%s|", "a b", "c'd", "$HOME;`x`"])))
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "a b|c'd|$HOME;`x`|");
+    }
 
     #[test]
     fn agent_macro_never_overwrites_a_foreign_file() {

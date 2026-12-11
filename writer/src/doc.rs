@@ -344,6 +344,7 @@ impl Writer {
             agent_save: None,
             agent_cc: None,
             agent_file: None,
+            agent_conv: None,
             terminal: None,
             terminal_open: false,
             terminal_focus: false,
