@@ -1055,7 +1055,7 @@ Word で作った docx を開いて印刷すると、*Word が出す PDF と同�
 == すべての操作
 
 // ribbon:gen:start(この間は tools/ribbon\_doc.py --write が書く)
-リボンの全部です。128 個のうち 128 個が動きます(残り 0 個はグレー表示です)。
+リボンの全部です。131 個のうち 131 個が動きます(残り 0 個はグレー表示です)。
 
 *File*
 
@@ -1130,6 +1130,7 @@ Word で作った docx を開いて印刷すると、*Word が出す PDF と同�
 |Insert Text Art |動きます
 |Insert drop cap |動きます
 |Text from File |動きます
+|Header & Footer |動きます
 |Edit header |動きます
 |Edit footer |動きます
 |Page number |動きます
@@ -1246,7 +1247,7 @@ Word で作った docx を開いて印刷すると、*Word が出す PDF と同�
 |===
 |ボタン |押せるか
 
-|Navigation |動きます
+|Headings |動きます
 |Fit to page |動きます
 |Fit to width |動きます
 |Zoom to 100% |動きます
@@ -1263,6 +1264,8 @@ Word で作った docx を開いて印刷すると、*Word が出す PDF と同�
 |Left Panel |動きます
 |Right Panel |動きます
 |Macros |動きます
+|Record macro |動きます
+|Pause recording |動きます
 |===
 
 *Plugins*
