@@ -578,7 +578,7 @@ pub(super) fn parse_rels(xml: &str) -> Vec<(String, String, String, bool)> {
     out
 }
 
-/// The `a:graphicData@uri` of a SmartArt frame (ECMA-376 21.4.2.7 relIds).
+/// The `a:graphicData@uri` of a SmartArt frame (ECMA-376 Part 1 21.4.2.22 relIds).
 const DIAGRAM_URI: &str = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
 
 /// The relationship id of the laid-out drawing, from the data part's
