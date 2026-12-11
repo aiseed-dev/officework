@@ -505,6 +505,10 @@ fn sheet_body(sh: &Sheet, book: &Book, st: &mut Styles, out: &mut String, rep: &
         extras.entry(i.at).or_default().1.push_str(&super::drawing::image_xml(i, &href, &style));
     }
     for shp in sh.shapes.iter().chain(&sh.shapes_new) {
+        // Shown only: the kept object below writes the original node
+        if shp.kept {
+            continue;
+        }
         if super::drawing::shape_type(&shp.kind).is_none() {
             rep.note("shape", 1);
             continue;

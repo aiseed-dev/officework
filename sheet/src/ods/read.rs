@@ -409,6 +409,14 @@ fn parse_body(
                         let raw = &xml[c.raw_start..r.buffer_position() as usize];
                         sh.kept_objects.push(drawing.keep(&c, raw, xml, at));
                     }
+                    // A Fontwork shape is also shown, as plain text. The
+                    // kept node is what is written (see `SheetShape::kept`)
+                    if c.fontwork {
+                        match (at, sheet.as_mut()) {
+                            (Some(at), Some(sh)) => drawing.place(c, at, None, sh, &mut z, rep),
+                            _ => on_page.push(c),
+                        }
+                    }
                     continue;
                 }
                 match (at, sheet.as_mut()) {

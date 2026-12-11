@@ -471,6 +471,8 @@ impl Capture {
             };
         }
         let kind = match (self.kind.as_str(), self.geometry.as_deref()) {
+            // Text art is shown as plain text in a box (see `kept` of the shape)
+            _ if self.fontwork => "rect",
             ("draw:line", _) => "line",
             ("draw:rect", _) => "rect",
             ("draw:ellipse", _) => "ellipse",
@@ -517,6 +519,26 @@ impl Capture {
         }
         s.text_fmt.size_pt = tt.size_pt.or(pp.size_pt);
         s.text_fmt.font = tt.font.or(pp.font).map(|n| gs.faces.get(&n).cloned().unwrap_or(n));
+        if self.fontwork {
+            // Display only: the ods writes the original node (`KeptObject`).
+            // The letters take the shape's fill; the box itself is not drawn.
+            s.kept = true;
+            s.text_fmt.color = g.fill.clone().flatten();
+            s.fill = None;
+            s.line = None;
+            s.text_fmt.align = book::HAlign::Center;
+            s.text_fmt.anchor = book::TextAnchor::Middle;
+            // The size comes from the shape's text style; with none, the
+            // letters are fitted to the box (a full-width character is 1 em)
+            let styled = self.attrs.get("draw:text-style-name").and_then(|n| gs.texts.get(n)).and_then(|t| t.size_pt);
+            if s.text_fmt.size_pt.is_none() {
+                s.text_fmt.size_pt = styled.or_else(|| {
+                    let n = s.text.as_deref().map_or(1, |t| t.lines().map(|l| l.chars().count()).max().unwrap_or(1)).max(1) as f32;
+                    let (wp, hp) = (w / 25.4 * 72.0, h / 25.4 * 72.0);
+                    Some((hp * 0.7).min(wp / n).max(1.0))
+                });
+            }
+        }
         if let Some(w) = g.line_w_pt {
             // A hairline (0) is drawn one pixel wide
             s.line_w = w.max(0.75);

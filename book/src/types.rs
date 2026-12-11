@@ -1661,6 +1661,10 @@ pub struct SheetShape {
     /// wsDr acts like spTree, §19.3.1.45: lexical order is z-order). Objects
     /// made in the app keep 0 and are drawn after the ones read
     pub z: u32,
+    /// A display copy of an object in [`Sheet::kept_objects`] (a Fontwork
+    /// text shown as plain text). The ods writer skips it, since the kept
+    /// object writes the original node; other writers may write it as a shape
+    pub kept: bool,
 }
 
 /// **The repeating pattern of a DrawingML preset dash** (ECMA-376
@@ -1725,6 +1729,7 @@ impl Default for SheetShape {
             field: None,
             name: None,
             z: 0,
+            kept: false,
         }
     }
 }

@@ -215,8 +215,8 @@ fn a_chart_is_kept_through_a_round_trip() {
 }
 
 /// A Fontwork shape (text art) is kept as written, with the styles it names,
-/// so that saving the ods does not lose it. It is not drawn as a shape: the
-/// owner removed the making of text art, and only keeps what is received
+/// so that saving the ods does not lose it. It is also shown as plain text in
+/// a box; that display shape is not written, so the node is written once
 #[test]
 fn a_fontwork_shape_is_kept_through_a_round_trip() {
     let content = r##"<?xml version="1.0" encoding="UTF-8"?>
@@ -239,7 +239,14 @@ fn a_fontwork_shape_is_kept_through_a_round_trip() {
     let (b, rep) = read(buf.into_inner());
     assert!(rep.is_lossless(), "{:?}", rep.unsupported);
     let sh = &b.sheets[0];
-    assert!(sh.shapes.is_empty(), "a Fontwork shape is kept, not drawn as a plain shape");
+    assert_eq!(sh.shapes.len(), 1, "a Fontwork shape is shown as one text shape");
+    let d = &sh.shapes[0];
+    assert!(d.kept, "the display shape is marked as a copy of the kept node");
+    assert_eq!(d.text.as_deref(), Some("見積書"));
+    assert_eq!(d.text_fmt.size_pt, Some(32.0));
+    assert_eq!(d.text_fmt.color.as_deref(), Some("FF0000"));
+    assert!((d.width_px - 8.0 / 2.54 * 96.0).abs() < 1.0 && (d.dx_px - 1.0 / 2.54 * 96.0).abs() < 1.0);
+    assert!(d.fill.is_none() && d.line.is_none());
     assert_eq!(sh.kept_objects.len(), 1);
     let k = &sh.kept_objects[0];
     assert_eq!(k.at, Some(Pos::new(0, 0)));
@@ -257,10 +264,13 @@ fn a_fontwork_shape_is_kept_through_a_round_trip() {
         let mut xml = String::new();
         std::io::Read::read_to_string(&mut z.by_name("content.xml").unwrap(), &mut xml).unwrap();
         assert!(xml.contains("draw:text-path=\"true\"") && xml.contains("見積書"), "{xml}");
+        assert_eq!(xml.matches("<draw:custom-shape").count(), 1, "the node is written once: {xml}");
+        assert_eq!(xml.matches("見積書").count(), 1, "{xml}");
         assert!(xml.contains("#ff0000"), "the fill colour went with the node: {xml}");
         let (again, rrep) = read(bytes);
         assert!(rrep.is_lossless(), "{:?}", rrep.unsupported);
         assert_eq!(again.sheets[0].kept_objects.len(), 1, "the node is still there");
+        assert_eq!(again.sheets[0].shapes.len(), 1, "and it is still shown");
         assert!(again.sheets[0].kept_objects[0].xml.contains("fontwork-plain-text"));
         book = again;
     }
