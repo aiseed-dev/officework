@@ -140,6 +140,16 @@ def cases():
     cs.append(dict(name="pic_parallel_xr", kind="pic", wrap="parallel", x=140))
     cs.append(dict(name="pic_parallel_bottom", kind="pic", wrap="parallel", pre=40))
     cs.append(dict(name="pic_none_bottom", kind="pic", wrap="none", pre=40))
+    # round 2: vertical alignment in the paragraph, for paragraphs of different heights
+    for vpos in ("top", "middle", "bottom"):
+        for vrel in ("paragraph", "paragraph-content"):
+            for chars in (150, 400, 900):
+                cs.append(dict(name=f"pic_valign_{vpos}_{vrel}_{chars}", kind="pic", wrap="parallel", vpos=vpos, vrel=vrel, chars=chars))
+    # round 2: an object that does not fit above the bottom margin
+    for wrap in ("parallel", "none"):
+        for pre in (36, 38, 40, 42, 44):
+            for h in (30, 60):
+                cs.append(dict(name=f"pic_{wrap}_low_p{pre}_h{h}", kind="pic", wrap=wrap, pre=pre, h=h, chars=300))
     return cs
 
 

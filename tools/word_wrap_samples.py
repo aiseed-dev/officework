@@ -332,6 +332,13 @@ def cases():
         add(f"bottom3_tb_h{h}", obj(kind="pic", wrap="tb", hoff=0, h=h, voff=0), pre_lines=45, p_chars=200)
     for h in (60, 100):
         add(f"bottom3_none_h{h}", obj(kind="pic", wrap="none", hoff=0, h=h, voff=0), pre_lines=45, p_chars=200)
+    # round 4: vertical alignment counted from the paragraph or the line, with the anchor in the
+    # middle of the paragraph and at its start
+    for vf in ("paragraph", "line"):
+        for al in ("top", "center", "bottom", "inside", "outside"):
+            add(f"valign_{vf}_{al}", obj(kind="pic", wrap="sq_both", hoff=0, vfrom=vf, voff=al), anchor_at="middle", pre_lines=1)
+        for al in ("top", "center", "bottom"):
+            add(f"valign_{vf}_{al}_start", obj(kind="pic", wrap="sq_both", hoff=0, vfrom=vf, voff=al), pre_lines=1)
     return cs
 
 
