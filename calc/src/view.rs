@@ -5728,7 +5728,9 @@ impl Render for Calc {
                                    .overflow_hidden()
                                    .text_size(px(tf.size_pt.unwrap_or(11.0) * 96.0 / 72.0))
                                    .font_family(family)
-                                   .text_color(chrome.text)
+                                   // The text colour the shape names (paper draws the same colour)
+                                   .text_color(crate::util::shape_text_color(tf.color.as_deref(), chrome.text))
+                                   .when(tf.bold, |d| d.font_weight(gpui::FontWeight::BOLD))
                                    .whitespace_normal()
                                    // 縦の揃えは flex の縦並びで取る
                                    .flex()

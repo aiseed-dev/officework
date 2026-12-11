@@ -35,6 +35,29 @@ pub(crate) fn hex(s: &str) -> gpui::Rgba {
     gpui::Rgba { r: ops::hex(s, 0), g: ops::hex(s, 1), b: ops::hex(s, 2), a: 1.0 }
 }
 
+/// The colour of the text in a shape on screen: the shape's own `TextFmt::color` (RRGGBB),
+/// or `default` when it names none or is not six hex digits. Paper reads the same field.
+pub(crate) fn shape_text_color(color: Option<&str>, default: gpui::Rgba) -> gpui::Rgba {
+    match color {
+        Some(c) if c.len() == 6 && c.chars().all(|ch| ch.is_ascii_hexdigit()) => hex(c),
+        _ => default,
+    }
+}
+
+#[cfg(test)]
+mod shape_text_color_tests {
+    use super::*;
+
+    #[test]
+    fn a_shape_uses_its_own_text_colour_and_otherwise_the_default() {
+        let dark = gpui::Rgba { r: 0.1, g: 0.1, b: 0.1, a: 1.0 };
+        let red = shape_text_color(Some("FF0000"), dark);
+        assert_eq!((red.r, red.g, red.b), (1.0, 0.0, 0.0));
+        assert_eq!(shape_text_color(None, dark), dark);
+        assert_eq!(shape_text_color(Some("zz"), dark), dark);
+    }
+}
+
 pub(crate) const COL_W: f32 = 108.0;
 
 /// 定数表の1行 — [`ui::item!`] の組に中身をくっつけて平らな3つ組にする。
