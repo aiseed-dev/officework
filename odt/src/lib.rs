@@ -1021,6 +1021,11 @@ impl Conv {
         if pp.get("fo:keep-with-next").map(String::as_str) == Some("always") {
             p.keep_next = Some(true);
         }
+        // Widows and orphans (ODF 1.3, 20.206 and 20.212): without a count of 2 or more LibreOffice
+        // sets no control (26.8.3.1, 2026-12-11: a paragraph's first line stays at the foot of a
+        // page and its last line alone starts the next, in a file that states neither)
+        let count = |k: &str| pp.get(k).and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0);
+        p.widow_control = Some(count("fo:widows") >= 2 || count("fo:orphans") >= 2);
         if let Some(c) = pp.get("fo:background-color").and_then(|v| color_of(v)) {
             p.shade = Some(c);
         }

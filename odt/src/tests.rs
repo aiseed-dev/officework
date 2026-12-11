@@ -76,6 +76,18 @@ fn a_row_that_keeps_together_does_not_break_across_pages() {
     assert!(d.odf_source);
 }
 
+/// LibreOffice sets no widow and orphan control for a paragraph whose style does not state a count
+/// of 2 or more (26.8.3.1, 2026-12-11)
+#[test]
+fn widows_and_orphans_are_on_only_when_the_style_asks_for_two() {
+    let d = doc(
+        r#"<text:p text:style-name="W">a</text:p><text:p text:style-name="O">b</text:p><text:p text:style-name="One">c</text:p><text:p>d</text:p>"#,
+        r##"<style:style style:name="W" style:family="paragraph"><style:paragraph-properties fo:widows="2" fo:orphans="0"/></style:style><style:style style:name="O" style:family="paragraph"><style:paragraph-properties fo:orphans="3"/></style:style><style:style style:name="One" style:family="paragraph"><style:paragraph-properties fo:widows="1" fo:orphans="1"/></style:style>"##,
+    );
+    let on: Vec<Option<bool>> = d.blocks.iter().map(|b| match b { Block::Para(p) => p.widow_control, _ => None }).collect();
+    assert_eq!(on, vec![Some(true), Some(true), Some(false), Some(false)]);
+}
+
 #[test]
 fn the_page_and_its_header_come_from_the_master_page() {
     let styles = r##"<office:document-styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="1cm" fo:margin-bottom="2cm" fo:margin-left="2.5cm" fo:margin-right="3cm"/><style:header-style><style:header-footer-properties fo:min-height="0.5cm" fo:margin-bottom="0.3cm"/></style:header-style></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"><style:header><text:p>H<text:page-number/></text:p></style:header></style:master-page></office:master-styles></office:document-styles>"##;
