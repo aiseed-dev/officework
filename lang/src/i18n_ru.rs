@@ -3015,4 +3015,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macros_folder_stopped", "Макросы этой папки остановлены."),
     ("trust_this_folder", "Доверять этой папке"),
     ("folder_trusted", "Папка добавлена в доверенные: {}"),
+    ("link_not_opened", "Эта ссылка не открывается: {} (открываются только ссылки http, https и mailto)"),
 ];

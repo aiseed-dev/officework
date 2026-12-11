@@ -58,6 +58,8 @@ impl Report {
 /// Read an odt
 pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
     let mut zip = zip::ZipArchive::new(src).map_err(|e| format!("zip を開けません: {e}"))?;
+    // A file that expands past the limit is refused before any part is read
+    sheet::zip_guard(&mut zip)?;
     let mut part = |name: &str| -> String {
         let mut s = String::new();
         if let Ok(mut f) = zip.by_name(name) {
@@ -70,6 +72,11 @@ pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
         return Err("content.xml がありません(odt ではない可能性)".into());
     }
     let (styles, meta, settings) = (part("styles.xml"), part("meta.xml"), part("settings.xml"));
+    // Elements nested deeper than the limit: the file is refused (the tree
+    // builder would cut it, and the document would open with parts missing)
+    for p in [&content, &styles, &meta, &settings] {
+        xml::check_depth(p)?;
+    }
     let manifest = part("META-INF/manifest.xml");
     // The pictures: `Pictures/…` and the replacement images of objects
     let mut media: BTreeMap<String, Arc<Vec<u8>>> = BTreeMap::new();

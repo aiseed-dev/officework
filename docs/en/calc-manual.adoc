@@ -27,6 +27,8 @@ Three promises:
 
 Without a Japanese font the app won't start (install `fonts-noto-cjk` or `fonts-ipaexfont`, or set `OFFICE_FONT=/path/to/font.ttf`).
 
+A file that would use up the memory of the machine is not opened. An `.xlsx` or `.ods` whose parts expand to more than 1 GiB in total is refused with a message. So is a password-protected file that asks for more than 10,000,000 rounds of hashing (Excel writes 100,000).
+
 == The screen
 
 The window frame follows the desktop-app convention. *Row 1*: save, print, undo, redo, and the workbook name (unsaved changes show `*`; drag this row to move the window). *Row 2*: tabs on a white strip (current tab has a green underline; 🔍 at the right edge is find & replace).
@@ -161,7 +163,7 @@ You can rebind in settings.toml: `key.bold = "alt-b"` replaces the default keys 
 * Click to select, drag to select a range, Shift+click to extend from the anchor
 * Click a row number or column letter to select the whole row/column
 * Drag the boundary between headings to resize columns/rows
-* Ctrl+click opens hyperlinks
+* Ctrl+click opens hyperlinks. Only `http`, `https` and `mailto` links are handed to the OS. For any other link (a file path, `file:` and so on) the status bar shows "This link is not opened" with the target, and nothing is opened
 * Drag shapes to move them; the bottom-right corner resizes; *drag the circle above the frame to rotate* (Shift snaps to 15°). Selecting a shape opens a settings panel on the right (fill/line color, line width, opacity, rotate/flip, shadow). *Ctrl+click selects several shapes* → right-click → Align (2+) / Distribute (3+). The right-click menu also has cut/copy/paste, arrange (front/back) and save-as-SVG; Del deletes the whole selection
 
 == Formulas and functions
@@ -169,6 +171,7 @@ You can rebind in settings.toml: `key.bold = "alt-b"` replaces the default keys 
 Start with `=` for a formula.
 Arithmetic (`+ - * /`), comparisons (`= <> > >= < <=`), ranges (`A1:B3`), absolute references (`$A$1`), and defined names all work.
 Editing triggers recalculation; circular references are detected and reported (never silent).
+A formula nests up to 256 levels: parentheses, functions inside functions, a chain of signs, a chain of `^`. A formula nested deeper shows `#ERROR!`.
 
 *Cross-sheet references*: write `=Sheet2!B2` directly (ranges too: `=SUM(Sheet2!B1:B5)`; quote names containing spaces or symbols: `='Q1 actuals'!B2`).
 An unknown sheet name gives *#REF!*. It is never silently read as the current sheet.
@@ -359,7 +362,7 @@ ai_url = "https://ai.example.org/v1/chat/completions"
 ai_model = "gpt-oss-120b"
 ----
 
-* *`https://` turns on encryption.* Don't send documents off the machine in the clear (`http://` is for 127.0.0.1 only)
+* *`https://` turns on encryption.* Don't send documents off the machine in the clear (`http://` is for 127.0.0.1 only). With `http://` and another machine, a destination that has a key is not contacted: the key is never sent in the clear, and the error says to use `https://`
 * If the server needs a key, put it in the *`OFFICE_API_KEY` environment variable* (never in the settings file or a document)
 * With neither `ai_url` nor `\[[ai]]`, the `OFFICE_URL` environment variable is the destination
 * The current destination, and whether it leaves the machine, are shown on the *Local model destination* row of this screen

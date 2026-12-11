@@ -54,7 +54,12 @@ impl ProtectKey {
     /// be computed here.
     pub fn check(&self, password: &str) -> Option<bool> {
         if let (Some(alg), Some(hash), Some(salt)) = (self.get("algorithmName"), self.get("hashValue"), self.get("saltValue")) {
-            let spin = self.get("spinCount").and_then(|s| s.parse().ok()).unwrap_or(0);
+            let spin: u32 = self.get("spinCount").and_then(|s| s.parse().ok()).unwrap_or(0);
+            // A file can ask for billions of rounds and hang the app when a
+            // password is typed. Above the limit the hash is not computed
+            if spin > MAX_SPIN_COUNT {
+                return None;
+            }
             let want = decode(hash)?;
             let got = strong_hash(alg, &decode(salt)?, password, spin)?;
             return Some(want == got);
@@ -89,6 +94,11 @@ fn random_salt() -> Vec<u8> {
     }
     out
 }
+
+/// The most rounds of hashing done for a `spinCount` read from a file. ECMA-376 sets no
+/// maximum for the protection of a sheet; this is the maximum [MS-OFFCRYPTO] sets for the
+/// same loop in file encryption (`ST_SpinCount`). Word and Excel write 100,000.
+const MAX_SPIN_COUNT: u32 = 10_000_000;
 
 /// ECMA-376 Part 4, 14.8.2.1: H0 = H(salt + password in UTF-16LE), then spinCount rounds
 /// of H(previous + 4 byte counter, little endian).
@@ -191,6 +201,24 @@ mod tests {
     fn a_hash_of_an_unknown_kind_cannot_be_checked() {
         let k = ProtectKey { xlsx: vec![("algorithmName".into(), "MD5".into()), ("hashValue".into(), "AAAA".into()), ("saltValue".into(), "AAAA".into())], ods: None };
         assert_eq!(k.check("x"), None);
+    }
+
+    /// A `spinCount` above the limit is not run: the password cannot be checked,
+    /// and the answer comes at once.
+    #[test]
+    fn a_spin_count_above_the_limit_is_not_hashed() {
+        let k = ProtectKey {
+            xlsx: vec![
+                ("algorithmName".into(), "SHA-512".into()),
+                ("hashValue".into(), "AAAA".into()),
+                ("saltValue".into(), "AAAA".into()),
+                ("spinCount".into(), "4000000000".into()),
+            ],
+            ods: None,
+        };
+        let t = std::time::Instant::now();
+        assert_eq!(k.check("x"), None);
+        assert!(t.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]

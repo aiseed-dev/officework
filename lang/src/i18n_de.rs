@@ -3015,4 +3015,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macros_folder_stopped", "Die Makros dieses Ordners sind angehalten."),
     ("trust_this_folder", "Diesem Ordner vertrauen"),
     ("folder_trusted", "Dem Ordner wird vertraut: {}"),
+    ("link_not_opened", "Dieser Link wird nicht geöffnet: {} (nur http-, https- und mailto-Links werden geöffnet)"),
 ];

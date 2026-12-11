@@ -721,15 +721,18 @@ pub(crate) fn salvage_text(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// zip から `word/document.xml` の中身を取り出す。目次(central directory)が
-/// 壊れていても、頭から順に部品を読んで探す(後ろが欠けた docx はこれで拾える)
+/// Takes `word/document.xml` out of the zip. When the central directory is
+/// broken, the parts are read in order from the start (a docx whose end is
+/// missing is recovered this way). A part that expands past the limit of
+/// `book::zipguard` is not taken.
 fn document_xml_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
     use std::io::Read;
+    let limit = book::zipguard::EXPANDED_LIMIT;
     if let Ok(mut z) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) {
-        if let Ok(mut f) = z.by_name("word/document.xml") {
+        if let Ok(f) = z.by_name("word/document.xml") {
             let mut xml = Vec::new();
-            if f.read_to_end(&mut xml).is_ok() {
-                return Some(xml);
+            if f.take(limit + 1).read_to_end(&mut xml).is_ok() {
+                return (xml.len() as u64 <= limit).then_some(xml);
             }
         }
     }
@@ -737,7 +740,7 @@ fn document_xml_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
     while let Ok(Some(mut f)) = zip::read::read_zipfile_from_stream(&mut cur) {
         if f.name() == "word/document.xml" {
             let mut xml = Vec::new();
-            return f.read_to_end(&mut xml).ok().map(|_| xml);
+            return (&mut f).take(limit + 1).read_to_end(&mut xml).ok().filter(|_| xml.len() as u64 <= limit).map(|_| xml);
         }
     }
     None

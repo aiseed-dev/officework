@@ -3963,3 +3963,129 @@ mod dash_bullet_tests {
         assert_eq!(ledger, vec!["字下げの段落(literal) × 3(3 行目ほか)".to_string()]);
     }
 }
+
+/// AsciiDoc nested 100,000 deep. The reader holds its place in a loop and its
+/// blocks are flat, so none of these forms recurses; the tests keep it so.
+/// Each parse runs on a thread with an ordinary 8 MiB stack, and the result is
+/// written back and dropped there too.
+#[cfg(test)]
+mod deep_nesting {
+    use super::*;
+
+    const N: usize = 100_000;
+
+    fn on_8mb<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new().stack_size(8 << 20).spawn(f).unwrap().join().unwrap()
+    }
+
+    /// Reads the text, writes it back, and drops everything. Whether the text
+    /// is read or refused does not matter here; it must come back.
+    fn through(src: String) -> Result<usize, String> {
+        on_8mb(move || {
+            let started = std::time::Instant::now();
+            let r = parse_full(&src).map(|(d, _)| {
+                let n = d.blocks.len();
+                let _ = write(&d);
+                n
+            });
+            // all of this takes a fraction of a second; 20 seconds means it hangs
+            assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+            r
+        })
+    }
+
+    #[test]
+    fn delimited_blocks_in_blocks() {
+        // different marks nest in AsciiDoc; the same mark closes the block
+        let marks = ["====", "****", "____", "--", "....", "----"];
+        let src: String = (0..N).map(|k| format!("{}\n", marks[k % marks.len()])).collect();
+        let _ = through(src);
+        // marks that grow by one each line, so that each one is a new block
+        let src: String = (0..2_000).map(|k| format!("{}\n", "=".repeat(4 + k))).collect();
+        let _ = through(src);
+        let src: String = (0..N).map(|k| format!("[quote]\n{}\ntext\n", marks[k % 3])).collect();
+        let _ = through(src);
+    }
+
+    #[test]
+    fn lists_nested_by_marker_depth() {
+        for mark in ["*", ".", "-"] {
+            let src: String = (0..N).map(|k| format!("{} x\n", mark.repeat(1 + k % 40))).collect();
+            assert!(through(src).is_ok());
+            // deeper than the 40 marks that make a list item: it is text
+            assert!(through(format!("{} x\n", mark.repeat(N))).is_ok());
+            // marks that go deeper one by one
+            let src: String = (1..=300).map(|k| format!("{} x\n", mark.repeat(k))).collect();
+            assert!(through(src).is_ok());
+        }
+        let src: String = (0..N).map(|k| format!("{}. x\n", k)).collect();
+        assert!(through(src).is_ok());
+    }
+
+    #[test]
+    fn list_continuations() {
+        let src: String = (0..N / 2).map(|_| "* x\n+\n--\ny\n--\n".to_string()).collect();
+        assert!(through(src).is_ok());
+        let src: String = (0..N).map(|_| "* x\n+\n".to_string()).collect();
+        assert!(through(src).is_ok());
+        let src: String = (0..N / 2).map(|k| format!("{} x\n+\n", "*".repeat(1 + k % 40))).collect();
+        assert!(through(src).is_ok());
+        let src: String = (0..N).map(|_| "term::\n  desc\n".to_string()).collect();
+        assert!(through(src).is_ok());
+    }
+
+    #[test]
+    fn tables_inside_cells() {
+        // a table in an `a|` cell uses `!===`; a table in that one cannot use another mark
+        let open = "|===\na|\n";
+        let src = format!("{}x\n{}", open.repeat(N / 2), "|===\n".repeat(N / 2));
+        let _ = through(src);
+        let src = format!("{}x\n{}", "|===\na|\n!===\na!\n".repeat(N / 4), "!===\n|===\n".repeat(N / 4));
+        let _ = through(src);
+        let src = format!("|===\n{}|===\n", "a|".repeat(N));
+        let _ = through(src);
+        let src = format!("|===\n{}\n|===\n", "|x ".repeat(N));
+        let _ = through(src);
+    }
+
+    #[test]
+    fn inline_forms() {
+        let forms: Vec<String> = vec![
+            format!("{}x{}", "*_".repeat(N / 2), "_*".repeat(N / 2)),
+            format!("{}x{}", "**".repeat(N / 2), "**".repeat(N / 2)),
+            format!("{}x{}", "[.role]#".repeat(N / 8), "#".repeat(N / 8)),
+            format!("{}x{}", "footnote:[".repeat(N / 10), "]".repeat(N / 10)),
+            "footnote:[".repeat(N / 10),
+            format!("{}x{}", "link:u[".repeat(N / 7), "]".repeat(N / 7)),
+            format!("{}x{}", "pass:[".repeat(N / 6), "]".repeat(N / 6)),
+            format!("{}x{}", "+++".repeat(N / 3), "+++".repeat(N / 3)),
+            format!("{}x{}", "`\"".repeat(N / 2), "\"`".repeat(N / 2)),
+            format!("{}x{}", "<<".repeat(N / 2), ">>".repeat(N / 2)),
+            format!("{}x{}", "{a".repeat(N / 2), "}".repeat(N / 2)),
+            format!("{}x{}", "image:a[".repeat(N / 8), "]".repeat(N / 8)),
+            "\\*".repeat(N),
+            "^a^~b~".repeat(N / 6),
+        ];
+        for f in forms {
+            // Only the reading is run here. Writing a paragraph of 100,000 marks back
+            // takes minutes (`inline::settle` compares the line with its reading, which
+            // costs the square of the length); that is a time limit, not a nesting one.
+            let ok = on_8mb(move || {
+                let started = std::time::Instant::now();
+                let r = parse_full(&f).is_ok();
+                assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+                r
+            });
+            let _ = ok;
+        }
+    }
+
+    #[test]
+    fn attribute_references_nest_no_deeper_than_one_pass() {
+        // an attribute whose value names itself
+        let src = ":a: {a}{a}\n:b: {a}\n\n{b} {a}\n".to_string();
+        assert!(through(src).is_ok());
+        let src: String = (0..N / 4).map(|k| format!(":a{}: {{a{}}}\n", k, k + 1)).collect::<String>() + "\n{a0}\n";
+        assert!(through(src).is_ok());
+    }
+}

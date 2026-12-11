@@ -509,7 +509,7 @@ See the link:calc-manual.adoc[calc manual].
 |HYPERLINK function |Different |`=HYPERLINK(link_location, [friendly_name])` works, and it displays the friendly name (or the location if there isn't one). But a formula does not carry the machinery to jump — for that, attach a link to the cell with Ctrl+K (jumping is the cell link's job)
 |ScreenTip (the hover text) |By design |It does not fit the one-panel shape, so we passed on it. Instead, the cell under the cursor shows the target URL itself as a hint
 |Linking to a defined name |Not yet |`#SomeName` does not jump — a link target is read as an address only, with no lookup of defined names. For now, write the address as `#SheetName!A1:C9`, or type the name into the Name Box to go there
-|Links to e-mail addresses and to files on your machine |Different |There are no dedicated E-mail Address or Existing File fields. Type `mailto:` or a file path straight into the panel — anything that does not begin with `#` is handed to the OS default handler. There is no equivalent of "link to a new document"
+|Links to e-mail addresses and to files on your machine |Different |There are no dedicated E-mail Address or Existing File fields. Type `mailto:` straight into the panel. Of the links that do not begin with `#`, only `http`, `https` and `mailto` are handed to the OS default handler. A link to a file on your machine is not opened: Ctrl+click shows its target in the status bar. There is no equivalent of "link to a new document"
 |Not breaking links made in Excel (the xlsx round trip) |Same |External URLs are read and written as External, in-workbook links as location. Links made in Excel survive both opening and saving
 |===
 

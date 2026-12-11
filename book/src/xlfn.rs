@@ -327,6 +327,12 @@ pub fn strip(f: &str) -> String {
 /// A formula as a file holds it: newer functions get `_xlfn.` (FILTER and SORT
 /// `_xlfn._xlws.`), and the names of LET and LAMBDA get `_xlpm.`
 pub fn add(f: &str) -> String {
+    // A formula nested deeper than the formula parser allows is refused when it
+    // is read. It is left as it is here, so that the nested calls of
+    // `add_params` stay bounded.
+    if paren_depth(f) > MAX_PAREN_DEPTH {
+        return f.to_string();
+    }
     let named = add_params(f);
     let ps = pieces(&named);
     let mut out = String::with_capacity(named.len() + 16);
@@ -401,7 +407,38 @@ fn split_args(s: &str) -> Vec<(usize, usize)> {
     out
 }
 
+/// The deepest nesting of `(` in a formula, not counting quoted text
+fn paren_depth(f: &str) -> usize {
+    let (mut depth, mut deepest) = (0usize, 0usize);
+    let mut quote: Option<char> = None;
+    for c in f.chars() {
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                }
+            }
+            None => match c {
+                '"' | '\'' => quote = Some(c),
+                '(' => {
+                    depth += 1;
+                    deepest = deepest.max(depth);
+                }
+                ')' => depth = depth.saturating_sub(1),
+                _ => {}
+            },
+        }
+    }
+    deepest
+}
+
+/// The same limit as the formula parser (`MAX_FORMULA_DEPTH` in `calc::parse`)
+const MAX_PAREN_DEPTH: usize = 256;
+
 /// `LET(x,5,x*2)` becomes `LET(_xlpm.x,5,_xlpm.x*2)`, and the same for LAMBDA
+///
+/// A call inside the arguments is handled by a call of this function. `add`
+/// has already checked that the parentheses are not nested too deep.
 fn add_params(f: &str) -> String {
     let upper = f.to_ascii_uppercase();
     if !PARAM_NAME_FUNCTIONS.iter().any(|n| upper.contains(&format!("{n}("))) {

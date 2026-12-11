@@ -79,6 +79,12 @@ face / ui / ops → エンジン(engine / sheet / ooxml / lang)。
   対象はマクロを動かしたブックか文書だけになる。ソケットのコマンドを新しく足したときは、
   そのコマンドがそのブックか文書だけを読み書きして、ファイルのパスを取らないなら、
   一覧に足す。そうでなければ足さない(`docs/sekkei/anzen.ja.adoc` の決め 3)
+* **受け取ったファイルを読む所には、上限を付ける。** zip を開いたら、部品を読む前に
+  `sheet::zip_guard`(ooxml の中では `ooxml::zipguard::zip_guard`)を呼ぶ。展開した大きさの
+  合計が `book::zipguard::EXPANDED_LIMIT` を超えるファイルを断る。入れ子を再帰で読む所には、
+  深さの上限を付ける(数式は `MAX_FORMULA_DEPTH`、odt の XML は `odt::xml::MAX_DEPTH`、
+  Markdown は `kumihan::md::MAX_DEPTH`)。ファイルに書いてある回数だけ繰り返す所にも、
+  上限を付ける(`docs/sekkei/anzen.ja.adoc` の「決めが要らない直し」の 8)
 * **原本の持ち越し。** docx / xlsx は読めなかった部品を捨てずに持ち越し、
   `unsupported` で自己申告する(ooxml / sheet)
 * **計算の道は1本。** 再計算は `book::calc` の1本道を通る

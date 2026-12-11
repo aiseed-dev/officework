@@ -358,6 +358,8 @@ fn float_pos_of(e: &BytesStart) -> kumihan::FloatPos {
 pub fn read<R: Read + Seek>(src: R) -> Result<(Document, Report), String> {
     super::revision::reset_authors();
     let mut zip = zip::ZipArchive::new(src).map_err(|e| format!("zipを開けません: {e}"))?;
+    // A file that expands past the limit is refused before any part is read
+    crate::zipguard::zip_guard(&mut zip)?;
     let mut xml = String::new();
     zip.by_name("word/document.xml")
         .map_err(|_| "word/document.xml がありません(docxではない可能性)".to_string())?

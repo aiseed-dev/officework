@@ -446,6 +446,34 @@ fn agile_spin(h: Hasher, salt: &[u8], password: &str, spin: u32) -> Vec<u8> {
     cur
 }
 
+/// Upper limit of `spinCount`: 10,000,000, the maximum of `ST_SpinCount` in the
+/// schema of [MS-OFFCRYPTO] (Agile Encryption, 2.3.4.10). A file that asks for
+/// more is refused before any hashing, so a crafted file cannot hang the app.
+const MAX_SPIN_COUNT: u64 = 10_000_000;
+
+/// Reads `spinCount` of the `encryptedKey` element (default 100,000) and refuses
+/// a value above [`MAX_SPIN_COUNT`].
+fn agile_spin_count(ek: &str) -> Result<u32, String> {
+    let n = match xattr(ek, "encryptedKey", "spinCount") {
+        None => 100_000,
+        Some(v) => {
+            let v = v.trim();
+            match v.parse::<u64>() {
+                Ok(n) => n,
+                // A number too long for u64 is above the limit as well
+                Err(_) if !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) => u64::MAX,
+                Err(_) => 100_000,
+            }
+        }
+    };
+    if n > MAX_SPIN_COUNT {
+        return Err(format!(
+            "ハッシュを繰り返す回数(spinCount {n})が上限の {MAX_SPIN_COUNT} を超えています。このファイルは開きません"
+        ));
+    }
+    Ok(n as u32)
+}
+
 /// Agile の復号。記述子(XML)と EncryptedPackage の流れから平文の zip を返す
 fn agile_decrypt(xml: &str, package: &[u8], password: &str) -> Result<Vec<u8>, String> {
     // keyData(中身の暗号の諸元)と、パスワードの keyEncryptor の諸元
@@ -478,9 +506,7 @@ fn agile_decrypt(xml: &str, package: &[u8], password: &str) -> Result<Vec<u8>, S
     let ek_bits = xattr(ek, "encryptedKey", "keyBits")
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(256);
-    let spin = xattr(ek, "encryptedKey", "spinCount")
-        .and_then(|v| v.parse::<u32>().ok())
-        .unwrap_or(100_000);
+    let spin = agile_spin_count(ek)?;
     let enc_ver_input =
         b64_decode(&xattr(ek, "encryptedKey", "encryptedVerifierHashInput").ok_or("照合がありません")?)?;
     let enc_ver_value =
@@ -698,5 +724,21 @@ mod tests {
         let back = decrypt(&enc, "かぎ").unwrap();
         let (d2, _) = crate::read(std::io::Cursor::new(&back)).unwrap();
         assert_eq!(d2.body_text(), d.body_text());
+    }
+
+    /// A descriptor with a huge `spinCount` is refused before any hashing.
+    #[test]
+    fn a_spin_count_above_the_limit_is_refused_quickly() {
+        for n in ["4000000000", "10000001", "99999999999999999999999"] {
+            let xml = format!(
+                r#"<encryption><keyData saltValue="AAAAAAAAAAAAAAAAAAAAAA==" hashAlgorithm="SHA512"/><keyEncryptors><keyEncryptor><p:encryptedKey spinCount="{n}" saltValue="AAAAAAAAAAAAAAAAAAAAAA==" hashAlgorithm="SHA512" keyBits="256" blockSize="16"/></keyEncryptor></keyEncryptors></encryption>"#
+            );
+            let t = std::time::Instant::now();
+            let e = agile_decrypt(&xml, &[], "pw").unwrap_err();
+            assert!(e.contains("spinCount") && e.contains("上限"), "{n}: {e}");
+            assert!(t.elapsed() < std::time::Duration::from_secs(2), "{n}: took too long");
+        }
+        assert_eq!(agile_spin_count(r#"<p:encryptedKey spinCount="10000000"/>"#), Ok(10_000_000));
+        assert_eq!(agile_spin_count(r#"<p:encryptedKey saltSize="16"/>"#), Ok(100_000));
     }
 }

@@ -88,6 +88,7 @@ pub(super) struct AP<'a, 'b> {
 
 impl AP<'_, '_> {
     pub(super) fn expr(&mut self) -> Result<AVal, String> {
+        let _depth = DepthGuard::enter()?;
         let lhs = self.add()?;
         if let Some(Tok::Cmp(op)) = self.p.peek().cloned() {
             self.p.next();
@@ -133,6 +134,7 @@ impl AP<'_, '_> {
         let v = self.unary()?;
         if let Some(Tok::Op('^')) = self.p.peek() {
             self.p.next();
+            let _depth = DepthGuard::enter()?;
             let r = self.pow()?;
             return Ok(zip_aval(&v, &r, |x, y| {
                 Value::Number(x.as_number().powf(y.as_number()))
@@ -145,6 +147,7 @@ impl AP<'_, '_> {
         match self.p.peek().cloned() {
             Some(Tok::Op('-')) => {
                 self.p.next();
+                let _depth = DepthGuard::enter()?;
                 let v = self.unary()?;
                 Ok(zip_aval(&v, &AVal::One(Value::Number(0.0)), |x, _| match x {
                     e @ Value::Error(_) => e.clone(),
@@ -153,6 +156,7 @@ impl AP<'_, '_> {
             }
             Some(Tok::Op('+')) => {
                 self.p.next();
+                let _depth = DepthGuard::enter()?;
                 self.unary()
             }
             _ => self.atom(),

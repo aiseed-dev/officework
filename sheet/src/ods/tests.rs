@@ -708,3 +708,34 @@ fn a_comment_thread_with_a_reply_or_a_resolved_mark_is_named_as_left_out() {
     let (r, _) = read(bytes);
     assert_eq!(r.sheets[0].comments[&Pos::new(0, 0)].text(), "a\nb");
 }
+
+/// The ods reader walks the events of the XML with flat state and builds no tree, so elements
+/// nested 100,000 deep neither recurse nor overflow the stack.
+#[test]
+fn elements_nested_100000_deep_are_read_without_recursion() {
+    const N: usize = 100_000;
+    let bodies = [
+        format!("{}x{}", "<table:table table:name=\"S\">".repeat(N), "</table:table>".repeat(N)),
+        format!(
+            "<table:table table:name=\"S\"><table:table-row><table:table-cell office:value-type=\"string\"><text:p>{}x{}</text:p></table:table-cell></table:table-row></table:table>",
+            "<text:span>".repeat(N),
+            "</text:span>".repeat(N)
+        ),
+        format!(
+            "<table:table table:name=\"S\"><table:table-row>{}{}</table:table-row></table:table>",
+            "<table:table-cell>".repeat(N),
+            "</table:table-cell>".repeat(N)
+        ),
+    ];
+    for body in bodies {
+        let bytes = ods(&body, "");
+        let r = std::thread::Builder::new()
+            .stack_size(8 << 20)
+            .spawn(move || super::read(Cursor::new(bytes)).map(|_| ()))
+            .unwrap()
+            .join()
+            .unwrap();
+        // read or refused, either way it returned
+        let _ = r;
+    }
+}

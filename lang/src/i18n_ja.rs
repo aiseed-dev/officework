@@ -3015,4 +3015,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macros_folder_stopped", "このフォルダーのマクロは止めてあります。"),
     ("trust_this_folder", "このフォルダーを信用する"),
     ("folder_trusted", "フォルダーを信用しました: {}"),
+    ("link_not_opened", "このリンクは開きません: {}(開くのは http・https・mailto のリンクだけです)"),
 ];

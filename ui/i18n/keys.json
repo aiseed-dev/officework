@@ -12646,5 +12646,9 @@
  {
   "key": "folder_trusted",
   "kind": "msg"
+ },
+ {
+  "key": "link_not_opened",
+  "kind": "msg"
  }
 ]

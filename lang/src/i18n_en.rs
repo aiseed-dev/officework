@@ -3015,4 +3015,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macros_folder_stopped", "The macros of this folder are stopped."),
     ("trust_this_folder", "Trust this folder"),
     ("folder_trusted", "The folder is trusted: {}"),
+    ("link_not_opened", "This link is not opened: {} (only http, https and mailto links are opened)"),
 ];

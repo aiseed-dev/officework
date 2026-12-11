@@ -3015,4 +3015,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macros_folder_stopped", "此資料夾中的巨集已停用。"),
     ("trust_this_folder", "信任此資料夾"),
     ("folder_trusted", "已信任資料夾: {}"),
+    ("link_not_opened", "不會開啟此連結:{}(只開啟 http、https 和 mailto 連結)"),
 ];

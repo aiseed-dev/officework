@@ -409,6 +409,18 @@ pub fn open_for_edit(path: &str) -> Result<String, String> {
     }
 }
 
+/// True when a link taken from a document or workbook may be handed to the
+/// OS: only the schemes `http:`, `https:` and `mailto:` (ASCII case
+/// insensitive, leading and trailing blanks ignored). A received file can
+/// carry `file:`, a program path or another scheme, so everything else
+/// is refused.
+pub fn link_goes_outside(url: &str) -> bool {
+    let t = url.trim();
+    ["http:", "https:", "mailto:"].iter().any(|scheme| {
+        t.get(..scheme.len()).is_some_and(|h| h.eq_ignore_ascii_case(scheme))
+    })
+}
+
 /// ファイル・フォルダ・URL を、**機械が結び付けている道具**で開く。
 /// calc と writer が共に使う。
 ///
@@ -1074,6 +1086,40 @@ mod tests {
         assert!(has("cmd-q", "Quit"), "表の cmd-q が書き換わった");
         assert!(!has("cmd-q", "Cancel"), "取られている鍵に重ねた");
         assert_eq!(rows.iter().filter(|(k, _)| k == "f5").count(), 1, "修飾の無い鍵まで増えた");
+    }
+
+    #[test]
+    fn only_http_https_and_mailto_links_go_outside() {
+        for ok in [
+            "http://example.com",
+            "https://example.com/a?b=c",
+            "HTTPS://Example.com",
+            "  mailto:a@example.com ",
+            "MailTo:a@example.com",
+        ] {
+            assert!(link_goes_outside(ok), "{ok}");
+        }
+        for no in [
+            "",
+            "example.com",
+            "www.example.com",
+            "docs/a.pdf",
+            "../a.sh",
+            "/usr/bin/xterm",
+            "file:///etc/passwd",
+            "FILE:///C:/Windows/System32/calc.exe",
+            "javascript:alert(1)",
+            "smb://host/share",
+            "\\\\host\\share\\a.exe",
+            "C:\\Windows\\System32\\calc.exe",
+            "ftp://example.com",
+            "httpx://example.com",
+            "http//example.com",
+            "#Sheet2!B5",
+            "ｈｔｔｐ://example.com",
+        ] {
+            assert!(!link_goes_outside(no), "{no}");
+        }
     }
 
     /// **3つの OS すべてで関連付けの道具を持つ**(2026-08-24 発注者

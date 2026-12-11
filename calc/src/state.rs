@@ -1986,6 +1986,12 @@ impl Calc {
                     }
                     return;
                 }
+                // Only http, https and mailto links go to the OS; a received
+                // workbook can carry file:, program paths or other schemes.
+                if !ui::link_goes_outside(&url) {
+                    self.status = ui::tf!("link_not_opened", url).into();
+                    return;
+                }
                 self.status = match ui::open_outside(&url) {
                     ui::Opened::Yes => ui::tf!("opening", url).into(),
                     ui::Opened::JustNow => {

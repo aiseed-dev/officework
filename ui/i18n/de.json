@@ -3167,5 +3167,6 @@
  "table_flag_off": "Tabelle {}: {} ausgeschaltet (Strg+Z macht es rückgängig)",
  "macros_folder_stopped": "Die Makros dieses Ordners sind angehalten.",
  "trust_this_folder": "Diesem Ordner vertrauen",
- "folder_trusted": "Dem Ordner wird vertraut: {}"
+ "folder_trusted": "Dem Ordner wird vertraut: {}",
+ "link_not_opened": "Dieser Link wird nicht geöffnet: {} (nur http-, https- und mailto-Links werden geöffnet)"
 }

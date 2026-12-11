@@ -3167,5 +3167,6 @@
  "table_flag_off": "표 {}: {} 꺼짐 (Ctrl+Z로 되돌립니다)",
  "macros_folder_stopped": "이 폴더의 매크로는 중지되어 있습니다.",
  "trust_this_folder": "이 폴더를 신뢰",
- "folder_trusted": "폴더를 신뢰했습니다: {}"
+ "folder_trusted": "폴더를 신뢰했습니다: {}",
+ "link_not_opened": "이 링크는 열지 않습니다: {} (http, https, mailto 링크만 엽니다)"
 }

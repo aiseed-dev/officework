@@ -2783,6 +2783,7 @@ pub fn read_with<R: Read + Seek>(src: R, opts: &ReadOptions) -> Result<(Book, Re
 
 fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
     let mut zip = zip::ZipArchive::new(src).map_err(|e| format!("zipを開けません: {e}"))?;
+    crate::zip_guard(&mut zip)?;
     let mut rep = Report::default();
     // A VBA project is never run and never written (an xlsm opens as its sheets)
     let macro_parts = {

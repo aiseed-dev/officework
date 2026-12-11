@@ -99,8 +99,32 @@ impl Endpoint {
 
     /// 手元だけで完結しているか(外に出ないと言ってよいか)
     pub fn is_local(&self) -> bool {
-        matches!(self.host.as_str(), "127.0.0.1" | "localhost" | "::1")
+        host_is_loopback(&self.host)
     }
+}
+
+/// True for `localhost`, `::1`, `[::1]` and every `127.x.x.x` address.
+fn host_is_loopback(host: &str) -> bool {
+    let h = host.trim();
+    if h.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    if let Ok(a) = h.parse::<std::net::Ipv4Addr>() {
+        return a.is_loopback();
+    }
+    let inner = h.strip_prefix('[').and_then(|r| r.strip_suffix(']')).unwrap_or(h);
+    inner.parse::<std::net::Ipv6Addr>().is_ok_and(|a| a.is_loopback())
+}
+
+/// An API key goes only over TLS or to this machine. Called before any
+/// connection is made on the plain TCP path.
+fn check_key_transport(ep: &Endpoint) -> Result<(), String> {
+    if ep.api_key.is_some() && !ep.tls && !ep.is_local() {
+        return Err("この宛先は暗号なし(http)で、ほかの機械です。\
+             API キーを送らないので、つなぎません。宛先を https:// にしてください"
+            .into());
+    }
+    Ok(())
 }
 
 fn var(k: &str, d: &str) -> String {
@@ -173,11 +197,12 @@ fn head(s: &str, n: usize) -> String {
 }
 
 fn post(ep: &Endpoint, body: &str) -> Result<String, String> {
-    // **外へ出すなら暗号を掛ける。** 手元の 127.0.0.1 は素のままでよいが、
-    // 会のサーバーへ出す文書を平文で流さない(2026-08-15)
+    // Anything that leaves this machine is encrypted: the local model may use
+    // plain TCP, but documents for a server are never sent in clear (2026-08-15).
     if ep.tls {
         return post_tls(ep, body);
     }
+    check_key_transport(ep)?;
     let addr = format!("{}:{}", ep.host, ep.port);
     let mut s = TcpStream::connect(&addr)
         .map_err(|e| format!("モデルに繋がりません({addr}): {e}"))?;
@@ -714,6 +739,44 @@ pub fn string_array(s: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ep_for(host: &str, key: Option<&str>, tls: bool) -> Endpoint {
+        Endpoint {
+            host: host.into(),
+            port: 1,
+            path: "/v1/chat/completions".into(),
+            model: "m".into(),
+            api_key: key.map(|k| k.to_string()),
+            timeout: Duration::from_secs(1),
+            tls,
+        }
+    }
+
+    #[test]
+    fn is_local_covers_every_loopback_spelling() {
+        for h in ["localhost", "::1", "[::1]", "127.0.0.1", "127.1.2.3", "127.255.255.254"] {
+            assert!(ep_for(h, None, false).is_local(), "{h}");
+        }
+        for h in ["192.168.1.5", "10.0.0.1", "128.0.0.1", "example.com", "127.example.com", "::2", "[::2]", ""] {
+            assert!(!ep_for(h, None, false).is_local(), "{h}");
+        }
+    }
+
+    #[test]
+    fn a_key_is_not_sent_in_clear_to_another_machine() {
+        let e = check_key_transport(&ep_for("192.168.1.5", Some("k"), false)).unwrap_err();
+        assert!(e.contains("API キーを送らない"), "{e}");
+        // `post` stops before it connects (port 1 would fail with a different text)
+        let e = post(&ep_for("192.168.1.5", Some("k"), false), "{}").unwrap_err();
+        assert!(e.contains("API キーを送らない"), "{e}");
+        // allowed: loopback with a key, any host without a key, TLS with a key
+        assert!(check_key_transport(&ep_for("127.0.0.1", Some("k"), false)).is_ok());
+        assert!(check_key_transport(&ep_for("::1", Some("k"), false)).is_ok());
+        assert!(check_key_transport(&ep_for("192.168.1.5", None, false)).is_ok());
+        assert!(check_key_transport(&ep_for("192.168.1.5", Some("k"), true)).is_ok());
+        let e = post(&ep_for("127.0.0.1", Some("k"), false), "{}").unwrap_err();
+        assert!(!e.contains("API キーを送らない"), "{e}");
+    }
 
     #[test]
     fn extracts_content_from_response() {

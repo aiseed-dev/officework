@@ -466,3 +466,194 @@ fn pictures_are_loaded_from_the_folder_of_the_file() {
     assert_eq!(crate::adoc::write(&a), "image::img/none.png[]\n\nimage::img/my pic.png[a]\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Nesting limits: a hostile file must not overflow the stack of the whole app
+// ---------------------------------------------------------------------------------------------
+
+mod deep_nesting {
+    use crate::md::{self, Block, Ext, Inline};
+
+    const N: usize = 100_000;
+
+    fn on_8mb<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new().stack_size(8 << 20).spawn(f).unwrap().join().unwrap()
+    }
+
+    /// The depth of a block tree, counted without recursion
+    fn block_depth(blocks: &[Block]) -> usize {
+        let mut deepest = 0;
+        let mut stack: Vec<(&Block, usize)> = blocks.iter().map(|b| (b, 1)).collect();
+        while let Some((b, d)) = stack.pop() {
+            deepest = deepest.max(d);
+            match b {
+                Block::Quote(inner) => stack.extend(inner.iter().map(|b| (b, d + 1))),
+                Block::List { items, .. } => {
+                    stack.extend(items.iter().flat_map(|i| i.blocks.iter()).map(|b| (b, d + 1)))
+                }
+                _ => {}
+            }
+        }
+        deepest
+    }
+
+    /// The depth of an inline tree, counted without recursion
+    fn inline_depth(v: &[Inline]) -> usize {
+        let mut deepest = 0;
+        let mut stack: Vec<(&Inline, usize)> = v.iter().map(|i| (i, 1)).collect();
+        while let Some((i, d)) = stack.pop() {
+            deepest = deepest.max(d);
+            match i {
+                Inline::Emph(c) | Inline::Strong(c) | Inline::Strike(c) => stack.extend(c.iter().map(|i| (i, d + 1))),
+                Inline::Link { text, .. } => stack.extend(text.iter().map(|i| (i, d + 1))),
+                _ => {}
+            }
+        }
+        deepest
+    }
+
+    /// All the text of the blocks, markers included, with no spaces
+    fn text_of(blocks: &[Block]) -> String {
+        fn inl(v: &[Inline], s: &mut String) {
+            s.push_str(&md::plain(v));
+        }
+        let mut s = String::new();
+        let mut stack: Vec<&Block> = blocks.iter().rev().collect();
+        while let Some(b) = stack.pop() {
+            match b {
+                Block::Heading(_, v) | Block::Para(v) => inl(v, &mut s),
+                Block::Quote(inner) => stack.extend(inner.iter().rev()),
+                Block::List { items, .. } => stack.extend(items.iter().flat_map(|i| i.blocks.iter()).collect::<Vec<_>>().into_iter().rev()),
+                Block::Code { text, .. } => s.push_str(text),
+                _ => {}
+            }
+        }
+        s.retain(|c| !c.is_whitespace());
+        s
+    }
+
+    fn doc(src: String) -> Vec<Block> {
+        on_8mb(move || {
+            let p = md::parse_doc(&src, Ext::document());
+            let blocks = p.blocks.clone();
+            // the document model made from the same text, then everything dropped
+            let _ = md::read(&src);
+            drop(p);
+            blocks
+        })
+    }
+
+    #[test]
+    fn quotes_in_a_row() {
+        let b = doc(format!("{}x", "> ".repeat(N)));
+        assert!(block_depth(&b) <= md::MAX_DEPTH + 1, "{}", block_depth(&b));
+        // no marker and no text is lost: the deeper `>` stay as text
+        assert_eq!(text_of(&b).matches('>').count(), N - md::MAX_DEPTH);
+        assert!(text_of(&b).ends_with('x'));
+    }
+
+    #[test]
+    fn list_markers_in_a_row() {
+        let b = doc(format!("{}x", "- ".repeat(N)));
+        assert!(block_depth(&b) <= md::MAX_DEPTH + 1, "{}", block_depth(&b));
+        assert!(text_of(&b).ends_with('x'));
+        let b = doc(format!("{}x", "1. ".repeat(N)));
+        assert!(block_depth(&b) <= md::MAX_DEPTH + 1);
+    }
+
+    #[test]
+    fn lists_nested_by_indentation() {
+        // The text grows with the square of the depth, so the depth is smaller
+        let n = 1_000;
+        let src: String = (0..n).map(|k| format!("{}- x\n", "  ".repeat(k))).collect();
+        let b = doc(src);
+        assert!(block_depth(&b) <= md::MAX_DEPTH + 1, "{}", block_depth(&b));
+        assert_eq!(text_of(&b).matches('x').count(), n);
+    }
+
+    #[test]
+    fn quotes_and_lists_in_turn() {
+        let b = doc(format!("{}x", "- > ".repeat(N / 2)));
+        assert!(block_depth(&b) <= md::MAX_DEPTH + 1);
+        let b = doc(format!("{}x", "> - ".repeat(N / 2)));
+        assert!(block_depth(&b) <= md::MAX_DEPTH + 1);
+    }
+
+    #[test]
+    fn quote_lines_with_more_markers_each_line() {
+        let n = 3_000;
+        let src: String = (1..=n).map(|k| format!("{}x\n", "> ".repeat(k))).collect();
+        let b = doc(src);
+        assert!(block_depth(&b) <= md::MAX_DEPTH + 1);
+    }
+
+    fn inline(src: String) -> Vec<Inline> {
+        on_8mb(move || {
+            let v = md::inlines(&src, Ext::document());
+            // the paragraph made from it
+            let _ = md::read(&src);
+            v
+        })
+    }
+
+    #[test]
+    fn emphasis_marks_in_a_row() {
+        let v = inline(format!("{}x{}", "*_".repeat(N / 2), "_*".repeat(N / 2)));
+        assert!(inline_depth(&v) <= md::MAX_DEPTH + 1, "{}", inline_depth(&v));
+        assert_eq!(md::plain(&v).chars().filter(|c| *c == 'x').count(), 1);
+        let v = inline(format!("{}x{}", "**".repeat(N / 2), "**".repeat(N / 2)));
+        assert!(inline_depth(&v) <= md::MAX_DEPTH + 1, "{}", inline_depth(&v));
+        let v = inline(format!("{}x{}", "*a ".repeat(N / 4), "a* ".repeat(N / 4)));
+        assert!(inline_depth(&v) <= md::MAX_DEPTH + 1, "{}", inline_depth(&v));
+    }
+
+    #[test]
+    fn emphasis_deeper_than_the_limit_but_below_the_cap_of_runs() {
+        // Fewer runs than the cap on runs, so that only the limit on nesting acts
+        let v = inline(format!("{}x{}", "*_".repeat(1_500), "_*".repeat(1_500)));
+        assert!(inline_depth(&v) <= md::MAX_DEPTH + 1, "{}", inline_depth(&v));
+        let t = md::plain(&v);
+        assert_eq!(t.matches('x').count(), 1);
+        // marks that could not nest are text, so the line is not empty of them
+        assert!(t.contains('*') && t.contains('_'));
+        let v = inline(format!("{}x{}", "**".repeat(500), "**".repeat(500)));
+        assert!(inline_depth(&v) <= md::MAX_DEPTH + 1, "{}", inline_depth(&v));
+    }
+
+    #[test]
+    fn links_nested_below_the_limit_stay_links() {
+        let v = inline(format!("{}x{}", "[".repeat(50), "](u)".repeat(50)));
+        assert_eq!(inline_depth(&v), 51);
+    }
+
+    #[test]
+    fn brackets_in_a_row() {
+        let v = inline(format!("{}x{}", "[".repeat(N), "](u)".repeat(1)));
+        assert!(inline_depth(&v) <= md::MAX_DEPTH + 1, "{}", inline_depth(&v));
+        let v = inline(format!("{}x{}", "[".repeat(N), "]".repeat(N)));
+        assert!(inline_depth(&v) <= md::MAX_DEPTH + 1, "{}", inline_depth(&v));
+        let text = md::plain(&v);
+        assert_eq!(text.matches('[').count(), N);
+        assert_eq!(text.matches(']').count(), N);
+        let v = inline(format!("{}x{}(u)", "[".repeat(N), "]".repeat(N)));
+        assert!(inline_depth(&v) <= md::MAX_DEPTH + 1, "{}", inline_depth(&v));
+        let v = inline(format!("{}x{}(u)", "![".repeat(N / 2), "]".repeat(N / 2)));
+        assert!(inline_depth(&v) <= md::MAX_DEPTH + 1, "{}", inline_depth(&v));
+    }
+
+    #[test]
+    fn nesting_below_the_limit_is_unchanged() {
+        let n = md::MAX_DEPTH - 1;
+        let b = doc(format!("{}x", "> ".repeat(n)));
+        assert_eq!(block_depth(&b), n + 1);
+        let b = doc(format!("{}x", "- ".repeat(n)));
+        assert_eq!(block_depth(&b), n + 1);
+        let v = inline("*a **b *c* b** a*".into());
+        assert_eq!(inline_depth(&v), 4);
+    }
+
+    #[test]
+    fn the_limit_is_100() {
+        assert_eq!(md::MAX_DEPTH, 100);
+    }
+}

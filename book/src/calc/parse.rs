@@ -353,6 +353,38 @@ pub(super) fn lex(src: &str) -> Result<Vec<Tok>, String> {
 
 // ---------- 構文と評価(再帰下降) ----------
 
+/// How many levels a formula may nest (parentheses, calls, a chain of signs or
+/// of `^`). Excel allows 64 levels of functions. Without a limit a hostile file
+/// overflows the stack of the whole app.
+pub(super) const MAX_FORMULA_DEPTH: usize = 256;
+
+thread_local! {
+    static FORMULA_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts one level of nesting while it lives. The count is per thread and
+/// shared by the scalar parser `P` and the array parser `AP`, which call each
+/// other.
+pub(super) struct DepthGuard;
+
+impl DepthGuard {
+    pub(super) fn enter() -> Result<DepthGuard, String> {
+        FORMULA_DEPTH.with(|d| {
+            if d.get() >= MAX_FORMULA_DEPTH {
+                return Err(format!("式の入れ子が深すぎます(上限は {MAX_FORMULA_DEPTH} 段です)"));
+            }
+            d.set(d.get() + 1);
+            Ok(DepthGuard)
+        })
+    }
+}
+
+impl Drop for DepthGuard {
+    fn drop(&mut self) {
+        FORMULA_DEPTH.with(|d| d.set(d.get() - 1));
+    }
+}
+
 pub(super) struct P<'a> {
     pub(super) t: &'a [Tok],
     pub(super) i: usize,
@@ -459,6 +491,7 @@ impl<'a> P<'a> {
 
     // 比較 < 加減 < 乗除 < 冪 < 単項 < 原子
     pub(super) fn expr(&mut self) -> Result<Value, String> {
+        let _depth = DepthGuard::enter()?;
         let lhs = self.add()?;
         if let Some(Tok::Cmp(op)) = self.peek().cloned() {
             self.next();
@@ -543,6 +576,7 @@ impl<'a> P<'a> {
         let v = self.unary()?;
         if let Some(Tok::Op('^')) = self.peek() {
             self.next();
+            let _depth = DepthGuard::enter()?;
             let r = self.pow()?;
             return Ok(match arith2(&v, &r) {
                 Err(e) => e,
@@ -556,6 +590,7 @@ impl<'a> P<'a> {
         match self.peek().cloned() {
             Some(Tok::Op('-')) => {
                 self.next();
+                let _depth = DepthGuard::enter()?;
                 match self.unary()? {
                     e @ Value::Error(_) => Ok(e),
                     v => Ok(match arith(&v) {
@@ -566,6 +601,7 @@ impl<'a> P<'a> {
             }
             Some(Tok::Op('+')) => {
                 self.next();
+                let _depth = DepthGuard::enter()?;
                 self.unary()
             }
             _ => self.atom(),

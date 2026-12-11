@@ -3015,4 +3015,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macros_folder_stopped", "Makro di folder ini dihentikan."),
     ("trust_this_folder", "Percayai folder ini"),
     ("folder_trusted", "Folder dipercayai: {}"),
+    ("link_not_opened", "Tautan ini tidak dibuka: {} (hanya tautan http, https, dan mailto yang dibuka)"),
 ];

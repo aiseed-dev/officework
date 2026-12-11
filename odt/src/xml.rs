@@ -19,7 +19,49 @@ pub enum Kid {
     Text(String),
 }
 
+/// How many levels of elements a part may nest. LibreOffice and Word write a
+/// few dozen at most. The tree is walked by recursive code (conversion, `to_xml`,
+/// the drop of the tree), so without a limit a hostile file overflows the stack
+/// of the whole app.
+pub const MAX_DEPTH: usize = 256;
+
+/// The attribute that the root of a cut tree carries (see `Node::is_cut`)
+const CUT_MARK: &str = "#nested-too-deep";
+
+/// The error text of a part nested deeper than `MAX_DEPTH`
+pub fn too_deep() -> String {
+    format!("XML の入れ子が深すぎます(上限は {MAX_DEPTH} 段です)。開きません")
+}
+
+/// Checks the nesting of a part without building the tree: `Err` when the
+/// elements nest deeper than `MAX_DEPTH`. A reader that returns `Result` calls
+/// this before `parse`; `parse` itself cuts the tree, so it is safe either way.
+pub fn check_depth(xml: &str) -> Result<(), String> {
+    let mut r = Reader::from_str(xml);
+    let mut depth = 0usize;
+    loop {
+        match r.read_event() {
+            Ok(Event::Start(_)) => {
+                depth += 1;
+                if depth > MAX_DEPTH {
+                    return Err(too_deep());
+                }
+            }
+            Ok(Event::Empty(_)) if depth >= MAX_DEPTH => return Err(too_deep()),
+            Ok(Event::End(_)) => depth = depth.saturating_sub(1),
+            Ok(Event::Eof) | Err(_) => return Ok(()),
+            _ => {}
+        }
+    }
+}
+
 impl Node {
+    /// True for the root of a tree that `parse` cut because elements nested
+    /// deeper than `MAX_DEPTH`: the deeper elements are not in the tree
+    pub fn is_cut(&self) -> bool {
+        self.attr(CUT_MARK).is_some()
+    }
+
     pub fn attr(&self, k: &str) -> Option<&str> {
         self.attrs.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str())
     }
@@ -83,12 +125,23 @@ fn escape(t: &str, s: &mut String, attr: bool) {
 }
 
 /// Parse a part; a part that does not parse gives what was read up to the
-/// error, since a damaged odt is better shown in part than not at all
+/// error, since a damaged odt is better shown in part than not at all.
+/// Elements nested deeper than `MAX_DEPTH` are left out, and the root says so
+/// (`Node::is_cut`).
 pub fn parse(xml: &str) -> Node {
     let mut r = Reader::from_str(xml);
     let mut stack: Vec<Node> = vec![Node { name: "#root".into(), ..Default::default() }];
+    // How many open elements lie below the limit. They are left out, with all
+    // that they hold
+    let mut left_out = 0usize;
+    let mut cut = false;
     loop {
         match r.read_event() {
+            Ok(Event::Start(_)) if left_out > 0 || stack.len() > MAX_DEPTH => {
+                left_out += 1;
+                cut = true;
+            }
+            Ok(Event::Empty(_)) if left_out > 0 || stack.len() > MAX_DEPTH => cut = true,
             Ok(Event::Start(e)) => stack.push(open(&e)),
             Ok(Event::Empty(e)) => {
                 let n = open(&e);
@@ -96,6 +149,7 @@ pub fn parse(xml: &str) -> Node {
                     top.kids.push(Kid::Node(n));
                 }
             }
+            Ok(Event::End(_)) if left_out > 0 => left_out -= 1,
             Ok(Event::End(_)) => {
                 if stack.len() > 1 {
                     let n = stack.pop().expect("stack");
@@ -104,6 +158,7 @@ pub fn parse(xml: &str) -> Node {
                     }
                 }
             }
+            Ok(Event::Text(_)) | Ok(Event::CData(_)) if left_out > 0 => {}
             Ok(Event::Text(t)) => {
                 if let (Ok(s), Some(top)) = (t.unescape(), stack.last_mut()) {
                     top.kids.push(Kid::Text(s.into_owned()));
@@ -124,7 +179,11 @@ pub fn parse(xml: &str) -> Node {
             top.kids.push(Kid::Node(n));
         }
     }
-    stack.pop().unwrap_or_default()
+    let mut root = stack.pop().unwrap_or_default();
+    if cut {
+        root.attrs.push((CUT_MARK.into(), MAX_DEPTH.to_string()));
+    }
+    root
 }
 
 fn open(e: &quick_xml::events::BytesStart<'_>) -> Node {
@@ -158,6 +217,98 @@ mod tests {
         let t = parse(r#"<a x="1&quot;&amp;"><b>hi &amp; bye &lt;</b><c/></a>"#);
         let a = t.child("a").expect("a");
         assert_eq!(a.to_xml(), r#"<a x="1&quot;&amp;"><b>hi &amp; bye &lt;</b><c/></a>"#);
+    }
+
+    const N: usize = 100_000;
+
+    fn on_8mb<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new().stack_size(8 << 20).spawn(f).unwrap().join().unwrap()
+    }
+
+    fn nested(open: &str, close: &str, n: usize) -> String {
+        format!("{}x{}", open.repeat(n), close.repeat(n))
+    }
+
+    fn tree_depth(n: &Node) -> usize {
+        // Iterative on purpose: the tree is cut, so it is shallow, but a test must not depend on it
+        let mut deepest = 0;
+        let mut stack = vec![(n, 0usize)];
+        while let Some((n, d)) = stack.pop() {
+            deepest = deepest.max(d);
+            stack.extend(n.nodes().map(|k| (k, d + 1)));
+        }
+        deepest
+    }
+
+    #[test]
+    fn closed_elements_nested_too_deep_are_cut() {
+        on_8mb(|| {
+            let xml = nested("<a>", "</a>", N);
+            let t = parse(&xml);
+            assert!(t.is_cut());
+            assert!(tree_depth(&t) <= MAX_DEPTH);
+            assert!(check_depth(&xml).is_err());
+            // what walks the tree after the parse is bounded too
+            let _ = t.clone().to_xml();
+            drop(t);
+        });
+    }
+
+    #[test]
+    fn unclosed_elements_nested_too_deep_are_cut() {
+        on_8mb(|| {
+            let xml = "<a>".repeat(N);
+            let t = parse(&xml);
+            assert!(t.is_cut());
+            assert!(tree_depth(&t) <= MAX_DEPTH);
+            assert!(check_depth(&xml).is_err());
+            let _ = t.to_xml();
+        });
+    }
+
+    #[test]
+    fn empty_elements_below_the_deepest_are_cut() {
+        on_8mb(|| {
+            let xml = format!("{}<b/>{}", "<a>".repeat(N), "</a>".repeat(N));
+            let t = parse(&xml);
+            assert!(t.is_cut());
+            assert!(tree_depth(&t) <= MAX_DEPTH);
+        });
+    }
+
+    #[test]
+    fn a_whole_document_nested_too_deep_converts() {
+        on_8mb(|| {
+            for body in [
+                nested("<text:list><text:list-item>", "</text:list-item></text:list>", N / 2),
+                nested("<text:p><text:span>", "</text:span></text:p>", N / 2),
+                nested("<table:table><table:table-row><table:table-cell>", "</table:table-cell></table:table-row></table:table>", N / 3),
+                nested("<draw:frame><draw:text-box>", "</draw:text-box></draw:frame>", N / 2),
+            ] {
+                let content = format!(
+                    r#"<office:document-content xmlns:office="o" xmlns:text="t" xmlns:table="b" xmlns:draw="d"><office:body><office:text>{body}</office:text></office:body></office:document-content>"#
+                );
+                let (doc, _) = crate::parse(&content, "", "");
+                drop(doc);
+            }
+        });
+    }
+
+    #[test]
+    fn nesting_at_the_limit_is_kept() {
+        let xml = nested("<a>", "</a>", MAX_DEPTH);
+        let t = parse(&xml);
+        assert!(!t.is_cut());
+        assert_eq!(tree_depth(&t), MAX_DEPTH);
+        assert!(check_depth(&xml).is_ok());
+        assert!(check_depth(&nested("<a>", "</a>", MAX_DEPTH + 1)).is_err());
+    }
+
+    #[test]
+    fn check_depth_ignores_text_and_empty_elements() {
+        assert!(check_depth("<a><b/><c>t</c></a>").is_ok());
+        assert!(check_depth(&format!("{}<b/>{}", "<a>".repeat(MAX_DEPTH), "</a>".repeat(MAX_DEPTH))).is_err());
+        assert!(check_depth(&"<a/>".repeat(N)).is_ok());
     }
 
     #[test]

@@ -33,6 +33,8 @@ mod read;
 mod revision;
 /// `theme1.xml` — 役ごとの書体(見出しはゴシック、本文は明朝)
 pub mod theme;
+/// The limit on what a zip archive may expand to
+pub mod zipguard;
 mod write;
 mod write_hf;
 mod write_settings;

@@ -497,6 +497,8 @@ An `.md` file opens as a document, with its pages shown as they print, and you e
 |`[^1]` with `[^1]: text` |A footnote
 |===
 
+Quotes and lists nest up to 100 levels, and so do links inside links and emphasis inside emphasis. Marks nested deeper are shown as the characters they are. One paragraph pairs up to 10,000 runs of `*`, `_` and `~`; the runs after that are shown as characters.
+
 HTML tags, formulas (`$…$`) and diagrams (mermaid and the like) are shown as the characters they are. A block at the top of the file between two `---` lines (front matter) is read as information of the document: `title` is the document title, and the other keys are kept in their order and written back when you save. A part that is more than `key: value` (a list, a nested block, a comment) is kept as it was.
 
 Save (`Ctrl+S`) writes Markdown again. The file does not come back character for character, but with the same meaning: headings are written with `#`, bullets with `-`, numbers with `1.`, rules as `---` with a blank line on each side, tables with `|`, and every character that would mean markup in Markdown (`*` `_` `[` `]` and the like) gets a `\` before it.
@@ -520,6 +522,8 @@ A `.xlsx` opens to be looked at, as the pages it prints, across the whole window
 To edit xlsx files on the spreadsheet screen as before, write `xlsx_edit = "1"` in `~/.config/officework/settings.toml`.
 
 The values of a Word or Excel file come from data: write the data in an `.adoc` that names the file as its template (above).
+
+A file that would use up the memory of the machine is not opened. A `.docx`, `.xlsx`, `.odt` or `.ods` whose parts expand to more than 1 GiB in total is refused with a message. So is an `.odt` whose XML elements nest deeper than 256 levels, and a password-protected Word or Excel file that asks for more than 10,000,000 rounds of hashing (Word and Excel write 100,000).
 
 === Several documents in one file
 

@@ -21,6 +21,8 @@
 
 /// Macros a file carries (never run, never written)
 pub mod macros;
+/// The limit on what a zip archive may expand to
+pub mod zipguard;
 /// 式の計算。表に求める面は [`grid::Grid`] の5つだけ
 pub mod calc;
 /// The prefixes `_xlfn.` `_xlws.` `_xlpm.` of newer functions in xlsx files

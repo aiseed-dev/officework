@@ -25,6 +25,7 @@ use std::io::{Cursor, Read, Write};
 /// and the names the data lacks altogether (filled with nothing).
 pub fn fill_template(template: &[u8], data: &book::Book) -> Result<(Vec<u8>, Vec<String>), String> {
     let mut zin = zip::ZipArchive::new(Cursor::new(template)).map_err(|e| e.to_string())?;
+    crate::zipguard::zip_guard(&mut zin)?;
     let answers = Data::new(data);
     let names: Vec<String> = zin.file_names().map(str::to_string).collect();
     let parts: Vec<String> = names

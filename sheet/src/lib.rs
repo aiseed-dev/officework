@@ -15,6 +15,8 @@
 
 pub mod ods;
 pub mod xlsx;
+mod zipguard;
+pub use zipguard::{zip_guard, zip_guard_with};
 
 #[cfg(test)]
 mod tests_macros;

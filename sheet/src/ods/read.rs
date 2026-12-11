@@ -27,6 +27,7 @@ const STYLE_SPREAD_LIMIT: u32 = 1024;
 
 pub fn read<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
     let mut zip = zip::ZipArchive::new(src).map_err(|e| format!("zipを開けません: {e}"))?;
+    crate::zip_guard(&mut zip)?;
     let mut mimetype = String::new();
     if let Ok(mut f) = zip.by_name("mimetype") {
         let _ = f.read_to_string(&mut mimetype);

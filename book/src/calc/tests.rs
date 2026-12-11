@@ -2889,3 +2889,180 @@ mod time_zone_tests {
         assert!(((tokyo - la) - want).abs() < 2.0 / 86400.0, "Tokyo {tokyo} / LA {la}");
     }
 }
+
+/// Formulas nested 100,000 deep must fail with an ordinary error. They run on a
+/// thread with an ordinary 8 MiB stack, so an overflow shows as a failed test
+/// process.
+#[cfg(test)]
+mod deep_nesting {
+    use super::*;
+    use crate::Cell;
+    use crate::calc::funcs::AP;
+
+    const N: usize = 100_000;
+
+    fn on_8mb<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new().stack_size(8 << 20).spawn(f).unwrap().join().unwrap()
+    }
+
+    fn parens(n: usize) -> String {
+        format!("{}1{}", "(".repeat(n), ")".repeat(n))
+    }
+    fn calls(n: usize, name: &str) -> String {
+        format!("{}1{}", format!("{name}(").repeat(n), ")".repeat(n))
+    }
+    fn unary(n: usize, sign: &str) -> String {
+        format!("{}1", sign.repeat(n))
+    }
+    fn power(n: usize) -> String {
+        format!("{}1", "2^".repeat(n))
+    }
+
+    /// The formula goes through the whole recalculation and the sheet is dropped.
+    fn recalc_text(f: String) -> String {
+        on_8mb(move || {
+            let mut sh = Sheet::new("Sheet1");
+            sh.set(Pos::parse("A1").unwrap(), Cell::input(&format!("={f}")));
+            recalc(&mut sh);
+            let shown = sh.value(Pos::parse("A1").unwrap()).display();
+            drop(sh);
+            shown
+        })
+    }
+
+    /// The limit counts the nesting inside one formula. A long chain of cells
+    /// that depend on each other is not nesting: 2,000 cells in a chain, each
+    /// with some parentheses of its own, still calculate.
+    #[test]
+    fn a_long_chain_of_cells_is_not_a_deep_formula() {
+        let shown = on_8mb(|| {
+            let mut sh = Sheet::new("Sheet1");
+            let n = 2_000u32;
+            for r in 0..n {
+                let f = format!("=((A{}+1))", r + 2);
+                sh.set(Pos::new(r, 0), Cell::input(&f));
+            }
+            sh.set(Pos::new(n, 0), Cell::input("0"));
+            recalc(&mut sh);
+            sh.value(Pos::new(0, 0)).display()
+        });
+        assert_eq!(shown, "2000");
+    }
+
+    /// The scalar parser alone: the error text it gives.
+    fn scalar_err(f: String) -> Result<(), String> {
+        on_8mb(move || {
+            let sh = Sheet::new("Sheet1");
+            let toks = lex(&f)?;
+            let resolved = std::collections::HashMap::new();
+            let mut p = P {
+                t: &toks, i: 0, sheet: &sh, resolved: &resolved, at: Pos::new(0, 0),
+                others: &[], sheet_at: 0, skip_hidden: Default::default(),
+                lets: Vec::new(), book_path: "", date1904: false,
+            };
+            p.expr().map(|_| ())
+        })
+    }
+
+    /// The array parser alone.
+    fn array_err(f: String) -> Result<(), String> {
+        on_8mb(move || {
+            let sh = Sheet::new("Sheet1");
+            let toks = lex(&f)?;
+            let resolved = std::collections::HashMap::new();
+            let mut p = P {
+                t: &toks, i: 0, sheet: &sh, resolved: &resolved, at: Pos::new(0, 0),
+                others: &[], sheet_at: 0, skip_hidden: Default::default(),
+                lets: Vec::new(), book_path: "", date1904: false,
+            };
+            AP { p: &mut p }.expr().map(|_| ())
+        })
+    }
+
+    fn too_deep(r: Result<(), String>) {
+        let e = r.expect_err("nested too deep must be an error");
+        assert!(e.contains("深すぎ"), "{e}");
+    }
+
+    #[test]
+    fn parentheses_scalar() {
+        too_deep(scalar_err(parens(N)));
+    }
+    #[test]
+    fn parentheses_array() {
+        too_deep(array_err(parens(N)));
+    }
+    #[test]
+    fn nested_calls_scalar() {
+        too_deep(scalar_err(calls(N, "SUM")));
+    }
+    #[test]
+    fn nested_spilling_calls() {
+        too_deep(array_err(calls(N, "SORT")));
+    }
+    #[test]
+    fn nested_calls_with_parentheses_in_arguments() {
+        too_deep(scalar_err(format!("SUM({})", parens(N))));
+    }
+    #[test]
+    fn minus_chain() {
+        too_deep(scalar_err(unary(N, "-")));
+        too_deep(array_err(unary(N, "-")));
+    }
+    #[test]
+    fn plus_chain() {
+        too_deep(scalar_err(unary(N, "+")));
+        too_deep(array_err(unary(N, "+")));
+    }
+    #[test]
+    fn power_chain() {
+        too_deep(scalar_err(power(N)));
+        too_deep(array_err(power(N)));
+    }
+    #[test]
+    fn nested_let() {
+        too_deep(scalar_err(format!("{}1{}", "LET(a,".repeat(N), ")".repeat(N))));
+    }
+    #[test]
+    fn nested_braces_are_not_recursive() {
+        // `{` inside an array constant is refused at once; there is no nesting
+        assert!(scalar_err("{".repeat(N)).is_err());
+        assert!(array_err("{".repeat(N)).is_err());
+    }
+
+    #[test]
+    fn whole_recalculation_gives_an_error_value() {
+        for f in [
+            parens(N), calls(N, "SUM"), calls(N, "SORT"), unary(N, "-"), unary(N, "+"), power(N),
+            format!("{}1{}", "LET(a,".repeat(N), ")".repeat(N)),
+            // the file form of a formula passes through `xlfn::add`
+            format!("{}1{}", "LET(a,".repeat(N), ")".repeat(N)),
+        ] {
+            assert_eq!(recalc_text(f), "#ERROR!");
+        }
+    }
+
+    #[test]
+    fn xlfn_add_and_strip_survive_deep_let() {
+        on_8mb(|| {
+            let f = format!("{}1{}", "LET(a,".repeat(N), ")".repeat(N));
+            let _ = crate::xlfn::add(&f);
+            let _ = crate::xlfn::strip(&f);
+        });
+    }
+
+    #[test]
+    fn nesting_below_the_limit_still_works() {
+        assert_eq!(recalc_text(parens(200)), "1");
+        assert_eq!(recalc_text(calls(200, "SUM")), "1");
+        assert_eq!(recalc_text(unary(200, "-")), "1");
+        assert_eq!(recalc_text(unary(201, "-")), "-1");
+        assert_eq!(recalc_text(power(3)), "16");
+        assert_eq!(recalc_text(format!("SUM({})", parens(200))), "1");
+    }
+
+    #[test]
+    fn the_limit_is_256() {
+        assert_eq!(MAX_FORMULA_DEPTH, 256);
+    }
+}

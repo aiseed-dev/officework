@@ -3015,4 +3015,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macros_folder_stopped", "Bu klasörün makroları durduruldu."),
     ("trust_this_folder", "Bu klasöre güven"),
     ("folder_trusted", "Klasöre güvenildi: {}"),
+    ("link_not_opened", "Bu bağlantı açılmaz: {} (yalnızca http, https ve mailto bağlantıları açılır)"),
 ];

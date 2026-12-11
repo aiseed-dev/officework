@@ -10777,4 +10777,25 @@ mod move_copy_tests {
         assert_eq!(v[0], "SUM");
         assert_eq!(fn_filtered("", FN_RECENT)[0].name, "SUM");
     }
+
+    /// Ctrl+click on a link that is not http, https or mailto does not reach the OS;
+    /// the status line names the target instead.
+    #[gpui::test]
+    fn ctrl_click_on_a_file_link_is_not_handed_to_the_os(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, _cx| {
+            let p = Pos::new(5, 3);
+            // Away from the cell, so the press does not land on a fill handle
+            this.cursor = Pos::new(40, 9);
+            for url in ["file:///etc/passwd", "/usr/bin/xterm", "smb://host/share"] {
+                this.sheet_mut().links.insert(p, url.to_string());
+                let (x, y) = this.cell_origin_px(p).expect("the cell is on screen");
+                this.status = "".into();
+                this.mouse_down_at(x + 1.0, y + 1.0, false, true, 1);
+                this.mouse_up();
+                let want: String = ui::tf!("link_not_opened", url).into();
+                assert_eq!(this.status.to_string(), want, "{url}");
+            }
+        });
+    }
 }

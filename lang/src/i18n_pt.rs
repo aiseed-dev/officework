@@ -3015,4 +3015,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macros_folder_stopped", "As macros desta pasta estão paradas."),
     ("trust_this_folder", "Confiar nesta pasta"),
     ("folder_trusted", "A pasta é de confiança: {}"),
+    ("link_not_opened", "Esta ligação não é aberta: {} (só são abertas ligações http, https e mailto)"),
 ];

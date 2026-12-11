@@ -3015,4 +3015,5 @@ pub const TABLE: &[(&str, &str)] = &[
     ("macros_folder_stopped", "Macro của thư mục này đã bị dừng."),
     ("trust_this_folder", "Tin cậy thư mục này"),
     ("folder_trusted", "Đã tin cậy thư mục: {}"),
+    ("link_not_opened", "Liên kết này không được mở: {} (chỉ mở các liên kết http, https và mailto)"),
 ];

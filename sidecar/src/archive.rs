@@ -31,8 +31,11 @@ pub(crate) fn entry_value(f: &zip::read::ZipFile<'_>) -> Value {
 
 pub(crate) fn open_zip(path: &str) -> Result<zip::ZipArchive<std::io::BufReader<std::fs::File>>, String> {
     let f = std::fs::File::open(path).map_err(|e| format!("{path}: 開けません: {e}"))?;
-    zip::ZipArchive::new(std::io::BufReader::new(f))
-        .map_err(|e| format!("{path}: ZIP として読めません: {e}"))
+    let mut z = zip::ZipArchive::new(std::io::BufReader::new(f))
+        .map_err(|e| format!("{path}: ZIP として読めません: {e}"))?;
+    // A file that expands past the limit is refused before any part is read
+    sheet::zip_guard(&mut z).map_err(|e| format!("{path}: {e}"))?;
+    Ok(z)
 }
 
 /// `archive_manifest` — 部品の一覧。**原本の並びのまま返す。**

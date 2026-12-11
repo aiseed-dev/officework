@@ -103,6 +103,12 @@ pub struct Parsed {
     pub notes: Vec<(String, Vec<Block>)>,
 }
 
+/// How many levels a Markdown file may nest: block quotes and lists inside one another, links
+/// inside links, and emphasis inside emphasis. What lies deeper stays as text of the deepest level.
+/// The trees are walked by recursive code (the reader, the writer, `plain`, and the drop), so
+/// without a limit a hostile file overflows the stack of the whole app.
+pub const MAX_DEPTH: usize = 100;
+
 pub fn parse(src: &str, ext: Ext) -> Vec<Block> {
     parse_doc(src, ext).blocks
 }
@@ -119,8 +125,8 @@ pub fn parse_doc(src: &str, ext: Ext) -> Parsed {
     let (lines, refs, note_src) = take_definitions(lines, ext);
     NOTES.with(|n| *n.borrow_mut() = note_src.iter().map(|(l, _)| l.clone()).collect());
     REFS.with(|r| *r.borrow_mut() = refs);
-    let blocks = blocks(&lines, ext);
-    let notes = note_src.into_iter().map(|(label, body)| (label, self::blocks(&body, ext))).collect();
+    let blocks = blocks(&lines, ext, 0);
+    let notes = note_src.into_iter().map(|(label, body)| (label, self::blocks(&body, ext, 0))).collect();
     REFS.with(|r| r.borrow_mut().clear());
     NOTES.with(|n| n.borrow_mut().clear());
     Parsed { blocks, notes }
@@ -363,7 +369,9 @@ fn starts_block(l: &str, ext: Ext) -> bool {
         || list_marker(l).is_some_and(|(ordered, n, _, text)| !text.is_empty() && (!ordered || n == 1))
 }
 
-fn blocks(lines: &[String], ext: Ext) -> Vec<Block> {
+/// The blocks of `lines`. `depth` is how many quotes and lists enclose them: at `MAX_DEPTH` a `>`
+/// or a list marker is no longer a marker but text of a paragraph.
+fn blocks(lines: &[String], ext: Ext, depth: usize) -> Vec<Block> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < lines.len() {
@@ -418,7 +426,7 @@ fn blocks(lines: &[String], ext: Ext) -> Vec<Block> {
             out.push(Block::Code { lang: String::new(), text: code.join("\n") });
             continue;
         }
-        if l.trim_start().starts_with('>') {
+        if depth < MAX_DEPTH && l.trim_start().starts_with('>') {
             let mut inner = Vec::new();
             while i < lines.len() {
                 let t = lines[i].trim_start();
@@ -434,11 +442,11 @@ fn blocks(lines: &[String], ext: Ext) -> Vec<Block> {
                     break;
                 }
             }
-            out.push(Block::Quote(blocks(&inner, ext)));
+            out.push(Block::Quote(blocks(&inner, ext, depth + 1)));
             continue;
         }
-        if let Some((ordered, start, _, _)) = list_marker(l) {
-            let (b, next) = list(lines, i, ordered, start, ext);
+        if let Some((ordered, start, _, _)) = list_marker(l).filter(|_| depth < MAX_DEPTH) {
+            let (b, next) = list(lines, i, ordered, start, ext, depth);
             out.push(b);
             i = next;
             continue;
@@ -483,7 +491,7 @@ fn blocks(lines: &[String], ext: Ext) -> Vec<Block> {
 
 /// A list starting at line `at`: its items run while the lines are indented as
 /// the item's content is, or start another item of the same kind
-fn list(lines: &[String], at: usize, ordered: bool, start: u32, ext: Ext) -> (Block, usize) {
+fn list(lines: &[String], at: usize, ordered: bool, start: u32, ext: Ext, depth: usize) -> (Block, usize) {
     let mut items = Vec::new();
     let mut i = at;
     while i < lines.len() {
@@ -515,7 +523,7 @@ fn list(lines: &[String], at: usize, ordered: bool, start: u32, ext: Ext) -> (Bl
                 break;
             }
         }
-        let mut item_blocks = blocks(&body, ext);
+        let mut item_blocks = blocks(&body, ext, depth + 1);
         let mut task = None;
         if ext.tasks {
             if let Some(Block::Para(first)) = item_blocks.first_mut() {
@@ -623,20 +631,52 @@ fn table(lines: &[String], at: usize, ext: Ext) -> Option<(Block, usize)> {
 #[derive(Clone, Debug)]
 enum Node {
     Done(Inline),
+    /// An element made from emphasis marks, with how deep it nests (a `Done` is 1)
+    Wrapped(Inline, usize),
     /// A run of `*`, `_` or `~`, with what flanking says it can do
     Delim { ch: char, n: usize, open: bool, close: bool },
 }
 
+thread_local! {
+    /// How many calls of `inlines` are open on this thread: a link or an image reads its text by a
+    /// call inside the call
+    static INLINE_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts one open call of `inlines` while it lives
+struct InlineLevel;
+
+impl InlineLevel {
+    fn enter() -> (InlineLevel, usize) {
+        let d = INLINE_DEPTH.with(|d| {
+            d.set(d.get() + 1);
+            d.get()
+        });
+        (InlineLevel, d)
+    }
+}
+
+impl Drop for InlineLevel {
+    fn drop(&mut self) {
+        INLINE_DEPTH.with(|d| d.set(d.get() - 1));
+    }
+}
+
+/// How many runs of `*`, `_` and `~` one call of `inlines` pairs up
+const MAX_DELIMS: usize = 10_000;
+
 pub fn inlines(src: &str, ext: Ext) -> Vec<Inline> {
-    let nodes = scan(src, ext);
-    emphasis(nodes, ext)
+    let (_level, level) = InlineLevel::enter();
+    let nodes = scan(src, ext, level < MAX_DEPTH);
+    // The elements of this level and of the levels around it nest `MAX_DEPTH` deep at most
+    emphasis(nodes, ext, MAX_DEPTH + 1 - level)
 }
 
 fn is_punct(c: char) -> bool {
     c.is_ascii_punctuation() || (!c.is_alphanumeric() && !c.is_whitespace() && !c.is_ascii())
 }
 
-fn scan(src: &str, ext: Ext) -> Vec<Node> {
+fn scan(src: &str, ext: Ext, links: bool) -> Vec<Node> {
     let ch: Vec<char> = src.chars().collect();
     let mut out: Vec<Node> = Vec::new();
     let mut text = String::new();
@@ -646,6 +686,7 @@ fn scan(src: &str, ext: Ext) -> Vec<Node> {
         }
     };
     let mut i = 0;
+    let mut delims = 0usize;
     while i < ch.len() {
         let c = ch[i];
         match c {
@@ -708,7 +749,7 @@ fn scan(src: &str, ext: Ext) -> Vec<Node> {
                 out.push(Node::Done(Inline::FootnoteRef(label)));
                 i = end;
             }
-            '[' | '!' if c == '[' || (i + 1 < ch.len() && ch[i + 1] == '[') => {
+            '[' | '!' if links && (c == '[' || (i + 1 < ch.len() && ch[i + 1] == '[')) => {
                 let image = c == '!';
                 let open = if image { i + 1 } else { i };
                 match link_at(&ch, open) {
@@ -769,8 +810,9 @@ fn scan(src: &str, ext: Ext) -> Vec<Node> {
             }
             '*' | '_' | '~' => {
                 let n = ch[i..].iter().take_while(|x| **x == c).count();
-                if c == '~' && (!ext.strike || n != 2) {
-                    text.extend(std::iter::repeat_n('~', n));
+                // Pairing the runs costs the square of their number. Runs past the cap stay text.
+                if delims >= MAX_DELIMS || (c == '~' && (!ext.strike || n != 2)) {
+                    text.extend(std::iter::repeat_n(c, n));
                     i += n;
                     continue;
                 }
@@ -783,6 +825,7 @@ fn scan(src: &str, ext: Ext) -> Vec<Node> {
                 let (open, close) = if c == '_' { (left && (!right || pu(before)), right && (!left || pu(after))) } else { (left, right) };
                 flush(&mut text, &mut out);
                 out.push(Node::Delim { ch: c, n, open, close });
+                delims += 1;
                 i += n;
             }
             _ => {
@@ -819,7 +862,14 @@ fn link_at(ch: &[char], open: usize) -> Option<(Vec<char>, String, usize)> {
                     j = k + n - 1;
                 }
             }
-            '[' => depth += 1,
+            '[' => {
+                depth += 1;
+                // Brackets nested deeper are text (and the search stops here, which keeps a
+                // long run of `[` from being read to its end once for each of them)
+                if depth > MAX_DEPTH {
+                    return None;
+                }
+            }
             ']' => {
                 depth -= 1;
                 if depth == 0 {
@@ -926,7 +976,9 @@ pub fn plain(v: &[Inline]) -> String {
 }
 
 /// CommonMark's emphasis algorithm over the delimiter runs
-fn emphasis(mut nodes: Vec<Node>, ext: Ext) -> Vec<Inline> {
+/// `budget` is how many elements made from emphasis marks may nest. A pair of marks that would nest
+/// deeper stays text.
+fn emphasis(mut nodes: Vec<Node>, ext: Ext, budget: usize) -> Vec<Inline> {
     let mut ci = 0;
     while ci < nodes.len() {
         let Node::Delim { ch, close: true, .. } = nodes[ci] else {
@@ -962,28 +1014,39 @@ fn emphasis(mut nodes: Vec<Node>, ext: Ext) -> Vec<Inline> {
             _ => unreachable!(),
         };
         let use_n = if ch == '~' { 2 } else if on >= 2 && cn >= 2 { 2 } else { 1 };
-        // What is between them becomes the content
+        // What is between them becomes the content, unless that would nest too deep. The marks stay
+        // text then. The opener cannot pair with a later closer either (more would lie between).
+        let inner_depth = nodes[oi + 1..ci].iter().map(node_depth).max().unwrap_or(0);
+        if inner_depth + 1 > budget {
+            nodes[oi] = to_text(&nodes[oi]);
+            if let Node::Delim { open: false, .. } = nodes[ci] {
+                nodes[ci] = to_text(&nodes[ci]);
+            }
+            ci += 1;
+            continue;
+        }
         let inner: Vec<Inline> = nodes[oi + 1..ci].iter().map(|n| to_inline(n, ext)).collect();
         let wrapped = match (ch, use_n) {
             ('~', _) => Inline::Strike(inner),
             (_, 2) => Inline::Strong(inner),
             _ => Inline::Emph(inner),
         };
-        let mut rebuilt: Vec<Node> = nodes[..oi].to_vec();
+        // The two runs and what lies between them become the element (and what is left of each
+        // run). Replacing in place keeps a long line from copying all of it for every pair.
+        let mut mid: Vec<Node> = Vec::with_capacity(3);
         if let Node::Delim { ch, n, open, close } = nodes[oi] {
             if n > use_n {
-                rebuilt.push(Node::Delim { ch, n: n - use_n, open, close });
+                mid.push(Node::Delim { ch, n: n - use_n, open, close });
             }
         }
-        rebuilt.push(Node::Done(wrapped));
-        let at = rebuilt.len();
+        mid.push(Node::Wrapped(wrapped, inner_depth + 1));
+        let at = oi + mid.len();
         if let Node::Delim { ch, n, open, close } = nodes[ci] {
             if n > use_n {
-                rebuilt.push(Node::Delim { ch, n: n - use_n, open, close });
+                mid.push(Node::Delim { ch, n: n - use_n, open, close });
             }
         }
-        rebuilt.extend_from_slice(&nodes[ci + 1..]);
-        nodes = rebuilt;
+        nodes.splice(oi..=ci, mid);
         ci = at;
     }
     let mut out: Vec<Inline> = Vec::new();
@@ -1003,9 +1066,17 @@ fn to_text(n: &Node) -> Node {
     }
 }
 
+/// How many elements made from emphasis marks nest in the node
+fn node_depth(n: &Node) -> usize {
+    match n {
+        Node::Wrapped(_, d) => *d,
+        _ => 0,
+    }
+}
+
 fn to_inline(n: &Node, _ext: Ext) -> Inline {
     match n {
-        Node::Done(i) => i.clone(),
+        Node::Done(i) | Node::Wrapped(i, _) => i.clone(),
         Node::Delim { ch, n, .. } => Inline::Text(std::iter::repeat_n(*ch, *n).collect()),
     }
 }
