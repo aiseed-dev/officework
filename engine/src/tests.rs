@@ -6874,4 +6874,54 @@ mod wrap_layout_tests {
         // after the first line, the lines are under the picture (full width: starts at the left edge)
         assert!(r[0].1 > 400.0 && r[1].1 < 1.0, "{r:?}");
     }
+
+    /// A float reaches up over the lines of the paragraph above its anchor. Word 16.0
+    /// (`en_pic_tb_mid`): a picture with distT 5 whose top is the top of the anchor paragraph
+    /// pushes the line above it under the picture (13.625 pt line, the picture 80 pt high with
+    /// distB 11); with distT 0 the line stays (`pic_tb_full`)
+    #[test]
+    fn a_picture_reaches_up_over_the_line_above_its_anchor() {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 451.3 * PT, line_height_mm: 13.625 * PT, y0_mm: 20.0 };
+        let run = |dist_t: f32| {
+            let mut d = Document::plain("あいう\nかきく");
+            if let Some(Block::Para(p)) = d.blocks.get_mut(1) {
+                let a = pic(165.0, 120.0, 80.0, "<wp:wrapTopAndBottom/>").replace("distT=\"0\"", &format!("distT=\"{}\"", (dist_t * 12700.0) as i64))
+                    .replace("distB=\"0\"", &format!("distB=\"{}\"", (11.0 * 12700.0) as i64));
+                p.anchors.push(a);
+            }
+            d.page = Some(PageSetup { w_mm: 210.0, h_mm: 297.0, left_mm: 25.4, right_mm: 25.4, top_mm: 25.4, bottom_mm: 25.4, ..Default::default() });
+            rows(&layout(&d, &m, &frame))
+        };
+        let stay = run(0.0);
+        let moved = run(5.0);
+        assert_eq!(stay.len(), 2);
+        // (the anchor paragraph's own line is under the picture either way)
+        assert!((stay[0].0 - 20.0 / PT).abs() < 0.3, "{stay:?}");
+        // the first line is under the picture: its top is the picture's foot + distB (+ 0.125 pt)
+        assert!(moved[0].0 - stay[0].0 > 80.0 + 11.0 - 1.0, "{moved:?} {stay:?}");
+    }
+
+    /// Word counts a picture's `column` position from the column's edge, not from the indent of
+    /// the paragraph (`ind_left_mid`: indent 30 pt, picture at 165 pt: the picture is at 165 pt)
+    #[test]
+    fn a_column_position_ignores_the_paragraph_indent() {
+        let kana: String = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほ".repeat(8);
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 451.3 * PT, line_height_mm: 13.625 * PT, y0_mm: 20.0 };
+        let mut d = Document::plain(&kana);
+        if let Some(Block::Para(p)) = d.blocks.first_mut() {
+            p.anchors.push(pic(165.0, 120.0, 80.0, "<wp:wrapSquare wrapText=\"bothSides\"/>"));
+            p.left_twips = 600;
+        }
+        d.page = Some(PageSetup { w_mm: 210.0, h_mm: 297.0, left_mm: 25.4, right_mm: 25.4, top_mm: 25.4, bottom_mm: 25.4, ..Default::default() });
+        let s = layout(&d, &m, &frame);
+        // the right stretch starts at the picture's right edge 285 pt
+        let r = rows(&s);
+        assert!(r.iter().any(|x| (x.1 - 285.0).abs() < 0.5), "{r:?}");
+        // and the anchor is handed on at the column's edge
+        assert!(s.anchors_at[0].1.abs() < 0.01, "{:?}", s.anchors_at[0].1);
+    }
 }

@@ -4941,7 +4941,13 @@ fn anchor_place_at(
         }
     };
     let Some(y) = yose else {
-        // 寄せ方が無ければ、基準からの距離です
+        // 寄せ方が無ければ、基準からの距離です。
+        // Word moves a drawing that starts in the right margin and would stick out at the
+        // page's right edge back in (Word 16.0, 2026-12-11: a 120 pt picture at `rightMargin`
+        // offset 0 ends at the edge of the page)
+        if !tate && from == "rightMargin" {
+            return (moto + zure).min(page.w_mm - ookisa);
+        }
         return moto + zure;
     };
     // 見開きの内・外は、右の紙で向きが逆になります

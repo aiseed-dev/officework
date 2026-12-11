@@ -1260,7 +1260,11 @@ pub(super) fn break_para_with(para: &Paragraph, m: &Metrics, measure: f32, marke
                     _ => measure,
                 },
             };
-            let line = if done.is_empty() { (line - first_mm).max(1.0) } else { line };
+            let line = if done.is_empty() {
+                (line - plan.as_deref().map_or(first_mm, |p| p.first_indent(0, first_mm))).max(1.0)
+            } else {
+                line
+            };
             // A word that does not fit the stretch beside a floating drawing is not put into
             // it: the line takes the next stretch or moves below the drawing
             if let Some(p) = plan.as_deref_mut() {
@@ -1911,6 +1915,20 @@ pub fn section_geometry(doc: &Document) -> Vec<PageSetup> {
 }
 
 pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
+    let mut seen = crate::wrap::Hints::default();
+    let sheet = layout_pass(doc, m, frame, &crate::wrap::Hints::default(), &mut seen);
+    if !seen.reach_up {
+        return sheet;
+    }
+    // A floating drawing reaches up over lines of the paragraphs above its anchor, which are
+    // already set: set the document again with the drawings' places known (Word wraps the lines
+    // above the anchor paragraph too, and the drawing stays where it was)
+    layout_pass(doc, m, frame, &seen, &mut crate::wrap::Hints::default())
+}
+
+/// One run of [`layout`]. `hint` holds the floating drawings of an earlier run, `seen` collects
+/// the ones of this run
+fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::Hints, seen: &mut crate::wrap::Hints) -> Sheet {
     let mut sheet = Sheet::default();
     // The floating drawings text wraps around (see [`crate::wrap`])
     let mut floats: Vec<crate::wrap::Float> = Vec::new();
@@ -2242,6 +2260,8 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                 let mut cap_override: Option<u8> = None;
                 let measure_full = measure;
                 let mut plan: Option<crate::wrap::WrapPlan> = None;
+                let mut anchor_shift = 0.0f32;
+                let mut plan_floats: Vec<crate::wrap::Float> = Vec::new();
                 let (gyou, measure) = loop {
                     cap_shift = 0.0;
                     cap_len = 0;
@@ -2339,28 +2359,53 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                     let measure = (measure_full - cap_shift).max(em);
                     // **Text wraps around the floating drawings** anchored in this paragraph and
                     // the ones above it (Word 16.0 build 20625, 2026-12-11; [`crate::wrap`])
+                    let pg_f = pg_now.unwrap_or_default();
+                    let line_top_f = y - BASE_UP_MM;
+                    let body_h_f = (pg_f.h_mm - pg_f.top_mm - pg_f.bottom_mm).max(1.0);
+                    // (a break holds the y of the line's baseline, as `y` does)
+                    let p0_f = sheet.breaks.iter().map(|b| b - BASE_UP_MM).filter(|b| *b <= line_top_f + 0.01).fold(frame.y0_mm - BASE_UP_MM, f32::max);
+                    let margin_top_f = p0_f + ((line_top_f - p0_f) / body_h_f).floor().max(0.0) * body_h_f;
                     if floats_from != Some(bi) {
                         floats_from = Some(bi);
+                        seen.set_page(bi, margin_top_f);
+                        // The drawings of the pages above do not reach this page
+                        floats.retain(|f| (f.page - margin_top_f).abs() < 0.05);
                         if !para.anchors.is_empty() {
-                            let pg = pg_now.unwrap_or_default();
-                            let line_top = y - BASE_UP_MM;
-                            let body_h = (pg.h_mm - pg.top_mm - pg.bottom_mm).max(1.0);
-                            let first_top = frame.y0_mm - BASE_UP_MM;
-                            let p0 = sheet.breaks.iter().copied().filter(|b| *b <= line_top + 0.01).fold(first_top, f32::max);
-                            let margin_top = p0 + ((line_top - p0) / body_h).floor().max(0.0) * body_h;
                             let ctx = crate::wrap::Ctx {
-                                para_top: line_top - mae_mm, line_top, indent: indent_mm, col_w: block_measure,
-                                page_left: pg.left_mm, page_w: pg.w_mm, page_h: pg.h_mm,
-                                margin_top, top_mm: pg.top_mm, body_h,
+                                para_top: line_top_f - mae_mm, line_top: line_top_f,
+                                // Word counts `column` and `margin` from the column's edge, whatever the indent
+                                indent: if doc.odf_source { indent_mm } else { 0.0 }, col_w: block_measure,
+                                page_left: pg_f.left_mm, page_w: pg_f.w_mm, page_h: pg_f.h_mm,
+                                margin_top: margin_top_f, top_mm: pg_f.top_mm, body_h: body_h_f,
                             };
-                            for a in &para.anchors {
-                                floats.extend(crate::wrap::parse_floats(a, &ctx));
+                            let mine: Vec<crate::wrap::Float> = match (hint.floats.iter().find(|h| h.0 == bi), hint.page(bi)) {
+                                // The drawing stays where the first run put it when the lines above it moved
+                                // down the page; it moves with its page
+                                (Some((_, was_top, fl)), Some(was_page)) => {
+                                    anchor_shift = ((line_top_f - margin_top_f) - (was_top - was_page)).max(0.0);
+                                    fl.iter().map(|f| f.shifted(margin_top_f - was_page)).collect()
+                                }
+                                _ => para.anchors.iter().flat_map(|a| crate::wrap::parse_floats(a, &ctx)).collect(),
+                            };
+                            if mine.iter().any(|f| f.y_range().0 < line_top_f - 0.02) {
+                                seen.reach_up = true;
                             }
+                            seen.floats.push((bi, line_top_f, mine.clone()));
+                            floats.extend(mine);
                         }
                     }
                     let lh_plan = lh_of(para, frame, base, pfont.as_deref(), pitch);
-                    let mut plan_own = (cap_lines == 0 && !doc.vertical && floats.iter().any(|f| f.bottom() >= y - BASE_UP_MM))
-                        .then(|| crate::wrap::WrapPlan::new(&floats, indent_mm, indent_mm + measure_full, y - BASE_UP_MM, lh_plan));
+                    // Drawings of paragraphs below this one on its page that reach up over it
+                    // (known from the run before)
+                    let ahead: Vec<crate::wrap::Float> = match hint.page(bi) {
+                        Some(was_page) => hint.floats.iter().filter(|h| h.0 > bi && hint.page(h.0).is_some_and(|p| (p - was_page).abs() < 0.01))
+                            .flat_map(|h| h.2.iter()).map(|f| f.shifted(margin_top_f - was_page)).collect(),
+                        None => Vec::new(),
+                    };
+                    plan_floats = if ahead.is_empty() { Vec::new() } else { floats.iter().cloned().chain(ahead).collect() };
+                    let fl_ref: &[crate::wrap::Float] = if plan_floats.is_empty() { &floats } else { &plan_floats };
+                    let mut plan_own = (cap_lines == 0 && !doc.vertical && fl_ref.iter().any(|f| f.bottom() >= y - BASE_UP_MM))
+                        .then(|| crate::wrap::WrapPlan::new(fl_ref, indent_mm, indent_mm + measure_full, y - BASE_UP_MM, lh_plan, lh_of(para, frame, base, pfont.as_deref(), 0.0)));
                     let gyou = break_para_with(para_eff, m, if cap_lines > 0 { measure_full } else { measure }, marker.as_deref(),
                                           doc.hyphenate, &mut note_no, base, doc.compress_punct, moji,
                                           doc.wrap_trail_spaces, &doc.kinsoku_rules,
@@ -2415,7 +2460,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         }
                     }
                     // 1行目だけ字下げのぶん右へ(行長は組み手が縮めている)
-                    let indent_of = if line_no == 0 { first_mm } else { 0.0 };
+                    let indent_of = if line_no == 0 { plan.as_ref().map_or(first_mm, |p| p.first_indent(0, first_mm)) } else { 0.0 };
                     // 頭の1字を除いたぶん、バイト位置を戻す
                     if cap_len > 0 {
                         for c in &mut cells {
@@ -2584,7 +2629,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         // Floating drawings hang from this paragraph
                         if line_no == 0 {
                             for a in &para.anchors {
-                                sheet.anchors_at.push((a.clone(), indent_mm, y - anchor_dy));
+                                sheet.anchors_at.push((a.clone(), if doc.odf_source { indent_para } else { 0.0 }, y - anchor_dy - anchor_shift));
                             }
                         }
                         // A line of an object alone in an ODF paragraph with a proportional
@@ -2606,10 +2651,15 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                     let mut cells = cells;
                     let w = tsumeru(&mut cells, measure - indent_of, doc.compress_punct);
                     let slack = (measure - indent_of - w).max(0.0);
+                    // Spaces that end a wrapped line are not part of the line when it is centred
+                    // or set flush right (Word 16.0, 2026-12-11: English lines in a stretch of
+                    // 165 pt start 1.4 pt (half a space) further left than ours did)
+                    let trail: f32 = cells.iter().rev().take_while(|c| c.ch == ' ').map(|c| c.w_mm).sum();
+                    let slack_t = (measure - indent_of - (w - trail)).max(0.0);
                     let x = indent_mm + cap_shift + indent_of + match para.align {
                         Align::Left | Align::Justify | Align::Distribute => 0.0,
-                        Align::Center => slack / 2.0,
-                        Align::Right => slack,
+                        Align::Center => slack_t / 2.0,
+                        Align::Right => slack_t,
                     };
                     // 均等割付: 差を字間に等しく配る(最後の行も配る)。
                     //
@@ -2620,8 +2670,13 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                     let owari = line_no + 1 == gyou_kazu;
                     let kubaru = para.align == Align::Distribute
                         || (para.align == Align::Justify && !owari);
-                    let gap = if kubaru && cells.len() >= 2 {
-                        slack / (cells.len() - 1) as f32
+                    // **The spaces that end a justified line hang past its edge**: the text before them
+                    // is spread over the line's width (Word 16.0, 2026-12-11: English lines in the
+                    // stretch beside a picture end at the stretch's edge)
+                    let gap = if kubaru {
+                        let end = cells.iter().rposition(|c| c.ch != ' ').map_or(cells.len(), |i| i + 1);
+                        let room = (measure - indent_of - cells[..end].iter().map(|c| c.w_mm).sum::<f32>()).max(0.0);
+                        if end >= 2 { room / (end - 1) as f32 } else { 0.0 }
                     } else {
                         0.0
                     };
@@ -2646,7 +2701,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         // Floating drawings hang from this paragraph
                         for a in &para.anchors {
                             // (the paragraph's own left edge, not where the stretch beside a drawing starts)
-                            sheet.anchors_at.push((a.clone(), x - (indent_mm - indent_para), y - anchor_dy));
+                            sheet.anchors_at.push((a.clone(), if doc.odf_source { x - (indent_mm - indent_para) } else { 0.0 }, y - anchor_dy - anchor_shift));
                         }
                     }
                     // 幅はもう詰めてあるので、ここは並べるだけ
