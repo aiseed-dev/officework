@@ -640,6 +640,10 @@ pub struct KeptObject {
     /// chart is a folder of its own (`Object 1/content.xml`, …) and a
     /// picture standing in for it (`ObjectReplacements/Object 1`)
     pub files: Vec<(String, Vec<u8>, String)>,
+    /// The automatic styles the object names (`<style:style …>…</style:style>`
+    /// as written), so that its fill, line and text keep their look. Their
+    /// names are made unique when the ods is written
+    pub styles: String,
 }
 
 /// Where a run sits against the line's baseline
@@ -1117,7 +1121,7 @@ pub struct Sheet {
     /// 印刷の余白 mm(左, 右, 上, 下)。xlsx の pageMargins(インチ)から換算
     pub margins_mm: Option<(f32, f32, f32, f32)>,
     /// Objects read from an ods that the model does not understand (a
-    /// chart), kept as their XML and their files so that saving an ods
+    /// chart, a Fontwork text), kept as their XML and their files so that saving an ods
     /// writes them back unchanged
     pub kept_objects: Vec<KeptObject>,
     /// How far the header and the footer are from the paper's edge, in mm

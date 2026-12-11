@@ -181,6 +181,8 @@ struct Styles {
     objects: Vec<(String, Vec<u8>, String)>,
     /// Kept objects written so far, to number their folders
     object_count: usize,
+    /// Automatic styles of the kept objects, renamed so that no two clash
+    kept_styles: String,
 }
 
 impl Styles {
@@ -231,6 +233,21 @@ impl Styles {
         self.object_count += 1;
         let new = format!("Object {}", self.object_count);
         let mut xml = k.xml.clone();
+        // Its styles go into the automatic styles under names of their own
+        let mut styles = k.styles.clone();
+        let mut names: Vec<String> = Vec::new();
+        for (i, _) in k.styles.match_indices("style:name=\"") {
+            let rest = &k.styles[i + 12..];
+            if let Some(end) = rest.find('"') {
+                names.push(rest[..end].to_string());
+            }
+        }
+        for n in names {
+            let (from, to) = (format!("\"{n}\""), format!("\"kept{}_{n}\"", self.object_count));
+            xml = xml.replace(&from, &to);
+            styles = styles.replace(&from, &to);
+        }
+        self.kept_styles.push_str(&styles);
         // The folder is the first file's top folder (`Object 1/`)
         let old = k.files.iter().find_map(|(p, _, _)| p.split_once('/').map(|(a, _)| a.to_string())).filter(|a| a != "ObjectReplacements");
         for (path, data, media) in &k.files {
@@ -1573,6 +1590,7 @@ fn content_xml(book: &Book, st: &Styles, body: &str) -> String {
             cell_style(f)
         );
     }
+    s.push_str(&st.kept_styles);
     s.push_str("</office:automatic-styles><office:body><office:spreadsheet>");
     if book.date1904 {
         s.push_str(r#"<table:calculation-settings><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>"#);

@@ -214,6 +214,58 @@ fn a_chart_is_kept_through_a_round_trip() {
     assert_eq!(k2.files.len(), k.files.len());
 }
 
+/// A Fontwork shape (text art) is kept as written, with the styles it names,
+/// so that saving the ods does not lose it. It is not drawn as a shape: the
+/// owner removed the making of text art, and only keeps what is received
+#[test]
+fn a_fontwork_shape_is_kept_through_a_round_trip() {
+    let content = r##"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:foo="urn:example:foo" office:version="1.3"><office:automatic-styles><style:style style:name="gr1" style:family="graphic" style:parent-style-name="standard"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000"/></style:style><style:style style:name="P1" style:family="paragraph"><style:text-properties fo:font-size="32pt"/></style:style></office:automatic-styles><office:body><office:spreadsheet><table:table table:name="S"><table:table-row><table:table-cell office:value-type="float" office:value="1"><text:p>1</text:p><draw:custom-shape draw:style-name="gr1" draw:text-style-name="P1" draw:layer="layout" svg:width="8cm" svg:height="2cm" svg:x="1cm" svg:y="1cm" foo:note="kept"><text:p>見積書</text:p><draw:enhanced-geometry draw:type="fontwork-plain-text" draw:text-path="true" draw:text-path-mode="normal" svg:viewBox="0 0 21600 21600" draw:enhanced-path="M 0 0 L 21600 0 21600 21600 0 21600 0 0 Z N"/></draw:custom-shape></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"##;
+    let manifest = r#"<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/></manifest:manifest>"#;
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut buf);
+        let st = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, data) in [
+            ("mimetype", b"application/vnd.oasis.opendocument.spreadsheet".as_slice()),
+            ("content.xml", content.as_bytes()),
+            ("META-INF/manifest.xml", manifest.as_bytes()),
+        ] {
+            z.start_file(name, st).unwrap();
+            z.write_all(data).unwrap();
+        }
+        z.finish().unwrap();
+    }
+    let (b, rep) = read(buf.into_inner());
+    assert!(rep.is_lossless(), "{:?}", rep.unsupported);
+    let sh = &b.sheets[0];
+    assert!(sh.shapes.is_empty(), "a Fontwork shape is kept, not drawn as a plain shape");
+    assert_eq!(sh.kept_objects.len(), 1);
+    let k = &sh.kept_objects[0];
+    assert_eq!(k.at, Some(Pos::new(0, 0)));
+    assert!(k.xml.contains("fontwork-plain-text") && k.xml.contains("見積書"), "{}", k.xml);
+    assert!(k.xml.contains("xmlns:foo="), "the namespace the node uses is declared: {}", k.xml);
+    assert!(k.styles.contains("#ff0000") && k.styles.contains("32pt"), "{}", k.styles);
+    assert_eq!(b.sheets[0].value(Pos::new(0, 0)), Value::Number(1.0));
+
+    // Saved and read again, twice: the node, its text and its look stay
+    let mut book = b;
+    for _ in 0..2 {
+        let (bytes, wrep) = super::write(&book);
+        assert!(wrep.is_lossless(), "{:?}", wrep.left_out);
+        let mut z = zip::ZipArchive::new(Cursor::new(bytes.clone())).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut z.by_name("content.xml").unwrap(), &mut xml).unwrap();
+        assert!(xml.contains("draw:text-path=\"true\"") && xml.contains("見積書"), "{xml}");
+        assert!(xml.contains("#ff0000"), "the fill colour went with the node: {xml}");
+        let (again, rrep) = read(bytes);
+        assert!(rrep.is_lossless(), "{:?}", rrep.unsupported);
+        assert_eq!(again.sheets[0].kept_objects.len(), 1, "the node is still there");
+        assert!(again.sheets[0].kept_objects[0].xml.contains("fontwork-plain-text"));
+        book = again;
+    }
+}
+
 /// Data validation rules are written once before the sheets, their cells
 /// name them, and they read back the same, messages included
 #[test]

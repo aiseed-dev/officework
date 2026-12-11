@@ -1962,6 +1962,24 @@ fn a_line_height_stated_by_the_nearer_style_replaces_the_one_of_the_farther_styl
     assert_eq!(paras_of(&c)[1].line_pt.map(|p| p.1), Some(false));
 }
 
+/// A Fontwork shape (text art) of a received odt is written back with its
+/// text path, its text and its fill, twice over
+#[test]
+fn a_fontwork_shape_is_written_back_with_its_text_path() {
+    let body = r##"<text:p>x<draw:custom-shape text:anchor-type="paragraph" draw:style-name="fw" draw:text-style-name="ts" svg:width="8cm" svg:height="2cm" svg:x="1cm" svg:y="1cm"><text:p>見積書</text:p><draw:enhanced-geometry draw:type="fontwork-plain-text" draw:text-path="true" draw:text-path-mode="normal" svg:viewBox="0 0 21600 21600" draw:enhanced-path="M 0 0 L 21600 0 21600 21600 0 21600 0 0 Z N"/></draw:custom-shape></text:p>"##;
+    let auto = r##"<style:style style:name="fw" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#c00000" draw:stroke="none"/></style:style>"##;
+    let d = built(body, auto, "");
+    let mut book = d;
+    for _ in 0..2 {
+        let (b, bytes) = again(&book);
+        let c = part(&bytes, "content.xml");
+        assert!(c.contains(r#"draw:text-path="true""#) && c.contains(r#"draw:type="fontwork-plain-text""#), "{c}");
+        assert!(c.contains("見積書"), "{c}");
+        assert!(c.contains(r##"draw:fill-color="#c00000""##), "{c}");
+        book = b;
+    }
+}
+
 #[test]
 fn a_group_of_shapes_is_written_as_a_group_of_custom_shapes_with_their_geometry() {
     let body = r##"<text:p><draw:g text:anchor-type="char" draw:z-index="0" draw:name="G1" draw:style-name="grp"><draw:custom-shape draw:name="bar" draw:style-name="sh" draw:text-style-name="ts" svg:width="0.024cm" svg:height="29.7cm" svg:x="-1.4cm" svg:y="0cm"><text:p/><draw:enhanced-geometry draw:type="ooxml-non-primitive" svg:viewBox="0 0 0 0" draw:enhanced-path="M 0 0 L 6235 0 6235 6858000 0 6858000 Z N"><draw:equation draw:name="f0" draw:formula="0*logwidth/6234"/></draw:enhanced-geometry></draw:custom-shape><draw:custom-shape draw:name="bar2" draw:style-name="sh" svg:width="1cm" svg:height="1cm" svg:x="3cm" svg:y="0cm"><svg:desc>d</svg:desc><text:p/><draw:enhanced-geometry draw:type="ooxml-rect"/></draw:custom-shape></draw:g></text:p>"##;

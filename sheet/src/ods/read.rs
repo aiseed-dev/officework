@@ -278,7 +278,7 @@ fn manifest_types(xml: &str) -> HashMap<String, String> {
 
 impl Drawing<'_> {
     /// An embedded object (a chart) kept as written, with its files
-    fn keep(&self, c: &super::drawing::Capture, raw: &str, at: Option<Pos>) -> book::KeptObject {
+    fn keep(&self, c: &super::drawing::Capture, raw: &str, xml: &str, at: Option<Pos>) -> book::KeptObject {
         let (folder, stand_in) = c.object_paths();
         let mut files = Vec::new();
         if let Some(folder) = &folder {
@@ -297,7 +297,9 @@ impl Drawing<'_> {
             let t = self.media.get(&img).cloned().unwrap_or_default();
             files.push((img.clone(), self.objects[&img].clone(), t));
         }
-        book::KeptObject { at, xml: raw.to_string(), files }
+        let raw = declare_namespaces(raw, xml);
+        let styles = style_defs(xml, &raw);
+        book::KeptObject { at, xml: raw, files, styles }
     }
 
     /// Put a finished object on its sheet
@@ -401,11 +403,11 @@ fn parse_body(
             };
             if done {
                 let (c, at) = cap.take().expect("capturing");
-                // An embedded object (a chart) is kept as written
-                if c.object.is_some() {
+                // An embedded object (a chart) and a Fontwork shape are kept as written
+                if c.object.is_some() || c.fontwork {
                     if let Some(sh) = sheet.as_mut() {
                         let raw = &xml[c.raw_start..r.buffer_position() as usize];
-                        sh.kept_objects.push(drawing.keep(&c, raw, at));
+                        sh.kept_objects.push(drawing.keep(&c, raw, xml, at));
                     }
                     continue;
                 }
@@ -1175,6 +1177,64 @@ fn merge_blocks(cells: Vec<(String, (Pos, Pos))>) -> Vec<(String, (Pos, Pos))> {
 
 fn repeat(e: &BytesStart, key: &str) -> u32 {
     attr(e, key).and_then(|v| v.parse::<u32>().ok()).filter(|n| *n > 0).unwrap_or(1)
+}
+
+/// The first tag of a kept object with the namespaces it uses and does not
+/// declare itself, taken from the root element of `xml`. Without them the
+/// node would not be well-formed in a file that does not declare them
+fn declare_namespaces(raw: &str, xml: &str) -> String {
+    let Some(root_at) = xml.find("<office:document-content") else { return raw.to_string() };
+    let root = &xml[root_at..root_at + xml[root_at..].find('>').unwrap_or(0)];
+    let Some(tag_end) = raw.find('>') else { return raw.to_string() };
+    let first = &raw[..tag_end];
+    let mut add = String::new();
+    for (i, _) in root.match_indices(" xmlns:") {
+        let rest = &root[i + 7..];
+        let (Some(eq), Some(q)) = (rest.find("=\""), rest.find("=\"")) else { continue };
+        let prefix = &rest[..eq];
+        let Some(len) = rest[q + 2..].find('"') else { continue };
+        let uri = &rest[q + 2..q + 2 + len];
+        let declared = first.contains(&format!(" xmlns:{prefix}="));
+        let used = raw.contains(&format!("<{prefix}:")) || raw.contains(&format!(" {prefix}:"));
+        if used && !declared {
+            add.push_str(&format!(" xmlns:{prefix}=\"{uri}\""));
+        }
+    }
+    if add.is_empty() {
+        return raw.to_string();
+    }
+    let at = if first.ends_with('/') { tag_end - 1 } else { tag_end };
+    format!("{}{add}{}", &raw[..at], &raw[at..])
+}
+
+/// The automatic styles (`<style:style style:name="…">`) of `xml` that `raw`
+/// names by `draw:style-name`, `text:style-name` and the like, as written
+fn style_defs(xml: &str, raw: &str) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for (i, _) in raw.match_indices("style-name=\"") {
+        let rest = &raw[i + 12..];
+        if let Some(end) = rest.find('"') {
+            if !names.contains(&&rest[..end]) {
+                names.push(&rest[..end]);
+            }
+        }
+    }
+    let mut out = String::new();
+    for n in names {
+        let key = format!("<style:style style:name=\"{n}\"");
+        let Some(s) = xml.find(&key) else { continue };
+        let Some(tag_end) = xml[s..].find('>').map(|e| s + e) else { continue };
+        let end = if xml[..tag_end].ends_with('/') {
+            tag_end + 1
+        } else {
+            match xml[tag_end..].find("</style:style>") {
+                Some(e) => tag_end + e + "</style:style>".len(),
+                None => continue,
+            }
+        };
+        out.push_str(&xml[s..end]);
+    }
+    out
 }
 
 fn rep_note(rep: &mut Report, n: &str) {

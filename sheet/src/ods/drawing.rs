@@ -248,6 +248,9 @@ pub(super) struct Capture {
     chart: bool,
     /// The sub-document of an embedded object (`./Object 1`)
     pub(super) object: Option<String>,
+    /// A Fontwork shape (`draw:text-path="true"` on its geometry): text art
+    /// that the model has no shape for. It is kept as written, like a chart
+    pub(super) fontwork: bool,
     /// Where the object starts in content.xml, to keep it as written
     pub(super) raw_start: usize,
     geometry: Option<String>,
@@ -318,6 +321,9 @@ impl Capture {
                     }
                     b"draw:enhanced-geometry" => {
                         self.geometry = attr(e, "draw:type");
+                        if attr(e, "draw:text-path").as_deref() == Some("true") {
+                            self.fontwork = true;
+                        }
                         self.mirror_h = attr(e, "draw:mirror-horizontal").as_deref() == Some("true");
                         self.mirror_v = attr(e, "draw:mirror-vertical").as_deref() == Some("true");
                         if !empty {
