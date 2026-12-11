@@ -5070,3 +5070,157 @@ mod dynamic_array_marks {
         assert_eq!(back.sheets[0].link_tips, b.sheets[0].link_tips);
     }
 }
+
+/// SmartArt in a received xlsx (MS-ODRAWXML 2.1.3 and 2.10): the laid-out
+/// drawing part is shown as shapes, the frame is not a chart, and a save with
+/// the original writes the frame and the diagram parts once.
+#[cfg(test)]
+mod smartart_tests {
+    use super::*;
+
+    const XDR: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+    const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    const PKG: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+    const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const DGM: &str = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+    const DSP: &str = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+
+    fn sp(name: &str, x: i64, y: i64, fill: &str, text: &str) -> String {
+        format!(
+            r#"<dsp:sp modelId="{{{name}}}"><dsp:nvSpPr><dsp:cNvPr id="0" name="{name}"/><dsp:cNvSpPr/></dsp:nvSpPr>
+<dsp:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="952500" cy="476250"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom>
+<a:solidFill><a:srgbClr val="{fill}"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln></dsp:spPr>
+<dsp:style><a:lnRef idx="2"><a:scrgbClr r="0" g="0" b="0"/></a:lnRef><a:fillRef idx="1"><a:scrgbClr r="0" g="0" b="0"/></a:fillRef><a:effectRef idx="0"><a:scrgbClr r="0" g="0" b="0"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dsp:style>
+<dsp:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>{text}</a:t></a:r></a:p></dsp:txBody>
+<dsp:txXfrm><a:off x="1" y="1"/><a:ext cx="2" cy="2"/></dsp:txXfrm></dsp:sp>"#
+        )
+    }
+
+    /// An xlsx with one SmartArt frame at B2 (offset 100000, 200000 EMU in the cell)
+    fn xlsx_with_smartart(with_drawing_part: bool) -> Vec<u8> {
+        let b = Book::new();
+        let mut buf = Cursor::new(Vec::new());
+        write(&b, &mut buf).expect("write");
+        let mut z = zip::ZipArchive::new(Cursor::new(buf.into_inner())).unwrap();
+        let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let o = zip::write::SimpleFileOptions::default();
+        for i in 0..z.len() {
+            let mut f = z.by_index(i).unwrap();
+            let name = f.name().to_string();
+            let mut body = Vec::new();
+            f.read_to_end(&mut body).unwrap();
+            if name.ends_with("sheet1.xml") {
+                let t = String::from_utf8(body).unwrap();
+                body = t
+                    .replace("</worksheet>", r#"<drawing r:id="rIdD"/></worksheet>"#)
+                    .into_bytes();
+            }
+            w.start_file(name, o).unwrap();
+            w.write_all(&body).unwrap();
+        }
+        let mut parts: Vec<(&str, String)> = vec![
+            (
+                "xl/worksheets/_rels/sheet1.xml.rels",
+                format!(r#"<Relationships xmlns="{PKG}"><Relationship Id="rIdD" Type="{REL}/drawing" Target="../drawings/drawing1.xml"/></Relationships>"#),
+            ),
+            (
+                "xl/drawings/drawing1.xml",
+                format!(
+                    r#"<xdr:wsDr xmlns:xdr="{XDR}" xmlns:a="{A}" xmlns:r="{REL}"><xdr:twoCellAnchor>
+<xdr:from><xdr:col>1</xdr:col><xdr:colOff>100000</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>200000</xdr:rowOff></xdr:from>
+<xdr:to><xdr:col>6</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>12</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
+<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Diagram 1"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>
+<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>
+<a:graphic><a:graphicData uri="{DGM}"><dgm:relIds xmlns:dgm="{DGM}" r:dm="rId1" r:lo="rId2" r:qs="rId3" r:cs="rId4"/></a:graphicData></a:graphic>
+</xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#
+                ),
+            ),
+            (
+                "xl/drawings/_rels/drawing1.xml.rels",
+                format!(
+                    r#"<Relationships xmlns="{PKG}"><Relationship Id="rId1" Type="{REL}/diagramData" Target="../diagrams/data1.xml"/>{}</Relationships>"#,
+                    if with_drawing_part {
+                        r#"<Relationship Id="rId6" Type="http://schemas.microsoft.com/office/2007/relationships/diagramDrawing" Target="../diagrams/drawing1.xml"/>"#
+                    } else {
+                        ""
+                    }
+                ),
+            ),
+            (
+                "xl/diagrams/data1.xml",
+                format!(
+                    r#"<dgm:dataModel xmlns:dgm="{DGM}" xmlns:a="{A}"><dgm:ptLst/><dgm:extLst><a:ext uri="http://schemas.microsoft.com/office/drawing/2008/diagram"><dsp:dataModelExt xmlns:dsp="{DSP}" relId="rId6" minVer="{DGM}"/></a:ext></dgm:extLst></dgm:dataModel>"#
+                ),
+            ),
+        ];
+        if with_drawing_part {
+            parts.push((
+                "xl/diagrams/drawing1.xml",
+                format!(
+                    r#"<dsp:drawing xmlns:dgm="{DGM}" xmlns:dsp="{DSP}" xmlns:a="{A}"><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/>{}{}{}</dsp:spTree></dsp:drawing>"#,
+                    sp("one", 0, 0, "4472C4", "First"),
+                    sp("two", 1000000, 0, "ED7D31", "Second"),
+                    sp("three", 2000000, 500000, "A5A5A5", "Third"),
+                ),
+            ));
+        }
+        for (name, body) in parts {
+            w.start_file(name, o).unwrap();
+            w.write_all(body.as_bytes()).unwrap();
+        }
+        w.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn a_smartart_is_shown_as_shapes_and_is_not_a_chart() {
+        let (b, rep) = read(Cursor::new(xlsx_with_smartart(true))).unwrap();
+        let sh = &b.sheets[0];
+        assert_eq!(sh.shapes.len(), 3);
+        assert!(!rep.unsupported.iter().any(|(w, _)| w.contains("グラフ")), "{:?}", rep.unsupported);
+        let s = &sh.shapes[1];
+        assert_eq!(s.at, Pos::new(1, 1));
+        assert_eq!(s.kind, "roundRect");
+        // frame offset (100000, 200000) + the shape's own (1000000, 0), in px
+        assert_eq!(s.dx_px, 1_100_000.0 / 9525.0);
+        assert_eq!(s.dy_px, 200_000.0 / 9525.0);
+        assert_eq!(s.width_px, 100.0);
+        assert_eq!(s.height_px, 50.0);
+        assert_eq!(s.text.as_deref(), Some("Second"));
+        // the fill is the shape's own, not the colour of dsp:style
+        assert_eq!(s.fill.as_deref(), Some("ED7D31"));
+        assert_eq!(s.rot, 0.0);
+        assert_eq!(sh.shapes[2].dy_px, 700_000.0 / 9525.0);
+    }
+
+    #[test]
+    fn a_smartart_without_the_drawing_part_shows_nothing_and_is_not_a_chart() {
+        let (b, rep) = read(Cursor::new(xlsx_with_smartart(false))).unwrap();
+        assert!(b.sheets[0].shapes.is_empty());
+        assert!(!rep.unsupported.iter().any(|(w, _)| w.contains("グラフ")), "{:?}", rep.unsupported);
+        assert!(rep.unsupported.iter().any(|(w, _)| w.contains("SmartArt")));
+    }
+
+    #[test]
+    fn a_smartart_is_kept_once_through_save_and_adds_no_shape() {
+        let src = xlsx_with_smartart(true);
+        let (b, _) = read(Cursor::new(src.clone())).unwrap();
+        let mut out = Cursor::new(Vec::new());
+        write_with(&b, Some(Cursor::new(src)), &mut out).expect("write");
+        let saved = out.into_inner();
+        let mut z = zip::ZipArchive::new(Cursor::new(saved.clone())).unwrap();
+        let mut text = |n: &str| {
+            let mut s = String::new();
+            z.by_name(n).unwrap().read_to_string(&mut s).unwrap();
+            s
+        };
+        let d = text("xl/drawings/drawing1.xml");
+        assert_eq!(d.matches("<xdr:graphicFrame").count(), 1);
+        assert_eq!(d.matches("<xdr:sp").count(), 0, "display shapes were written");
+        assert_eq!(text("xl/diagrams/drawing1.xml").matches("<dsp:sp ").count(), 3);
+        assert!(text("xl/diagrams/data1.xml").contains("dataModelExt"));
+        assert!(text("xl/drawings/_rels/drawing1.xml.rels").contains("diagramDrawing"));
+        // read again: the same three shapes
+        let (b3, _) = read(Cursor::new(saved)).unwrap();
+        assert_eq!(b3.sheets[0].shapes.len(), 3);
+    }
+}

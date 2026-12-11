@@ -578,6 +578,145 @@ pub(super) fn parse_rels(xml: &str) -> Vec<(String, String, String, bool)> {
     out
 }
 
+/// The `a:graphicData@uri` of a SmartArt frame (ECMA-376 21.4.2.7 relIds).
+const DIAGRAM_URI: &str = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+
+/// The relationship id of the laid-out drawing, from the data part's
+/// `dsp:dataModelExt@relId` (MS-ODRAWXML 2.1.3 dataModelExt). The id names a
+/// relationship of the part that holds the frame.
+pub(super) fn diagram_drawing_rel_id(data_xml: &str) -> Option<String> {
+    let mut r = Reader::from_str(data_xml);
+    let mut buf = Vec::new();
+    loop {
+        match r.read_event_into(&mut buf) {
+            Ok(Event::Eof) | Err(_) => return None,
+            Ok(Event::Empty(e)) | Ok(Event::Start(e))
+                if local(e.name().as_ref()) == b"dataModelExt" =>
+            {
+                return attr(&e, "relId");
+            }
+            _ => {}
+        }
+        buf.clear();
+    }
+}
+
+/// The shapes of a diagram drawing part (`dsp:drawing`, MS-ODRAWXML 2.10),
+/// as (x, y, cx, cy in EMU relative to the frame, shape). Each `dsp:sp` is
+/// read by the code that reads an `xdr:sp`, so the result is the same book
+/// shape: the `dsp:sp` is wrapped in a synthetic one-cell anchor at its own
+/// offset. `dsp:style` (theme references that the spPr already spells out) and
+/// `dsp:txXfrm` (the text rectangle) are cut out first, since they would be
+/// read as a fill and as the shape's rotation. A shape inside a `dsp:grpSp`
+/// keeps its own offset (the group transform is not applied).
+pub(super) fn parse_diagram_drawing(
+    xml: &str,
+    theme: &[String],
+) -> Vec<(i64, i64, i64, i64, book::SheetShape)> {
+    // Byte ranges of the outermost `sp` elements
+    let mut r = Reader::from_str(xml);
+    let mut buf = Vec::new();
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut depth = 0u32;
+    let mut begin = 0usize;
+    let mut last = 0usize;
+    loop {
+        let before = last;
+        let ev = r.read_event_into(&mut buf);
+        last = r.buffer_position() as usize;
+        match ev {
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Start(e)) if local(e.name().as_ref()) == b"sp" => {
+                if depth == 0 {
+                    begin = before;
+                }
+                depth += 1;
+            }
+            Ok(Event::End(e)) if local(e.name().as_ref()) == b"sp" && depth > 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    spans.push((begin, last));
+                }
+            }
+            _ => {}
+        }
+        buf.clear();
+    }
+    let mut wrapped = String::new();
+    for (a, b) in spans {
+        let sp = strip_elements(&xml[a..b], &[b"style", b"txXfrm"]);
+        // The shape's own offset and extent (the first a:off and a:ext)
+        let (mut off, mut ext) = (None::<(i64, i64)>, None::<(i64, i64)>);
+        let mut r = Reader::from_str(&sp);
+        let mut buf = Vec::new();
+        loop {
+            match r.read_event_into(&mut buf) {
+                Ok(Event::Eof) | Err(_) => break,
+                Ok(Event::Empty(e)) | Ok(Event::Start(e)) => match local(e.name().as_ref()) {
+                    b"off" if off.is_none() => {
+                        off = Some((
+                            attr(&e, "x").and_then(|v| v.parse().ok()).unwrap_or(0),
+                            attr(&e, "y").and_then(|v| v.parse().ok()).unwrap_or(0),
+                        ));
+                    }
+                    b"ext" if ext.is_none() => {
+                        ext = attr(&e, "cx").zip(attr(&e, "cy")).and_then(|(x, y)| {
+                            Some((x.parse().ok()?, y.parse().ok()?))
+                        });
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+            buf.clear();
+        }
+        let (Some((x, y)), Some((cx, cy))) = (off, ext) else { continue };
+        wrapped.push_str(&format!(
+            "<oneCellAnchor><from><col>0</col><colOff>{x}</colOff><row>0</row><rowOff>{y}</rowOff></from><ext cx=\"{cx}\" cy=\"{cy}\"/>{sp}</oneCellAnchor>"
+        ));
+    }
+    let doc = format!("<wsDr>{wrapped}</wsDr>");
+    parse_drawing_anchors_with(&doc, theme)
+        .into_iter()
+        .filter_map(|(_, x, y, cx, cy, k)| match k {
+            DrawKind::Shape(sp) => Some((x, y, cx, cy, *sp)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `xml` without the elements whose local name is in `names` (with content)
+fn strip_elements(xml: &str, names: &[&[u8]]) -> String {
+    let mut r = Reader::from_str(xml);
+    let mut buf = Vec::new();
+    let mut out = String::new();
+    let mut last = 0usize;
+    let mut from = 0usize;
+    loop {
+        let before = last;
+        let ev = r.read_event_into(&mut buf);
+        last = r.buffer_position() as usize;
+        match ev {
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Start(e)) if names.contains(&local(e.name().as_ref())) => {
+                out.push_str(&xml[from..before]);
+                let name = e.name().to_owned();
+                let _ = r.read_to_end_into(name, &mut Vec::new());
+                last = r.buffer_position() as usize;
+                from = last;
+            }
+            Ok(Event::Empty(e)) if names.contains(&local(e.name().as_ref())) => {
+                out.push_str(&xml[from..before]);
+                from = last;
+            }
+            _ => {}
+        }
+        buf.clear();
+    }
+    out.push_str(&xml[from..]);
+    out
+}
+
 /// xl/worksheets/ からの相対の的を zip の中の道に直す("../comments1.xml" → "xl/comments1.xml")。
 /// drawing のアンカーの中身(画像か図形か)。
 pub(super) enum DrawKind {
@@ -596,6 +735,10 @@ pub(super) enum DrawKind {
     /// (2026-08-11。リッチテキストで同じ区別をしたのと同じ形)。
     /// 保存では原本の drawing がそのまま持ち越されるので、**壊れはしない。**
     Chart,
+    /// **SmartArt** (a `graphicFrame` whose `a:graphicData` is a diagram,
+    /// MS-ODRAWXML 2.1.3). Holds the `r:dm` relationship id of the data part,
+    /// which names the laid-out result. It is not a chart.
+    SmartArt(String),
     /// **数式**(テキストボックスの中の OMML)。中身は LaTeX に直した原文で、
     /// 絵にするのは受け手です。docx と同じ道([`kumihan::omml`])を通ります
     Math(String),
@@ -1094,6 +1237,9 @@ pub(super) fn parse_drawing_anchors_with(
     // 束は子ごとに押し出すので、入れ物の終わりで押し出す分と分ける
     let mut grp_out: Vec<(Pos, i64, i64, i64, i64, DrawKind)> = Vec::new();
     let mut is_chart = false;
+    // A diagram frame (SmartArt) and the `r:dm` id of its data part
+    let mut is_smart = false;
+    let mut smart_dm: Option<String> = None;
     // 回転・反転・線幅・不透明度・影(xfrm / a:ln w / a:alpha / outerShdw)
     let mut rot = 0.0f32;
     let (mut flip_h, mut flip_v) = (false, false);
@@ -1165,6 +1311,8 @@ pub(super) fn parse_drawing_anchors_with(
                     ko_off = (0, 0);
                     in_ln = false;
                     is_chart = false;
+                    is_smart = false;
+                    smart_dm = None;
                     rot = 0.0;
                     (flip_h, flip_v) = (false, false);
                     line_w = 1.5;
@@ -1205,6 +1353,11 @@ pub(super) fn parse_drawing_anchors_with(
                 }
                 // グラフの入れ物。**中に入らない** — 在ったことだけ控える
                 b"graphicFrame" => is_chart = true,
+                // The frame holds a diagram, not a chart
+                b"graphicData" if attr(&e, "uri").as_deref() == Some(DIAGRAM_URI) => {
+                    is_smart = true;
+                }
+                b"relIds" if is_smart => smart_dm = attr(&e, "dm"),
                 b"cNvPr" if sp_name.is_none() => sp_name = attr(&e, "name"),
                 b"off" if in_sp && in_grp.is_some() => {
                     ko_off = (
@@ -1291,6 +1444,10 @@ pub(super) fn parse_drawing_anchors_with(
                 _ => cur.clear(),
             },
             Ok(Event::Empty(e)) => match local(e.name().as_ref()) {
+                b"graphicData" if attr(&e, "uri").as_deref() == Some(DIAGRAM_URI) => {
+                    is_smart = true;
+                }
+                b"relIds" if is_smart => smart_dm = attr(&e, "dm"),
                 b"ext" => {
                     if cx.is_none() {
                         cx = attr(&e, "cx").and_then(|v| v.parse().ok());
@@ -1610,6 +1767,7 @@ pub(super) fn parse_drawing_anchors_with(
                                 ))),
                             }
                         }
+                        _ if is_smart => Some(DrawKind::SmartArt(smart_dm.take().unwrap_or_default())),
                         _ if is_chart => Some(DrawKind::Chart),
                         _ => None,
                     };
@@ -3488,6 +3646,44 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                         sp.dy_px = oy_emu as f32 / 9525.0;
                         sp.z = z;
                         sh.shapes.push(*sp);
+                    }
+                    // **SmartArt.** The laid-out result (the diagram drawing part) is
+                    // read as shapes inside the frame. They are display copies: the
+                    // original drawing keeps the graphicFrame and the diagram parts,
+                    // and a save with the original writes only that (the read
+                    // shapes are not written then, as for every shape read).
+                    // MS-ODRAWXML 2.1.3 (dataModelExt), 2.10 (drawing)
+                    DrawKind::SmartArt(dm) => {
+                        let drawing = dmap
+                            .iter()
+                            .find(|(id, _, _, _)| *id == dm)
+                            .and_then(|(_, _, t, _)| {
+                                let mut data = String::new();
+                                zip.by_name(&resolve_target(t)).ok()?.read_to_string(&mut data).ok()?;
+                                diagram_drawing_rel_id(&data)
+                            })
+                            .and_then(|rid| {
+                                let (_, _, t, _) = dmap.iter().find(|(id, _, _, _)| *id == rid)?;
+                                let mut d = String::new();
+                                zip.by_name(&resolve_target(t)).ok()?.read_to_string(&mut d).ok()?;
+                                Some(d)
+                            });
+                        let Some(drawing) = drawing else {
+                            rep.note("SmartArt(図形の絵が無いので表示できない)");
+                            continue;
+                        };
+                        for (x, y, cx, cy, mut sp) in parse_diagram_drawing(&drawing, &theme_colors) {
+                            if !book::can_draw(&sp.kind) {
+                                rep.note("表示できない図形(代わりに四角を表示)");
+                            }
+                            sp.at = at;
+                            sp.dx_px = (ox_emu + x) as f32 / 9525.0;
+                            sp.dy_px = (oy_emu + y) as f32 / 9525.0;
+                            sp.width_px = cx as f32 / 9525.0;
+                            sp.height_px = cy as f32 / 9525.0;
+                            sp.z = z;
+                            sh.shapes.push(sp);
+                        }
                     }
                     // **持たないが、黙らない。** グラフの模型は持たない
                     // 決めなので描かないが、在ったことは帳簿に載せる。
