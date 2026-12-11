@@ -341,13 +341,18 @@ impl Render for Writer {
         });
 
         // ---- 下のステータスバー(デスクトップ版: ページ・文字数・ズーム) ----
-        let total_pages = self.page_offsets.len().max(1);
-        let cur_page = self
-            .page_offsets
-            .iter()
-            .rposition(|o| self.scroll_mm >= *o - 0.01)
-            .unwrap_or(0)
-            + 1;
+        let (total_pages, cur_page) = match self.code.as_ref().filter(|c| c.pages_only).and_then(|c| c.pages.as_ref().map(|p| (c, p))) {
+            // A workbook shown as the pages it prints has no document of its own: its
+            // pages are the ones the pane shows, and the page is the one at the top of the pane
+            Some((c, pv)) => {
+                let at = c.tops.iter().rposition(|t| *t <= c.scroll_px + 40.0).unwrap_or(0);
+                (pv.pages.len().max(1), at.min(pv.pages.len().saturating_sub(1)) + 1)
+            }
+            None => (
+                self.page_offsets.len().max(1),
+                self.page_offsets.iter().rposition(|o| self.scroll_mm >= *o - 0.01).unwrap_or(0) + 1,
+            ),
+        };
         // A 24 px icon button of the status bar, pressed while `on`
         let sb_icon = |id: &'static str, icon: &str, on: bool, tip: &'static str| {
             div().id(id).tooltip(move |_, cx| cx.new(|_| Tip(tip.into(), us)).into()).w(px(us * 24.0)).h(px(us * 24.0)).flex().items_center().justify_center()
