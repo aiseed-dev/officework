@@ -31,8 +31,9 @@ on:
         type: boolean
         default: false
 
+# Only the job that puts the files on Releases may write (its own block below)
 permissions:
-  contents: write   # Releases に置くのに要る
+  contents: read
 
 jobs:
   linux:
@@ -40,9 +41,11 @@ jobs:
     if: ${{ !inputs.mac_only }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # **失敗した回でも組んだ物を残す。** 既定では job が失敗すると
           # 保存しないので、組み立ての後ろの段で落ちるたびに、次の回も
@@ -82,7 +85,7 @@ jobs:
           sudo dpkg -r officework
           [ -e /opt/officework/officework ] && { echo "消えていません"; exit 1; }
           echo "  消えました"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: linux
           path: |
@@ -93,9 +96,11 @@ jobs:
     name: macOS(.dmg)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # **失敗した回でも組んだ物を残す。** 既定では job が失敗すると
           # 保存しないので、組み立ての後ろの段で落ちるたびに、次の回も
@@ -126,7 +131,7 @@ jobs:
             echo "::warning::mac の署名の秘密がありません — 署名せずに包みます(名前に -unsigned が付きます)"
             packaging/make-macos.sh --no-sign
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: macos
           path: "packaging/out/*.dmg"
@@ -136,9 +141,11 @@ jobs:
     if: ${{ !inputs.mac_only }}
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # **失敗した回でも組んだ物を残す。** 既定では job が失敗すると
           # 保存しないので、組み立ての後ろの段で落ちるたびに、次の回も
@@ -228,7 +235,7 @@ jobs:
           Start-Sleep -Seconds 3
           if (Test-Path "$app\officework.exe") { throw "消えていません" }
           Write-Host "  消えました"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows
           path: "packaging/out/*setup.exe"
@@ -238,9 +245,11 @@ jobs:
     if: ${{ !inputs.mac_only }}
     needs: [linux, macos, windows]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # needed to put the files on Releases
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
       - name: 名前と中身を決める
@@ -266,7 +275,7 @@ jobs:
             echo "unsigned=0" >> "$GITHUB_OUTPUT"
           fi
       - name: 置く
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           files: dist/**/*

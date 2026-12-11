@@ -44,7 +44,7 @@ jobs:
       # **木を持ってきます。** 版を読むのに要ります。2026-08-28 に、
       # 版を見る所を足したのに checkout を足し忘れて、
       # 「pysheet/Cargo.toml がありません」で止まりました
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: タグから回しているか
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
@@ -105,12 +105,14 @@ jobs:
           - os: windows-latest
             args: --release --out dist
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # **失敗した回でも組んだ物を残す。** 既定では job が失敗すると
           # 保存しないので、組み立ての後ろの段で落ちるたびに、次の回も
@@ -118,7 +120,7 @@ jobs:
           # 組んだ後、その次の1行で落ちて結果が捨てられた)
           cache-on-failure: "true"
       - name: wheel を組む
-        uses: PyO3/maturin-action@v1
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           working-directory: pysheet
           args: ${{ matrix.args }}
@@ -196,7 +198,7 @@ jobs:
           assert size < 170_000_000, f"荷物が大きすぎます({size/1e6:.0f}MB)"
           print(f"荷物 {size/1e6:.1f}MB")
           PYEOF
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: wheels-${{ matrix.os }}
           path: pysheet/dist
@@ -206,13 +208,13 @@ jobs:
     needs: [guard]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: PyO3/maturin-action@v1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           command: sdist
           working-directory: pysheet
           args: --out dist
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: sdist
           path: pysheet/dist
@@ -226,11 +228,11 @@ jobs:
     permissions:
       id-token: write # Trusted Publisher(OIDC)に要る
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           path: dist
           merge-multiple: true
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           packages-dir: dist
           # **既にある物は飛ばす。** PyPI は同じ名前のファイルを2回受け取らない
