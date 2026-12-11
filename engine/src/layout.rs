@@ -1917,13 +1917,21 @@ pub fn section_geometry(doc: &Document) -> Vec<PageSetup> {
 pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
     let mut seen = crate::wrap::Hints::default();
     let sheet = layout_pass(doc, m, frame, &crate::wrap::Hints::default(), &mut seen);
-    if !seen.reach_up {
+    if !seen.reach_up && !seen.dynamic {
         return sheet;
     }
     // A floating drawing reaches up over lines of the paragraphs above its anchor, which are
     // already set: set the document again with the drawings' places known (Word wraps the lines
     // above the anchor paragraph too, and the drawing stays where it was)
-    layout_pass(doc, m, frame, &seen, &mut crate::wrap::Hints::default())
+    let mut next = crate::wrap::Hints::default();
+    let mut sheet = layout_pass(doc, m, frame, &seen, &mut next);
+    // A drawing aligned on the height of its paragraph (ODF) stands where the height of the
+    // run before puts it, which changes the height a little: set the document once more
+    if seen.dynamic {
+        seen.para_h = next.para_h;
+        sheet = layout_pass(doc, m, frame, &seen, &mut crate::wrap::Hints::default());
+    }
+    sheet
 }
 
 /// One run of [`layout`]. `hint` holds the floating drawings of an earlier run, `seen` collects
@@ -1932,6 +1940,26 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
 /// position from the line that holds it
 fn is_late_anchor(para: &Paragraph, a: &str) -> bool {
     para.anchor_offs.get(a).is_some_and(|o| *o > 0) && crate::wrap::from_line(a)
+}
+
+/// For a drawing aligned on its line (docx): the y the paper side counts the line from, which is
+/// where the line stood in the first run, before the text wrapped. The line's height goes to the
+/// sheet; without the first run's numbers the caller's own y stands (None)
+fn line_anchor_y(bi: usize, a: &str, hint: &crate::wrap::Hints, sheet: &mut Sheet, margin_top: f32, line_h: f32) -> Option<f32> {
+    if !crate::wrap::aligned_on_line(a) {
+        return None;
+    }
+    match hint.line_box.get(&(bi, a.to_string())) {
+        Some(&(rel, h)) => {
+            sheet.anchor_line_h.insert(a.to_string(), h);
+            sheet.anchor_keep.remove(a);
+            Some(margin_top + rel + BASE_UP_MM)
+        }
+        None => {
+            sheet.anchor_line_h.insert(a.to_string(), line_h);
+            None
+        }
+    }
 }
 
 fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::Hints, seen: &mut crate::wrap::Hints) -> Sheet {
@@ -2269,6 +2297,8 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                 let measure_full = measure;
                 let mut plan: Option<crate::wrap::WrapPlan> = None;
                 let mut anchor_shift = 0.0f32;
+                // The top of the page body the paragraph's first line stands on
+                let mut para_page_top = 0.0f32;
                 let mut plan_floats: Vec<crate::wrap::Float> = Vec::new();
                 let (gyou, measure) = loop {
                     cap_shift = 0.0;
@@ -2382,6 +2412,7 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                                 para_top: top0 - mae_mm, line_top: top0, indent: 0.0, col_w: block_measure,
                                 page_left: pg_f.left_mm, page_w: pg_f.w_mm, page_h: pg_f.h_mm,
                                 margin_top: mt, top_mm: pg_f.top_mm, body_h: body_h_f,
+                                line_h: lh_of(para, frame, base, pfont.as_deref(), pitch), odf: false, para_h: None,
                             };
                             let too_low = para.anchors.iter().filter(|a| crate::wrap::counts_from_paragraph(a)).flat_map(|a| crate::wrap::parse_floats(a, &ctx))
                                 .any(|f| f.ext[2] >= top0 - 0.02 && match f.kind {
@@ -2400,6 +2431,7 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                     // (a break holds the y of the line's baseline, as `y` does)
                     let p0_f = sheet.breaks.iter().map(|b| b - BASE_UP_MM).filter(|b| *b <= line_top_f + 0.01).fold(frame.y0_mm - BASE_UP_MM, f32::max);
                     let margin_top_f = p0_f + ((line_top_f - p0_f) / body_h_f).floor().max(0.0) * body_h_f;
+                    para_page_top = margin_top_f;
                     if floats_from != Some(bi) {
                         floats_from = Some(bi);
                         seen.set_page(bi, margin_top_f);
@@ -2413,7 +2445,24 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                                 indent: if doc.odf_source { indent_mm } else { 0.0 }, col_w: block_measure,
                                 page_left: pg_f.left_mm, page_w: pg_f.w_mm, page_h: pg_f.h_mm,
                                 margin_top: margin_top_f, top_mm: pg_f.top_mm, body_h: body_h_f,
+                                line_h: lh_of(para, frame, base, pfont.as_deref(), pitch), odf: doc.odf_source,
+                                para_h: hint.para_h.get(&bi).copied(),
                             };
+                            // In an ODF document a drawing aligned on its paragraph is placed from the paragraph's
+                            // height of the run before, every run (the other floats are kept from the first run)
+                            let dyn_anchor = |a: &String| doc.odf_source && crate::wrap::aligned_on_paragraph(a);
+                            let dyn_fl: Vec<crate::wrap::Float> = para.anchors.iter().filter(|a| dyn_anchor(a)).flat_map(|a| crate::wrap::parse_floats(a, &ctx)).collect();
+                            if !dyn_fl.is_empty() {
+                                seen.dynamic = true;
+                                if let Some(ph) = ctx.para_h {
+                                    for a in para.anchors.iter().filter(|a| dyn_anchor(a)) {
+                                        sheet.anchor_para_h.insert(a.clone(), ph);
+                                    }
+                                }
+                            }
+                            for a in para.anchors.iter().filter(|a| crate::wrap::aligned_on_line(a) && !doc.odf_source) {
+                                seen.line_box.insert((bi, a.clone()), (line_top_f - margin_top_f, ctx.line_h));
+                            }
                             let mine: Vec<crate::wrap::Float> = match (hint.floats.iter().find(|h| h.0 == bi), hint.page(bi)) {
                                 // The drawing stays where the first run put it when the lines above it moved
                                 // down the page; it moves with its page
@@ -2423,7 +2472,7 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                                 }
                                 _ => {
                                     late_ctx = Some(ctx);
-                                    para.anchors.iter().filter(|a| !is_late_anchor(para, a)).flat_map(|a| crate::wrap::parse_floats(a, &ctx)).collect()
+                                    para.anchors.iter().filter(|a| !is_late_anchor(para, a) && !dyn_anchor(a)).flat_map(|a| crate::wrap::parse_floats(a, &ctx)).collect()
                                 }
                             };
                             if mine.iter().any(|f| f.y_range().0 < line_top_f - 0.02) {
@@ -2431,6 +2480,7 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                             }
                             seen.floats.push((bi, line_top_f, mine.clone()));
                             floats.extend(mine);
+                            floats.extend(dyn_fl);
                         }
                     }
                     let lh_plan = lh_of(para, frame, base, pfont.as_deref(), pitch);
@@ -2474,7 +2524,7 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                 let late_at: Vec<(usize, usize)> = para.anchors.iter().enumerate().filter(|(_, a)| is_late_anchor(para, a)).filter_map(|(k, a)| {
                     let o = *para.anchor_offs.get(a)?;
                     let n = gyou.iter().rposition(|l| l.first().is_some_and(|c| c.off + cap_len <= o))?;
-                    (n > 0).then_some((k, n))
+                    Some((k, n))
                 }).collect();
                 let mut y_row = y;
                 let mut anchor_dy = 0.0f32;
@@ -2685,7 +2735,8 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                                 if anchor_shift > 0.001 {
                                     sheet.anchor_keep.insert(a.clone(), anchor_shift);
                                 }
-                                sheet.anchors_at.push((a.clone(), if doc.odf_source { indent_para } else { 0.0 }, y - anchor_dy - crate::wrap::space_above(a, mae_mm)));
+                                let ay = if doc.odf_source { None } else { line_anchor_y(bi, a, hint, &mut sheet, para_page_top, hikui) };
+                                sheet.anchors_at.push((a.clone(), if doc.odf_source { indent_para } else { 0.0 }, ay.unwrap_or(y - anchor_dy - crate::wrap::space_above(a, mae_mm))));
                             }
                         }
                         // A line of an object alone in an ODF paragraph with a proportional
@@ -2760,7 +2811,8 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                             if anchor_shift > 0.001 {
                                     sheet.anchor_keep.insert(a.clone(), anchor_shift);
                                 }
-                                sheet.anchors_at.push((a.clone(), if doc.odf_source { x - (indent_mm - indent_para) } else { 0.0 }, y - anchor_dy - crate::wrap::space_above(a, mae_mm)));
+                            let ay = if doc.odf_source { None } else { line_anchor_y(bi, a, hint, &mut sheet, para_page_top, hikui) };
+                            sheet.anchors_at.push((a.clone(), if doc.odf_source { x - (indent_mm - indent_para) } else { 0.0 }, ay.unwrap_or(y - anchor_dy - crate::wrap::space_above(a, mae_mm))));
                         }
                     }
                     // A drawing counted from the line that holds it hangs from this line
@@ -2772,7 +2824,7 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                         if let Some(c) = &late_ctx {
                             // first run: the floats are computed from this line's top and the
                             // next run takes them from the hints
-                            let ctx = crate::wrap::Ctx { line_top: y - BASE_UP_MM, ..*c };
+                            let ctx = crate::wrap::Ctx { line_top: y - BASE_UP_MM, line_h: hikui, ..*c };
                             let fl: Vec<crate::wrap::Float> = crate::wrap::parse_floats(a, &ctx);
                             if !fl.is_empty() {
                                 if let Some(e) = seen.floats.iter_mut().rev().find(|e| e.0 == bi) {
@@ -2780,8 +2832,12 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                                 }
                                 seen.reach_up = true;
                             }
+                            if crate::wrap::aligned_on_line(a) && !doc.odf_source {
+                                seen.line_box.insert((bi, a.clone()), (y - BASE_UP_MM - c.margin_top, hikui));
+                            }
                         }
-                        sheet.anchors_at.push((a.clone(), if doc.odf_source { x - (indent_mm - indent_para) } else { 0.0 }, y - crate::wrap::space_above(a, mae_mm)));
+                        let ay = if doc.odf_source { None } else { line_anchor_y(bi, a, hint, &mut sheet, para_page_top, hikui) };
+                        sheet.anchors_at.push((a.clone(), if doc.odf_source { x - (indent_mm - indent_para) } else { 0.0 }, ay.unwrap_or(y - crate::wrap::space_above(a, mae_mm))));
                     }
                     // 幅はもう詰めてあるので、ここは並べるだけ
                     narabe(&mut cells, x, gap);
@@ -3031,6 +3087,10 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                         [indent_mm, shade_top - lh_of(para, frame, base, pfont.as_deref(), pitch) * 0.8, measure, h],
                         c.to_string(),
                     ));
+                }
+                // The height of an ODF paragraph after its text wrapped, for a drawing aligned on it
+                if doc.odf_source && !para.anchors.is_empty() {
+                    seen.para_h.insert(bi, (y - shade_top).max(0.0));
                 }
                 // **段落の後の空き**(前の空きと同じ決め方)
                 zen_ato = space_after_mm(para, base);

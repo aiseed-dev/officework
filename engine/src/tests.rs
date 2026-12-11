@@ -6865,6 +6865,74 @@ mod wrap_layout_tests {
         assert!((lines - 4.0).abs() < 0.1, "{lines} {r:?}");
     }
 
+    /// A 120 x `h` pt picture beside the text, counted from `from` and aligned by `al`
+    fn aligned_pic(from: &str, al: &str, h: f32) -> String {
+        pic(0.0, 120.0, h, "<wp:wrapSquare wrapText=\"bothSides\"/>")
+            .replace("relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset>", &format!("relativeFrom=\"{from}\"><wp:align>{al}</wp:align>"))
+    }
+
+    /// The text rows from the first, and the number of the first row that a picture narrows
+    fn narrowed_from(kana: &str, a: &str, at_byte: Option<usize>, odf: bool) -> (usize, usize) {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 451.3 * PT, line_height_mm: 13.625 * PT, y0_mm: 20.0 };
+        let mut d = Document::plain(kana);
+        d.odf_source = odf;
+        if let Some(Block::Para(p)) = d.blocks.first_mut() {
+            p.anchors.push(a.to_string());
+            if let Some(o) = at_byte {
+                p.anchor_offs.insert(a.to_string(), o);
+            }
+        }
+        d.page = Some(PageSetup { w_mm: 210.0, h_mm: 297.0, left_mm: 25.4, right_mm: 25.4, top_mm: 25.4, bottom_mm: 25.4, ..Default::default() });
+        let r = rows(&layout(&d, &m, &frame));
+        let first = r.iter().position(|x| x.2 < 40).expect("a narrowed row");
+        let n = r[first..].iter().take_while(|x| x.2 < 40 && x.1 > 1.0).count();
+        (((r[first].0 - r[0].0) / 13.625).round() as usize, n)
+    }
+
+    /// Word 16.0 (2026-12-11): a drawing counted from its paragraph ignores `wp:align`
+    #[test]
+    fn a_drawing_counted_from_its_paragraph_stands_at_its_top_whatever_the_alignment() {
+        let kana: String = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん".repeat(8);
+        for al in ["top", "center", "bottom"] {
+            assert_eq!(narrowed_from(&kana, &aligned_pic("paragraph", al, 80.0), None, false).0, 0, "{al}");
+        }
+    }
+
+    /// Word 16.0 (2026-12-11): a drawing counted from its line is aligned on the box of the line
+    /// that holds the anchor (the anchor is in the 4th line, rows 0 to 3 are above it)
+    #[test]
+    fn a_drawing_counted_from_its_line_is_aligned_on_the_box_of_that_line() {
+        let kana: String = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん".repeat(8);
+        // 30 pt high; the line is 13.625 pt: `top` starts at the line (3), `center` 8.2 pt up (a row above, 2), and
+        // `bottom` 16.4 pt up (the rows 1 and 2 meet it, from 1)
+        let at = Some(450);
+        assert_eq!(narrowed_from(&kana, &aligned_pic("line", "top", 30.0), at, false).0, 3);
+        assert_eq!(narrowed_from(&kana, &aligned_pic("line", "center", 30.0), at, false).0, 2);
+        assert_eq!(narrowed_from(&kana, &aligned_pic("line", "bottom", 30.0), at, false).0, 1);
+        assert_eq!(narrowed_from(&kana, &aligned_pic("line", "inside", 30.0), at, false).0, 1);
+        // the lower edge is the line's: the picture meets lines 1 to 3 (not the one below it)
+        assert_eq!(narrowed_from(&kana, &aligned_pic("line", "bottom", 30.0), at, false).1, 3);
+        // 80 pt high would reach above the body: it starts at the top of the body, line 0
+        assert_eq!(narrowed_from(&kana, &aligned_pic("line", "bottom", 80.0), at, false).0, 0);
+    }
+
+    /// LibreOffice 26.8.3.1 (2026-12-11): a drawing counted from its paragraph is aligned on the
+    /// height of the paragraph after its text wrapped. A 30 pt picture in the middle of the
+    /// paragraph meets the rows around the middle, not the first rows
+    #[test]
+    fn an_odf_drawing_is_aligned_on_the_height_of_its_paragraph() {
+        let kana: String = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん".repeat(8);
+        let top = narrowed_from(&kana, &aligned_pic("paragraph", "top", 30.0), None, true);
+        assert_eq!(top.0, 0);
+        let mid = narrowed_from(&kana, &aligned_pic("paragraph", "center", 30.0), None, true);
+        let bottom = narrowed_from(&kana, &aligned_pic("paragraph", "bottom", 30.0), None, true);
+        // the paragraph is 9 rows; the picture is 2.2 rows high
+        assert!(mid.0 >= 3 && mid.0 <= 4, "{mid:?}");
+        assert!(bottom.0 > mid.0 && bottom.0 >= 6, "{bottom:?}");
+    }
+
     #[test]
     fn top_and_bottom_puts_the_text_under_the_picture() {
         let kana: String = "あいうえお".repeat(40);

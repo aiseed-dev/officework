@@ -4925,6 +4925,12 @@ pub struct Sheet {
     /// pushed the paragraph down, which the drawing does not follow (it stays where the paragraph
     /// stood; Word 16.0). The paper side takes it off the paragraph's y
     pub anchor_keep: std::collections::HashMap<String, f32>,
+    /// For a docx drawing aligned on its line (by its XML): the height (mm) of the line that
+    /// holds the anchor, as it stood before the text wrapped. `anchors_at` has that line's y
+    pub anchor_line_h: std::collections::HashMap<String, f32>,
+    /// For an ODF drawing aligned on its paragraph (by its XML): the height (mm) of the paragraph
+    /// after its text wrapped, which the drawing was placed by
+    pub anchor_para_h: std::collections::HashMap<String, f32>,
     /// **紙面の下に出す脚注**。組み上がった行を、印のある本文の行の y と
     /// 一緒に持つ。どのページに載るかは折る側([`paper`] の頁割り)が決める —
     /// **脚注の高さは本文に使える高さを削る**ので、頁割りと切り離せない

@@ -27,6 +27,10 @@ const EMU_MM: f32 = 1.0 / 36000.0;
 pub const MIN_ROOM_MM: f32 = 18.0 * 25.4 / 72.0;
 /// A line whose top is within this of a float's lower edge still meets it
 const EDGE_MM: f32 = 0.02;
+/// A drawing aligned on the lower edge of its line (or of its paragraph, in ODF) stands this far (mm)
+/// above the edge, so that the next line, which starts at the edge, does not meet it (the paper
+/// side uses the same)
+pub const LINE_EDGE_MM: f32 = 0.03;
 /// Where Word starts the line it moves under a float: 0.125 pt below the edge
 pub const BELOW_MM: f32 = 0.044;
 
@@ -136,6 +140,16 @@ pub struct Hints {
     pub floats: Vec<(usize, f32, Vec<Float>)>,
     /// Some float reaches above the first line of its anchor paragraph
     pub reach_up: bool,
+    /// Some drawing of an ODF paragraph stands aligned on the paragraph's height, which is only
+    /// known after the paragraph is laid out: set the document again with the heights known
+    pub dynamic: bool,
+    /// Per block of an ODF document: the height of the paragraph after its text wrapped
+    /// (mm, the top of its first line to the foot of its last line)
+    pub para_h: std::collections::HashMap<usize, f32>,
+    /// Per drawing aligned on its line (docx; by its block and the anchor XML): where the line stood before the
+    /// text wrapped, as its top below the top of the page body, and its height. The next run
+    /// puts the drawing there, the paper side takes the height
+    pub line_box: std::collections::HashMap<(usize, String), (f32, f32)>,
     /// Per block: the top of the page body its first line stood on (NaN when unknown)
     pages: Vec<f32>,
 }
@@ -172,6 +186,12 @@ pub struct Ctx {
     /// Top margin of the page
     pub top_mm: f32,
     pub body_h: f32,
+    /// Height of the line that holds the anchor (a drawing aligned on its line)
+    pub line_h: f32,
+    /// An ODF document (LibreOffice's rules for a drawing's place)
+    pub odf: bool,
+    /// Height of the anchor paragraph after the text wrapped, when an earlier run measured it
+    pub para_h: Option<f32>,
 }
 
 /// The space above the paragraph (`mae` mm) when the drawing's vertical position counts from the
@@ -224,6 +244,25 @@ fn position(s: &str, name: &str) -> Option<(String, f32, Option<String>)> {
         body[v..].find('<').map(|e| body[v..v + e].trim().to_string())
     });
     Some((from, off, align))
+}
+
+/// A floating drawing aligned (`wp:align`) on the line that holds the anchor
+pub fn aligned_on_line(a: &str) -> bool {
+    a.contains("<wp:anchor ") && matches!(position(a, "<wp:positionV"), Some((from, _, Some(_))) if from == "line")
+}
+
+/// A floating drawing aligned (`wp:align`) on its paragraph
+pub fn aligned_on_paragraph(a: &str) -> bool {
+    a.contains("<wp:anchor ") && matches!(position(a, "<wp:positionV"), Some((from, _, Some(_))) if from == "paragraph")
+}
+
+/// Where a drawing `h` high stands in a box `room` high, by `wp:align`
+pub fn align_in(align: &str, room: f32, h: f32) -> f32 {
+    match align {
+        "center" => (room - h) / 2.0,
+        "bottom" => room - h,
+        _ => 0.0,
+    }
 }
 
 /// A floating drawing whose vertical position counts from the line that holds the anchor
@@ -297,13 +336,33 @@ fn parse_one(s: &str, c: &Ctx) -> Option<Float> {
         _ => (c.margin_top, c.body_h),
     };
     let y = match (vf.as_str(), valign.as_deref()) {
+        // LibreOffice aligns on the height of the paragraph after its text wrapped around the
+        // drawing (26.8.3.1, 2026-12-11); the height is known from an earlier run
+        ("paragraph", Some(al)) if c.odf => {
+            let eps = if al == "bottom" { LINE_EDGE_MM } else { 0.0 };
+            c.para_top + align_in(al, c.para_h.unwrap_or(h), h) - eps
+        }
+        // Word 16.0 (2026-12-11) ignores the alignment of a drawing counted from its paragraph:
+        // it stands at the top of the paragraph
         ("paragraph", _) => c.para_top + voff,
+        // Word aligns on the box of the line that holds the anchor, `inside` and `outside` as
+        // `bottom`, and keeps the drawing under the top of the page body
+        ("line", Some(al)) if !c.odf => {
+            let al = if matches!(al, "inside" | "outside") { "bottom" } else { al };
+            // (a drawing on the line's lower edge does not meet the next line, whose top is that edge:
+            // Word 16.0, `valign_line_bottom`; the edge is taken `LINE_EDGE_MM` up)
+            let eps = if al == "bottom" { LINE_EDGE_MM } else { 0.0 };
+            (c.line_top + align_in(al, c.line_h, h) - eps).max(c.margin_top)
+        }
         ("line", _) => c.line_top + voff,
         (_, Some("center")) => v0 + (vh - h) / 2.0,
         (_, Some("bottom")) => v0 + vh - h,
         (_, Some(_)) => v0,
         (_, None) => v0 + voff,
     };
+    // LibreOffice (26.8.3.1, 2026-12-11) moves a drawing counted from its paragraph up only when
+    // it would cross the bottom edge of the page; it may stand in the bottom margin
+    let y = if c.odf && matches!(vf.as_str(), "paragraph" | "line") { y.min(page_edge + c.page_h - h) } else { y };
     let dist = [attr_f(head, "distL") * EMU_MM, attr_f(head, "distR") * EMU_MM, attr_f(head, "distT") * EMU_MM, attr_f(head, "distB") * EMU_MM];
     let polygon = (wrap_name == "<wp:wrapTight" || wrap_name == "<wp:wrapThrough").then(|| {
         let i = s.find("<wp:wrapPolygon")?;
@@ -337,7 +396,11 @@ fn parse_one(s: &str, c: &Ctx) -> Option<Float> {
         FloatKind::Square
     };
     let eff = if matches!(kind, FloatKind::Polygon(_)) { [0.0; 4] } else { eff };
-    Some(Float { kind, side, ext: [x, x + w, y, y + h], dist, eff, page: c.margin_top })
+    // A line of LibreOffice that does not fit above the foot of the page's body starts the next page, which the
+    // drawing (it may stand in the bottom margin) does not reach: the text there is set as it is without it.
+    // Text pushed under a top-and-bottom drawing goes on to that page too
+    let y_end = if c.odf && matches!(vf.as_str(), "paragraph" | "line") { (y + h).min(c.margin_top + c.body_h - if kind_is_tb { 0.0 } else { c.line_h } - 0.05).max(y) } else { y + h };
+    Some(Float { kind, side, ext: [x, x + w, y, y_end], dist, eff, page: c.margin_top })
 }
 
 #[derive(Clone, Debug)]
@@ -518,6 +581,7 @@ mod tests {
         Ctx {
             para_top: 13.625 * PT, line_top: 13.625 * PT, indent: 0.0, col_w: COL, page_left: 72.0 * PT, page_w: 595.3 * PT,
             page_h: 841.9 * PT, margin_top: 0.0, top_mm: 72.0 * PT, body_h: 697.9 * PT,
+            line_h: LH, odf: false, para_h: None,
         }
     }
 
@@ -723,5 +787,75 @@ mod tests {
         let r = rows(&floats(&a), 2);
         near(r[0].0, 230.0);
         assert!(r[0].3 && r[1].3, "one stretch per row");
+    }
+
+    /// The anchor of a 120 x `h` pt picture whose vertical position counts from `from` and is aligned by `al`
+    fn aligned(from: &str, al: &str, h: f32) -> String {
+        anchor(0.0, 0.0, 120.0, h, "<wp:wrapSquare wrapText=\"bothSides\"/>", [0.0; 4], [0.0; 4])
+            .replace("relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset>", &format!("relativeFrom=\"{from}\"><wp:align>{al}</wp:align>"))
+    }
+
+    /// Word 16.0 (2026-12-11, `valign_paragraph_*`): `top`, `center`, `bottom`, `inside` and
+    /// `outside` all leave a drawing counted from its paragraph at the paragraph's top
+    #[test]
+    fn word_ignores_the_alignment_of_a_drawing_counted_from_its_paragraph() {
+        for al in ["top", "center", "bottom", "inside", "outside"] {
+            let f = parse_floats(&aligned("paragraph", al, 80.0), &ctx());
+            near(f[0].ext[2] / PT, 13.625);
+        }
+    }
+
+    /// Word 16.0 (2026-12-11, `valign_line_*`): the box of the line that holds the anchor; `inside`
+    /// and `outside` stand as `bottom`; not above the top of the page body
+    #[test]
+    fn word_aligns_a_drawing_on_the_box_of_its_line() {
+        let c = Ctx { line_top: 200.0 * PT, line_h: 13.625 * PT, ..ctx() };
+        let y = |al: &str, h: f32| parse_floats(&aligned("line", al, h), &c)[0].ext[2] / PT;
+        near(y("top", 30.0), 200.0);
+        near(y("center", 30.0), 200.0 + (13.625 - 30.0) / 2.0);
+        // the lower edge stands 0.03 mm over the line's, so that the next line does not meet it
+        near(y("bottom", 30.0), 200.0 + 13.625 - 30.0);
+        near(y("inside", 30.0), y("bottom", 30.0));
+        near(y("outside", 30.0), y("bottom", 30.0));
+        // an 80 pt picture on the lower edge of a line 200 pt down would stand above the body (top 0 here)
+        let c = Ctx { line_top: 20.0 * PT, ..c };
+        near(parse_floats(&aligned("line", "bottom", 80.0), &c)[0].ext[2] / PT, 0.0);
+    }
+
+    /// LibreOffice 26.8.3.1 (2026-12-11, `pic_valign_*`): the height of the paragraph after its text
+    /// wrapped, which an earlier run measured; the first run puts the drawing at the top
+    #[test]
+    fn libreoffice_aligns_a_drawing_on_the_height_of_its_paragraph() {
+        let c = Ctx { odf: true, para_h: Some(100.0 * PT), ..ctx() };
+        let y = |al: &str| parse_floats(&aligned("paragraph", al, 40.0), &c)[0].ext[2] / PT;
+        near(y("top"), 13.625);
+        near(y("center"), 13.625 + 30.0);
+        near(y("bottom"), 13.625 + 60.0);
+        let first = Ctx { para_h: None, ..c };
+        near(parse_floats(&aligned("paragraph", "center", 40.0), &first)[0].ext[2] / PT, 13.625);
+    }
+
+    /// LibreOffice (2026-12-11, `pic_*_low_*`): a drawing moves up only when it would cross the
+    /// bottom edge of the page, and the text of the next page is not narrowed by it
+    #[test]
+    fn libreoffice_keeps_a_drawing_in_the_bottom_margin_and_moves_it_up_at_the_page_edge() {
+        let mut c = Ctx { odf: true, ..ctx() };
+        let body_bottom = c.margin_top + c.body_h;
+        let low = |c: &Ctx, off: f32, h: f32| parse_floats(&anchor(0.0, off, 120.0, h, "<wp:wrapSquare wrapText=\"bothSides\"/>", [0.0; 4], [0.0; 4]), c);
+        // 80 pt high, ending 8 pt into the bottom margin: it stays
+        c.para_top = body_bottom - 80.0 * PT + 8.0 * PT;
+        c.line_top = c.para_top;
+        let f = low(&c, 0.0, 80.0);
+        near(f[0].ext[2] / PT, c.para_top / PT);
+        // the lines of the next page start at the body's foot: the wrapped stretch ends a line before it
+        assert!(f[0].ext[3] <= body_bottom - c.line_h);
+        // a 120 pt drawing at 700 pt would end past the page's edge (769.9 pt here): its lower edge becomes the page's
+        c.para_top = 700.0 * PT;
+        c.line_top = c.para_top;
+        let f = low(&c, 0.0, 120.0);
+        near(f[0].ext[2] / PT, 769.9 - 120.0);
+        // Word's rule is another one: a docx drawing is not moved by this
+        let w = Ctx { odf: false, ..c };
+        near(low(&w, 0.0, 120.0)[0].ext[2] / PT, 700.0);
     }
 }

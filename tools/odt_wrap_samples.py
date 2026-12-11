@@ -234,6 +234,10 @@ def compare(out):
         ok = len(lo[name]) == len(ow[name])
         why = ""
         for (ob_a, la), (ob_b, lb) in zip(lo[name], ow[name]):
+            # the picture and the filled shape: same count, and every edge within 1.5 pt
+            if len(ob_a) != len(ob_b) or any(abs(p - q) > 1.5 for a, b in zip(sorted(ob_a), sorted(ob_b)) for p, q in zip(a, b)):
+                ok, why = False, f"objects {[tuple(round(v, 1) for v in o) for o in ob_a]} / {[tuple(round(v, 1) for v in o) for o in ob_b]}"
+                break
             if len(la) != len(lb):
                 ok, why = False, f"{len(la)} vs {len(lb)} rows"
                 break

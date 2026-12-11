@@ -1735,6 +1735,85 @@ mod tests {
         assert_eq!((fill(0), fill(1)), (even_first, odd_first));
     }
 
+    /// A square-wrapped rectangle of 120 x 40 pt whose vertical position counts from `from`, aligned by `al`
+    fn aligned_box(from: &str, al: &str) -> String {
+        format!(r#"<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>
+<wp:positionV relativeFrom="{from}"><wp:align>{al}</wp:align></wp:positionV>
+<wp:extent cx="1524000" cy="508000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="b"/><a:graphic><a:graphicData><wps:wsp><wps:spPr>
+<a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></wps:spPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing>"#)
+    }
+
+    /// The top of the rectangle of [`aligned_box`] on the page, and the top of its paragraph's
+    /// first line (page mm), for a document of `lines` lines in which the third paragraph has it
+    fn aligned_box_at(from: &str, al: &str, odf: bool, at: Option<usize>) -> (f32, f32, kumihan::Sheet) {
+        let mut d = kumihan::Document::default();
+        d.odf_source = odf;
+        for k in 0..3 {
+            let mut p = kumihan::Paragraph {
+                runs: vec![kumihan::Run { text: "あいうえおかきくけこさしすせそたちつてと".repeat(if k == 1 { 12 } else { 1 }), size_pt: None, font: None, fmt: Default::default() }],
+                ..Default::default()
+            };
+            if k == 1 {
+                let a = aligned_box(from, al);
+                p.anchors.push(a.clone());
+                if let Some(o) = at {
+                    p.anchor_offs.insert(a, o);
+                }
+            }
+            d.push_para(p);
+        }
+        let (sheet, page, _) = doc_to_sheet(&d, None).expect("not laid out");
+        let shapes = foreign_shapes(&d, &sheet, page);
+        assert_eq!(shapes.len(), 1);
+        let (_, _, y) = sheet.anchors_at[0];
+        (shapes[0].y_mm, y - kumihan::BASE_UP_MM, sheet)
+    }
+
+    /// Word 16.0 (2026-12-11, `valign_paragraph_*`): the alignment of a drawing counted from its
+    /// paragraph is ignored, so a drawing aligned `bottom` stands at the top of its paragraph
+    #[test]
+    fn a_shape_counted_from_its_paragraph_ignores_its_alignment() {
+        for al in ["top", "center", "bottom", "inside", "outside"] {
+            let (y, para_top, _) = aligned_box_at("paragraph", al, false, None);
+            assert!((y - para_top).abs() < 0.05, "{al}: the shape is at {y} mm, the paragraph at {para_top} mm");
+        }
+    }
+
+    /// Word 16.0 (2026-12-11, `valign_line_*`): the box of the line that holds the anchor; the
+    /// anchor is in the 2nd line of the paragraph here (the first run's line, before the text wrapped)
+    #[test]
+    fn a_shape_counted_from_its_line_is_aligned_on_that_line() {
+        let first = aligned_box_at("line", "top", false, None).0;
+        let (top, top0, s) = aligned_box_at("line", "top", false, Some(3 * 20 * 4));
+        let lh = s.anchor_line_h.values().next().copied().expect("the height of the line");
+        assert!(lh > 3.0 && lh < 8.0, "{lh}");
+        // the line that holds the anchor is not the first one
+        assert!((top - top0).abs() < 0.05 && top > first + lh - 0.1, "{top} {top0} {first}");
+        let h = 40.0 * 25.4 / 72.0;
+        let bottom = aligned_box_at("line", "bottom", false, Some(3 * 20 * 4)).0;
+        let center = aligned_box_at("line", "center", false, Some(3 * 20 * 4)).0;
+        assert!((center - (top + (lh - h) / 2.0)).abs() < 0.1, "{center} {top}");
+        // the lower edge of the box is the line's, 0.03 mm over it; and not above the body
+        assert!((bottom - (top + lh - h - 0.03)).abs() < 0.1 || bottom >= 25.0, "{bottom} {top}");
+    }
+
+    /// LibreOffice 26.8.3.1 (2026-12-11): aligned on the height of the paragraph after its text
+    /// wrapped, which the sheet keeps for the drawing; and a drawing counted from its paragraph
+    /// stays above the bottom edge of the page
+    #[test]
+    fn an_odf_shape_is_aligned_on_the_height_of_its_paragraph() {
+        let h = 40.0 * 25.4 / 72.0;
+        let (top, para_top, _) = aligned_box_at("paragraph", "top", true, None);
+        assert!((top - para_top).abs() < 0.05);
+        let (mid, _, s) = aligned_box_at("paragraph", "center", true, None);
+        let ph = s.anchor_para_h.values().next().copied().expect("the paragraph's height");
+        assert!(ph > 20.0, "{ph}");
+        assert!((mid - (para_top + (ph - h) / 2.0)).abs() < 0.05, "{mid} {para_top} {ph}");
+        let (bottom, para_top, s) = aligned_box_at("paragraph", "bottom", true, None);
+        let ph = s.anchor_para_h.values().next().copied().expect("the paragraph's height");
+        assert!((bottom - (para_top + ph - h - 0.03)).abs() < 0.05, "{bottom} {para_top} {ph}");
+    }
+
     /// **紙に入らない図形は次の紙へ送る。**
     ///
     /// 錨の段落が紙の下の方にあると、そこからのずれを足した位置が紙の外に
@@ -4925,6 +5004,60 @@ fn anchor_place(
     anchor_place_at(from, zure, yose, ookisa, page, tate, kono, migi_page, page.left_mm)
 }
 
+/// Where a drawing `h` high stands in a box `room` high, by `wp:align` (the same as the layout's)
+fn align_in(align: &str, room: f32, h: f32) -> f32 {
+    match align {
+        "center" => (room - h) / 2.0,
+        "bottom" => room - h,
+        _ => 0.0,
+    }
+}
+
+/// The top of a drawing (page mm) of the anchor `a` in `sheet.anchors_at`, whose paragraph or
+/// line starts at `y_para` on the page. It is [`anchor_place`] except for the rules that need what
+/// the layout knows (the same numbers the layout wraps the text by):
+///
+/// * Word 16.0 (2026-12-11) ignores the alignment of a drawing counted from its paragraph: it
+///   stands at the top of the paragraph. A drawing aligned on its line stands in the box of the
+///   line that held the anchor before the text wrapped (`inside` and `outside` as `bottom`), and
+///   not above the top of the body.
+/// * LibreOffice 26.8.3.1 aligns on the height of the paragraph after its text wrapped, and moves
+///   a drawing counted from its paragraph or line up only when it would cross the bottom edge of
+///   the page (it may stand in the bottom margin).
+#[allow(clippy::too_many_arguments)]
+fn anchor_y(
+    sheet: &kumihan::Sheet,
+    a: &str,
+    from: &str,
+    zure: f32,
+    yose: Option<&str>,
+    ookisa: f32,
+    page: &kumihan::PageSetup,
+    y_para: f32,
+    migi_page: bool,
+) -> f32 {
+    let y = match (from, yose) {
+        ("paragraph", Some(al)) if sheet.odf_source => {
+            let room = sheet.anchor_para_h.get(a).copied().unwrap_or(ookisa);
+            // (the layout takes a drawing on the lower edge 0.03 mm up, `LINE_EDGE_MM`)
+            y_para + align_in(al, room, ookisa) - if al == "bottom" { 0.03 } else { 0.0 }
+        }
+        ("paragraph", Some(_)) => y_para,
+        ("line", Some(al)) if !sheet.odf_source && sheet.anchor_line_h.contains_key(a) => {
+            let al = if matches!(al, "inside" | "outside") { "bottom" } else { al };
+            // (the layout takes a drawing on the lower edge 0.03 mm up, `LINE_EDGE_MM`)
+            let eps = if al == "bottom" { 0.03 } else { 0.0 };
+            (y_para + align_in(al, sheet.anchor_line_h[a], ookisa) - eps).max(page.top_mm)
+        }
+        _ => anchor_place(from, zure, yose, ookisa, page, true, y_para, migi_page),
+    };
+    if sheet.odf_source && matches!(from, "paragraph" | "line") {
+        y.min(page.h_mm - ookisa)
+    } else {
+        y
+    }
+}
+
 /// `kono_x` is where the paragraph's text starts (page mm): the left
 /// margin in the body, the cell's text edge inside a table. `column` and
 /// `character` count from there (2026-09-19)
@@ -5131,7 +5264,7 @@ pub fn anchored_pictures(doc: &kumihan::Document, sheet: &mut kumihan::Sheet, pa
             let w_mm = anchor_size(f.w_pct.as_ref(), f.w_mm, &page, false);
             let h_mm = anchor_size(f.h_pct.as_ref(), f.h_mm, &page, true);
             let x = anchor_place_at(&f.h_from, anchor_offset(&f.h_from, f.x_mm, f.x_pct, &page, false), f.h_align.as_deref(), w_mm, &page, false, y_para, migi, x_moto);
-            let y = anchor_place(&f.v_from, anchor_offset(&f.v_from, f.y_mm, f.y_pct, &page, true), f.v_align.as_deref(), h_mm, &page, true, y_para, migi);
+            let y = anchor_y(sheet, a, &f.v_from, anchor_offset(&f.v_from, f.y_mm, f.y_pct, &page, true), f.v_align.as_deref(), h_mm, &page, y_para, migi);
             // sheet coordinates: x from the left margin, y continuous over pages
             let (at, clip) = fill_rect(&part, [x - page.left_mm, y + soko, w_mm, h_mm]);
             out.push(kumihan::FloatImage {
@@ -5509,8 +5642,8 @@ pub fn foreign_shapes(
                 let h_mm = anchor_size(f.h_pct.as_ref(), f.h_mm, &page, true);
                 let x = anchor_place_at(&f.h_from, anchor_offset(&f.h_from, f.x_mm, f.x_pct, &page, false), f.h_align.as_deref(),
                                         w_mm, &page, false, y_para, migi, x_moto) + f.dx_mm;
-                let mut y = anchor_place(&f.v_from, anchor_offset(&f.v_from, f.y_mm, f.y_pct, &page, true), f.v_align.as_deref(),
-                                         h_mm, &page, true, y_para, migi) + f.dy_mm;
+                let mut y = anchor_y(sheet, a, &f.v_from, anchor_offset(&f.v_from, f.y_mm, f.y_pct, &page, true), f.v_align.as_deref(),
+                                     h_mm, &page, y_para, migi) + f.dy_mm;
                 let mut kami = kami0;
                 let tsukaeru = (page.h_mm - page.top_mm - page.bottom_mm).max(1.0);
                 let mut nogare = 0;
@@ -5681,7 +5814,7 @@ pub fn drawing_boxes(doc: &kumihan::Document, sheet: &kumihan::Sheet, page: kumi
         let x_off = anchor_offset(&f.h_from, f.x_mm, f.x_pct, &page, false);
         let y_off = anchor_offset(&f.v_from, f.y_mm, f.y_pct, &page, true);
         let x = anchor_place_at(&f.h_from, x_off, f.h_align.as_deref(), w_mm, &page, false, y_para, migi, x_moto);
-        let mut y = anchor_place(&f.v_from, y_off, f.v_align.as_deref(), h_mm, &page, true, y_para, migi);
+        let mut y = anchor_y(sheet, a, &f.v_from, y_off, f.v_align.as_deref(), h_mm, &page, y_para, migi);
         let ox = anchor_place_at(&f.h_from, 0.0, None, w_mm, &page, false, y_para, migi, x_moto);
         let mut oy = anchor_place(&f.v_from, 0.0, None, h_mm, &page, true, y_para, migi);
         // The same carrying over to the next page as the shapes get ([`foreign_shapes`])
