@@ -24,6 +24,8 @@ pub struct Place {
     pub vpos: String,
     pub vrel: String,
     pub wrap: String,
+    /// The distance kept between the object and the text: left, right, top, bottom (`fo:margin-*`), mm
+    pub dist_mm: [f32; 4],
     pub behind: bool,
     pub z: i32,
 }
@@ -45,6 +47,11 @@ impl Place {
             vpos: get("style:vertical-pos"),
             vrel: if get("style:vertical-rel").is_empty() && page { "page".into() } else { get("style:vertical-rel") },
             wrap: get("style:wrap"),
+            dist_mm: {
+                let all = g.get("fo:margin").and_then(|v| len_mm(v));
+                let one = |k: &str| g.get(k).and_then(|v| len_mm(v)).or(all).unwrap_or(0.0);
+                [one("fo:margin-left"), one("fo:margin-right"), one("fo:margin-top"), one("fo:margin-bottom")]
+            },
             behind: get("style:run-through") == "background",
             z: n.attr("draw:z-index").and_then(|v| v.parse().ok()).unwrap_or(0),
             anchor_type,
@@ -108,7 +115,9 @@ pub fn anchor(p: &Place, inner: &str, name: &str, id: u32) -> String {
         _ => format!("<wp:posOffset>{}</wp:posOffset>", emu(p.y_mm)),
     };
     let wrap = match p.wrap.as_str() {
-        "parallel" | "dynamic" | "biggest" => r#"<wp:wrapSquare wrapText="bothSides"/>"#,
+        "parallel" | "biggest" => r#"<wp:wrapSquare wrapText="bothSides"/>"#,
+        // LibreOffice sets the text on the side with more room only (measured, 25.2/26.8)
+        "dynamic" => r#"<wp:wrapSquare wrapText="largest"/>"#,
         "left" => r#"<wp:wrapSquare wrapText="left"/>"#,
         "right" => r#"<wp:wrapSquare wrapText="right"/>"#,
         "none" => r#"<wp:wrapTopAndBottom/>"#,
@@ -121,7 +130,7 @@ pub fn anchor(p: &Place, inner: &str, name: &str, id: u32) -> String {
             r#"<w:r xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" "#,
             r#"xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" "#,
             r#"xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">"#,
-            r#"<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="{z}" "#,
+            r#"<w:drawing><wp:anchor distT="{dt}" distB="{db}" distL="{dl}" distR="{dr}" simplePos="0" relativeHeight="{z}" "#,
             r#"behindDoc="{behind}" locked="0" layoutInCell="1" allowOverlap="1">"#,
             r#"<wp:simplePos x="0" y="0"/>"#,
             r#"<wp:positionH relativeFrom="{hf}">{h}</wp:positionH>"#,
@@ -130,6 +139,10 @@ pub fn anchor(p: &Place, inner: &str, name: &str, id: u32) -> String {
             r#"<wp:docPr id="{id}" name="{name}"/><wp:cNvGraphicFramePr/>{inner}</wp:anchor></w:drawing></w:r>"#
         ),
         z = z,
+        dl = emu(p.dist_mm[0]),
+        dr = emu(p.dist_mm[1]),
+        dt = emu(p.dist_mm[2]),
+        db = emu(p.dist_mm[3]),
         behind = if p.behind { 1 } else { 0 },
         hf = p.h_from(),
         vf = p.v_from(),
@@ -498,5 +511,17 @@ mod tests {
         let x = anchor(&p, "", "s", 2);
         assert!(x.contains(r#"relativeFrom="margin"><wp:align>center</wp:align>"#));
         assert!(x.contains(r#"relativeFrom="paragraph"><wp:align>top</wp:align>"#));
+    }
+
+    /// LibreOffice 26.8 (2026-12-11, `tools/odt_wrap_samples.py`): the margins of a frame are the
+    /// distance to the text, and `dynamic` sets the text on the side with more room only
+    #[test]
+    fn the_margins_of_a_frame_are_the_distance_and_dynamic_takes_the_larger_side() {
+        let p = Place { wrap: "dynamic".into(), dist_mm: [1.0, 2.0, 3.0, 4.0], w_mm: 10.0, h_mm: 10.0, ..Default::default() };
+        let x = anchor(&p, "", "s", 1);
+        assert!(x.contains(r#"distT="108000" distB="144000" distL="36000" distR="72000""#), "{x}");
+        assert!(x.contains(r#"<wp:wrapSquare wrapText="largest"/>"#));
+        let q = Place { wrap: "biggest".into(), ..Default::default() };
+        assert!(anchor(&q, "", "s", 1).contains(r#"wrapText="bothSides""#));
     }
 }
