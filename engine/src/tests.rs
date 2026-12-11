@@ -6842,6 +6842,30 @@ mod wrap_layout_tests {
     }
 
     #[test]
+    fn a_picture_counted_from_a_line_hangs_from_the_line_that_holds_the_anchor() {
+        let kana: String = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん".repeat(8);
+        let a = pic(165.0, 120.0, 80.0, "<wp:wrapSquare wrapText=\"bothSides\"/>")
+            .replace("relativeFrom=\"paragraph\"><wp:posOffset>0<", "relativeFrom=\"line\"><wp:posOffset>381000<");
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 451.3 * PT, line_height_mm: 13.625 * PT, y0_mm: 20.0 };
+        let mut d = Document::plain(&kana);
+        if let Some(Block::Para(p)) = d.blocks.first_mut() {
+            // the anchor stands after the 100th character, in the third line
+            p.anchors.push(a.clone());
+            p.anchor_offs.insert(a, 300);
+        }
+        d.page = Some(PageSetup { w_mm: 210.0, h_mm: 297.0, left_mm: 25.4, right_mm: 25.4, top_mm: 25.4, bottom_mm: 25.4, ..Default::default() });
+        let r = rows(&layout(&d, &m, &frame));
+        let first = r[0].0;
+        let narrow = r.iter().position(|x| x.2 < 30).expect("a narrowed row");
+        // the picture top is 30 pt under the top of the third line (line 2), so the first
+        // narrowed line is the one whose box reaches it: line 4, not line 2 as from the first line
+        let lines = (r[narrow].0 - first) / 13.625;
+        assert!((lines - 4.0).abs() < 0.1, "{lines} {r:?}");
+    }
+
+    #[test]
     fn top_and_bottom_puts_the_text_under_the_picture() {
         let kana: String = "あいうえお".repeat(40);
         let s = lay(&kana, &pic(0.0, 120.0, 80.0, "<wp:wrapTopAndBottom/>"), 451.3);

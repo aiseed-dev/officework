@@ -154,6 +154,7 @@ impl Hints {
 }
 
 /// What the layout knows about the page and the anchor paragraph when a drawing is anchored
+#[derive(Clone, Copy)]
 pub struct Ctx {
     /// Top of the anchor paragraph, space before included
     pub para_top: f32,
@@ -223,6 +224,11 @@ fn position(s: &str, name: &str) -> Option<(String, f32, Option<String>)> {
         body[v..].find('<').map(|e| body[v..v + e].trim().to_string())
     });
     Some((from, off, align))
+}
+
+/// A floating drawing whose vertical position counts from the line that holds the anchor
+pub fn from_line(a: &str) -> bool {
+    a.contains("<wp:anchor ") && matches!(position(a, "<wp:positionV"), Some((from, _, _)) if from == "line")
 }
 
 /// The floats that the drawings of an anchor (the XML of one run) hang on the paragraph

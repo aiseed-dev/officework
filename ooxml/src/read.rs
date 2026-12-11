@@ -3523,6 +3523,7 @@ pub(super) fn parse_document_rels_num(
     let mut pending_cap: Option<Vec<Run>> = None;
     // 読めなかった要素の原文(画像など)。段落ごとに集めて持ち越す
     let mut anchors: Vec<String> = Vec::new();
+    let mut anchor_offs: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     // この段落で終わる節(w:pPr の中の w:sectPr)。段落を閉じるとき渡す
     let mut para_sect: Option<kumihan::SectionBreak> = None;
     // 表示できる画像(r:embed と wp:extent が読めたもの)
@@ -4367,6 +4368,12 @@ pub(super) fn parse_document_rels_num(
                             images.extend(group_pictures(raw, media));
                             match wrap_with_ns(raw, &ns_decls) {
                                 Some(wrapped) => {
+                                    // where in the text a floating drawing stands (Word counts a
+                                    // vertical position from the line that holds it)
+                                    let off = para.as_ref().map_or(0, |ps: &Vec<Run>| ps.iter().map(|r| r.text.len()).sum::<usize>()) + cur.len();
+                                    if off > 0 && wrapped.contains("<wp:anchor ") {
+                                        anchor_offs.insert(wrapped.clone(), off);
+                                    }
                                     anchors.push(wrapped);
                                     rep.note("画像・図形(保存では残る)");
                                 }
@@ -5413,7 +5420,7 @@ pub(super) fn parse_document_rels_num(
                             br_kara = false;
                             fr.paragraph_closed();
                             let mut p = Paragraph { toc: fr.toc_open(), fields: std::mem::take(&mut para_fields), rev: std::mem::take(&mut para_rev), align, raw_adoc: None, list_text: list_text.take(), list_fmt: list_fmt.take(),
-                                            anchors: std::mem::take(&mut anchors),
+                                            anchors: std::mem::take(&mut anchors), anchor_offs: std::mem::take(&mut anchor_offs),
                                 sect: para_sect.take(),
                                 images: std::mem::take(&mut images),
                                 comments: std::mem::take(&mut para_comments),

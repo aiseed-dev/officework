@@ -898,6 +898,9 @@ pub struct Paragraph {
     /// 読めなかった要素(画像など)の原文。**理解はしないが、捨てない。**
     /// 保存でそのまま返す
     pub anchors: Vec<String>,
+    /// Byte offset in the paragraph text of a floating drawing in `anchors` (keyed by its
+    /// XML); only drawings that stand after the first character are listed
+    pub anchor_offs: std::collections::HashMap<String, usize>,
     /// **この段落で終わる節**(`w:pPr` の中の `w:sectPr`)。
     /// 途中の節の区切りはここに載り、**最後の節は `Document::sect_raw`** が持つ
     /// (docx はそう書き分ける)
