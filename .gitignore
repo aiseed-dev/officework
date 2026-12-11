@@ -11,7 +11,7 @@ vendor/*
 .venv/
 
 # 手元に残すが、公開するものではない
-core/
+/core/
 demo.html
 index.html
 logo.svg
