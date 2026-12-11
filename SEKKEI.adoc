@@ -9052,7 +9052,7 @@ SmartArt の挿入、テキストアート(飾り文字)の挿入、ソルバー
 
 * writer と calc のリボンの「SmartArt の挿入」「テキストアートの挿入」と、calc のデータタブの「ソルバー」。
 * writer の SmartArt の一覧(分類と形)、テキストアートの字を打つ欄、右パネルのテキストアートのタブ。
-* calc のソルバーの小窓と解く処理、SmartArt の一覧、テキストアートの欄。
+* calc のソルバーのダイアログと解く処理、SmartArt の一覧、テキストアートの欄。
 * 同梱の Python のスクリプト `TEXTART_PY`・`SMARTART_PY`・`SOLVER_PY`、その試験、使っていた画面の文言 58 句(全言語)、絵4枚。
 * コマンドの手引き(docs/ja/commands)の3枚と、マニュアルの説明。
 
