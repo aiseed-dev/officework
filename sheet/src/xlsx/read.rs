@@ -1289,6 +1289,9 @@ pub(super) fn parse_drawing_anchors_with(
     let mut next_starts = false;
     let mut sp_name: Option<String> = None;
     let (mut path_w, mut path_h) = (1000.0f32, 1000.0f32);
+    // The `a:ext` of the shape's own `a:xfrm`. A `a:path` without `w` / `h` (default 0,
+    // ECMA-376 20.1.9.15 and the `default="0"` in dml-main.xsd) is drawn in these units.
+    let mut sp_ext: Option<(f32, f32)> = None;
     let mut has_custom = false;
     let mut in_from = false;
     // 右下のアンカー(xdr:to)。twoCellAnchor は「セルと一緒に動き、
@@ -1327,6 +1330,10 @@ pub(super) fn parse_drawing_anchors_with(
     let (mut in_style, mut style_ref, mut style_none) = (false, 0u8, false);
     // inside a run's `a:rPr` / `a:defRPr`, and whether a run already gave the text colour
     let (mut in_rpr, mut run_clr) = (false, false);
+    // In a run's `a:rPr`: the colour of its outline (`a:ln`), and whether the run says
+    // `a:noFill`. An outline-only text (WordArt) takes the outline colour as its letter
+    // colour; otherwise the outline colour is not the colour of the letters.
+    let (mut rpr_ln_clr, mut rpr_nofill) = (None::<String>, false);
     // `<a:noFill/>` を見たら、そこで決まりです。後から来る色で塗りません
     let (mut fill_kimatta, mut line_kimatta) = (false, false);
     let mut cur: Vec<u8> = Vec::new();
@@ -1380,6 +1387,7 @@ pub(super) fn parse_drawing_anchors_with(
                     sp_name = None;
                     has_custom = false;
                     (path_w, path_h) = (1000.0, 1000.0);
+                    sp_ext = None;
                     in_sp = false;
                     in_grp = None;
                     ko_off = (0, 0);
@@ -1441,6 +1449,12 @@ pub(super) fn parse_drawing_anchors_with(
                     _ => {}
                 },
                 // The colour of a run (`a:rPr/a:solidFill`) wins over the style's font colour
+                b"srgbClr" | b"sysClr" | b"schemeClr" if in_rpr && in_ln => {
+                    if rpr_ln_clr.is_none() {
+                        rpr_ln_clr = dml_base(&e, theme);
+                    }
+                }
+                b"noFill" if in_rpr && !in_ln => rpr_nofill = true,
                 b"srgbClr" | b"sysClr" | b"schemeClr" if in_rpr && !run_clr => {
                     if let Some(c) = dml_base(&e, theme) {
                         tfmt.color = Some(c);
@@ -1499,7 +1513,8 @@ pub(super) fn parse_drawing_anchors_with(
                 b"outerShdw" if in_sp => shadow = true,
                 b"ln" => {
                     in_ln = true;
-                    if let Some(w) = attr(&e, "w").and_then(|v| v.parse::<f32>().ok()) {
+                    // the outline of a run (`a:rPr/a:ln`) is not the line of the shape
+                    if let (Some(w), false) = (attr(&e, "w").and_then(|v| v.parse::<f32>().ok()), in_rpr) {
                         line_w = w / 12700.0;
                     }
                 }
@@ -1508,6 +1523,7 @@ pub(super) fn parse_drawing_anchors_with(
                 {
                     text_fmt_attr(&e, &mut tfmt);
                     in_rpr = matches!(local(e.name().as_ref()), b"rPr" | b"defRPr");
+                    (rpr_nofill, rpr_ln_clr) = (false, None);
                 }
                 b"blip" => {
                     if embed.is_none() {
@@ -1529,8 +1545,13 @@ pub(super) fn parse_drawing_anchors_with(
                     }
                 }
                 b"path" if has_custom => {
-                    path_w = attr(&e, "w").and_then(|v| v.parse().ok()).unwrap_or(1000.0);
-                    path_h = attr(&e, "h").and_then(|v| v.parse().ok()).unwrap_or(1000.0);
+                    // w / h missing or 0: the path uses the shape's own extent
+                    let (ew, eh) = sp_ext.unwrap_or((1000.0, 1000.0));
+                    let pick = |k: &str, own: f32| {
+                        attr(&e, k).and_then(|v| v.parse::<f32>().ok()).filter(|v| *v > 0.0).unwrap_or(own)
+                    };
+                    path_w = pick("w", ew);
+                    path_h = pick("h", eh);
                 }
                 b"t" if in_sp => in_t = true,
                 // **Start と Empty の両方で来る。** bodyPr も pPr も rPr も
@@ -1566,6 +1587,13 @@ pub(super) fn parse_drawing_anchors_with(
                     if cx.is_none() {
                         cx = attr(&e, "cx").and_then(|v| v.parse().ok());
                         cy = attr(&e, "cy").and_then(|v| v.parse().ok());
+                    }
+                    if in_sp {
+                        if let Some((w, h)) = attr(&e, "cx").zip(attr(&e, "cy")) {
+                            if let (Ok(w), Ok(h)) = (w.parse::<f32>(), h.parse::<f32>()) {
+                                sp_ext = Some((w, h));
+                            }
+                        }
                     }
                 }
                 b"blip" => {
@@ -1635,6 +1663,12 @@ pub(super) fn parse_drawing_anchors_with(
                     2 if !style_none && fill.is_none() && !fill_kimatta => fill = dml_base(&e, theme),
                     _ => {}
                 },
+                b"srgbClr" | b"sysClr" | b"schemeClr" if in_rpr && in_ln => {
+                    if rpr_ln_clr.is_none() {
+                        rpr_ln_clr = dml_base(&e, theme);
+                    }
+                }
+                b"noFill" if in_rpr && !in_ln => rpr_nofill = true,
                 b"srgbClr" | b"sysClr" | b"schemeClr" if in_rpr && !run_clr => {
                     if let Some(c) = dml_base(&e, theme) {
                         tfmt.color = Some(c);
@@ -1753,7 +1787,14 @@ pub(super) fn parse_drawing_anchors_with(
                 b"txBody" => in_body = false,
                 b"style" => (in_style, style_ref, style_none) = (false, 0, false),
                 b"lnRef" | b"fillRef" | b"effectRef" | b"fontRef" => (style_ref, style_none) = (0, false),
-                b"rPr" | b"defRPr" => in_rpr = false,
+                b"rPr" | b"defRPr" => {
+                    // outline-only letters: the outline colour is the letter colour
+                    if let (true, false, Some(c)) = (rpr_nofill, run_clr, rpr_ln_clr.take()) {
+                        tfmt.color = Some(c);
+                        run_clr = true;
+                    }
+                    (in_rpr, rpr_nofill, rpr_ln_clr) = (false, false, None);
+                }
                 // Each paragraph starts a new line (ECMA-376 21.1.2.2.6); an
                 // empty paragraph keeps its line
                 b"p" if in_body => text.push('\n'),

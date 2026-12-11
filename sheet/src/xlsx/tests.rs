@@ -5234,6 +5234,62 @@ mod smartart_tests {
         assert_eq!((v[1].0, v[1].1, v[1].2), (7, 8, 952_500));
     }
 
+    /// A connector of Excel's own org chart (cut from the diagram drawing part of a real file,
+    /// Excel 16.0 build 20625): its `a:path` has no `w` / `h`, so the points are in the
+    /// units of the shape's own extent (ECMA-376 20.1.9.15, `default="0"` in dml-main.xsd).
+    /// They were read against 1000 and the line ran off the page.
+    #[test]
+    fn a_connector_path_without_a_size_uses_the_extent_of_the_shape() {
+        let cn = r#"<dsp:sp modelId="{3002E91F-A470-4774-831C-8FB18EF28117}"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm><a:off x="1905000" y="567112"/><a:ext cx="1347801" cy="1024774"/></a:xfrm><a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="0" b="0"/><a:pathLst><a:path><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="0" y="907816"/></a:lnTo><a:lnTo><a:pt x="1347801" y="907816"/></a:lnTo><a:lnTo><a:pt x="1347801" y="1024774"/></a:lnTo></a:path></a:pathLst></a:custGeom><a:noFill/><a:ln w="19050" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="accent1"><a:shade val="60000"/></a:schemeClr></a:solidFill><a:prstDash val="solid"/><a:miter lim="800000"/></a:ln><a:effectLst/></dsp:spPr><dsp:style><a:lnRef idx="2"><a:scrgbClr r="0" g="0" b="0"/></a:lnRef><a:fillRef idx="0"><a:scrgbClr r="0" g="0" b="0"/></a:fillRef><a:effectRef idx="0"><a:scrgbClr r="0" g="0" b="0"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="tx1"/></a:fontRef></dsp:style></dsp:sp>"#;
+        let xml = format!(r#"<dsp:drawing xmlns:dsp="{DSP}" xmlns:a="{A}"><dsp:spTree>{cn}</dsp:spTree></dsp:drawing>"#);
+        let theme: Vec<String> = book::theme::OFFICE.iter().map(|s| s.to_string()).collect();
+        let v = parse_diagram_drawing(&xml, &theme);
+        assert_eq!(v.len(), 1);
+        let (x, y, cx, cy, s) = &v[0];
+        assert_eq!((*x, *y, *cx, *cy), (1_905_000, 567_112, 1_347_801, 1_024_774));
+        assert_eq!(s.points.len(), 4);
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
+        // the box is the whole path: every point lies inside it, the last at its bottom right
+        assert!(s.points.iter().all(|p| (0.0..=1.0).contains(&p.at.0) && (0.0..=1.0).contains(&p.at.1)), "{:?}", s.points);
+        assert!(near(s.points[2].at.0, 1.0) && near(s.points[2].at.1, 907_816.0 / 1_024_774.0));
+        assert!(near(s.points[3].at.0, 1.0) && near(s.points[3].at.1, 1.0));
+        assert_eq!((s.flip_h, s.flip_v, s.rot), (false, false, 0.0));
+        // no fill: the connector is a line only
+        assert_eq!(s.fill, None);
+        assert!(s.line.is_some());
+        // a `w` / `h` the file states still wins
+        let own = xml.replace("<a:path>", r#"<a:path w="2695602" h="2049548">"#);
+        let v = parse_diagram_drawing(&own, &theme);
+        assert!(near(v[0].4.points[3].at.0, 0.5) && near(v[0].4.points[3].at.1, 0.5), "{:?}", v[0].4.points);
+    }
+
+    /// WordArt of Excel (`a:rPr` with an outline `a:ln` first and then the fill): the letters
+    /// take the fill of the run, never the colour of its outline. Letters with `a:noFill` and an
+    /// outline take the outline colour. The outline width is not the width of the shape's line.
+    #[test]
+    fn wordart_letters_take_the_run_fill_and_an_outline_only_run_takes_its_outline() {
+        let one = |rpr: &str| {
+            let xml = format!(
+                r#"<xdr:wsDr xmlns:xdr="{XDR}" xmlns:a="{A}"><xdr:oneCellAnchor><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>27</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="2954655" cy="864789"/><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="4" name="x"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="1" y="1"/><a:ext cx="2954655" cy="864789"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></xdr:spPr><xdr:txBody><a:bodyPr wrap="none"/><a:lstStyle/><a:p><a:r><a:rPr lang="ja-JP" sz="3600">{rpr}<a:latin typeface="MS Gothic"/></a:rPr><a:t>A</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>"#
+            );
+            match parse_drawing_anchors(&xml).remove(0).5 {
+                DrawKind::Shape(s) => *s,
+                _ => panic!("not a shape"),
+            }
+        };
+        // the real run: outline tx2 (dark), fill bg2 (light)
+        let real = one(r#"<a:ln w="12700"><a:solidFill><a:srgbClr val="112233"/></a:solidFill><a:prstDash val="solid"/></a:ln><a:solidFill><a:srgbClr val="DDEEFF"/></a:solidFill><a:effectLst><a:outerShdw blurRad="41275" dist="20320"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>"#);
+        assert_eq!(real.text_fmt.color.as_deref(), Some("DDEEFF"));
+        assert_eq!(real.line_w, 1.5, "the outline of a run is not the line of the shape");
+        assert_eq!(real.line, None);
+        // outline only
+        let outline = one(r#"<a:ln w="12700"><a:solidFill><a:srgbClr val="112233"/></a:solidFill></a:ln><a:noFill/>"#);
+        assert_eq!(outline.text_fmt.color.as_deref(), Some("112233"));
+        // a fill and an outline-less run are as before
+        let plain = one(r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#);
+        assert_eq!(plain.text_fmt.color.as_deref(), Some("FF0000"));
+    }
+
     #[test]
     fn a_smartart_without_the_drawing_part_shows_nothing_and_is_not_a_chart() {
         let (b, rep) = read(Cursor::new(xlsx_with_smartart(false))).unwrap();
