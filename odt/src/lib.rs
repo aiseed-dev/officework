@@ -1512,7 +1512,10 @@ impl Conv {
                 }
                 let mut text = Vec::new();
                 self.blocks_in_shape(n, &mut text);
+                // The text as the file has it, for the save (see `shown` below)
+                let mut fw_base = None;
                 if fontwork {
+                    fw_base = Some(self.body_xml(text.clone(), col));
                     self.fontwork_look(n, &g, &place, &mut look, &mut text);
                 }
                 if !text.is_empty() {
@@ -1522,7 +1525,14 @@ impl Conv {
                 let xml = anchor::anchor(&place, &anchor::shape(&place, &look), "shape", self.next_id);
                 // The shape as the file has it (its geometry, its style and its group), which the
                 // DrawingML form cannot say; a save writes the shape from it
-                col.anchors.push(anchor::attach_shape(&xml, self.shape_note(n, &own_style)));
+                let mut note = self.shape_note(n, &own_style);
+                // Fontwork: the text shown has a size and a colour that the file did not give
+                // the text. A save writes the text as the file had it while the shown text is
+                // unchanged (`shown` is the text shown, `base` the text as read)
+                if let (Some(base), Some(shown)) = (fw_base, &look.text) {
+                    note.kids.push(Kid::Node(Node { name: "shown".into(), attrs: vec![("xml".into(), shown.clone()), ("base".into(), base)], kids: Vec::new() }));
+                }
+                col.anchors.push(anchor::attach_shape(&xml, note));
                 // A shape in the line makes the line as high as the shape reaches (the group it
                 // is in gives the line, the shape the place in it)
                 if place.anchor_type == "as-char" {
@@ -1571,9 +1581,10 @@ impl Conv {
     }
 
     /// A Fontwork shape is shown as plain text, centred in its box: the letters take the
-    /// shape's fill colour, and the box has no fill and no line. The size comes from the
-    /// paragraph style of the text, else from the shape's text style, else the letters are
-    /// fitted to the box (a full-width character is 1 em). The note of the shape keeps the
+    /// shape's fill colour, and the box has no fill and no line. The text is fitted to the
+    /// box on one line, as LibreOffice does, and the size of its text style is ignored
+    /// (`book::fontwork_size_pt`). Bold, italic and the font come from the paragraph style
+    /// of the text, else from the shape's text style. The note of the shape keeps the
     /// original node, so a save is not changed by this
     fn fontwork_look(&self, n: &Node, g: &Props, place: &anchor::Place, look: &mut anchor::Look, text: &mut [Block]) {
         let fill = (g.get("draw:fill").map(String::as_str) == Some("solid")).then(|| g.get("draw:fill-color").and_then(|v| color_of(v))).flatten();
@@ -1581,25 +1592,27 @@ impl Conv {
         look.grad = None;
         look.line = None;
         look.anchor = "ctr";
-        let size_of = |family_name: Option<&str>| {
-            family_name.and_then(|nm| self.st.props_without_default("paragraph", nm, "text").get("fo:font-size").and_then(|v| len_pt(v)))
-        };
-        let styled = n.nodes().find(|c| c.name == "text:p").and_then(|p| size_of(p.attr("text:style-name"))).or_else(|| size_of(n.attr("draw:text-style-name")));
-        let size = styled.unwrap_or_else(|| {
-            let chars = text
-                .iter()
-                .filter_map(|b| if let Block::Para(p) = b { Some(p.runs.iter().map(|r| r.text.chars().count()).sum::<usize>()) } else { None })
-                .max()
-                .unwrap_or(1)
-                .max(1) as f32;
-            let (wp, hp) = (place.w_mm / 25.4 * 72.0, place.h_mm / 25.4 * 72.0);
-            (hp * 0.7).min(wp / chars).max(1.0)
-        });
+        // The text style of the shape, then the paragraph's own style on top of it
+        let props_of = |name: Option<&str>| name.map(|nm| self.st.props_without_default("paragraph", nm, "text")).unwrap_or_default();
+        let mut tp = props_of(n.attr("draw:text-style-name"));
+        tp.extend(props_of(n.nodes().find(|c| c.name == "text:p").and_then(|p| p.attr("text:style-name"))));
+        let cf = self.char_fmt(&tp, true);
+        let face = self.face_name(&tp, true).or_else(|| self.face_name(&tp, false));
+        let lines: Vec<String> = text
+            .iter()
+            .filter_map(|b| if let Block::Para(p) = b { Some(p.runs.iter().map(|r| r.text.as_str()).collect::<String>()) } else { None })
+            .collect();
+        let size = book::fontwork_size_pt(&lines.join("\n"), place.w_mm, place.h_mm, cf.bold);
         for b in text.iter_mut() {
             if let Block::Para(p) = b {
                 p.align = Align::Center;
                 for r in &mut p.runs {
                     r.size_pt = Some(size);
+                    r.fmt.bold = cf.bold;
+                    r.fmt.italic = cf.italic;
+                    if face.is_some() {
+                        r.font = face.clone();
+                    }
                     if fill.is_some() {
                         r.fmt.color = fill.clone();
                     }

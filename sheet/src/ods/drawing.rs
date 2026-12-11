@@ -50,6 +50,7 @@ struct TProps {
     align: Option<book::HAlign>,
     size_pt: Option<f32>,
     font: Option<String>,
+    bold: Option<bool>,
 }
 
 /// Graphic styles of both parts, by name
@@ -113,6 +114,9 @@ impl GraphicStyles {
                                 if let Some((_, t)) = tcur.as_mut() {
                                     if let Some(v) = attr(e, "fo:font-size").and_then(|v| length_mm(&v)) {
                                         t.size_pt = Some(v / 25.4 * 72.0);
+                                    }
+                                    if let Some(w) = attr(e, "fo:font-weight") {
+                                        t.bold = Some(w == "bold" || w.parse::<u32>().is_ok_and(|n| n >= 600));
                                     }
                                     t.font = attr(e, "style:font-name-asian")
                                         .or_else(|| attr(e, "style:font-name"))
@@ -528,16 +532,15 @@ impl Capture {
             s.line = None;
             s.text_fmt.align = book::HAlign::Center;
             s.text_fmt.anchor = book::TextAnchor::Middle;
-            // The size comes from the shape's text style; with none, the
-            // letters are fitted to the box (a full-width character is 1 em)
-            let styled = self.attrs.get("draw:text-style-name").and_then(|n| gs.texts.get(n)).and_then(|t| t.size_pt);
-            if s.text_fmt.size_pt.is_none() {
-                s.text_fmt.size_pt = styled.or_else(|| {
-                    let n = s.text.as_deref().map_or(1, |t| t.lines().map(|l| l.chars().count()).max().unwrap_or(1)).max(1) as f32;
-                    let (wp, hp) = (w / 25.4 * 72.0, h / 25.4 * 72.0);
-                    Some((hp * 0.7).min(wp / n).max(1.0))
-                });
+            // The text is fitted to the box on one line, as LibreOffice does, and
+            // the size of the text style is ignored (see `book::fontwork`). Bold
+            // and the font come from the text styles, the shape's own first
+            let ts = self.attrs.get("draw:text-style-name").map(|n| gs.texts.get(n).cloned().unwrap_or_default()).unwrap_or_default();
+            s.text_fmt.bold = tt.bold.or(pp.bold).or(ts.bold).unwrap_or(false);
+            if s.text_fmt.font.is_none() {
+                s.text_fmt.font = ts.font.map(|n| gs.faces.get(&n).cloned().unwrap_or(n));
             }
+            s.text_fmt.size_pt = Some(book::fontwork_size_pt(s.text.as_deref().unwrap_or(""), w, h, s.text_fmt.bold));
         }
         if let Some(w) = g.line_w_pt {
             // A hairline (0) is drawn one pixel wide

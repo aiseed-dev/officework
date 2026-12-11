@@ -197,6 +197,9 @@ impl W<'_> {
     fn odf_shape(&mut self, a: &str, note: &Node) -> Option<String> {
         let mut text = String::new();
         if let Some(t) = between(a, "<w:txbxContent>", "</w:txbxContent>") {
+            // Text art that is still as it was shown is written as the file had it, without the
+            // size and the colour the display added
+            let t = note.child("shown").filter(|s| s.attr("xml") == Some(t)).and_then(|s| s.attr("base")).unwrap_or(t);
             let xml = format!(
                 r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>{t}</w:body></w:document>"#
             );
@@ -236,7 +239,7 @@ impl W<'_> {
             let _ = write!(x, r#" {k}="{}""#, esc(v));
         }
         x.push('>');
-        let kids: Vec<&Node> = note.nodes().filter(|c| !matches!(c.name.as_str(), "gp" | "group" | "orig")).collect();
+        let kids: Vec<&Node> = note.nodes().filter(|c| !matches!(c.name.as_str(), "gp" | "group" | "orig" | "shown")).collect();
         // A picture is followed by its title; a shape has the title first, then the text, then
         // the geometry
         let picture = element == "draw:frame";

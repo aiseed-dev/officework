@@ -243,7 +243,9 @@ fn a_fontwork_shape_is_kept_through_a_round_trip() {
     let d = &sh.shapes[0];
     assert!(d.kept, "the display shape is marked as a copy of the kept node");
     assert_eq!(d.text.as_deref(), Some("見積書"));
-    assert_eq!(d.text_fmt.size_pt, Some(32.0));
+    // The 32 pt of the text style is not used: 8 cm x 2 cm gives 0.8 x 56.7 pt (see `book::fontwork`)
+    let size = d.text_fmt.size_pt.unwrap();
+    assert!((size - 45.35).abs() < 0.1, "{size}");
     assert_eq!(d.text_fmt.color.as_deref(), Some("FF0000"));
     assert!((d.width_px - 8.0 / 2.54 * 96.0).abs() < 1.0 && (d.dx_px - 1.0 / 2.54 * 96.0).abs() < 1.0);
     assert!(d.fill.is_none() && d.line.is_none());
@@ -274,6 +276,48 @@ fn a_fontwork_shape_is_kept_through_a_round_trip() {
         assert!(again.sheets[0].kept_objects[0].xml.contains("fontwork-plain-text"));
         book = again;
     }
+}
+
+/// A Fontwork shape made by LibreOffice 26.8.3.1: in an empty cell, 3 cm x 0.66 cm, with a style
+/// of 32 pt bold and the geometry equations. It is shown on one line that fits the box, in bold,
+/// and the node is still written once
+#[test]
+fn a_fontwork_shape_of_libreoffice_is_fitted_to_its_box_and_is_bold() {
+    let content = r##"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" office:version="1.3"><office:automatic-styles><style:style style:name="gr1" style:family="graphic" style:parent-style-name="Default"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff8000"/><style:text-properties fo:font-size="32pt" fo:font-weight="bold"/></style:style><style:style style:name="P1" style:family="paragraph"><style:text-properties fo:font-size="32pt" fo:font-weight="bold"/></style:style></office:automatic-styles><office:body><office:spreadsheet><table:table table:name="S"><table:table-row><table:table-cell office:value-type="float" office:value="10"><text:p>10</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><draw:custom-shape draw:z-index="0" draw:style-name="gr1" draw:text-style-name="P1" svg:width="2.993cm" svg:height="0.659cm" svg:x="5.503cm" svg:y="1.5cm"><text:p>フォントワーク</text:p><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:text-areas="0 0 21600 21600" draw:text-path="true" draw:text-path-mode="normal" draw:text-path-scale="path" draw:type="fontwork-plain-text" draw:modifiers="10800" draw:enhanced-path="M ?f3 0 L ?f5 0 N M ?f6 21600 L ?f7 21600 N"><draw:equation draw:name="f0" draw:formula="$0 -10800"/><draw:equation draw:name="f1" draw:formula="?f0 *2"/><draw:handle draw:handle-range-x-minimum="6629" draw:handle-range-x-maximum="14971" draw:handle-position="$0 21600" draw:handle-position-x="$0" draw:handle-position-y="21600"/></draw:enhanced-geometry></draw:custom-shape></table:table-cell><table:table-cell/></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"##;
+    let manifest = r#"<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>"#;
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut buf);
+        let st = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, data) in [
+            ("mimetype", b"application/vnd.oasis.opendocument.spreadsheet".as_slice()),
+            ("content.xml", content.as_bytes()),
+            ("META-INF/manifest.xml", manifest.as_bytes()),
+        ] {
+            z.start_file(name, st).unwrap();
+            z.write_all(data).unwrap();
+        }
+        z.finish().unwrap();
+    }
+    let (b, rep) = read(buf.into_inner());
+    assert!(rep.is_lossless(), "{:?}", rep.unsupported);
+    let sh = &b.sheets[0];
+    assert_eq!(sh.shapes.len(), 1);
+    let d = &sh.shapes[0];
+    assert_eq!(d.at, Pos::new(1, 0));
+    assert!(d.text_fmt.bold, "bold comes from the text style");
+    // 7 full-width characters in 84.8 pt x 0.95 give 11.5 pt; 32 pt would wrap into several lines
+    let size = d.text_fmt.size_pt.unwrap();
+    assert!((size - 11.5).abs() < 0.3, "{size}");
+    assert!(size * 7.0 <= d.width_px * 0.75, "the line fits the width of the box");
+    let (bytes, wrep) = super::write(&b);
+    assert!(wrep.is_lossless(), "{:?}", wrep.left_out);
+    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("content.xml").unwrap(), &mut xml).unwrap();
+    assert_eq!(xml.matches("<draw:custom-shape").count(), 1, "the node is written once: {xml}");
+    assert_eq!(xml.matches("フォントワーク").count(), 1, "{xml}");
 }
 
 /// Data validation rules are written once before the sheets, their cells

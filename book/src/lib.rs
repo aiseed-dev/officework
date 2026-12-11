@@ -43,6 +43,9 @@ pub mod theme;
 pub mod table_style;
 /// The file type of a picture, from its first bytes
 pub mod image_format;
+/// The size of text art (Fontwork) shown as plain text
+pub mod fontwork;
+pub use fontwork::fontwork_size_pt;
 pub use image_format::{image_format, ImageFormat};
 /// How tall Excel makes a row that has no height
 pub mod row_fit;

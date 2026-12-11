@@ -1962,21 +1962,45 @@ fn a_line_height_stated_by_the_nearer_style_replaces_the_one_of_the_farther_styl
     assert_eq!(paras_of(&c)[1].line_pt.map(|p| p.1), Some(false));
 }
 
-/// A Fontwork shape is shown as plain text: the size from its text style,
-/// the letters in the fill colour, no fill and no line on the box
+/// A Fontwork shape is shown as plain text: the size fits the box on one line (the size of
+/// its text style is ignored, as LibreOffice does), the letters in the fill colour, no fill
+/// and no line on the box
 #[test]
 fn a_fontwork_shape_shows_its_text_with_the_fill_as_text_colour() {
     let geo = r##"<draw:enhanced-geometry draw:type="fontwork-plain-text" draw:text-path="true" svg:viewBox="0 0 21600 21600" draw:enhanced-path="M 0 0 L 21600 0 21600 21600 0 21600 0 0 Z N"/>"##;
     let auto = r##"<style:style style:name="fw" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#c00000" draw:stroke="solid" svg:stroke-color="#000000"/></style:style><style:style style:name="ts" style:family="paragraph"><style:text-properties fo:font-size="32pt"/></style:style>"##;
     let shape = |ts: &str, h: &str| format!(r##"<text:p>x<draw:custom-shape text:anchor-type="paragraph" draw:style-name="fw"{ts} svg:width="8cm" svg:height="{h}" svg:x="1cm" svg:y="1cm"><text:p>見積書</text:p>{geo}</draw:custom-shape></text:p>"##);
     let anchors = |d: &Document| d.paragraphs().flat_map(|p| p.anchors.iter().cloned()).collect::<Vec<_>>().join("");
+    // 8 cm x 2 cm: the height gives 0.8 x 56.7 pt = 45.4 pt, the width allows 71.8 pt. The 32 pt of
+    // the text style is not used
     let a = anchors(&built(&shape(r#" draw:text-style-name="ts""#, "2cm"), auto, ""));
     assert!(a.contains("見積書"), "{a}");
-    assert!(a.contains(r#"<w:sz w:val="64""#) && a.contains(r#"w:val="C00000""#), "{a}");
+    assert!(a.contains(r#"<w:sz w:val="91""#) && a.contains(r#"w:val="C00000""#), "{a}");
     assert!(a.contains("<a:noFill/>") && a.contains("<a:ln><a:noFill/></a:ln>") && a.contains(r#"<w:jc w:val="center""#), "{a}");
-    // With no size given, the letters fit the box: 0.7 x 2 cm = 39.7 pt, but 8 cm / 3 characters = 75 pt
+    // With no style the size is the same
     let a = anchors(&built(&shape("", "2cm"), auto, ""));
-    assert!(a.contains(r#"<w:sz w:val="79""#), "{a}");
+    assert!(a.contains(r#"<w:sz w:val="91""#), "{a}");
+}
+
+/// A Fontwork shape with a large style size in a small box gets a size that fits the box on
+/// one line; bold and italic come from the text style
+#[test]
+fn a_fontwork_shape_in_a_small_box_is_fitted_to_the_box_and_takes_bold_from_its_style() {
+    let geo = r##"<draw:enhanced-geometry draw:type="fontwork-plain-text" draw:text-path="true" svg:viewBox="0 0 21600 21600" draw:enhanced-path="M 0 0 L 21600 0 21600 21600 0 21600 0 0 Z N"/>"##;
+    let auto = r##"<style:style style:name="fw" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff8000"/></style:style><style:style style:name="ts" style:family="paragraph"><style:text-properties fo:font-size="32pt" fo:font-weight="bold" fo:font-style="italic"/></style:style>"##;
+    let body = format!(r##"<text:p>x<draw:custom-shape text:anchor-type="paragraph" draw:style-name="fw" draw:text-style-name="ts" svg:width="2.631cm" svg:height="0.585cm" svg:x="1cm" svg:y="1cm"><text:p>フォントワーク</text:p>{geo}</draw:custom-shape></text:p>"##);
+    let d = built(&body, auto, "");
+    let a = d.paragraphs().flat_map(|p| p.anchors.iter().cloned()).collect::<Vec<_>>().join("");
+    // 7 full-width characters in 74.6 pt x 0.95: 10.1 pt, one line (the 32 pt of the style would
+    // wrap into four lines and run out of the box)
+    assert!(a.contains(r#"<w:sz w:val="20""#), "{a}");
+    assert!(a.contains("<w:b/>") && a.contains("<w:i/>"), "{a}");
+    // A save writes the text as the file had it: no size and no colour were added to it
+    let (_, bytes) = again(&d);
+    let c = part(&bytes, "content.xml");
+    assert!(c.contains("フォントワーク") && c.contains(r#"draw:text-path="true""#), "{c}");
+    let auto_styles = &c[c.find("<office:automatic-styles>").unwrap()..c.find("</office:automatic-styles>").unwrap()];
+    assert!(!auto_styles.contains("font-size") && !auto_styles.contains("fo:color"), "{auto_styles}");
 }
 
 /// A Fontwork shape (text art) of a received odt is written back with its
