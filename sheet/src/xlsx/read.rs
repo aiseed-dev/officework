@@ -1330,10 +1330,11 @@ pub(super) fn parse_drawing_anchors_with(
     let (mut in_style, mut style_ref, mut style_none) = (false, 0u8, false);
     // inside a run's `a:rPr` / `a:defRPr`, and whether a run already gave the text colour
     let (mut in_rpr, mut run_clr) = (false, false);
-    // In a run's `a:rPr`: the colour of its outline (`a:ln`), and whether the run says
-    // `a:noFill`. An outline-only text (WordArt) takes the outline colour as its letter
-    // colour; otherwise the outline colour is not the colour of the letters.
-    let (mut rpr_ln_clr, mut rpr_nofill) = (None::<String>, false);
+    // In a run's `a:rPr`: the colours of its outline (`a:ln`) and of its fill, and the colour
+    // element being read (with its transforms so far). The letters take the outline colour
+    // when there is one, else the fill (text art is drawn as plain letters).
+    let (mut rpr_ln_clr, mut rpr_fill) = (None::<String>, None::<String>);
+    let mut rclr: Option<(String, bool, Vec<(String, f32)>)> = None;
     // `<a:noFill/>` を見たら、そこで決まりです。後から来る色で塗りません
     let (mut fill_kimatta, mut line_kimatta) = (false, false);
     let mut cur: Vec<u8> = Vec::new();
@@ -1449,17 +1450,8 @@ pub(super) fn parse_drawing_anchors_with(
                     _ => {}
                 },
                 // The colour of a run (`a:rPr/a:solidFill`) wins over the style's font colour
-                b"srgbClr" | b"sysClr" | b"schemeClr" if in_rpr && in_ln => {
-                    if rpr_ln_clr.is_none() {
-                        rpr_ln_clr = dml_base(&e, theme);
-                    }
-                }
-                b"noFill" if in_rpr && !in_ln => rpr_nofill = true,
-                b"srgbClr" | b"sysClr" | b"schemeClr" if in_rpr && !run_clr => {
-                    if let Some(c) = dml_base(&e, theme) {
-                        tfmt.color = Some(c);
-                        run_clr = true;
-                    }
+                b"srgbClr" | b"sysClr" | b"schemeClr" if in_rpr && !run_clr && !in_effect => {
+                    rclr = dml_base(&e, theme).map(|b| (b, in_ln, Vec::new()));
                 }
                 // **束(grpSp)。** 名前 `jogrp{番号}` が束の番号です。
                 // 中の図形は1つの入れ物に並ぶので、子ごとに押し出します
@@ -1523,7 +1515,7 @@ pub(super) fn parse_drawing_anchors_with(
                 {
                     text_fmt_attr(&e, &mut tfmt);
                     in_rpr = matches!(local(e.name().as_ref()), b"rPr" | b"defRPr");
-                    (rpr_nofill, rpr_ln_clr) = (false, None);
+                    (rpr_fill, rpr_ln_clr, rclr) = (None, None, None);
                 }
                 b"blip" => {
                     if embed.is_none() {
@@ -1663,16 +1655,9 @@ pub(super) fn parse_drawing_anchors_with(
                     2 if !style_none && fill.is_none() && !fill_kimatta => fill = dml_base(&e, theme),
                     _ => {}
                 },
-                b"srgbClr" | b"sysClr" | b"schemeClr" if in_rpr && in_ln => {
-                    if rpr_ln_clr.is_none() {
-                        rpr_ln_clr = dml_base(&e, theme);
-                    }
-                }
-                b"noFill" if in_rpr && !in_ln => rpr_nofill = true,
-                b"srgbClr" | b"sysClr" | b"schemeClr" if in_rpr && !run_clr => {
+                b"srgbClr" | b"sysClr" | b"schemeClr" if in_rpr && !run_clr && !in_effect => {
                     if let Some(c) = dml_base(&e, theme) {
-                        tfmt.color = Some(c);
-                        run_clr = true;
+                        if in_ln { rpr_ln_clr.get_or_insert(c); } else { rpr_fill.get_or_insert(c); }
                     }
                 }
                 b"srgbClr" | b"sysClr" | b"schemeClr" if in_sp && !in_effect && !in_body => {
@@ -1687,7 +1672,14 @@ pub(super) fn parse_drawing_anchors_with(
                 }
                 // Colour transforms inside the colour being read
                 // (ECMA-376 20.1.2.3: shade, tint, lumMod, lumOff)
-                t @ (b"shade" | b"tint" | b"lumMod" | b"lumOff") if clr.is_some() => {
+                t @ (b"shade" | b"tint" | b"lumMod" | b"lumOff" | b"satMod") if rclr.is_some() => {
+                    if let (Some(v), Some((_, _, mods))) =
+                        (attr(&e, "val").and_then(|v| v.parse::<f32>().ok()), rclr.as_mut())
+                    {
+                        mods.push((String::from_utf8_lossy(t).into_owned(), v / 100_000.0));
+                    }
+                }
+                t @ (b"shade" | b"tint" | b"lumMod" | b"lumOff" | b"satMod") if clr.is_some() => {
                     if let (Some(v), Some((_, _, mods))) =
                         (attr(&e, "val").and_then(|v| v.parse::<f32>().ok()), clr.as_mut())
                     {
@@ -1787,13 +1779,21 @@ pub(super) fn parse_drawing_anchors_with(
                 b"txBody" => in_body = false,
                 b"style" => (in_style, style_ref, style_none) = (false, 0, false),
                 b"lnRef" | b"fillRef" | b"effectRef" | b"fontRef" => (style_ref, style_none) = (0, false),
+                b"srgbClr" | b"sysClr" | b"schemeClr" if rclr.is_some() => {
+                    if let Some((base, for_ln, mods)) = rclr.take() {
+                        let m: Vec<(&str, f32)> = mods.iter().map(|(n, v)| (n.as_str(), *v)).collect();
+                        let c = book::theme::dml_color(&base, &m);
+                        if for_ln { rpr_ln_clr.get_or_insert(c); } else { rpr_fill.get_or_insert(c); }
+                    }
+                }
                 b"rPr" | b"defRPr" => {
-                    // outline-only letters: the outline colour is the letter colour
-                    if let (true, false, Some(c)) = (rpr_nofill, run_clr, rpr_ln_clr.take()) {
+                    // Text art is drawn as plain letters: a solid outline (`a:ln`) gives the
+                    // letter colour, since it is what makes the letters readable; else the fill
+                    if let (false, Some(c)) = (run_clr, rpr_ln_clr.take().or_else(|| rpr_fill.take())) {
                         tfmt.color = Some(c);
                         run_clr = true;
                     }
-                    (in_rpr, rpr_nofill, rpr_ln_clr) = (false, false, None);
+                    (in_rpr, rpr_fill, rpr_ln_clr, rclr) = (false, None, None, None);
                 }
                 // Each paragraph starts a new line (ECMA-376 21.1.2.2.6); an
                 // empty paragraph keeps its line

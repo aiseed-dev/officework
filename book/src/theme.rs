@@ -152,6 +152,7 @@ pub fn scheme_index(val: &str) -> Option<u8> {
 ///   the spec's example for a -20% lumOff (00FF00 → 009900) comes out this
 ///   way. Its example for a 50% lumMod (00FF00 → 007500) does not come out
 ///   of either reading (HSL gives 008000); HSL is used.
+/// - `satMod` multiplies the HSL saturation.
 /// - Other transforms are left out.
 pub fn dml_color(base: &str, mods: &[(&str, f32)]) -> String {
     let ch = |i: usize| {
@@ -177,6 +178,11 @@ pub fn dml_color(base: &str, mods: &[(&str, f32)]) -> String {
                 let l = if *name == "lumMod" { l * v } else { l + v };
                 (r, g, b) = hsl_to_rgb(h, s, l.clamp(0.0, 1.0));
             }
+            // 20.1.2.3.27: the HSL saturation is multiplied by the value
+            "satMod" => {
+                let (h, sat, l) = rgb_to_hsl(r, g, b);
+                (r, g, b) = hsl_to_rgb(h, (sat * v).clamp(0.0, 1.0), l);
+            }
             _ => {}
         }
     }
@@ -196,6 +202,8 @@ mod tests {
         assert_eq!(dml_color("00FF00", &[("lumOff", -0.2)]), "009900");
         // the photo box of the MHLW resume form: lt1 (white) with a 50% shade
         assert_eq!(dml_color("FFFFFF", &[("shade", 0.5)]), "BCBCBC");
+        // 20.1.2.3.27 satMod: half the saturation of 00FF00 (HSL s 1 -> 0.5) is 40BF40
+        assert_eq!(dml_color("00FF00", &[("satMod", 0.5)]), "40BF40");
         assert_eq!(scheme_index("lt1"), Some(0));
         assert_eq!(scheme_index("accent6"), Some(9));
         assert_eq!(scheme_index("phClr"), None);

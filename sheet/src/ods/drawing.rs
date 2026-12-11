@@ -525,9 +525,11 @@ impl Capture {
         s.text_fmt.font = tt.font.or(pp.font).map(|n| gs.faces.get(&n).cloned().unwrap_or(n));
         if self.fontwork {
             // Display only: the ods writes the original node (`KeptObject`).
-            // The letters take the shape's fill; the box itself is not drawn.
+            // The letters take the colour of the stroke when it is visible (it is what makes
+            // the letters readable in LibreOffice), else the shape's fill; the box itself is
+            // not drawn.
             s.kept = true;
-            s.text_fmt.color = g.fill.clone().flatten();
+            s.text_fmt.color = g.line.clone().flatten().or_else(|| g.fill.clone().flatten());
             s.fill = None;
             s.line = None;
             s.text_fmt.align = book::HAlign::Center;

@@ -5263,11 +5263,12 @@ mod smartart_tests {
         assert!(near(v[0].4.points[3].at.0, 0.5) && near(v[0].4.points[3].at.1, 0.5), "{:?}", v[0].4.points);
     }
 
-    /// WordArt of Excel (`a:rPr` with an outline `a:ln` first and then the fill): the letters
-    /// take the fill of the run, never the colour of its outline. Letters with `a:noFill` and an
-    /// outline take the outline colour. The outline width is not the width of the shape's line.
+    /// WordArt of Excel (`a:rPr` with an outline `a:ln` first and then the fill): text art is
+    /// drawn as plain letters, and a solid outline gives their colour (it is what makes the
+    /// letters readable); without an outline the fill does. Colour transforms (tint, satMod, ...)
+    /// apply. The outline width is not the width of the shape's line.
     #[test]
-    fn wordart_letters_take_the_run_fill_and_an_outline_only_run_takes_its_outline() {
+    fn wordart_letters_take_the_run_outline_colour_else_the_fill() {
         let one = |rpr: &str| {
             let xml = format!(
                 r#"<xdr:wsDr xmlns:xdr="{XDR}" xmlns:a="{A}"><xdr:oneCellAnchor><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>27</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="2954655" cy="864789"/><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="4" name="x"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="1" y="1"/><a:ext cx="2954655" cy="864789"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></xdr:spPr><xdr:txBody><a:bodyPr wrap="none"/><a:lstStyle/><a:p><a:r><a:rPr lang="ja-JP" sz="3600">{rpr}<a:latin typeface="MS Gothic"/></a:rPr><a:t>A</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>"#
@@ -5279,12 +5280,21 @@ mod smartart_tests {
         };
         // the real run: outline tx2 (dark), fill bg2 (light)
         let real = one(r#"<a:ln w="12700"><a:solidFill><a:srgbClr val="112233"/></a:solidFill><a:prstDash val="solid"/></a:ln><a:solidFill><a:srgbClr val="DDEEFF"/></a:solidFill><a:effectLst><a:outerShdw blurRad="41275" dist="20320"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>"#);
-        assert_eq!(real.text_fmt.color.as_deref(), Some("DDEEFF"));
+        assert_eq!(real.text_fmt.color.as_deref(), Some("112233"));
         assert_eq!(real.line_w, 1.5, "the outline of a run is not the line of the shape");
         assert_eq!(real.line, None);
         // outline only
         let outline = one(r#"<a:ln w="12700"><a:solidFill><a:srgbClr val="112233"/></a:solidFill></a:ln><a:noFill/>"#);
         assert_eq!(outline.text_fmt.color.as_deref(), Some("112233"));
+        // an outline with colour transforms: tint 50% of 00FF00 is BCFFBC
+        let tinted = one(r#"<a:ln w="12700"><a:solidFill><a:srgbClr val="00FF00"><a:tint val="50000"/></a:srgbClr></a:solidFill></a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#);
+        assert_eq!(tinted.text_fmt.color.as_deref(), Some("BCFFBC"));
+        // no outline: the fill, with its transforms
+        let fill_only = one(r#"<a:solidFill><a:srgbClr val="00FF00"><a:tint val="50000"/></a:srgbClr></a:solidFill>"#);
+        assert_eq!(fill_only.text_fmt.color.as_deref(), Some("BCFFBC"));
+        // an outline without a colour (a:noFill) does not give the letter colour
+        let no_line = one(r#"<a:ln><a:noFill/></a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#);
+        assert_eq!(no_line.text_fmt.color.as_deref(), Some("FF0000"));
         // a fill and an outline-less run are as before
         let plain = one(r#"<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>"#);
         assert_eq!(plain.text_fmt.color.as_deref(), Some("FF0000"));

@@ -1588,6 +1588,9 @@ impl Conv {
     /// original node, so a save is not changed by this
     fn fontwork_look(&self, n: &Node, g: &Props, place: &anchor::Place, look: &mut anchor::Look, text: &mut [Block]) {
         let fill = (g.get("draw:fill").map(String::as_str) == Some("solid")).then(|| g.get("draw:fill-color").and_then(|v| color_of(v))).flatten();
+        // The letters take the colour of a visible stroke, else the fill
+        let stroke = (g.get("draw:stroke").map(String::as_str) != Some("none")).then(|| g.get("svg:stroke-color").and_then(|v| color_of(v))).flatten();
+        let fill = stroke.or(fill);
         look.fill = None;
         look.grad = None;
         look.line = None;

@@ -1963,10 +1963,10 @@ fn a_line_height_stated_by_the_nearer_style_replaces_the_one_of_the_farther_styl
 }
 
 /// A Fontwork shape is shown as plain text: the size fits the box on one line (the size of
-/// its text style is ignored, as LibreOffice does), the letters in the fill colour, no fill
-/// and no line on the box
+/// its text style is ignored, as LibreOffice does), the letters in the colour of a visible stroke
+/// (else the fill colour), no fill and no line on the box
 #[test]
-fn a_fontwork_shape_shows_its_text_with_the_fill_as_text_colour() {
+fn a_fontwork_shape_shows_its_text_with_the_stroke_else_the_fill_as_text_colour() {
     let geo = r##"<draw:enhanced-geometry draw:type="fontwork-plain-text" draw:text-path="true" svg:viewBox="0 0 21600 21600" draw:enhanced-path="M 0 0 L 21600 0 21600 21600 0 21600 0 0 Z N"/>"##;
     let auto = r##"<style:style style:name="fw" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#c00000" draw:stroke="solid" svg:stroke-color="#000000"/></style:style><style:style style:name="ts" style:family="paragraph"><style:text-properties fo:font-size="32pt"/></style:style>"##;
     let shape = |ts: &str, h: &str| format!(r##"<text:p>x<draw:custom-shape text:anchor-type="paragraph" draw:style-name="fw"{ts} svg:width="8cm" svg:height="{h}" svg:x="1cm" svg:y="1cm"><text:p>見積書</text:p>{geo}</draw:custom-shape></text:p>"##);
@@ -1975,11 +1975,20 @@ fn a_fontwork_shape_shows_its_text_with_the_fill_as_text_colour() {
     // the text style is not used
     let a = anchors(&built(&shape(r#" draw:text-style-name="ts""#, "2cm"), auto, ""));
     assert!(a.contains("見積書"), "{a}");
-    assert!(a.contains(r#"<w:sz w:val="91""#) && a.contains(r#"w:val="C00000""#), "{a}");
+    // the stroke is visible (solid, #000000): the letters take its colour, not the fill's
+    assert!(a.contains(r#"<w:sz w:val="91""#) && a.contains(r#"w:val="000000""#) && !a.contains("C00000"), "{a}");
     assert!(a.contains("<a:noFill/>") && a.contains("<a:ln><a:noFill/></a:ln>") && a.contains(r#"<w:jc w:val="center""#), "{a}");
     // With no style the size is the same
     let a = anchors(&built(&shape("", "2cm"), auto, ""));
     assert!(a.contains(r#"<w:sz w:val="91""#), "{a}");
+    // No stroke (draw:stroke="none"): the fill colour
+    let none = auto.replace(r#"draw:stroke="solid""#, r#"draw:stroke="none""#);
+    let a = anchors(&built(&shape("", "2cm"), &none, ""));
+    assert!(a.contains(r#"w:val="C00000""#), "{a}");
+    // A stroke without a stroke-color gives no colour: the fill
+    let nocol = auto.replace(r##" svg:stroke-color="#000000""##, "");
+    let a = anchors(&built(&shape("", "2cm"), &nocol, ""));
+    assert!(a.contains(r#"w:val="C00000""#), "{a}");
 }
 
 /// A Fontwork shape with a large style size in a small box gets a size that fits the box on

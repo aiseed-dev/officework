@@ -281,6 +281,39 @@ fn a_fontwork_shape_is_kept_through_a_round_trip() {
 /// A Fontwork shape made by LibreOffice 26.8.3.1: in an empty cell, 3 cm x 0.66 cm, with a style
 /// of 32 pt bold and the geometry equations. It is shown on one line that fits the box, in bold,
 /// and the node is still written once
+/// The letters of a Fontwork shape take the colour of a visible stroke; else the fill colour
+#[test]
+fn the_letters_of_a_fontwork_shape_take_the_stroke_colour_else_the_fill() {
+    let content = r##"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:foo="urn:example:foo" office:version="1.3"><office:automatic-styles><style:style style:name="gr1" style:family="graphic" style:parent-style-name="standard"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000"/></style:style><style:style style:name="P1" style:family="paragraph"><style:text-properties fo:font-size="32pt"/></style:style></office:automatic-styles><office:body><office:spreadsheet><table:table table:name="S"><table:table-row><table:table-cell office:value-type="float" office:value="1"><text:p>1</text:p><draw:custom-shape draw:style-name="gr1" draw:text-style-name="P1" draw:layer="layout" svg:width="8cm" svg:height="2cm" svg:x="1cm" svg:y="1cm" foo:note="kept"><text:p>見積書</text:p><draw:enhanced-geometry draw:type="fontwork-plain-text" draw:text-path="true" draw:text-path-mode="normal" svg:viewBox="0 0 21600 21600" draw:enhanced-path="M 0 0 L 21600 0 21600 21600 0 21600 0 0 Z N"/></draw:custom-shape></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"##;
+    let manifest = r#"<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/></manifest:manifest>"#;
+    let colour = |graphic: &str| {
+        let content = content.replace(r##"draw:fill="solid" draw:fill-color="#ff0000"/>"##, graphic);
+        let mut buf = Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut buf);
+            let st = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            for (name, data) in [
+                ("mimetype", b"application/vnd.oasis.opendocument.spreadsheet".as_slice()),
+                ("content.xml", content.as_bytes()),
+                ("META-INF/manifest.xml", manifest.as_bytes()),
+            ] {
+                z.start_file(name, st).unwrap();
+                z.write_all(data).unwrap();
+            }
+            z.finish().unwrap();
+        }
+        let (b, _) = read(buf.into_inner());
+        b.sheets[0].shapes[0].text_fmt.color.clone()
+    };
+    // fill red, stroke blue and visible: blue
+    assert_eq!(colour(r##"draw:fill="solid" draw:fill-color="#ff0000" draw:stroke="solid" svg:stroke-color="#0000ff"/>"##).as_deref(), Some("0000FF"));
+    // no stroke: the fill
+    assert_eq!(colour(r##"draw:fill="solid" draw:fill-color="#ff0000" draw:stroke="none" svg:stroke-color="#0000ff"/>"##).as_deref(), Some("FF0000"));
+    // no stroke at all in the style: the fill
+    assert_eq!(colour(r##"draw:fill="solid" draw:fill-color="#ff0000"/>"##).as_deref(), Some("FF0000"));
+}
+
 #[test]
 fn a_fontwork_shape_of_libreoffice_is_fitted_to_its_box_and_is_bold() {
     let content = r##"<?xml version="1.0" encoding="UTF-8"?>
