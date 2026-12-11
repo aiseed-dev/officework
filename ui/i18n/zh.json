@@ -1891,7 +1891,6 @@
  "autosum": "自动求和",
  "record_actions": "记录操作",
  "delete_comment": "删除批注",
- "solver": "规划求解",
  "text_data": "文本转数据",
  "remove_arrows": "删除追踪箭头",
  "fill": "填充",

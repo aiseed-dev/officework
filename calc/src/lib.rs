@@ -686,7 +686,7 @@ pub struct Calc {
 }
 
 impl HasEditor for Calc {
-    // 小さな入力のパネル(名前の定義など)・ソルバーの小窓が開いている間は、
+    // 小さな入力のパネル(名前の定義など)が開いている間は、
     // 打鍵(IME含む)はそこへ
     fn editor(&mut self) -> &mut Editor {
         // The fields of the Print page of the File menu; keys go to a spare editor while no field has

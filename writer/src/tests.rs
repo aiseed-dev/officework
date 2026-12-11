@@ -5380,7 +5380,7 @@ mod tebiki_ni_awaseta_tests {
     }
 }
 
-/// 挿入タブの Python の絵(グラフ・テキストアート)。描く所は Python なので、
+/// 挿入タブの Python の絵(グラフ)。描く所は Python なので、
 /// ここでは指図の組み立てと欄の開き方だけを見る
 #[cfg(test)]
 mod python_picture_tests {
@@ -5474,7 +5474,7 @@ mod fill_field_tests {
     }
 }
 
-/// **図形の複数選択と、図形・SmartArt の一覧**(2026-09-02)。
+/// **図形の複数選択と、図形の一覧**(2026-09-02)。
 #[cfg(test)]
 mod shape_pick_tests {
     use crate::*;
