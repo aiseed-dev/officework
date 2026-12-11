@@ -3070,4 +3070,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_shadow_bottom_right", "右下に影"),
     ("rp_image_size_cm", "画像の大きさ(センチ。例: 5.5)"),
     ("shape_alpha_percent", "不透明度(0〜100 %)"),
+    ("macros_folder_stopped", "このフォルダーのマクロは止めてあります。"),
+    ("trust_this_folder", "このフォルダーを信用する"),
+    ("folder_trusted", "フォルダーを信用しました: {}"),
 ];

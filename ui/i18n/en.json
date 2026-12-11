@@ -3223,5 +3223,8 @@
  "rp_shadow_bottom_right": "Shadow: bottom right",
  "rp_image_size_cm": "Picture size in centimetres (for example 5.5)",
  "table_flag_on": "Table {}: {} turned on (Ctrl+Z undoes this)",
- "table_flag_off": "Table {}: {} turned off (Ctrl+Z undoes this)"
+ "table_flag_off": "Table {}: {} turned off (Ctrl+Z undoes this)",
+ "macros_folder_stopped": "The macros of this folder are stopped.",
+ "trust_this_folder": "Trust this folder",
+ "folder_trusted": "The folder is trusted: {}"
 }

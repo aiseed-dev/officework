@@ -452,6 +452,7 @@ impl Calc {
             fn_args: None,
             ref_pick: None,
             quit_ask: false,
+            folder_notice_closed: None,
             menu_at: None,
             menu_sub: None,
             pick: None,

@@ -4815,7 +4815,7 @@ impl Calc {
                             (Some(b), None) => {
                                 ui::tf!("no_py_files_yet", b.display().to_string()).to_string()
                             }
-                            (None, None) => ui::t!("macros_save_document_first").to_string(),
+                            (None, None) => crate::py::no_binder_message(),
                         }
                     } else {
                         let mut s = String::new();
@@ -4900,7 +4900,7 @@ impl Calc {
                             Some(b) => {
                                 ui::tf!("there_no_py_files", name, b.display().to_string()).into()
                             }
-                            None => ui::t!("macros_save_document_first").into(),
+                            None => crate::py::no_binder_message().into(),
                         };
                     }
                 } else {

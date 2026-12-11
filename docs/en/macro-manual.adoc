@@ -26,7 +26,7 @@ Macros live in the folder where the document is saved. The `.py` files go in its
 "Month end" = "macros.month_end:main"
 ----
 
-Macros of installed packages are listed too: a package installed in the folder's `.venv` or in `~/.config/officework/.venv` that declares the same groups. To use a macro in every document, make it a package and install it into `~/.config/officework/.venv`. When a name exists in both, the folder's macro wins. The old `funcs/`, `ribbon/`, `plugins/` and `records/` folders under `~/.config/officework/` are no longer read.
+Macros of installed packages are listed too: a package installed in the folder's `.venv` (once the folder is trusted, see below) or in `~/.config/officework/.venv` that declares the same groups. To use a macro in every document, make it a package and install it into `~/.config/officework/.venv`. When a name exists in both, the folder's macro wins. The old `funcs/`, `ribbon/`, `plugins/` and `records/` folders under `~/.config/officework/` are no longer read.
 
 To become a ribbon button, a file declares itself at the top:
 
@@ -39,6 +39,31 @@ The button appears after the built-in buttons on the declared tab (the order nev
 Without a tab the button goes to the Plugins tab; when there is no such button, the Plugins tab is not shown.
 The tab can be named in English (`"Plugins"`) or in the language shown on screen. `"マクロ"` and `"Macros"` of older files lead to the Plugins tab.
 Files written with the previous key names still load.
+
+=== The macros of a folder are used only after you trust the folder
+
+A folder you received from someone else may contain macros. Opening a document never runs them. officework uses the macros of a folder only after you have trusted that folder once.
+
+Until the folder is trusted:
+
+* The declarations in its `pyproject.toml` are not read. Its cell functions, macros and ribbon buttons are not listed.
+* Its `.venv` is not used: neither the Python in it nor the packages in it.
+* Cells that call a Python function of the folder keep the value saved in the book.
+* Its `.py` files are not loaded, not even by a macro of an installed package.
+
+The document itself opens, and can be edited and saved, as usual. The macros of the packages you installed in `~/.config/officework/.venv` keep working.
+
+The folder in question is the one opened with "Open folder", or the folder of the document from the moment the Macros dialog or "Record macro" is first used. When that folder is not trusted and has a `pyproject.toml` or a virtual environment (`.venv`, `venv` or `.env`), a notice appears at the lower right of the sheet or the page: "The macros of this folder are stopped." with the button "Trust this folder". Press the button only when you know where the folder came from. The cell functions, macros and ribbon buttons of the folder are in use from that moment. The mark at the top right closes the notice. A closed notice comes back when another such folder is opened, when "Add macro" or "Record macro" is refused (below), or when officework is started again. Nothing is asked when a document opens.
+
+Trust applies to that exact folder. The folders inside it are not trusted. The trusted folders are listed in `~/.config/officework/trusted_folders`, one path per line. To take the trust back, delete the line and start officework again.
+
+"Add macro" and "Record macro" trust the folder themselves when it holds no code yet, that is, when all of these are true:
+
+* it has no `pyproject.toml`
+* it has no `.venv`, `venv` or `.env` folder
+* it has no `.py`, `.pyc`, `.so`, `.pyd` or `.pth` file directly in it, and no folder with an `__init__.py` directly in it
+
+In any other folder that is not trusted, the two commands add nothing. The status bar says "The macros of this folder are stopped." and the notice appears.
 
 == Choosing the tabs and buttons: the ribbon settings file
 

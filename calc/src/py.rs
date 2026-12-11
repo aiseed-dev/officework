@@ -363,10 +363,28 @@ pub(crate) fn entry_command(
     Ok(c)
 }
 
-/// The binder: the folder of the open document. Macros live there. None while
-/// no folder is known (an unsaved document): the lists are empty then.
+/// The binder as code: the folder whose macros are in use, which is the open
+/// folder once the user trusted it. None while no folder is known (an unsaved
+/// document) or while the folder is not trusted: the lists are empty then. The
+/// declarations, the `.venv` and `sys.path` come from this folder only.
 pub(crate) fn binder() -> Option<PathBuf> {
+    pyrun::trusted_work_dir().filter(|d| d.is_dir())
+}
+
+/// The binder as data: the open folder, trusted or not. A macro the user pressed
+/// writes its files there, and the sandbox shows it.
+pub(crate) fn data_dir() -> Option<PathBuf> {
     pyrun::work_dir().filter(|d| d.is_dir())
+}
+
+/// What the status line says when there is no binder to use: the macros of the
+/// open folder are stopped, or no folder is known yet.
+pub(crate) fn no_binder_message() -> String {
+    if pyrun::stopped_work_dir().is_some() {
+        ui::t!("macros_folder_stopped").to_string()
+    } else {
+        ui::t!("macros_save_document_first").to_string()
+    }
 }
 
 /// UDF の登録簿。**大文字にした関数名** → その名前を持つ (モジュール, 実際の名前)。
@@ -407,7 +425,7 @@ static PLUGINS_SEEN: std::sync::Mutex<Option<Vec<(PathBuf, u64, std::time::Syste
 
 /// Builds the table again when the binder changed. Returns whether it did.
 pub(crate) fn refresh_udfs_if_changed() -> bool {
-    let now = pyrun::entry::shape(pyrun::work_dir().as_deref());
+    let now = pyrun::entry::shape(pyrun::trusted_work_dir().as_deref());
     let Ok(mut last) = PLUGINS_SEEN.lock() else { return false };
     if last.as_ref() == Some(&now) {
         return false;
@@ -431,8 +449,7 @@ pub(crate) fn start_udf_watch(view: gpui::Entity<Calc>, cx: &mut gpui::App) {
                 // 中身も変わる。**指紋を捨てて計算し直させる** — 引数が同じ
                 // ままでも、関数の中身が変わっていれば答えは変わるため
                 if refresh_udfs_if_changed() {
-                    book::calc::recalc_all(&mut calc.book);
-                    calc.udf_stamp.clear();
+                    calc.after_udfs_changed();
                     cx.notify();
                 }
                 // リボンに置いたマクロも見る。**別の置き場なので別に見る** —
@@ -466,6 +483,50 @@ pub(crate) fn resolve_udf(name: &str) -> Result<(String, String), String> {
 }
 
 impl Calc {
+    /// The cells that call a Python function are computed again after the table
+    /// of functions changed. The fingerprints go, so that a function whose body
+    /// changed is run even when its arguments did not.
+    pub(crate) fn after_udfs_changed(&mut self) {
+        book::calc::recalc_all(&mut self.book);
+        self.udf_stamp.clear();
+    }
+
+    /// The notice "the macros of this folder are stopped": the folder to show it
+    /// for, unless the user closed it for this folder in this window. A closed
+    /// notice comes back when a new macro was refused after the close.
+    pub(crate) fn folder_notice(&self) -> Option<PathBuf> {
+        let d = pyrun::stopped_work_dir()?;
+        match &self.folder_notice_closed {
+            Some((c, n)) if *c == d && *n == pyrun::refusals() => None,
+            _ => Some(d),
+        }
+    }
+
+    /// The close mark of the notice.
+    pub(crate) fn close_folder_notice(&mut self) {
+        self.folder_notice_closed = pyrun::stopped_work_dir().map(|d| (d, pyrun::refusals()));
+    }
+
+    /// The button of the notice: trusts the open folder and makes the lists
+    /// follow at once (the cell functions, the ribbon buttons, the dialog).
+    pub(crate) fn trust_open_folder(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = pyrun::stopped_work_dir() else { return };
+        match pyrun::trust::trust(&d) {
+            Ok(()) => {
+                self.status = ui::tf!("folder_trusted", d.display().to_string()).into();
+                refresh_udfs();
+                self.after_udfs_changed();
+                ui::ribbon::refresh_user_cmds();
+                if let Some(dlg) = self.macro_dlg.as_mut() {
+                    // The lists of the open dialog are read again, keeping what
+                    // was edited and not saved
+                    dlg.reload_from(binder());
+                }
+            }
+            Err(e) => self.status = e.into(),
+        }
+        cx.notify();
+    }
 
     /// Opens the macros dialog (View > Macros), on the macro `select` when
     /// that name is given. The lists are read from the binder; the dialog is
@@ -488,7 +549,7 @@ impl Calc {
     /// A document opened by its path and no folder opened: its own folder is the
     /// binder (the macros live in the document's folder).
     pub(crate) fn ensure_binder(&self) {
-        if binder().is_none() {
+        if data_dir().is_none() {
             if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()).filter(|d| d.is_dir()) {
                 pyrun::set_work_dir(Some(dir.to_path_buf()));
             }
@@ -1214,7 +1275,7 @@ impl Calc {
             // to the executable, the real folders behind `.pth`, and the binder
             // itself read-only. A `pip install -e` keeps its files outside the
             // venv, and without them officework cannot be read in the sandbox
-            let (mut binds, rw) = pyrun::binder_binds(&py, binder().as_deref(), false);
+            let (mut binds, rw) = pyrun::binder_binds(&py, data_dir().as_deref(), false);
             binds.push(so_dir2);
             let mut cmd = match pyrun::caged_python_open(pyrun::cage_kind(), &py, &dir, &binds, &rw, allow_net) {
                 Some(c) => c,
@@ -1420,7 +1481,7 @@ impl Calc {
         if !missing.is_empty() {
             self.status = match binder() {
                 Some(b) => ui::tf!("put_py", missing.join(" / "), b.display()).into(),
-                None => ui::t!("macros_save_document_first").into(),
+                None => no_binder_message().into(),
             };
             return;
         }
@@ -1449,6 +1510,7 @@ impl Calc {
         let dir = cage_work_dir("jo-udf");
         let _ = std::fs::create_dir_all(&dir);
         let binder_dir = binder();
+        let data = data_dir();
         let mut scripts = Vec::new();
         for (i, calls) in &per_sheet {
             let out = dir.join(format!("out{i}.txt"));
@@ -1474,7 +1536,7 @@ impl Calc {
                 // 掛からない。funcs の置き場は読み取り専用で見せる。
                 // 時間制限つき(30秒)。関数は値の計算だけ — それより長いのは異常
                 // The binder is shown read-only: a cell function only computes
-                let mut c = caged_or_plain(&py, &dir, binder_dir.as_deref(), false);
+                let mut c = caged_or_plain(&py, &dir, data.as_deref(), false);
                 let (ok, _, err) = run_with_timeout(c.arg(&py_path), 30)?;
                 if !ok {
                     let last = err
@@ -1581,7 +1643,7 @@ impl Calc {
             None => {
                 self.status = match binder() {
                     Some(b) => ui::tf!("there_no_py_files", name, b.display().to_string()).into(),
-                    None => ui::t!("macros_save_document_first").into(),
+                    None => no_binder_message().into(),
                 }
             }
         }
@@ -1610,6 +1672,7 @@ impl Calc {
             return;
         }
         let binder_dir = binder();
+        let data = data_dir();
         let script = pyrun::entry::run_script(binder_dir.as_deref(), module, attr);
         let dir = cage_work_dir("jo-plugin");
         let _ = std::fs::create_dir_all(&dir);
@@ -1624,7 +1687,7 @@ impl Calc {
         };
         let task = cx.background_executor().spawn(async move {
             let _clean = CleanOnDrop(dir.clone());
-            let mut c = entry_command(&dir, &script, binder_dir.as_deref())?;
+            let mut c = entry_command(&dir, &script, data.as_deref())?;
             // 時間制限つき(60秒)。返りは (終わったか, 出力, 誤り)
             run_with_timeout(&mut c, 60)
         });

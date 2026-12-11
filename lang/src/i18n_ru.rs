@@ -3070,4 +3070,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_shadow_bottom_right", "Тень: справа внизу"),
     ("rp_image_size_cm", "Размер рисунка в сантиметрах (например, 5,5)"),
     ("shape_alpha_percent", "Непрозрачность в процентах (от 0 до 100)"),
+    ("macros_folder_stopped", "Макросы этой папки остановлены."),
+    ("trust_this_folder", "Доверять этой папке"),
+    ("folder_trusted", "Папка добавлена в доверенные: {}"),
 ];

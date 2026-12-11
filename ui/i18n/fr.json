@@ -3223,5 +3223,8 @@
  "rp_shadow_bottom_right": "Ombre : en bas à droite",
  "rp_image_size_cm": "Taille de l'image en centimètres (par exemple 5,5)",
  "table_flag_on": "Tableau {} : {} activé (Ctrl+Z annule)",
- "table_flag_off": "Tableau {} : {} désactivé (Ctrl+Z annule)"
+ "table_flag_off": "Tableau {} : {} désactivé (Ctrl+Z annule)",
+ "macros_folder_stopped": "Les macros de ce dossier sont arrêtées.",
+ "trust_this_folder": "Faire confiance à ce dossier",
+ "folder_trusted": "Le dossier est approuvé : {}"
 }

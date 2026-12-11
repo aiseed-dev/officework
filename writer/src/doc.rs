@@ -19,17 +19,22 @@ pub(crate) fn next_macro_run() -> u64 {
 }
 
 /// The command that runs one entry of the binder: a script in a work folder that
-/// puts the binder on `sys.path`, imports the module and calls the function. It is
-/// the sandbox of `pyrun::binder_command` where there is one (the binder writable,
-/// the socket folder writable so that the macro reaches the open document), a plain
-/// Python where there is none. `OFFICEWORK_DOC` tells the macro its document.
+/// puts the code folder on `sys.path`, imports the module and calls the function.
+/// It is the sandbox of `pyrun::binder_command` where there is one (the data folder
+/// writable, the socket folder writable so that the macro reaches the open
+/// document), a plain Python where there is none. `OFFICEWORK_DOC` tells the macro
+/// its document.
+///
+/// `code` is the trusted folder whose macros run (on `sys.path`); `data` is the
+/// open folder as a place for files (shown to the sandbox, `OFFICEWORK_BINDER`).
 pub(crate) fn macro_command(
-    binder: Option<&std::path::Path>,
+    code: Option<&std::path::Path>,
+    data: Option<&std::path::Path>,
     module: &str,
     attr: &str,
     doc: Option<&std::path::Path>,
 ) -> Result<(std::process::Command, PathBuf), String> {
-    let script = pyrun::entry::run_script(binder, module, attr);
+    let script = pyrun::entry::run_script(code, module, attr);
     let dir = pyrun::cage_work_dir(&format!("jo-wmacro{}", next_macro_run()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let py_path = dir.join("run.py");
@@ -39,7 +44,7 @@ pub(crate) fn macro_command(
     let rw: Vec<PathBuf> = ops::sock_path("writer").parent().map(|d| vec![d.to_path_buf()]).unwrap_or_default();
     #[cfg(not(unix))]
     let rw: Vec<PathBuf> = Vec::new();
-    let mut cmd = pyrun::binder_command(&py, &dir, binder, true, &rw);
+    let mut cmd = pyrun::binder_command(&py, &dir, data, true, &rw);
     cmd.arg(&py_path);
     if let Some(p) = doc {
         cmd.env("OFFICEWORK_DOC", p);
@@ -344,6 +349,7 @@ impl Writer {
             sd_kind: kumihan::SdtKind::Text,
             sd_naming: false,
             quit_ask: false,
+            folder_notice_closed: None,
             rb_open: false,
             rb_ed: Editor::new(""),
             rb_range: 0..0,
@@ -1729,8 +1735,9 @@ impl Writer {
             return;
         }
         let binder = crate::py::binder();
+        let data = crate::py::data_dir();
         let doc_path = self.path.clone();
-        let (mut cmd, dir) = match macro_command(binder.as_deref(), &module, &attr, doc_path.as_deref()) {
+        let (mut cmd, dir) = match macro_command(binder.as_deref(), data.as_deref(), &module, &attr, doc_path.as_deref()) {
             Ok(c) => c,
             Err(e) => {
                 self.status = ui::tf!("macro", e).into();

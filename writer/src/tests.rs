@@ -7106,6 +7106,7 @@ mod macros_dialog_tests {
         let _ = std::fs::remove_dir_all(&b);
         std::fs::create_dir_all(&b).unwrap();
         pyrun::set_work_dir(Some(b.clone()));
+        pyrun::trust::trust_in_memory(&b);
         let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
         w.update(cx, |this, cx| {
             this.set_doc(Document::plain("本文です。"));
@@ -7173,6 +7174,7 @@ mod macros_dialog_tests {
         let _ = std::fs::remove_dir_all(&b);
         std::fs::create_dir_all(&b).unwrap();
         pyrun::set_work_dir(Some(b.clone()));
+        pyrun::trust::trust_in_memory(&b);
         ui::ribbon::refresh_user_cmds();
         let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
         let plugins = ui::ribbon::skeleton().iter().position(|t| t.name == "Plugins").expect("Plugins tab");

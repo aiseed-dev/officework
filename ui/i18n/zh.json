@@ -3223,5 +3223,8 @@
  "rp_shadow_bottom_right": "阴影:右下",
  "rp_image_size_cm": "图片大小(厘米,例如 5.5)",
  "table_flag_on": "表格 {}:已启用{}(Ctrl+Z 可撤销)",
- "table_flag_off": "表格 {}:已关闭{}(Ctrl+Z 可撤销)"
+ "table_flag_off": "表格 {}:已关闭{}(Ctrl+Z 可撤销)",
+ "macros_folder_stopped": "此文件夹中的宏已停用。",
+ "trust_this_folder": "信任此文件夹",
+ "folder_trusted": "已信任文件夹: {}"
 }

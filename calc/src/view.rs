@@ -3612,6 +3612,24 @@ impl Render for Calc {
         });
 
         // ---- 終了確認のパネル(窓の中の中央。rfd はスクリーン中央に出て遠い) ----
+        // "The macros of this folder are stopped" with the button that trusts the
+        // folder: a card at the lower right of the grid area (the notice box of
+        // Euro-Office), shown while the open folder is stopped and the user did
+        // not close the card for this folder
+        let folder_notice = self.folder_notice().map(|d| {
+            div().absolute().left(px(us * 24.0)).right(px(us * 24.0)).bottom(px(us * 12.0))
+                .flex().flex_col().child(ui::notice::notice_card(
+                us,
+                &chrome,
+                ui::t!("macros_folder_stopped").into(),
+                ui::t!("trust_this_folder").into(),
+                cx.listener(|this, _, _, cx| this.trust_open_folder(cx)),
+                cx.listener(|this, _, _, cx| {
+                    this.close_folder_notice();
+                    cx.notify();
+                }),
+            ))
+        });
         let quit_panel = self.quit_ask.then(|| {
             let btn = |id: &'static str, label: String, primary: bool| {
                 div().id(id).px_3().py_1().rounded_sm().text_size(px(us * 12.5))
@@ -6025,6 +6043,7 @@ impl Render for Calc {
                    .children(quit_panel)
                    .children(slicer_panels)
                    .children(slicer_cfg_panel)
+                   .children(folder_notice)
                    })))
                    .children(right_panel)
                    .children(strip_r))

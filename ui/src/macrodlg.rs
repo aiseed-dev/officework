@@ -225,6 +225,22 @@ fn template_for(calc: bool, kind: Kind, name: &str) -> String {
 }
 
 impl MacroDialog {
+    /// Reads the lists again from `binder` after the folder became trusted while
+    /// the dialog was open. Nothing editable is lost: an untrusted folder shows
+    /// only the installed (read-only) entries, and a dialog that already has a
+    /// folder (`binder` unchanged) is left as it is.
+    pub fn reload_from(&mut self, binder: Option<PathBuf>) {
+        if self.binder == binder {
+            return;
+        }
+        let fresh = Self::open(self.calc, binder, self.ai_ready);
+        self.binder = fresh.binder;
+        self.error = fresh.error;
+        self.items = fresh.items;
+        self.sel = fresh.sel;
+        self.out = None;
+    }
+
     /// Reads the lists from the binder (and the installed packages).
     pub fn open(calc: bool, binder: Option<PathBuf>, ai_ready: bool) -> Self {
         let found = entry::discover_here_in(binder.as_deref());
@@ -369,9 +385,17 @@ impl MacroDialog {
         self.items.iter().filter(|i| i.kind == kind).map(|i| i.name.clone()).collect()
     }
 
+    /// Makes sure there is a folder for a new macro. The dialog was opened with
+    /// the trusted folder only; when it has none, the open folder is trusted here
+    /// if it is clean (the user starts his own macros in it). A folder with code
+    /// that the user did not trust stays stopped. Opening the dialog trusts
+    /// nothing.
     fn need_binder(&mut self) -> Result<(), Eff> {
         if self.binder.is_none() {
-            return Err(Eff::Status(crate::t!("macros_save_document_first").to_string()));
+            match pyrun::folder_for_new_macro() {
+                Ok(f) => self.binder = Some(f),
+                Err(e) => return Err(Eff::Status(no_folder_message(&e))),
+            }
         }
         Ok(())
     }
@@ -896,6 +920,15 @@ pub fn strip_code_fence(s: &str) -> String {
     body.trim_end().trim_end_matches("```").trim_end().to_string()
 }
 
+/// The text for a folder that cannot take a new macro: none is open, or its
+/// macros are stopped because the user did not trust it.
+fn no_folder_message(e: &pyrun::NewMacroErr) -> String {
+    match e {
+        pyrun::NewMacroErr::NoFolder => crate::t!("macros_save_document_first").to_string(),
+        pyrun::NewMacroErr::Stopped(_) => crate::t!("macros_folder_stopped").to_string(),
+    }
+}
+
 /// What to do with the AI's answer. With the dialog open the macro is added
 /// to it (written when Save is pressed); without it the macro goes straight
 /// into the binder as a new entry. Returns the message for the status bar.
@@ -926,8 +959,12 @@ pub fn finish_ai(
             Err(_) => String::new(),
         };
     }
-    let Some(b) = binder else {
-        return crate::t!("macros_save_document_first").to_string();
+    let b = match binder {
+        Some(b) => b,
+        None => match pyrun::folder_for_new_macro() {
+            Ok(b) => b,
+            Err(e) => return no_folder_message(&e),
+        },
     };
     let found = entry::discover_here_in(Some(&b));
     let mut n = 1;
@@ -2016,6 +2053,52 @@ mod tests {
         assert_eq!(next_name(&have, &["Custom_function", "Custom_function"], "_"), "Custom_function_3");
     }
 
+    /// The tests that set the open folder take this lock.
+    static WORK_DIR_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn a_stopped_folder_gives_no_new_macro_and_is_not_trusted() {
+        let _g = WORK_DIR_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let b = tmp("stopped");
+        std::fs::write(b.join("pyproject.toml"), "[project]\nname = \"x\"\n").unwrap();
+        pyrun::set_work_dir(Some(b.clone()));
+        // The dialog is opened with the trusted folder only: none here
+        let mut d = MacroDialog::open(true, pyrun::trusted_work_dir(), false);
+        assert!(d.items.is_empty());
+        match d.add(Kind::Macro) {
+            Err(Eff::Status(s)) => assert_eq!(s, crate::t!("macros_folder_stopped")),
+            other => panic!("expected the stopped message, got {other:?}"),
+        }
+        assert!(d.items.is_empty());
+        assert!(matches!(pyrun::folder_for_new_macro(), Err(pyrun::NewMacroErr::Stopped(_))));
+        assert!(!pyrun::trust::is_trusted(&b), "adding to a stopped folder trusted it");
+        // The AI path without a dialog says the same and writes nothing
+        let msg = finish_ai(None, true, None, Ok("print(1)".into()));
+        assert_eq!(msg, crate::t!("macros_folder_stopped"));
+        assert!(!pyrun::trust::is_trusted(&b));
+        pyrun::set_work_dir(None);
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[test]
+    fn a_clean_folder_is_trusted_by_the_first_new_macro() {
+        // `trust` writes the list; a test binary has a HOME of its own
+        // (book::lang::home), so the real list is not touched.
+        let _g = WORK_DIR_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let b = tmp("clean");
+        std::fs::write(b.join("data.csv"), "a,b\n").unwrap();
+        pyrun::set_work_dir(Some(b.clone()));
+        let mut d = MacroDialog::open(true, pyrun::trusted_work_dir(), false);
+        assert!(!pyrun::trust::is_trusted(&b), "opening the dialog trusted the folder");
+        d.add(Kind::Macro).unwrap();
+        assert_eq!(d.items.len(), 1);
+        assert!(pyrun::trust::is_trusted(&b), "the folder is not trusted after the first macro");
+        assert_eq!(d.save_all().unwrap(), 1);
+        assert!(b.join("pyproject.toml").exists());
+        pyrun::set_work_dir(None);
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
     #[test]
     fn add_save_rename_copy_delete_write_the_binder() {
         let b = tmp("flow");
@@ -2066,6 +2149,9 @@ mod tests {
 
     #[test]
     fn without_a_binder_the_add_button_asks_to_save_the_document() {
+        // No folder is open (the open folder is process-wide, so take the lock)
+        let _g = WORK_DIR_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        pyrun::set_work_dir(None);
         let mut d = MacroDialog::open(true, None, false);
         let fx = d.act(Act::Add(Kind::Macro));
         assert!(matches!(&fx[0], Eff::Status(s) if s == crate::t!("macros_save_document_first")), "{fx:?}");

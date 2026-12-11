@@ -3223,5 +3223,8 @@
  "rp_shadow_bottom_right": "Ombra: in basso a destra",
  "rp_image_size_cm": "Dimensione dell'immagine in centimetri (per esempio 5,5)",
  "table_flag_on": "Tabella {}: {} attivato (Ctrl+Z annulla)",
- "table_flag_off": "Tabella {}: {} disattivato (Ctrl+Z annulla)"
+ "table_flag_off": "Tabella {}: {} disattivato (Ctrl+Z annulla)",
+ "macros_folder_stopped": "Le macro di questa cartella sono bloccate.",
+ "trust_this_folder": "Considera attendibile questa cartella",
+ "folder_trusted": "La cartella è attendibile: {}"
 }

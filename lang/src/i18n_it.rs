@@ -3070,4 +3070,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_shadow_bottom_right", "Ombra: in basso a destra"),
     ("rp_image_size_cm", "Dimensione dell'immagine in centimetri (per esempio 5,5)"),
     ("shape_alpha_percent", "Opacità in percentuale (da 0 a 100)"),
+    ("macros_folder_stopped", "Le macro di questa cartella sono bloccate."),
+    ("trust_this_folder", "Considera attendibile questa cartella"),
+    ("folder_trusted", "La cartella è attendibile: {}"),
 ];

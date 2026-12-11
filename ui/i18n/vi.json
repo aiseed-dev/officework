@@ -3223,5 +3223,8 @@
  "rp_shadow_bottom_right": "Bóng: dưới bên phải",
  "rp_image_size_cm": "Kích thước hình ảnh tính bằng xăng-ti-mét (ví dụ 5,5)",
  "table_flag_on": "Bảng {}: đã bật {} (Ctrl+Z để hoàn tác)",
- "table_flag_off": "Bảng {}: đã tắt {} (Ctrl+Z để hoàn tác)"
+ "table_flag_off": "Bảng {}: đã tắt {} (Ctrl+Z để hoàn tác)",
+ "macros_folder_stopped": "Macro của thư mục này đã bị dừng.",
+ "trust_this_folder": "Tin cậy thư mục này",
+ "folder_trusted": "Đã tin cậy thư mục: {}"
 }

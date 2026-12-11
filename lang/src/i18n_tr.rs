@@ -3070,4 +3070,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_shadow_bottom_right", "Gölge: sağ alt"),
     ("rp_image_size_cm", "Resim boyutu santimetre olarak (örneğin 5,5)"),
     ("shape_alpha_percent", "Yüzde olarak opaklık (0 - 100)"),
+    ("macros_folder_stopped", "Bu klasörün makroları durduruldu."),
+    ("trust_this_folder", "Bu klasöre güven"),
+    ("folder_trusted", "Klasöre güvenildi: {}"),
 ];

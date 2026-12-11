@@ -1666,20 +1666,47 @@ impl Render for Writer {
                     .children(proof_panel)
                     // A notice about the file, as the cards of Euro-Office: white, rounded, with the
                     // message and an OK button
-                    .children(self.file_notice.clone().map(|m| {
-                        div().absolute().right(px(us * 24.0)).bottom(px(us * 12.0)).w(px(us * 300.0))
-                            .p(px(us * 14.0)).rounded(px(us * 6.0)).bg(chrome.toolbar)
-                            .border_1().border_color(chrome.border).shadow_md()
-                            .flex().flex_col().gap(px(us * 10.0))
-                            .text_size(px(us * 12.0)).text_color(chrome.text)
-                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(div().child(m))
-                            .child(div().id("notice-ok").w(px(us * 56.0)).h(px(us * 24.0)).flex().items_center().justify_center()
-                                .rounded(px(us * 3.0)).border_1().border_color(chrome.border).cursor_pointer()
-                                .hover(move |s| s.bg(th_qa_hover))
-                                .child("OK")
-                                .on_click(cx.listener(|this, _, _, cx| { this.file_notice = None; cx.notify() })))
-                    }))
+                    // Both notice cards stand in one column at the lower right, the folder
+                    // notice (macros stopped, with the button that trusts the folder) above
+                    // the file notice
+                    .children({
+                        let folder_card = self.folder_notice().map(|d| {
+                            ui::notice::notice_card(
+                                us,
+                                &chrome,
+                                ui::t!("macros_folder_stopped").into(),
+                                ui::t!("trust_this_folder").into(),
+                                cx.listener(|this, _, _, cx| this.trust_open_folder(cx)),
+                                cx.listener(|this, _, _, cx| {
+                                    this.close_folder_notice();
+                                    cx.notify();
+                                }),
+                            )
+                        });
+                        let file_card = self.file_notice.clone().map(|m| {
+                            div().flex().flex_row().justify_end().child(div()
+                                .flex_grow(1.0).flex_shrink(1.0).flex_basis(px(0.0)).min_w(px(0.0)).max_w(px(us * 300.0))
+                                .p(px(us * 14.0)).rounded(px(us * 6.0)).bg(chrome.toolbar)
+                                .border_1().border_color(chrome.border).shadow_md()
+                                .flex().flex_col().gap(px(us * 10.0))
+                                .text_size(px(us * 12.0)).text_color(chrome.text)
+                                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .child(div().child(m))
+                                .child(div().id("notice-ok").w(px(us * 56.0)).h(px(us * 24.0)).flex().items_center().justify_center()
+                                    .rounded(px(us * 3.0)).border_1().border_color(chrome.border).cursor_pointer()
+                                    .hover(move |s| s.bg(th_qa_hover))
+                                    .child("OK")
+                                    .on_click(cx.listener(|this, _, _, cx| { this.file_notice = None; cx.notify() }))))
+                        });
+                        (folder_card.is_some() || file_card.is_some()).then(|| {
+                            // The column spans the pane, so that a card is never wider
+                            // than a narrow pane (the code view of an .adoc)
+                            div().absolute().left(px(us * 24.0)).right(px(us * 24.0)).bottom(px(us * 12.0))
+                                .flex().flex_col().gap(px(us * 8.0))
+                                .children(folder_card)
+                                .children(file_card)
+                        })
+                    })
                     // What a part has to say over its pages (it has no status
                     // bar): a refused save. A click takes it away
                     .children(self.part.as_ref().and_then(|p| p.notice.clone()).map(|m| {

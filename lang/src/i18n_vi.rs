@@ -3070,4 +3070,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_shadow_bottom_right", "Bóng: dưới bên phải"),
     ("rp_image_size_cm", "Kích thước hình ảnh tính bằng xăng-ti-mét (ví dụ 5,5)"),
     ("shape_alpha_percent", "Độ mờ đục theo phần trăm (0 đến 100)"),
+    ("macros_folder_stopped", "Macro của thư mục này đã bị dừng."),
+    ("trust_this_folder", "Tin cậy thư mục này"),
+    ("folder_trusted", "Đã tin cậy thư mục: {}"),
 ];

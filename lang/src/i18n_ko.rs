@@ -3070,4 +3070,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_shadow_bottom_right", "그림자: 오른쪽 아래"),
     ("rp_image_size_cm", "그림 크기(센티미터, 예: 5.5)"),
     ("shape_alpha_percent", "불투명도 (0~100 %)"),
+    ("macros_folder_stopped", "이 폴더의 매크로는 중지되어 있습니다."),
+    ("trust_this_folder", "이 폴더를 신뢰"),
+    ("folder_trusted", "폴더를 신뢰했습니다: {}"),
 ];

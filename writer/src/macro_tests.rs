@@ -37,6 +37,8 @@ fn binder(tag: &str, macros: &[(&str, &str)]) -> PathBuf {
         toml.push_str(&format!("\"{n}\" = \"macros.{n}:main\"\n"));
     }
     std::fs::write(b.join("pyproject.toml"), toml).unwrap();
+    // The folder is the user's own in these tests: its code may run
+    pyrun::trust::trust_in_memory(&b);
     b
 }
 
@@ -52,7 +54,7 @@ fn run_entry(this: &mut Writer, b: &Path, name: &str, secs: u64) -> (bool, Strin
     assert!(ops::listen("writer", queue.clone()), "the test socket did not open");
     let found = pyrun::entry::discover_here_in(Some(b));
     let e = found.get(pyrun::entry::PLUGINS, name).unwrap_or_else(|| panic!("{name} is not found: {:?}", found.entries)).clone();
-    let (mut cmd, dir) = crate::doc::macro_command(Some(b), &e.module, &e.attr, this.path.as_deref()).unwrap();
+    let (mut cmd, dir) = crate::doc::macro_command(Some(b), Some(b), &e.module, &e.attr, this.path.as_deref()).unwrap();
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     for (k, v) in pyrun::py_env() {
         cmd.env(k, v);
@@ -395,6 +397,7 @@ fn a_ribbon_button_of_the_user_starts_its_entry(cx: &mut gpui::TestAppContext) {
     let file = b.join("報告.docx");
     write_file(&form(), &file);
     pyrun::set_work_dir(Some(b.clone()));
+    pyrun::trust::trust_in_memory(&b);
     let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
     w.update(cx, |this, cx| {
         this.open(file.clone());
@@ -564,3 +567,40 @@ fn the_recorder_pauses_and_says_what_it_cannot_write(cx: &mut gpui::TestAppConte
         assert!(this.rec.is_none());
     });
 }
+
+/// The button of the notice trusts the stopped folder, and its macros are listed
+/// at once.
+#[gpui::test]
+fn the_notice_button_trusts_the_folder_and_its_macros_appear(cx: &mut gpui::TestAppContext) {
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let b = scratch("notice");
+    std::fs::create_dir_all(b.join("macros")).unwrap();
+    std::fs::write(b.join("macros/__init__.py"), "").unwrap();
+    std::fs::write(b.join("macros/n.py"), "def main():\n    pass\n").unwrap();
+    std::fs::write(
+        b.join("pyproject.toml"),
+        "[project]\nname = \"t\"\nversion = \"0.1.0\"\n\n[project.entry-points.\"officework.plugins\"]\n\"Notice macro\" = \"macros.n:main\"\n",
+    )
+    .unwrap();
+    pyrun::set_work_dir(Some(b.clone()));
+    // `trust` writes the list: it must go to the HOME of the test, never to the real one
+    assert!(
+        pyrun::config_dir().starts_with(std::env::temp_dir()),
+        "the trust list would be written outside the temp folder: {}",
+        pyrun::config_dir().display()
+    );
+    assert!(pyrun::entry::discover_here().get(pyrun::entry::PLUGINS, "Notice macro").is_none());
+    assert_eq!(pyrun::stopped_work_dir(), Some(b.clone()));
+    let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
+    w.update(cx, |this, cx| {
+        assert_eq!(this.folder_notice(), Some(b.clone()), "the notice is not shown");
+        this.trust_open_folder(cx);
+        assert!(this.status.contains(&b.display().to_string()), "{}", this.status);
+        assert!(this.folder_notice().is_none());
+    });
+    assert!(pyrun::entry::discover_here().get(pyrun::entry::PLUGINS, "Notice macro").is_some());
+    let _ = pyrun::trust::untrust(&b);
+    pyrun::set_work_dir(None);
+    let _ = std::fs::remove_dir_all(&b);
+}
+

@@ -3223,5 +3223,8 @@
  "rp_shadow_bottom_right": "Bayangan: kanan bawah",
  "rp_image_size_cm": "Ukuran gambar dalam sentimeter (misalnya 5,5)",
  "table_flag_on": "Tabel {}: {} diaktifkan (Ctrl+Z membatalkan)",
- "table_flag_off": "Tabel {}: {} dinonaktifkan (Ctrl+Z membatalkan)"
+ "table_flag_off": "Tabel {}: {} dinonaktifkan (Ctrl+Z membatalkan)",
+ "macros_folder_stopped": "Makro di folder ini dihentikan.",
+ "trust_this_folder": "Percayai folder ini",
+ "folder_trusted": "Folder dipercayai: {}"
 }

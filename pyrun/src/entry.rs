@@ -259,9 +259,10 @@ pub fn venvs_for(binder: Option<&Path>) -> Vec<PathBuf> {
     v
 }
 
-/// Discovery for the folder the app has open ([`crate::work_dir`]).
+/// Discovery for the folder the app has open, when the user trusted it
+/// ([`crate::trusted_work_dir`]). An untrusted folder declares nothing.
 pub fn discover_here() -> Found {
-    discover_here_in(crate::work_dir().as_deref())
+    discover_here_in(crate::trusted_work_dir().as_deref())
 }
 
 /// Discovery for a given binder with the venvs that go with it (the user's
@@ -950,5 +951,22 @@ mod tests {
         assert!(s.contains("sys.path.insert(0, \"/w/綴り\")"));
         assert!(s.contains("import_module(\"macros.x\")") && s.contains("getattr(m, \"main\")()"));
         assert!(!run_script(None, "m", "").contains("getattr"));
+    }
+
+    #[test]
+    fn discover_here_reads_a_binder_only_once_it_is_trusted() {
+        let _g = crate::WORKDIR_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let b = tmp("here");
+        std::fs::write(
+            b.join("pyproject.toml"),
+            "[project.entry-points.\"officework.funcs\"]\nF = \"macros.x:F\"\n",
+        )
+        .unwrap();
+        crate::set_work_dir(Some(b.clone()));
+        assert!(discover_here().get(FUNCS, "F").is_none(), "an untrusted folder declared a function");
+        crate::trust::trust_in_memory(&b);
+        assert!(discover_here().get(FUNCS, "F").is_some(), "a trusted folder declared nothing");
+        crate::set_work_dir(None);
+        let _ = std::fs::remove_dir_all(&b);
     }
 }

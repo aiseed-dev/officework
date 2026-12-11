@@ -3223,5 +3223,8 @@
  "rp_shadow_bottom_right": "Sombra: abajo a la derecha",
  "rp_image_size_cm": "Tamaño de la imagen en centímetros (por ejemplo 5,5)",
  "table_flag_on": "Tabla {}: {} activado (Ctrl+Z lo deshace)",
- "table_flag_off": "Tabla {}: {} desactivado (Ctrl+Z lo deshace)"
+ "table_flag_off": "Tabla {}: {} desactivado (Ctrl+Z lo deshace)",
+ "macros_folder_stopped": "Las macros de esta carpeta están detenidas.",
+ "trust_this_folder": "Confiar en esta carpeta",
+ "folder_trusted": "Se confía en la carpeta: {}"
 }

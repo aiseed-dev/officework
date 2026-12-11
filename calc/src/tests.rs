@@ -4861,6 +4861,7 @@ mod udf_tests {
         let b = std::env::temp_dir().join(format!("ow-edit-binder-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&b);
         pyrun::set_work_dir(Some(b.clone()));
+        pyrun::trust::trust_in_memory(&b);
         pyrun::entry::add_entry(&b, pyrun::entry::PLUGINS, "試し用モジュール", None).unwrap();
         let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
         c.update(cx, |this, cx| {
@@ -9930,6 +9931,8 @@ mod binder_macro_tests {
             std::fs::write(d.join(format!("macros/{n}.py")), t).unwrap();
         }
         std::fs::write(d.join("pyproject.toml"), toml).unwrap();
+        // The folder is the user's own in these tests: its code may run
+        pyrun::trust::trust_in_memory(&d);
         d
     }
 
@@ -9986,6 +9989,7 @@ mod binder_macro_tests {
         let old = std::env::var_os("XDG_RUNTIME_DIR");
         unsafe { std::env::set_var("XDG_RUNTIME_DIR", &xdg) };
         pyrun::set_work_dir(Some(binder.to_path_buf()));
+        pyrun::trust::trust_in_memory(binder);
         let r = f();
         pyrun::set_work_dir(None);
         match old {
@@ -10250,6 +10254,90 @@ mod binder_macro_tests {
             assert_eq!(results[0].1[0][0], "42");
             let _ = std::fs::remove_dir_all(&dir);
         });
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// A received folder declares a cell function but the user did not trust it:
+    /// the name does not resolve, nothing is run, no Python is started. Once the
+    /// folder is trusted, the same declaration resolves.
+    #[gpui::test]
+    fn an_untrusted_binder_declares_no_cell_function(cx: &mut gpui::TestAppContext) {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let b = std::env::temp_dir().join(format!("ow-binder-untrusted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&b);
+        std::fs::create_dir_all(b.join("macros")).unwrap();
+        std::fs::write(b.join("macros/__init__.py"), "").unwrap();
+        std::fs::write(b.join("macros/x.py"), "def ZZF(a):\n    return a\n").unwrap();
+        std::fs::write(
+            b.join("pyproject.toml"),
+            "[project]\nname = \"t\"\nversion = \"0.1.0\"\n\n[project.entry-points.\"officework.funcs\"]\nZZF = \"macros.x:ZZF\"\n",
+        )
+        .unwrap();
+        pyrun::set_work_dir(Some(b.clone()));
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        crate::py::refresh_udfs();
+        assert!(crate::py::resolve_udf("ZZF").is_err(), "an untrusted folder declared a function");
+        assert!(pyrun::stopped_work_dir().is_some());
+        c.update(cx, |this, cx| {
+            this.book.sheets[0].set(Pos::new(0, 0), book::Cell::input("=ZZF(1)"));
+            recalc_book(&mut this.book, 0);
+            // Nothing is run: no Python is started, so the run stays idle
+            this.run_py_calc(cx);
+            assert!(!this.udf_busy, "a run was started for an untrusted folder");
+        });
+        // Trusted: the same declaration resolves
+        pyrun::trust::trust_in_memory(&b);
+        crate::py::refresh_udfs();
+        assert_eq!(
+            crate::py::resolve_udf("ZZF").unwrap(),
+            ("macros.x".to_string(), "ZZF".to_string())
+        );
+        pyrun::set_work_dir(None);
+        crate::py::refresh_udfs();
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// The button of the notice: the stopped folder becomes trusted, the cell
+    /// function resolves at once, the notice goes and the status names the folder.
+    #[gpui::test]
+    fn the_notice_button_trusts_the_folder_and_the_lists_follow(cx: &mut gpui::TestAppContext) {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let b = std::env::temp_dir().join(format!("ow-binder-notice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&b);
+        std::fs::create_dir_all(b.join("macros")).unwrap();
+        std::fs::write(b.join("macros/__init__.py"), "").unwrap();
+        std::fs::write(b.join("macros/x.py"), "def ZZG(a):\n    return a\n").unwrap();
+        std::fs::write(
+            b.join("pyproject.toml"),
+            "[project]\nname = \"t\"\nversion = \"0.1.0\"\n\n[project.entry-points.\"officework.funcs\"]\nZZG = \"macros.x:ZZG\"\n",
+        )
+        .unwrap();
+        pyrun::set_work_dir(Some(b.clone()));
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        // `trust` writes the list: it must go to the HOME of the test, never to the real one
+        assert!(
+            pyrun::config_dir().starts_with(std::env::temp_dir()),
+            "the trust list would be written outside the temp folder: {}",
+            pyrun::config_dir().display()
+        );
+        crate::py::refresh_udfs();
+        assert!(crate::py::resolve_udf("ZZG").is_err());
+        assert_eq!(pyrun::stopped_work_dir(), Some(b.clone()));
+        c.update(cx, |this, cx| {
+            assert_eq!(this.folder_notice(), Some(b.clone()), "the notice is not shown");
+            this.trust_open_folder(cx);
+            assert!(this.status.contains(&b.display().to_string()), "{}", this.status);
+        });
+        assert!(pyrun::stopped_work_dir().is_none());
+        assert_eq!(
+            crate::py::resolve_udf("ZZG").unwrap(),
+            ("macros.x".to_string(), "ZZG".to_string())
+        );
+        assert!(pyrun::trust::list().contains(&std::fs::canonicalize(&b).unwrap()));
+        c.update(cx, |this, _| assert!(this.folder_notice().is_none()));
+        let _ = pyrun::trust::untrust(&b);
+        pyrun::set_work_dir(None);
+        crate::py::refresh_udfs();
         let _ = std::fs::remove_dir_all(&b);
     }
 

@@ -413,6 +413,10 @@ pub struct Calc {
     ref_pick: Option<(Pos, std::ops::Range<usize>)>,
     /// 終了確認のパネル(未保存の変更があるときに出る。窓の中の中央)
     quit_ask: bool,
+    /// The folder whose "macros are stopped" notice was closed in this window,
+    /// with the count of refused macros at that time (`pyrun::refusals`); a
+    /// different folder or a new refusal shows the notice again
+    folder_notice_closed: Option<(std::path::PathBuf, u64)>,
     /// 右クリックのメニュー(出ている場所。格子領域の px)
     menu_at: Option<(f32, f32)>,
     /// 開いている子メニュー(挿入▸ など)

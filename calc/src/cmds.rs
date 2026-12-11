@@ -2198,9 +2198,18 @@ impl Calc {
                 let Some(script) = self.rec_stop() else { return };
                 // The binder is the document's folder; the screen asks to save first
                 self.ensure_binder();
-                let Some(b) = crate::py::binder() else {
-                    self.status = ui::t!("macros_save_document_first").into();
-                    return;
+                // A clean folder is trusted here, because the user starts his own
+                // macro in it; a folder with code that is not trusted stays stopped
+                let b = match pyrun::folder_for_new_macro() {
+                    Ok(b) => b,
+                    Err(pyrun::NewMacroErr::NoFolder) => {
+                        self.status = ui::t!("macros_save_document_first").into();
+                        return;
+                    }
+                    Err(pyrun::NewMacroErr::Stopped(_)) => {
+                        self.status = ui::t!("macros_folder_stopped").into();
+                        return;
+                    }
                 };
                 let found = pyrun::entry::discover_here();
                 let names: Vec<String> = found.group(pyrun::entry::PLUGINS).map(|e| e.name.clone()).collect();

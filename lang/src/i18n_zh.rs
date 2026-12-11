@@ -3070,4 +3070,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_shadow_bottom_right", "阴影:右下"),
     ("rp_image_size_cm", "图片大小(厘米,例如 5.5)"),
     ("shape_alpha_percent", "不透明度(百分比,0 到 100)"),
+    ("macros_folder_stopped", "此文件夹中的宏已停用。"),
+    ("trust_this_folder", "信任此文件夹"),
+    ("folder_trusted", "已信任文件夹: {}"),
 ];

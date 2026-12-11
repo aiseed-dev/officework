@@ -486,7 +486,7 @@ VS Code と Excel を合わせたものだとお考えください。
 
 === 準備
 
-* Python: `JO_PYTHON`、設定の「Python の場所」、開いているフォルダーの `.venv`、リポジトリの `.venv`、`~/.config/officework/.venv`、`python3` の順で探す(python-manual.adoc の「別の Python を使いたいとき」)
+* Python: `JO_PYTHON`、設定の「Python の場所」、開いているフォルダーの `.venv`(フォルダーを信用しているとき)、リポジトリの `.venv`、`~/.config/officework/.venv`、`python3` の順で探す(python-manual.adoc の「別の Python を使いたいとき」)
 * `officework` パッケージを calc の実行ファイルの隣に置く。あるいは``pip install officework`` で入れます。calc は自分の居場所を `sys.path` に足して``from officework import sheet`` するので、要るのは **`officework/` のディレクトリ**であって裸の `.so` ではありません。この木から作るなら``maturin build -m pysheet/Cargo.toml --release`` の wheel を入れる
 * 置き場は文書のフォルダーです。文書を保存していないときは置き場がないので、先に文書を保存します。
 ** `officework.funcs` は、*セルの式から呼ぶ関数*(UDF)です
@@ -797,7 +797,7 @@ Python が走る道は、これで3つです:
 == すべての操作
 
 // ribbon:gen:start(この間は tools/ribbon\_doc.py --write が書く)
-リボンの全部です。198 個のうち 198 個が動きます(残り 0 個はグレー表示です)。
+リボンの全部です。200 個のうち 200 個が動きます(残り 0 個はグレー表示です)。
 
 *File*
 
@@ -1058,6 +1058,7 @@ Python が走る道は、これで3つです:
 |Protect Range |動きます
 |Add digital signature |動きます
 |Cell lock |動きます
+|Hidden Formulas |動きます
 |Allowed actions |動きます
 |Recover |動きます
 |Backup interval |動きます
@@ -1086,6 +1087,7 @@ Python が走る道は、これで3つです:
 |Gridlines |動きます
 |Headings |動きます
 |Show zeros |動きます
+|Always Show Toolbar |動きます
 |Left Panel |動きます
 |Right Panel |動きます
 |Macros |動きます

@@ -595,6 +595,11 @@ impl Calc {
             self.press_option(opt, cx);
         } else if id == "escape" {
             self.cancel_now(cx)
+        } else if id == ui::notice::TRUST_ID {
+            self.trust_open_folder(cx)
+        } else if id == ui::notice::CLOSE_ID {
+            self.close_folder_notice();
+            cx.notify();
         } else if id.starts_with("md:") {
             self.macro_drive(id, cx)
         } else if let Some(entry) = id.strip_prefix("pick:") {

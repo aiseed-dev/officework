@@ -3223,5 +3223,8 @@
  "rp_shadow_bottom_right": "Schatten: unten rechts",
  "rp_image_size_cm": "Bildgröße in Zentimetern (zum Beispiel 5,5)",
  "table_flag_on": "Tabelle {}: {} eingeschaltet (Strg+Z macht es rückgängig)",
- "table_flag_off": "Tabelle {}: {} ausgeschaltet (Strg+Z macht es rückgängig)"
+ "table_flag_off": "Tabelle {}: {} ausgeschaltet (Strg+Z macht es rückgängig)",
+ "macros_folder_stopped": "Die Makros dieses Ordners sind angehalten.",
+ "trust_this_folder": "Diesem Ordner vertrauen",
+ "folder_trusted": "Dem Ordner wird vertraut: {}"
 }

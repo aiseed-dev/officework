@@ -3223,5 +3223,8 @@
  "rp_shadow_bottom_right": "Sombra: inferior direita",
  "rp_image_size_cm": "Tamanho da imagem em centímetros (por exemplo 5,5)",
  "table_flag_on": "Tabela {}: {} ativado (Ctrl+Z anula)",
- "table_flag_off": "Tabela {}: {} desativado (Ctrl+Z anula)"
+ "table_flag_off": "Tabela {}: {} desativado (Ctrl+Z anula)",
+ "macros_folder_stopped": "As macros desta pasta estão paradas.",
+ "trust_this_folder": "Confiar nesta pasta",
+ "folder_trusted": "A pasta é de confiança: {}"
 }

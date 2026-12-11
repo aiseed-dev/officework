@@ -14,6 +14,7 @@
 use std::path::PathBuf;
 
 pub mod entry;
+pub mod trust;
 
 // ---- 設定の置き場 ----------------------------------------------------------
 
@@ -441,7 +442,11 @@ pub fn editable_paths(venv: &std::path::Path) -> Vec<PathBuf> {
 /// The places a sandbox must show for a macro of a binder (stage 1 of
 /// docs/sekkei/python-macro.ja.adoc).
 ///
-/// * read-only: the binder's `.venv` and the user's `.venv` with the folders
+/// `binder` is the folder as data: the place the macro may write to. Its `.venv`
+/// is shown only when the user trusted the folder ([`trust::is_trusted`]); an
+/// untrusted folder is shown as a place for files, not as code.
+///
+/// * read-only: the binder's `.venv` (trusted folders only) and the user's `.venv` with the folders
 ///   their `.pth` files point at, the folder of the Python in use, and the
 ///   folders in `PYTHONPATH`
 /// * the binder itself: read-write when `write_binder` is set (a macro the user
@@ -460,7 +465,7 @@ pub fn binder_binds(
     let mut ro: Vec<PathBuf> = Vec::new();
     let mut rw: Vec<PathBuf> = Vec::new();
     let mut venvs: Vec<PathBuf> = Vec::new();
-    if let Some(b) = binder {
+    if let Some(b) = binder.filter(|b| trust::is_trusted(b)) {
         venvs.push(b.join(".venv"));
     }
     venvs.push(venv_dir());
@@ -795,6 +800,84 @@ pub fn work_dir() -> Option<PathBuf> {
     FOLDER.lock().ok().and_then(|g| g.clone())
 }
 
+/// The open folder when the user trusted it ([`trust::is_trusted`]), else None.
+/// Use this wherever the folder is used as code: its `pyproject.toml`
+/// declarations, its `.venv`, the folder on `sys.path`. A place that only needs
+/// somewhere to put files uses [`work_dir`].
+pub fn trusted_work_dir() -> Option<PathBuf> {
+    work_dir().filter(|d| trust::is_trusted(d))
+}
+
+/// The folder that [`folder_for_new_macro`] refused last (canonical path). It
+/// has no `pyproject.toml` or `.venv`, but something Python would load, so the
+/// notice must be shown for it too.
+static REFUSED: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// The open folder when macros in it are stopped: it is a folder, it is not
+/// trusted, and it has code ([`trust::has_code`]) or it is the folder that
+/// [`folder_for_new_macro`] refused. The screen says so with this. Once the
+/// folder is trusted this is None, so the refusal needs no clearing.
+pub fn stopped_work_dir() -> Option<PathBuf> {
+    let d = work_dir().filter(|d| d.is_dir() && !trust::is_trusted(d))?;
+    if trust::has_code(&d) {
+        return Some(d);
+    }
+    let refused = REFUSED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    match (refused, std::fs::canonicalize(&d)) {
+        (Some(r), Ok(c)) if r == c => Some(d),
+        _ => None,
+    }
+}
+
+/// How many times [`folder_for_new_macro`] refused a folder in this run. A
+/// window that closed its notice shows it again after a new refusal, so that
+/// the button that trusts the folder is in reach when a macro was refused.
+static REFUSALS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The number of refusals so far ([`folder_for_new_macro`]).
+pub fn refusals() -> u64 {
+    REFUSALS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Why a new macro cannot be made in the open folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NewMacroErr {
+    /// No folder is open.
+    NoFolder,
+    /// The folder has code and the user did not trust it.
+    Stopped(PathBuf),
+}
+
+/// The folder a new macro goes into. A trusted folder is used as it is. A
+/// folder that is clean ([`trust::clean_for_auto_trust`]) is trusted on the
+/// spot, because the user starts his own macros there. Any other folder stays
+/// stopped until the user trusts it. If the trust list cannot be written, the
+/// folder is trusted for this run only.
+pub fn folder_for_new_macro() -> Result<PathBuf, NewMacroErr> {
+    let Some(d) = work_dir().filter(|d| d.is_dir()) else {
+        return Err(NewMacroErr::NoFolder);
+    };
+    if trust::is_trusted(&d) {
+        return Ok(d);
+    }
+    if trust::clean_for_auto_trust(&d) {
+        if trust::trust(&d).is_err() {
+            trust::trust_in_memory(&d);
+        }
+        return Ok(d);
+    }
+    if let Ok(c) = std::fs::canonicalize(&d) {
+        *REFUSED.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
+    }
+    REFUSALS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Err(NewMacroErr::Stopped(d))
+}
+
+/// The tests that set the open folder take this lock, so that they do not see
+/// each other's folder.
+#[cfg(test)]
+pub(crate) static WORKDIR_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// **人が選んだ Python**(2026-09-04 発注者「自由に環境が選択できるのがいい」)。
 ///
 /// 設定の「Python の場所」です。アプリが起動のときに渡します。
@@ -832,8 +915,9 @@ pub fn python_candidates() -> Vec<PathBuf> {
             out.push(p);
         }
     };
-    // 1. **開いているフォルダの仮想環境**(既定)。`.venv` が先で、`venv` も見ます
-    if let Some(d) = work_dir() {
+    // 1. The virtual environment of the open folder (the default), only when the
+    // user trusted the folder. `.venv` first, then `venv` and `.env`.
+    if let Some(d) = trusted_work_dir() {
         for na in [".venv", "venv", ".env"] {
             push(d.join(na).join("bin/python"));
             push(d.join(na).join("Scripts/python.exe"));
@@ -885,17 +969,19 @@ pub fn python_candidates() -> Vec<PathBuf> {
     out
 }
 
-/// 裏方の Python を探す。
-/// **JO_PYTHON → 人が選んだ物 → 綴りの .venv → 開発機の .venv →
-/// 利用者の venv → python3**。
-/// matplotlib が居るかは実行して分かる(居なければ status で言う)。
+/// Finds the Python for the work inside the app.
+/// **JO_PYTHON, the one the user chose, the `.venv` of the open folder when the
+/// user trusted it, the `.venv` found by walking up from the executable (a
+/// development machine), the user's venv, python3.**
+/// Whether matplotlib is there is known by running it (status says so).
 ///
-/// # 同梱の Python は見ません(2026-08-24 発注者)
+/// The open folder's `.venv` is used only for a trusted folder
+/// (docs/sekkei/anzen.ja.adoc, decision 2). The `.venv` of the current
+/// directory is not looked at: a folder the app was started in is not the
+/// user's choice.
 ///
-/// 前は最後から2番目に「配る形に同梱した Python」を見ていました。
-/// *同梱をやめたので、この段も外しました。* 同梱の Python は読むだけの物で、
-/// matplotlib も polars も入っていません — 結局その2つは利用者が
-/// `.venv` に入れる必要があり、*同梱があってもなくても手順は同じ*でした。
+/// The Python that was shipped inside the app is not looked at (2026-08-24):
+/// it is read-only and has neither matplotlib nor polars.
 pub fn find_python() -> std::path::PathBuf {
     if let Some(p) = std::env::var_os("JO_PYTHON") {
         return p.into();
@@ -904,10 +990,10 @@ pub fn find_python() -> std::path::PathBuf {
     if let Some(p) = chosen_python() {
         return p;
     }
-    // **開いている綴りの `.venv` がいちばん強い。** エディタと同じ作法です。
-    // 同じフォルダを JupyterLab とエディタと officework が見ているとき、
-    // *3つとも同じ Python を使う*のが期待される動きです
-    if let Some(d) = work_dir() {
+    // The `.venv` of the open folder comes first, as in an editor, but only
+    // for a trusted folder. Then the same folder gives the same Python to
+    // JupyterLab, the editor and officework.
+    if let Some(d) = trusted_work_dir() {
         let p = d.join(".venv/bin/python");
         if p.exists() {
             return p;
@@ -917,22 +1003,14 @@ pub fn find_python() -> std::path::PathBuf {
             return w;
         }
     }
-    // **開発機を先に見る。** 実行ファイルを遡って `.venv` が見つかるのは
-    // 「リポジトリの中から走らせている」印で、そのときは repo の `.venv`
-    // (polars 等が入っている物)が正しい。配った物の実行ファイルは
-    // リポジトリの中に居ないので、ここは素通りする。
-    //
-    // **この順を間違えて一度踏んだ**(2026-08-17): 利用者の venv を先に
-    // 見る形にしたら、開発機で出来たての空の venv が repo の `.venv` に
-    // 勝ち、polars が見えなくなった
-    let venv = std::path::Path::new(".venv/bin/python");
-    if venv.exists() {
-        return venv.into();
-    }
-    // 実行ファイルの場所から遡って探す(target/release/calc → リポジトリ直下)。
-    // **どこから起動しても同じ python に当たる** — CWD 頼みだと
-    // 「polars がありません」になり、ピボットが置けない
-    // (発注者の実機で踏んだ 2026-08-07)
+    // Walk up from the executable and take the first `.venv` (target/release/
+    // officework -> the repository root). Finding one means the app runs from
+    // inside the repository, and then the repository's `.venv` (with polars and
+    // the rest) is the right one. A shipped executable is not inside a
+    // repository, so this passes it by. It comes before the user's venv: when
+    // the user's fresh empty venv came first, it won over the repository's
+    // `.venv` and polars was gone (2026-08-17). Starting from any directory
+    // gives the same Python.
     if let Ok(exe) = std::env::current_exe() {
         for dir in exe.ancestors().skip(1) {
             let p = dir.join(".venv/bin/python");
@@ -941,10 +1019,8 @@ pub fn find_python() -> std::path::PathBuf {
             }
         }
     }
-    // **利用者が足した物がここに載る**(~/.config/officework/.venv)。
-    // 同梱より先に見るのがこの順の要 — 同梱は読むだけの物で、足した物は
-    // こちらに居る。`--system-site-packages` なので同梱の中身も見える。
-    // **壊れていたら飛ばす**(次の同梱に落ちる)— 直すのは ensure_venv の仕事
+    // The packages the user added live here (~/.config/officework/.venv). A
+    // broken venv is skipped; ensure_venv repairs it.
     if let Some(p) = venv_python() {
         if !venv_broken() {
             return p;
@@ -2194,26 +2270,46 @@ mod cage_tests {
 
     #[test]
     fn the_folder_venv_wins() {
-        // **開いているフォルダの .venv を最優先**(2026-08-24 発注者
-        // 「zed と同じように作業ディレクトリー内の仮想環境を優先で」)。
-        // 同じフォルダを JupyterLab とエディタと officework が見ているとき、
-        // 3つとも同じ Python を使うのが期待される動きです
+        // The `.venv` of the open folder comes first among the venvs, as in an
+        // editor, so JupyterLab, the editor and officework use the same Python.
+        // Only a trusted folder counts (docs/sekkei/anzen.ja.adoc, decision 2).
+        let _g = super::WORKDIR_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let d = std::env::temp_dir().join(format!("owtest-workdir-{}", std::process::id()));
         let bin = if cfg!(windows) { d.join(".venv/Scripts") } else { d.join(".venv/bin") };
         std::fs::create_dir_all(&bin).unwrap();
         let py = if cfg!(windows) { bin.join("python.exe") } else { bin.join("python") };
         std::fs::write(&py, b"").unwrap();
 
-        // 綴りを教える前は、ここには当たりません
+        // Before the folder is told, it is not looked at
         super::set_work_dir(None);
-        assert_ne!(super::find_python(), py, "教えていないのに綴りを見た");
+        assert_ne!(super::find_python(), py, "looked at a folder that was not given");
 
-        // 教えたら、いちばん強い
+        // Given but not trusted: still not used, and not listed as a candidate
         super::set_work_dir(Some(d.clone()));
-        assert_eq!(super::find_python(), py, "綴りの .venv を見ていない");
+        assert_ne!(super::find_python(), py, "used the .venv of an untrusted folder");
+        assert!(!super::python_candidates().contains(&py));
 
-        // **JO_PYTHON はさらに強い**(現場で差し替えられる、の決め)
+        // Trusted: the strongest
+        super::trust::trust_in_memory(&d);
+        assert_eq!(super::find_python(), py, "did not use the .venv of a trusted folder");
+        assert!(super::python_candidates().contains(&py));
+
         super::set_work_dir(None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_sandbox_shows_the_venv_of_a_trusted_folder_only() {
+        let d = std::env::temp_dir().join(format!("owtest-binds-{}", std::process::id()));
+        std::fs::create_dir_all(d.join(".venv")).unwrap();
+        let venv = std::fs::canonicalize(d.join(".venv")).unwrap();
+        let py = std::path::Path::new("/nonexistent/bin/python");
+        let (ro, rw) = super::binder_binds(py, Some(&d), true);
+        assert!(!ro.contains(&venv), "an untrusted .venv is shown");
+        assert!(rw.contains(&std::fs::canonicalize(&d).unwrap()), "the folder itself is a data place");
+        super::trust::trust_in_memory(&d);
+        let (ro, _) = super::binder_binds(py, Some(&d), true);
+        assert!(ro.contains(&venv), "a trusted .venv is not shown");
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -537,7 +537,7 @@ pub fn tab_aliases(_app: App, i: usize) -> Vec<&'static str> {
 /// 扱えるようにするため — 漏れるのは**置き場を書き換えた回数**だけで、
 /// 1回あたり数十バイト。描くたびに漏れる作りではない。
 pub fn refresh_user_cmds() -> bool {
-    let now = pyrun::entry::shape(pyrun::work_dir().as_deref());
+    let now = pyrun::entry::shape(pyrun::trusted_work_dir().as_deref());
     let Ok(mut g) = USER.write() else { return false };
     if g.as_ref().map(|(s, _)| s) == Some(&now) {
         return false;

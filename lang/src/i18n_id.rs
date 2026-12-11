@@ -3070,4 +3070,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_shadow_bottom_right", "Bayangan: kanan bawah"),
     ("rp_image_size_cm", "Ukuran gambar dalam sentimeter (misalnya 5,5)"),
     ("shape_alpha_percent", "Opasitas dalam persen (0 sampai 100)"),
+    ("macros_folder_stopped", "Makro di folder ini dihentikan."),
+    ("trust_this_folder", "Percayai folder ini"),
+    ("folder_trusted", "Folder dipercayai: {}"),
 ];

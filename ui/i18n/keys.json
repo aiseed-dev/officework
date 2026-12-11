@@ -12870,5 +12870,17 @@
  {
   "key": "shape_alpha_percent",
   "kind": "msg"
+ },
+ {
+  "key": "macros_folder_stopped",
+  "kind": "msg"
+ },
+ {
+  "key": "trust_this_folder",
+  "kind": "msg"
+ },
+ {
+  "key": "folder_trusted",
+  "kind": "msg"
  }
 ]

@@ -228,17 +228,16 @@ fn json_str(s: &str) -> String {
     serde_json::Value::String(s.to_string()).to_string()
 }
 
-/// **表のパネルが Claude Code に走らせる Python。** officework が入っている物を、
-/// 開いているブックの綴りの `.venv` → いまのフォルダの `.venv` → 設定の置き場の
-/// `.venv` → 設定で選んだ Python の順に探す
+/// The Python that the table panel has Claude Code run: one that has officework
+/// installed. It looks in the `.venv` of the open book's folder (only when the
+/// user trusted that folder), then the `.venv` in the settings folder, then the
+/// Python the user chose. The `.venv` of the current directory is not looked at
+/// (docs/sekkei/anzen.ja.adoc, decision 2).
 pub fn python_for(near: Option<&std::path::Path>) -> PathBuf {
     let bin = if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" };
     let mut dirs: Vec<PathBuf> = Vec::new();
-    if let Some(d) = near {
+    if let Some(d) = near.filter(|d| pyrun::trust::is_trusted(d)) {
         dirs.push(d.join(".venv"));
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        dirs.push(cwd.join(".venv"));
     }
     dirs.push(pyrun::venv_dir());
     for d in dirs {

@@ -3070,4 +3070,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("rp_shadow_bottom_right", "Shadow: bottom right"),
     ("rp_image_size_cm", "Picture size in centimetres (for example 5.5)"),
     ("shape_alpha_percent", "Opacity in per cent (0 to 100)"),
+    ("macros_folder_stopped", "The macros of this folder are stopped."),
+    ("trust_this_folder", "Trust this folder"),
+    ("folder_trusted", "The folder is trusted: {}"),
 ];

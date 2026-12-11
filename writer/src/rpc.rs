@@ -77,6 +77,11 @@ impl Writer {
     pub fn run_pressed(&mut self, id: &str, cx: &mut Context<Self>) {
         if id == "escape" {
             self.cancel_now(cx)
+        } else if id == ui::notice::TRUST_ID {
+            self.trust_open_folder(cx)
+        } else if id == ui::notice::CLOSE_ID {
+            self.close_folder_notice();
+            cx.notify();
         } else if id.starts_with("md:") {
             self.macro_drive(id, cx)
         } else {
@@ -182,6 +187,8 @@ pub fn handle(w: &mut Writer, line: &str) -> String {
                 // is pressed here the way the key would
                 let aru = face::tabs::TITLEBAR.contains(&id.as_str())
                     || id == "update-field"
+                    || id == ui::notice::TRUST_ID
+                    || id == ui::notice::CLOSE_ID
                     || id.starts_with("md:")
                     // A macro button of the Plugins tab
                     || id.starts_with(face::ribbon::USER_PREFIX)
