@@ -376,6 +376,25 @@ with tempfile.TemporaryDirectory() as d:
     check(back[0]._s.fmt("A1").get("size") == 12.0, f"見た目がテンプレートから戻らない: {back[0]._s.fmt('A1')}")
     check(back[0]._s.shapes[0]["field"] == "写真", "図形の欄が戻らない")
 
+# A shape of a received xlsx is carried by the original drawing part, so the save
+# would drop an edit of it: it is refused. A shape made in the app, and a shape of
+# a book with no original (the adoc form above), can be edited
+with tempfile.TemporaryDirectory() as d:
+    b = office_sheet.Book()
+    b[0]._s.add_shape("rect", "C3", 120, 160, line="000000", text="受け取る図形")
+    x = os.path.join(d, "shape.xlsx")
+    b.save(x)
+    r = office_sheet.Book.open(x)
+    try:
+        r[0]._s.set_shape(0, text="変える")
+        check(False, "受け取った図形の編集が通った")
+    except ValueError as e:
+        check("受け取った図形 0" in str(e), f"断りの文: {e}")
+    check(r[0]._s.shapes[0]["text"] == "受け取る図形", "断ったのに図形が変わった")
+    r[0]._s.add_shape("rect", "E5", 50, 50, text="新しい")
+    r[0]._s.set_shape(1, text="新しい図形は変えられる")
+    check(r[0]._s.shapes[1]["text"] == "新しい図形は変えられる", "挿した図形が変わらない")
+
 
 # --- numpy の配列(numpy がある環境でだけ回る)---------------------------------
 # SEKKEI「決め: 部品へのデータとコードの入り口は 3 つ」(2026-10-17)の 2 つ目

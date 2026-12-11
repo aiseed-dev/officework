@@ -1272,11 +1272,22 @@ impl PySheet {
     // text, the font of its text
     #[pyo3(signature = (index, *, field = None, text = None, font = None))]
     fn set_shape(&self, index: usize, field: Option<String>, text: Option<String>, font: Option<String>) -> PyResult<()> {
+        // A save of a received xlsx writes the original drawing part and not
+        // `Sheet::shapes`, and an ods save does not write the display copy of a
+        // kept object (`SheetShape::kept`): an edit of such a shape would be
+        // dropped on save, so it is refused. Without an original (a book from
+        // adoc or new) the writers write `shapes`, and the edit is kept
+        let has_original = lock(&self.inner)?.original.is_some();
         self.with(|s| {
             let n = s.shapes.len();
             let total = n + s.shapes_new.len();
             let sp = if index < n { s.shapes.get_mut(index) } else { s.shapes_new.get_mut(index - n) };
             let sp = sp.ok_or_else(|| PyIndexError::new_err(format!("図形は {total} 個です: {index}")))?;
+            if index < n && (has_original || sp.kept) {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "受け取った図形 {index} は変えられません。保存では元のまま書き戻すためです。"
+                )));
+            }
             if let Some(v) = field {
                 sp.field = (!v.is_empty()).then_some(v);
             }
