@@ -4787,7 +4787,8 @@ pub(crate) fn split_anchors(a: &str, page: &kumihan::PageSetup) -> Vec<String> {
 /// from 1 here; a drawing that is not a group's child gets 0 and keeps the
 /// layer it had. Word's ticket template puts three stars after the scroll
 /// picture of the same group, and the picture hid them (2026-09-20).
-/// Anchors behind the text count from [`BEHIND`] instead of 0.
+/// Anchors behind the text count from [`BEHIND`], and those in front of it
+/// from [`pdfw::FRONT`], above the body's 0 (the body's fills and text).
 pub(crate) fn split_anchors_z(a: &str, page: &kumihan::PageSetup) -> Vec<(String, i32)> {
     let mut out = Vec::new();
     for x in split_anchors_1(a) {
@@ -4800,7 +4801,7 @@ pub(crate) fn split_anchors_z(a: &str, page: &kumihan::PageSetup) -> Vec<(String
         // `relativeHeight` is drawn above a lower one (20.4.2.3). The cover
         // of Word's business report puts its red panel above its photo, and
         // the photo hid it (2026-10-16)
-        let base = if behind_doc(&x) { BEHIND } else { 0 } + relative_height_rank(&x) * 128;
+        let base = if behind_doc(&x) { BEHIND } else { pdfw::FRONT } + relative_height_rank(&x) * 128;
         match open_group(&x, page) {
             Some(kora) => {
                 for (i, ko) in kora.into_iter().enumerate() {

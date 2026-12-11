@@ -23,6 +23,26 @@ use pdf_writer::types::{FontFlags, FunctionShadingType, SystemInfo, TextRenderin
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str};
 use std::collections::BTreeMap;
 
+/// The z from which a drawing stands in front of a document's text
+/// (`wp:anchor behindDoc="0"`, ECMA-376 20.4.2.3). Body fills and drawings
+/// behind the text stay below it, and the page draws what lies at or above
+/// it after the body's text.
+pub(crate) const FRONT: i32 = 1_000_000;
+
+/// The layers a page is drawn in, each with its own fills, drawings, lines
+/// and text: `(lowest z, highest z)`, in drawing order. A spreadsheet's page
+/// (`over_text`) draws its cells (`z` 0) first and its drawings (`z` 1 and
+/// up) over them. A document's page draws the body and the drawings behind
+/// the text first, then the drawings in front of the text ([`FRONT`]).
+/// The PDF writer and the screen both take their order from here.
+pub(crate) fn layers(over_text: bool) -> &'static [(i32, i32)] {
+    if over_text {
+        &[(i32::MIN, 0), (1, i32::MAX)]
+    } else {
+        &[(i32::MIN, FRONT - 1), (FRONT, i32::MAX)]
+    }
+}
+
 /// 1つの紙に置く字。**要る所だけ書けます**(`..Default::default()`)
 #[derive(Default, Clone)]
 pub struct Piece {
@@ -549,14 +569,8 @@ pub fn write_pages_fonts<W: std::io::Write>(
                 usu(&mut c, &mut usu_now, 1.0);
             }
         }
-        // **Layers.** A spreadsheet's page (`over_text`) draws its cells
-        // (`z` 0) first and its drawings (`z` 1 and up) over them, each
-        // with its own lines and text; any other page is one layer
-        let layers: &[(i32, i32)] = if page.over_text {
-            &[(i32::MIN, 0), (1, i32::MAX)]
-        } else {
-            &[(i32::MIN, i32::MAX)]
-        };
+        // **Layers** ([`layers`]): the order the screen draws in as well
+        let layers = layers(page.over_text);
         for &(z_lo, z_hi) in layers {
             let inz = |z: i32| (z_lo..=z_hi).contains(&z);
             // **塗りは絵の下、紙の色の上。** 罫線より先に敷いて線を潰しません
@@ -1206,6 +1220,35 @@ mod tests {
             let shape = body.find("0.25 0.5 0.75 rg").expect("the drawing");
             assert_eq!(shape > text, drawing_last, "over_text {over}:\n{body}");
         }
+    }
+
+    /// **On a document's page a drawing in front of the text** (`z` from
+    /// [`FRONT`], `behindDoc="0"`) is drawn after the text, one behind it
+    /// before, and two in front by their `z` (ECMA-376 20.4.2.3)
+    #[test]
+    fn a_drawing_in_front_of_the_text_is_drawn_after_it() {
+        let poly = |rgb: (f32, f32, f32), z: i32| Poly {
+            points: vec![(10.0, 10.0), (60.0, 10.0), (60.0, 40.0), (10.0, 40.0)],
+            rgb, a: 1.0, z, grad: None,
+        };
+        let body = |polys: Vec<Poly>| {
+            let leaf = Leaf {
+                pieces: vec![Piece { text: "A".into(), font: 0, size_pt: 10.0, x_mm: 20.0, y_mm: 20.0, ..Default::default() }],
+                polys,
+                ..Default::default()
+            };
+            let mut out = Vec::new();
+            write_pages(&[leaf], 210.0, 297.0, &font(), &mut out).expect("PDF が出ない");
+            unpack(&out)
+        };
+        let red = "1 0 0 rg";
+        let blue = "0 0 1 rg";
+        let b = body(vec![poly((1.0, 0.0, 0.0), FRONT)]);
+        assert!(b.find(red).expect("front") > b.find("BT").expect("text"), "{b}");
+        let b = body(vec![poly((1.0, 0.0, 0.0), -5)]);
+        assert!(b.find(red).expect("behind") < b.find("BT").expect("text"), "{b}");
+        let b = body(vec![poly((1.0, 0.0, 0.0), FRONT + 256), poly((0.0, 0.0, 1.0), FRONT + 128)]);
+        assert!(b.find(blue).expect("blue") < b.find(red).expect("red"), "{b}");
     }
 
     /// A gradient piece is painted with an axial shading inside its outline,

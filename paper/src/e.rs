@@ -184,112 +184,119 @@ fn egaku_inner(
     // `(z, kind, index)` (a fill first at the same `z`, so a drawing behind
     // the text stays under the cell shading), then the rules, the
     // highlights, the text and the pen strokes
-    let mut order: Vec<(i32, u8, usize)> = Vec::new();
-    order.extend(leaf.fills.iter().enumerate().map(|(k, f)| (f.z, 0u8, k)));
-    order.extend(leaf.polys.iter().enumerate().map(|(k, g)| (g.z, 1u8, k)));
-    order.extend(leaf.paths.iter().enumerate().map(|(k, m)| (m.z, 2u8, k)));
-    order.extend(leaf.images.iter().enumerate().map(|(k, im)| (im.z, 3u8, k)));
-    order.sort_unstable();
-    for (_, kind, k) in order {
-        match kind {
-            0 => {
-                let f = &leaf.fills[k];
-                cx.set_paint(iro(f.rgb, f.a));
-                let y = (h_mm - f.y_mm - f.h_mm) as f64 * mm;
+    // Layers as in the PDF writer ([`crate::pdfw::layers`]): the body and
+    // what lies behind the text, then the drawings in front of the text,
+    // each layer with its own lines and letters
+    for &(z_lo, z_hi) in crate::pdfw::layers(leaf.over_text) {
+        let mut order: Vec<(i32, u8, usize)> = Vec::new();
+        let inz = |z: i32| (z_lo..=z_hi).contains(&z);
+        order.extend(leaf.fills.iter().enumerate().filter(|(_, f)| inz(f.z)).map(|(k, f)| (f.z, 0u8, k)));
+        order.extend(leaf.polys.iter().enumerate().filter(|(_, g)| inz(g.z)).map(|(k, g)| (g.z, 1u8, k)));
+        order.extend(leaf.paths.iter().enumerate().filter(|(_, m)| inz(m.z)).map(|(k, m)| (m.z, 2u8, k)));
+        order.extend(leaf.images.iter().enumerate().filter(|(_, im)| inz(im.z)).map(|(k, im)| (im.z, 3u8, k)));
+        order.sort_unstable();
+        for (_, kind, k) in order {
+            match kind {
+                0 => {
+                    let f = &leaf.fills[k];
+                    cx.set_paint(iro(f.rgb, f.a));
+                    let y = (h_mm - f.y_mm - f.h_mm) as f64 * mm;
+                    cx.fill_rect(&Rect::new(
+                        f.x_mm as f64 * mm,
+                        y,
+                        (f.x_mm + f.w_mm) as f64 * mm,
+                        y + f.h_mm as f64 * mm,
+                    ));
+                }
+                1 => {
+                    let p = &leaf.polys[k];
+                    if p.points.len() < 3 {
+                        continue;
+                    }
+                    let mut path = BezPath::new();
+                    let ten = |(x, y): (f32, f32)| Point::new(x as f64 * mm, (h_mm - y) as f64 * mm);
+                    path.move_to(ten(p.points[0]));
+                    for q in &p.points[1..] {
+                        path.line_to(ten(*q));
+                    }
+                    path.close_path();
+                    // A gradient piece: the same stops as the PDF's shading, and
+                    // the end colours go on beyond the two ends (pad)
+                    if let Some(g) = &p.grad {
+                        let stops: Vec<(f32, AlphaColor<Srgb>)> = crate::pdfw::grad_stops_a(g)
+                            .into_iter()
+                            .map(|(t, c, a)| (t, iro(c, p.a * a)))
+                            .collect();
+                        match g.shape {
+                            crate::pdfw::GradShape::Linear => {
+                                cx.set_paint(Gradient::new_linear(ten(g.from), ten(g.to)).with_stops(&stops[..]));
+                            }
+                            crate::pdfw::GradShape::Radial { ax, ay } => {
+                                // A unit circle at the origin, turned into the ellipse by the brush
+                                // (the paper's y goes up and the screen's down, so the y of the
+                                // vectors changes sign)
+                                let c = ten(g.from);
+                                cx.set_paint_transform(Affine::new([
+                                    ax.0 as f64 * mm, -(ax.1 as f64) * mm,
+                                    ay.0 as f64 * mm, -(ay.1 as f64) * mm,
+                                    c.x, c.y,
+                                ]));
+                                cx.set_paint(Gradient::new_radial(Point::new(0.0, 0.0), 1.0).with_stops(&stops[..]));
+                            }
+                        }
+                    } else {
+                        cx.set_paint(iro(p.rgb, p.a));
+                    }
+                    cx.fill_path(&path);
+                    cx.reset_paint_transform();
+                }
+                2 => michi(&mut cx, &leaf.paths[k], h_mm, mm),
+                _ => e_hameru(&mut cx, &leaf.images[k], h_mm, mm),
+            }
+        }
+
+        for r in leaf.rules.iter().filter(|r| inz(r.z)) {
+            let mut path = BezPath::new();
+            path.move_to(Point::new(r.x1_mm as f64 * mm, (h_mm - r.y1_mm) as f64 * mm));
+            path.line_to(Point::new(r.x2_mm as f64 * mm, (h_mm - r.y2_mm) as f64 * mm));
+            let mut stroke = Stroke {
+                width: (r.w_mm.max(0.05) as f64 * mm).max(0.5),
+                join: Join::Miter,
+                start_cap: Cap::Butt,
+                end_cap: Cap::Butt,
+                ..Default::default()
+            };
+            // The dash pattern (mm), as the PDF draws it; the screen's shapes are
+            // drawn through here, so a dashed frame was solid on screen
+            if let Some(d) = &r.dash {
+                stroke = stroke.with_dashes(0.0, d.iter().map(|v| *v as f64 * mm));
+            }
+            cx.set_stroke(stroke);
+            cx.set_paint(iro(r.rgb, r.a));
+            cx.stroke_path(&path);
+        }
+
+        // Highlighted text: the box the PDF fills, under the letters
+        for p in leaf.pieces.iter().filter(|p| inz(p.z)) {
+            if let Some(c) = p.highlight.as_deref().and_then(crate::pdfw::highlight_rgb) {
+                let hh = p.size_pt * 25.4 / 72.0;
+                let y0 = p.y_mm - hh * 0.22;
+                cx.set_paint(iro(c, 1.0));
                 cx.fill_rect(&Rect::new(
-                    f.x_mm as f64 * mm,
-                    y,
-                    (f.x_mm + f.w_mm) as f64 * mm,
-                    y + f.h_mm as f64 * mm,
+                    p.x_mm as f64 * mm,
+                    (h_mm - y0 - hh) as f64 * mm,
+                    (p.x_mm + p.w_mm) as f64 * mm,
+                    (h_mm - y0) as f64 * mm,
                 ));
             }
-            1 => {
-                let p = &leaf.polys[k];
-                if p.points.len() < 3 {
-                    continue;
-                }
-                let mut path = BezPath::new();
-                let ten = |(x, y): (f32, f32)| Point::new(x as f64 * mm, (h_mm - y) as f64 * mm);
-                path.move_to(ten(p.points[0]));
-                for q in &p.points[1..] {
-                    path.line_to(ten(*q));
-                }
-                path.close_path();
-                // A gradient piece: the same stops as the PDF's shading, and
-                // the end colours go on beyond the two ends (pad)
-                if let Some(g) = &p.grad {
-                    let stops: Vec<(f32, AlphaColor<Srgb>)> = crate::pdfw::grad_stops_a(g)
-                        .into_iter()
-                        .map(|(t, c, a)| (t, iro(c, p.a * a)))
-                        .collect();
-                    match g.shape {
-                        crate::pdfw::GradShape::Linear => {
-                            cx.set_paint(Gradient::new_linear(ten(g.from), ten(g.to)).with_stops(&stops[..]));
-                        }
-                        crate::pdfw::GradShape::Radial { ax, ay } => {
-                            // A unit circle at the origin, turned into the ellipse by the brush
-                            // (the paper's y goes up and the screen's down, so the y of the
-                            // vectors changes sign)
-                            let c = ten(g.from);
-                            cx.set_paint_transform(Affine::new([
-                                ax.0 as f64 * mm, -(ax.1 as f64) * mm,
-                                ay.0 as f64 * mm, -(ay.1 as f64) * mm,
-                                c.x, c.y,
-                            ]));
-                            cx.set_paint(Gradient::new_radial(Point::new(0.0, 0.0), 1.0).with_stops(&stops[..]));
-                        }
-                    }
-                } else {
-                    cx.set_paint(iro(p.rgb, p.a));
-                }
-                cx.fill_path(&path);
-                cx.reset_paint_transform();
-            }
-            2 => michi(&mut cx, &leaf.paths[k], h_mm, mm),
-            _ => e_hameru(&mut cx, &leaf.images[k], h_mm, mm),
+        }
+
+        // **字はいちばん上。** 塗りと罫線の後に置きます
+        if !fonts.is_empty() {
+            moji(&mut cx, &mut res, leaf, (z_lo, z_hi), h_mm, mm, fonts, fd);
         }
     }
 
-    for r in leaf.rules.iter() {
-        let mut path = BezPath::new();
-        path.move_to(Point::new(r.x1_mm as f64 * mm, (h_mm - r.y1_mm) as f64 * mm));
-        path.line_to(Point::new(r.x2_mm as f64 * mm, (h_mm - r.y2_mm) as f64 * mm));
-        let mut stroke = Stroke {
-            width: (r.w_mm.max(0.05) as f64 * mm).max(0.5),
-            join: Join::Miter,
-            start_cap: Cap::Butt,
-            end_cap: Cap::Butt,
-            ..Default::default()
-        };
-        // The dash pattern (mm), as the PDF draws it; the screen's shapes are
-        // drawn through here, so a dashed frame was solid on screen
-        if let Some(d) = &r.dash {
-            stroke = stroke.with_dashes(0.0, d.iter().map(|v| *v as f64 * mm));
-        }
-        cx.set_stroke(stroke);
-        cx.set_paint(iro(r.rgb, r.a));
-        cx.stroke_path(&path);
-    }
-
-    // Highlighted text: the box the PDF fills, under the letters
-    for p in &leaf.pieces {
-        if let Some(c) = p.highlight.as_deref().and_then(crate::pdfw::highlight_rgb) {
-            let hh = p.size_pt * 25.4 / 72.0;
-            let y0 = p.y_mm - hh * 0.22;
-            cx.set_paint(iro(c, 1.0));
-            cx.fill_rect(&Rect::new(
-                p.x_mm as f64 * mm,
-                (h_mm - y0 - hh) as f64 * mm,
-                (p.x_mm + p.w_mm) as f64 * mm,
-                (h_mm - y0) as f64 * mm,
-            ));
-        }
-    }
-
-    // **字はいちばん上。** 塗りと罫線の後に置きます
-    if !fonts.is_empty() {
-        moji(&mut cx, &mut res, leaf, h_mm, mm, fonts, fd);
-    }
     // **字の上に引く線**(手描きのペン)。字を書いた後に引きます
     for r in &leaf.rules_top {
         let mut path = BezPath::new();
@@ -317,6 +324,7 @@ fn moji(
     cx: &mut RenderContext,
     res: &mut Resources,
     leaf: &Leaf,
+    zr: (i32, i32),
     h_mm: f32,
     mm: f64,
     fonts: &[&[u8]],
@@ -333,7 +341,7 @@ fn moji(
         fonts.iter().map(|data| ttf_parser::Face::parse(data, 0).ok()).collect();
     let all: Option<Vec<ttf_parser::Face<'_>>> = faces.iter().cloned().collect();
     let pt_px = 25.4 / 72.0 * mm;
-    for p in &leaf.pieces {
+    for p in leaf.pieces.iter().filter(|p| (zr.0..=zr.1).contains(&p.z)) {
         if p.text.is_empty() {
             continue;
         }
@@ -882,6 +890,41 @@ mod tests {
         let i = (py * 320 + px) * 4;
         let (r, g, b) = (e.rgba[i], e.rgba[i + 1], e.rgba[i + 2]);
         assert!(r > 240 && g > 240 && b < 30, "not yellow: {r},{g},{b}");
+    }
+
+    /// A drawing in front of the text (`z` from `FRONT`) covers the text
+    /// layer, one behind it lies under it, and two in front keep the order
+    /// of their `z` (ECMA-376 20.4.2.3). The highlight box stands for the
+    /// text, which is drawn in the same layer
+    #[test]
+    fn a_drawing_in_front_of_the_text_covers_it_and_one_behind_does_not() {
+        let at = |z_red: i32, z_blue: Option<i32>| {
+            let mut leaf = Leaf {
+                bg: Some((1.0, 1.0, 1.0)),
+                pieces: vec![crate::pdfw::Piece {
+                    x_mm: 10.0, y_mm: 20.0, size_pt: 20.0, w_mm: 30.0,
+                    text: "a".into(), highlight: Some("yellow".into()),
+                    ..Default::default()
+                }],
+                fills: vec![Fill { x_mm: 5.0, y_mm: 10.0, w_mm: 50.0, h_mm: 20.0, rgb: (1.0, 0.0, 0.0), z: z_red, ..Default::default() }],
+                ..Default::default()
+            };
+            if let Some(z) = z_blue {
+                leaf.fills.push(Fill { x_mm: 5.0, y_mm: 10.0, w_mm: 50.0, h_mm: 20.0, rgb: (0.0, 0.0, 1.0), z, ..Default::default() });
+            }
+            let e = egaku(&leaf, 80.0, 40.0, 4.0);
+            let i = (((40.0 - 22.0) * 4.0) as usize * 320 + 20 * 4) * 4;
+            (e.rgba[i], e.rgba[i + 1], e.rgba[i + 2])
+        };
+        let front = crate::pdfw::FRONT;
+        let (r, g, b) = at(front, None);
+        assert!(r > 240 && g < 30 && b < 30, "the front drawing does not cover the text: {r},{g},{b}");
+        let (r, g, b) = at(-5, None);
+        assert!(r > 240 && g > 240 && b < 30, "the drawing behind the text is not under it: {r},{g},{b}");
+        let (r, g, b) = at(front + 128, Some(front + 256));
+        assert!(b > 240 && r < 30, "the higher of two front drawings is not on top: {r},{g},{b}");
+        let (r, g, b) = at(front + 256, Some(front + 128));
+        assert!(r > 240 && b < 30 && g < 30, "the lower of two front drawings is on top: {r},{g},{b}");
     }
 
     /// **読めない絵は落とすが、他の物は描く。** 1枚のせいで紙面ごと消えない
