@@ -4918,6 +4918,10 @@ pub struct Sheet {
     /// BASE_UP_MM). Body paragraphs and table cells alike; the paper side
     /// places the floating shapes from here (2026-09-19)
     pub anchors_at: Vec<(String, f32, f32)>,
+    /// For an anchor of `anchors_at` (by its XML): how far (mm) the lines above its paragraph
+    /// pushed the paragraph down, which the drawing does not follow (it stays where the paragraph
+    /// stood; Word 16.0). The paper side takes it off the paragraph's y
+    pub anchor_keep: std::collections::HashMap<String, f32>,
     /// **紙面の下に出す脚注**。組み上がった行を、印のある本文の行の y と
     /// 一緒に持つ。どのページに載るかは折る側([`paper`] の頁割り)が決める —
     /// **脚注の高さは本文に使える高さを削る**ので、頁割りと切り離せない

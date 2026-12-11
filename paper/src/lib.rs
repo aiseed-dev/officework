@@ -4945,30 +4945,23 @@ fn anchor_place_at(
             "page" => (0.0, page.h_mm),
             "topMargin" => (0.0, page.top_mm),
             "bottomMargin" => (page.h_mm - page.bottom_mm, page.bottom_mm),
+            // The inside margin is the top margin and the outside margin the bottom one (Word 16.0
+            // puts a picture at offset 100 pt of `insideMargin` 100 pt below the top of the page)
+            "insideMargin" => (0.0, page.top_mm),
+            "outsideMargin" => (page.h_mm - page.bottom_mm, page.bottom_mm),
             "paragraph" | "line" => (kono, honbun),
             // "margin" と、知らない名前
             _ => (page.top_mm, honbun),
         }
     } else {
         let honbun = (page.w_mm - page.left_mm - page.right_mm).max(0.0);
-        // 見開きの内・外。右の紙では左右が入れ替わります
-        let (uchi_moto, uchi_haba) = if migi_page {
-            (0.0, page.left_mm)
-        } else {
-            (page.w_mm - page.right_mm, page.right_mm)
-        };
         match from {
             "page" => (0.0, page.w_mm),
             "leftMargin" => (0.0, page.left_mm),
             "rightMargin" => (page.w_mm - page.right_mm, page.right_mm),
-            "insideMargin" => (uchi_moto, uchi_haba),
-            "outsideMargin" => {
-                if migi_page {
-                    (page.w_mm - page.right_mm, page.right_mm)
-                } else {
-                    (0.0, page.left_mm)
-                }
-            }
+            // Word 16.0 (2026-12-11, margins not mirrored): a picture at offset 0 of `insideMargin`
+            // and one of `outsideMargin` both stand at the left edge of the page, on page 1
+            "insideMargin" | "outsideMargin" => (0.0, page.left_mm),
             // "margin" / "column" / "character" と、知らない名前
             _ => (kono_x, honbun),
         }
@@ -5113,7 +5106,7 @@ pub fn anchored_pictures(doc: &kumihan::Document, sheet: &mut kumihan::Sheet, pa
     }
     for (a, x_para, y_sheet) in &sheet.anchors_at {
         let (kami0, soko) = kami_no(*y_sheet);
-        let y_para = y_sheet - soko - kumihan::BASE_UP_MM;
+        let y_para = y_sheet - soko - kumihan::BASE_UP_MM - sheet.anchor_keep.get(a).copied().unwrap_or(0.0);
         let x_moto = page.left_mm + x_para;
         for (part, z) in split_anchors_z(a, &page) {
             // A shape filled with a picture (`a:blipFill` in `wps:spPr`,
@@ -5479,7 +5472,7 @@ pub fn foreign_shapes(
         let (kami0, soko) = kami_no(*y_sheet);
         // `paragraph` counts from the top of the paragraph's first line
         // box; the recorded y is BASE_UP_MM below that (the line's y_mm)
-        let y_para = y_sheet - soko - kumihan::BASE_UP_MM;
+        let y_para = y_sheet - soko - kumihan::BASE_UP_MM - sheet.anchor_keep.get(a).copied().unwrap_or(0.0);
         let x_moto = page.left_mm + x_para;
         // A floating SmartArt is drawn from the shapes Word laid out: its graphic is
         // swapped for the group of shapes the reader made from the drawing part
@@ -5678,7 +5671,7 @@ pub fn drawing_boxes(doc: &kumihan::Document, sheet: &kumihan::Sheet, page: kumi
         let Some(index) = (0..mine.len()).find(|&i| !taken[i] && mine[i] == *a) else { continue };
         taken[index] = true;
         let (kami0, soko) = anchor_page(&pg, *y_sheet);
-        let y_para = y_sheet - soko - kumihan::BASE_UP_MM;
+        let y_para = y_sheet - soko - kumihan::BASE_UP_MM - sheet.anchor_keep.get(a).copied().unwrap_or(0.0);
         let x_moto = page.left_mm + x_para;
         let Some(f) = ooxml::foreign_shape_with(a, &doc.theme_colors, &doc.theme_line_pt) else { continue };
         let migi = kinds.get(kami0).copied().unwrap_or_default().left_hand();

@@ -324,6 +324,14 @@ def cases():
                   ("sq_both_h200", obj(kind="pic", wrap="sq_both", hoff=0, h=200, voff=20)), ("sq_both_v7", obj(kind="pic", wrap="sq_both", hoff=0, voff=7, h=60))):
         add(f"grid_{nm}", o, grid=G)
     add("grid_sq_both_en", obj(kind="pic", wrap="sq_both", hoff=165), grid=G, lang="en")
+    # round 3: the object does not fit above the bottom margin. The paragraph starts at y = 698.75
+    # (45 lines before it), the body ends at 769.9 and the page at 841.9; h is the object's height
+    for h in (60, 70, 80, 100, 130, 143, 160):
+        add(f"bottom3_sq_h{h}", obj(kind="pic", wrap="sq_both", hoff=0, h=h, voff=0), pre_lines=45, p_chars=200)
+    for h in (60, 100, 143):
+        add(f"bottom3_tb_h{h}", obj(kind="pic", wrap="tb", hoff=0, h=h, voff=0), pre_lines=45, p_chars=200)
+    for h in (60, 100):
+        add(f"bottom3_none_h{h}", obj(kind="pic", wrap="none", hoff=0, h=h, voff=0), pre_lines=45, p_chars=200)
     return cs
 
 

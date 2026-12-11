@@ -6903,6 +6903,26 @@ mod wrap_layout_tests {
         assert!(moved[0].0 - stay[0].0 > 80.0 + 11.0 - 1.0, "{moved:?} {stay:?}");
     }
 
+    /// A wrapped picture counted from its paragraph that does not fit above the bottom margin
+    /// starts the next page together with its paragraph (Word 16.0, `bottom3_sq_h70` stays and
+    /// `bottom3_sq_h80` moves; 45 lines of 13.625 pt come before the paragraph)
+    #[test]
+    fn a_picture_that_does_not_fit_above_the_bottom_margin_takes_its_paragraph_to_the_next_page() {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: 451.3 * PT, line_height_mm: 13.625 * PT, y0_mm: 20.0 };
+        let run = |h: f32| {
+            let mut d = Document::plain(&format!("{}あいう", "あ\n".repeat(45)));
+            if let Some(Block::Para(p)) = d.blocks.last_mut() {
+                p.anchors.push(pic(0.0, 120.0, h, "<wp:wrapSquare wrapText=\"bothSides\"/>"));
+            }
+            d.page = Some(PageSetup { w_mm: 210.0, h_mm: 297.0, left_mm: 25.4, right_mm: 25.4, top_mm: 25.4, bottom_mm: 25.4, ..Default::default() });
+            layout(&d, &m, &frame).breaks.len()
+        };
+        assert_eq!(run(20.0), 0);
+        assert_eq!(run(400.0), 1);
+    }
+
     /// Word counts a picture's `column` position from the column's edge, not from the indent of
     /// the paragraph (`ind_left_mid`: indent 30 pt, picture at 165 pt: the picture is at 165 pt)
     #[test]

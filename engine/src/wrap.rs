@@ -173,6 +173,16 @@ pub struct Ctx {
     pub body_h: f32,
 }
 
+/// The space above the paragraph (`mae` mm) when the drawing's vertical position counts from the
+/// paragraph, whose top is above its first line by it (Word 16.0: with 15 pt before the paragraph a
+/// picture at offset 0 stands at the paragraph's top, `spb_sq_both`); 0 for any other base
+pub fn space_above(a: &str, mae: f32) -> f32 {
+    match position(a, "<wp:positionV") {
+        Some((from, _, _)) if from == "paragraph" => mae,
+        _ => 0.0,
+    }
+}
+
 fn attr(tag: &str, key: &str) -> Option<String> {
     let pat = format!(" {key}=\"");
     let i = tag.find(&pat)? + pat.len();
@@ -191,6 +201,11 @@ fn open_tag<'a>(s: &'a str, name: &str) -> Option<&'a str> {
 }
 
 /// The offset or alignment of `positionH`/`positionV`: (relativeFrom, offset mm, align)
+/// Does the drawing count its vertical position from its paragraph or line?
+pub fn counts_from_paragraph(a: &str) -> bool {
+    matches!(position(a, "<wp:positionV"), Some((f, _, _)) if f == "paragraph" || f == "line")
+}
+
 fn position(s: &str, name: &str) -> Option<(String, f32, Option<String>)> {
     let i = s.find(name)?;
     let end = s[i..].find(&format!("</{}", &name[1..]))? + i;
@@ -265,17 +280,23 @@ fn parse_one(s: &str, c: &Ctx) -> Option<Float> {
         _ => hoff,
     };
     let page_edge = c.margin_top - c.top_mm;
+    let bottom_mm = c.page_h - c.top_mm - c.body_h;
+    // The area the position counts in: where it starts and how high it is. The inside margin is
+    // the top margin and the outside margin the bottom one (an odd page; Word 16.0 puts a picture
+    // at offset 100 pt of `insideMargin` 100 pt from the top of the page)
+    let (v0, vh) = match vf.as_str() {
+        "page" => (page_edge, c.page_h),
+        "topMargin" | "insideMargin" => (page_edge, c.top_mm),
+        "bottomMargin" | "outsideMargin" => (page_edge + c.page_h - bottom_mm, bottom_mm),
+        _ => (c.margin_top, c.body_h),
+    };
     let y = match (vf.as_str(), valign.as_deref()) {
         ("paragraph", _) => c.para_top + voff,
         ("line", _) => c.line_top + voff,
-        ("margin", Some("center")) => c.margin_top + (c.body_h - h) / 2.0,
-        ("margin", Some("bottom")) => c.margin_top + c.body_h - h,
-        ("margin", Some(_)) => c.margin_top,
-        ("margin", None) => c.margin_top + voff,
-        ("page" | "topMargin" | "insideMargin" | "outsideMargin" | "bottomMargin", Some("center")) => page_edge + (c.page_h - h) / 2.0,
-        ("page" | "topMargin" | "insideMargin" | "outsideMargin" | "bottomMargin", Some("bottom")) => page_edge + c.page_h - h,
-        ("page" | "topMargin" | "insideMargin" | "outsideMargin" | "bottomMargin", Some(_)) => page_edge,
-        _ => page_edge + voff,
+        (_, Some("center")) => v0 + (vh - h) / 2.0,
+        (_, Some("bottom")) => v0 + vh - h,
+        (_, Some(_)) => v0,
+        (_, None) => v0 + voff,
     };
     let dist = [attr_f(head, "distL") * EMU_MM, attr_f(head, "distR") * EMU_MM, attr_f(head, "distT") * EMU_MM, attr_f(head, "distB") * EMU_MM];
     let polygon = (wrap_name == "<wp:wrapTight" || wrap_name == "<wp:wrapThrough").then(|| {

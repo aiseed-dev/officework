@@ -2360,8 +2360,35 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                     // **Text wraps around the floating drawings** anchored in this paragraph and
                     // the ones above it (Word 16.0 build 20625, 2026-12-11; [`crate::wrap`])
                     let pg_f = pg_now.unwrap_or_default();
-                    let line_top_f = y - BASE_UP_MM;
                     let body_h_f = (pg_f.h_mm - pg_f.top_mm - pg_f.bottom_mm).max(1.0);
+                    // **A wrapped drawing counted from its paragraph that does not fit above the
+                    // bottom margin takes the paragraph to the next page** (Word 16.0 build 20625,
+                    // 2026-12-11, `bottom3_*`: a 70 pt picture at the paragraph's offset 0 stays
+                    // where it is, an 80 pt one starts the next page together with its paragraph)
+                    if !para.anchors.is_empty() && cap_lines == 0 && !doc.vertical && !doc.odf_source {
+                        let top0 = y - BASE_UP_MM;
+                        let p0 = sheet.breaks.iter().map(|b| b - BASE_UP_MM).filter(|b| *b <= top0 + 0.01).fold(frame.y0_mm - BASE_UP_MM, f32::max);
+                        let mt = p0 + ((top0 - p0) / body_h_f).floor().max(0.0) * body_h_f;
+                        if top0 > mt + 1.0 {
+                            let ctx = crate::wrap::Ctx {
+                                para_top: top0 - mae_mm, line_top: top0, indent: 0.0, col_w: block_measure,
+                                page_left: pg_f.left_mm, page_w: pg_f.w_mm, page_h: pg_f.h_mm,
+                                margin_top: mt, top_mm: pg_f.top_mm, body_h: body_h_f,
+                            };
+                            let too_low = para.anchors.iter().filter(|a| crate::wrap::counts_from_paragraph(a)).flat_map(|a| crate::wrap::parse_floats(a, &ctx))
+                                .any(|f| f.ext[2] >= top0 - 0.02 && match f.kind {
+                                    // The paragraph's first line goes under a top-and-bottom drawing; Word moved a 60 pt one whose
+                                    // line would end 0.3 pt above the margin, so the line's foot counts (one measured point)
+                                    crate::wrap::FloatKind::TopBottom => f.bottom() + lh_of(para, frame, base, pfont.as_deref(), pitch) > mt + body_h_f - 0.2,
+                                    _ => f.ext[3] > mt + body_h_f + 0.05,
+                                });
+                            if too_low {
+                                y = mt + body_h_f + BASE_UP_MM;
+                                sheet.breaks.push(y);
+                            }
+                        }
+                    }
+                    let line_top_f = y - BASE_UP_MM;
                     // (a break holds the y of the line's baseline, as `y` does)
                     let p0_f = sheet.breaks.iter().map(|b| b - BASE_UP_MM).filter(|b| *b <= line_top_f + 0.01).fold(frame.y0_mm - BASE_UP_MM, f32::max);
                     let margin_top_f = p0_f + ((line_top_f - p0_f) / body_h_f).floor().max(0.0) * body_h_f;
@@ -2432,6 +2459,7 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                 }
                 let mut y_row = y;
                 let mut anchor_dy = 0.0f32;
+                let mut page_push = 0.0f32;
                 for (line_no, mut cells) in gyou.into_iter().enumerate() {
                     // Past the lines the drop cap stands beside, the text has the whole width
                     let (measure, cap_shift) = if cap_lines > 0 && line_no >= cap_lines { (measure_full, 0.0) } else { (measure, cap_shift) };
@@ -2449,6 +2477,12 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                         if s.new_row {
                             let d = s.top - (y - BASE_UP_MM);
                             if d > 0.001 {
+                                // The first line of a page that a hard break started stays pushed
+                                // under the drawing: the page keeps the push above its top (Word
+                                // 16.0, `en_pic_tb_mid`: the line above the anchor paragraph)
+                                if line_no == 0 && sheet.breaks.last().is_some_and(|b| y - b <= mae_mm + 0.05) {
+                                    page_push = d;
+                                }
                                 y += d;
                                 if line_no == 0 {
                                     anchor_dy = d;
@@ -2629,7 +2663,10 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                         // Floating drawings hang from this paragraph
                         if line_no == 0 {
                             for a in &para.anchors {
-                                sheet.anchors_at.push((a.clone(), if doc.odf_source { indent_para } else { 0.0 }, y - anchor_dy - anchor_shift));
+                                if anchor_shift > 0.001 {
+                                    sheet.anchor_keep.insert(a.clone(), anchor_shift);
+                                }
+                                sheet.anchors_at.push((a.clone(), if doc.odf_source { indent_para } else { 0.0 }, y - anchor_dy - crate::wrap::space_above(a, mae_mm)));
                             }
                         }
                         // A line of an object alone in an ODF paragraph with a proportional
@@ -2701,7 +2738,10 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                         // Floating drawings hang from this paragraph
                         for a in &para.anchors {
                             // (the paragraph's own left edge, not where the stretch beside a drawing starts)
-                            sheet.anchors_at.push((a.clone(), if doc.odf_source { x - (indent_mm - indent_para) } else { 0.0 }, y - anchor_dy - anchor_shift));
+                            if anchor_shift > 0.001 {
+                                    sheet.anchor_keep.insert(a.clone(), anchor_shift);
+                                }
+                                sheet.anchors_at.push((a.clone(), if doc.odf_source { x - (indent_mm - indent_para) } else { 0.0 }, y - anchor_dy - crate::wrap::space_above(a, mae_mm)));
                         }
                     }
                     // 幅はもう詰めてあるので、ここは並べるだけ
@@ -2816,7 +2856,7 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                                             // the page before, and Word puts this paragraph's own
                                             // space on the new page
                                             // (an odt with `AddParaTableSpacingAtStart` false keeps no space at the top of a page)
-                                            before_mm: if line_no == 0 && doc.space_at_page_start() { space_before_mm(para, base) } else { 0.0 },
+                                            before_mm: (if line_no == 0 && doc.space_at_page_start() { space_before_mm(para, base) } else { 0.0 }) + if line_no == 0 { page_push } else { 0.0 },
                                             head: if line_no == 0 { marker_len } else { 0 } });
                     y += match pic_text {
                         Some((l, shift)) => l - (e_h - agari) - shift,
