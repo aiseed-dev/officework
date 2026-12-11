@@ -6829,6 +6829,14 @@ fn shape_look(a: &str, palette: &[String], lines: &[f32]) -> Option<book::SheetS
             };
             let (l0, r0, t0, b0) = sp.text_fmt.ins_mm;
             sp.text_fmt.ins_mm = (emu("lIns", l0), emu("rIns", r0), emu("tIns", t0), emu("bIns", b0));
+            // Vertical anchoring (ECMA-376 21.1.2.1.1 bodyPr/@anchor, ST_TextAnchoringType
+            // 20.1.10.60): t (default), ctr, b. just and dist spread the lines over the
+            // height, which is not drawn; they stay at the top.
+            sp.text_fmt.anchor = match attr_str(tag, "anchor").as_str() {
+                "ctr" => book::TextAnchor::Middle,
+                "b" => book::TextAnchor::Bottom,
+                _ => book::TextAnchor::Top,
+            };
         }
         // 行の高さは最初の `w:spacing`。`exact` と `atLeast` は twip の
         // 高さそのものです(`auto` は倍率なので、ここでは見ません)

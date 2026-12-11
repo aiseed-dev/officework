@@ -317,8 +317,10 @@ fn text_body(tb: &El, tx: Option<&El>, xf: &Xf, (px, py, pw, ph): (f64, f64, f64
             b += (py + ph - ty0 - th).max(0.0);
         }
     }
+    // vertical anchoring of the text (ECMA-376 21.1.2.1.1 bodyPr/@anchor), as the shape wrote it
+    let anchor = attr(body_head, "anchor").map_or(String::new(), |v| format!(" anchor=\"{v}\""));
     s.push_str(&format!(
-        "<wps:bodyPr lIns=\"{}\" tIns=\"{}\" rIns=\"{}\" bIns=\"{}\"/>",
+        "<wps:bodyPr lIns=\"{}\" tIns=\"{}\" rIns=\"{}\" bIns=\"{}\"{anchor}/>",
         l.round() as i64,
         t.round() as i64,
         r.round() as i64,
@@ -380,7 +382,7 @@ mod tests {
         assert_eq!(diagram_display(raw, "<dsp:drawing><dsp:spTree/></dsp:drawing>"), None);
     }
 
-    const DSP: &str = r#"<dsp:drawing xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/><dsp:sp modelId="{A}"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1800000" cy="900000"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></dsp:spPr><dsp:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1800"/><a:t>Plan</a:t></a:r></a:p></dsp:txBody></dsp:sp><dsp:sp modelId="{B}"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm><a:off x="1800000" y="0"/><a:ext cx="1800000" cy="900000"/></a:xfrm><a:prstGeom prst="rightArrow"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></dsp:spPr></dsp:sp></dsp:spTree></dsp:drawing>"#;
+    const DSP: &str = r#"<dsp:drawing xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/><dsp:sp modelId="{A}"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1800000" cy="900000"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></dsp:spPr><dsp:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1800"/><a:t>Plan</a:t></a:r></a:p></dsp:txBody></dsp:sp><dsp:sp modelId="{B}"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm><a:off x="1800000" y="0"/><a:ext cx="1800000" cy="900000"/></a:xfrm><a:prstGeom prst="rightArrow"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></dsp:spPr></dsp:sp></dsp:spTree></dsp:drawing>"#;
 
     fn docx(with_drawing: bool) -> Vec<u8> {
         use std::io::Write;
@@ -422,6 +424,7 @@ mod tests {
         let shape = p.images[0].shape.as_deref().unwrap();
         assert!(shape.contains("<wpg:wgp>") && shape.contains("roundRect") && shape.contains("rightArrow"), "{shape}");
         assert!(shape.contains(">Plan</w:t>"), "{shape}");
+        assert!(shape.contains(" anchor=\"ctr\"/>"), "the vertical anchor is not passed on: {shape}");
         assert!((p.images[0].w_mm - 100.0).abs() < 0.01 && p.images[0].off > 0);
         assert!(p.anchors.iter().any(|a| a.contains("dgm:relIds")), "the original drawing is not kept");
         let mut out = Vec::new();

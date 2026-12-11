@@ -905,6 +905,30 @@ mod para_tests {
         assert_eq!(f9.w_pct.as_ref().map(|(_, v)| (v * 100.0).round()), Some(92.0));
     }
 
+    /// bodyPr/@anchor (ECMA-376 21.1.2.1.1; values of 20.1.10.60) sets where the text sits
+    /// vertically in a text box: t is the default, ctr and b are read
+    #[test]
+    fn a_text_box_reads_its_vertical_anchor() {
+        let box_ = |body: &str| {
+            format!(
+                concat!(
+                    r#"<w:drawing><wp:anchor><wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>"#,
+                    r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>"#,
+                    r#"<wp:extent cx="2088000" cy="1044000"/><wp:docPr id="7" name="x"/>"#,
+                    r#"<wps:wsp><wps:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr>"#,
+                    r#"<wps:txbx><w:txbxContent><w:p><w:r><w:t>A</w:t></w:r></w:p></w:txbxContent></wps:txbx>{}"#,
+                    r#"</wps:wsp></wp:anchor></w:drawing>"#
+                ),
+                body
+            )
+        };
+        let anchor = |body: &str| crate::foreign_shape(&box_(body)).unwrap().look.text_fmt.anchor;
+        assert_eq!(anchor("<wps:bodyPr/>"), book::TextAnchor::Top);
+        assert_eq!(anchor(r#"<wps:bodyPr anchor="t"/>"#), book::TextAnchor::Top);
+        assert_eq!(anchor(r#"<wps:bodyPr lIns="0" anchor="ctr"/>"#), book::TextAnchor::Middle);
+        assert_eq!(anchor(r#"<wps:bodyPr anchor="b" anchorCtr="1"/>"#), book::TextAnchor::Bottom);
+    }
+
     /// **段落の罫線は、引く辺ごとに読む。**
     ///
     /// 記入欄の下線はこれです。前は「囲みが付いている」という札1つで、
