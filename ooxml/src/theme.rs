@@ -170,6 +170,7 @@ pub fn dml_iro(seg: &str, palette: &[String]) -> Option<String> {
             rgb = match na {
                 "lumMod" => lum(rgb, v, true),
                 "lumOff" => lum(rgb, v, false),
+                "satMod" => sat_mod(rgb, v),
                 "shade" => senkei(rgb, |c| c * v),
                 "tint" => senkei(rgb, |c| 1.0 - (1.0 - c) * v),
                 _ => rgb,
@@ -209,6 +210,20 @@ fn theme_iro(na: &str, palette: &[String]) -> Option<u32> {
 
 /// HSL の明るさに掛ける(`lumMod`)か足す(`lumOff`)
 fn lum(rgb: u32, v: f64, kakeru: bool) -> u32 {
+    hsl_map(rgb, |s, l| {
+        let l2 = if kakeru { l * v } else { l + v }.clamp(0.0, 1.0);
+        // 白か黒になったら彩度は落ちます(LibreOffice も同じ)
+        (if l2 <= 0.0 || l2 >= 1.0 { 0.0 } else { s }, l2)
+    })
+}
+
+/// `a:satMod` (ECMA-376 20.1.2.3.27): the HSL saturation times `v`
+fn sat_mod(rgb: u32, v: f64) -> u32 {
+    hsl_map(rgb, |s, l| ((s * v).clamp(0.0, 1.0), l))
+}
+
+/// Changes the saturation and the lightness of a colour: `f` takes (s, l) and gives the new ones
+fn hsl_map(rgb: u32, f: impl Fn(f64, f64) -> (f64, f64)) -> u32 {
     let (r, g, b) = (
         ((rgb >> 16) & 255) as f64 / 255.0,
         ((rgb >> 8) & 255) as f64 / 255.0,
@@ -233,10 +248,7 @@ fn lum(rgb: u32, v: f64, kakeru: bool) -> u32 {
     } else {
         (r - g) / d + 4.0
     } * 60.0;
-    let mut l2 = if kakeru { l * v } else { l + v };
-    l2 = l2.clamp(0.0, 1.0);
-    // 白か黒になったら彩度は落ちます(LibreOffice も同じ)
-    let s2 = if l2 <= 0.0 || l2 >= 1.0 { 0.0 } else { s };
+    let (s2, l2) = f(s, l);
     let c = (1.0 - (2.0 * l2 - 1.0).abs()) * s2;
     let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
     let m = l2 - c / 2.0;
@@ -331,6 +343,16 @@ pub fn clr_scheme(xml: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `a:satMod` (ECMA-376 20.1.2.3.27) multiplies the saturation: 50% of the saturation of
+    /// 4472C4 (HSL s = 0.5155, l = 0.5176) keeps the lightness (the red channel is 0.5176 - 0.2486 / 2 = 0.3933, 0x64)
+    #[test]
+    fn sat_mod_scales_the_saturation() {
+        let c = dml_iro(r#"<a:srgbClr val="4472C4"><a:satMod val="50000"/></a:srgbClr>"#, &[]).unwrap();
+        assert_eq!(c, "647BA4");
+        let same = dml_iro(r#"<a:srgbClr val="4472C4"><a:satMod val="100000"/></a:srgbClr>"#, &[]).unwrap();
+        assert_eq!(same, "4472C4");
+    }
 
     #[test]
     fn the_title_is_gothic_and_the_body_is_mincho() {

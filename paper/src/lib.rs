@@ -1398,7 +1398,7 @@ mod tests {
             r#"<wp:anchor><wp:extent cx="100" cy="100"/><a:graphic><a:graphicData><wps:wsp><wps:spPr><a:prstGeom prst="rect"/></wps:spPr><wps:style><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></wps:style><wps:txbx><w:txbxContent><w:p><w:r>{rpr}<w:t>2</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:anchor>"#);
         let style = |x: &str| {
             let mut f = ooxml::foreign_shape_with(x, &d.theme_colors, &[]).expect("not read");
-            shape_text_style(&d, x, &mut f.look);
+            shape_text_style(&d, x, f.font_ref.as_deref(), &mut f.look);
             f.look.text_fmt.color
         };
         assert_eq!(style(&xml("")).as_deref(), Some("FFFFFF"));
@@ -1427,7 +1427,7 @@ mod tests {
         let face = |t: &str| {
             let x = xml(t);
             let mut f = ooxml::foreign_shape_with(&x, &d.theme_colors, &[]).expect("not read");
-            shape_text_style(&d, &x, &mut f.look);
+            shape_text_style(&d, &x, f.font_ref.as_deref(), &mut f.look);
             f.look.text_fmt.font
         };
         assert_eq!(face("2").as_deref(), Some("Microsoft Sans Serif"));
@@ -1557,6 +1557,102 @@ mod tests {
         for raw in [&floating, &inline] {
             assert!(drawn(&doc_with(raw, None)).is_empty());
         }
+    }
+
+    /// The text colour of a SmartArt shape comes from the style of that shape. A connector
+    /// writes `<a:fontRef idx="minor"/>` without a colour, and in a drawing part it comes
+    /// before the boxes: the first style of the group was read for all of them, and its end tag
+    /// was taken from the next shape, so the text of an organisation chart was dark where Word
+    /// draws it white (Word 16.0 build 20625, 2026-12-11)
+    #[test]
+    fn a_smartart_box_takes_the_text_colour_of_its_own_style() {
+        const DSP: &str = r#"<dsp:drawing><dsp:spTree><dsp:nvGrpSpPr/><dsp:grpSpPr/>
+<dsp:sp modelId="{C}"><dsp:nvSpPr/><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100000" cy="900000"/></a:xfrm><a:custGeom><a:pathLst><a:path w="100" h="100"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="0" y="100"/></a:lnTo></a:path></a:pathLst></a:custGeom></dsp:spPr>
+<dsp:style><a:lnRef idx="2"><a:scrgbClr r="0" g="0" b="0"/></a:lnRef><a:fontRef idx="minor"/></dsp:style></dsp:sp>
+<dsp:sp modelId="{A}"><dsp:nvSpPr/><dsp:spPr><a:xfrm><a:off x="200000" y="0"/><a:ext cx="1800000" cy="900000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="156082"/></a:solidFill></dsp:spPr>
+<dsp:style><a:lnRef idx="2"><a:scrgbClr r="0" g="0" b="0"/></a:lnRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dsp:style>
+<dsp:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="2800"/><a:t>Boss</a:t></a:r></a:p></dsp:txBody></dsp:sp>
+</dsp:spTree></dsp:drawing>"#;
+        let graphic = r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:relIds r:dm="rId7" r:lo="rId8" r:qs="rId9" r:cs="rId10"/></a:graphicData></a:graphic>"#;
+        let inline = format!(r#"<w:drawing><wp:inline><wp:extent cx="3600000" cy="900000"/><wp:docPr id="1" name="d"/>{graphic}</wp:inline></w:drawing>"#);
+        let shape = ooxml::diagram_display(&inline, DSP).expect("no display copy");
+        let mut d = kumihan::Document::default();
+        let mut p = kumihan::Paragraph::default();
+        p.anchors.push(inline.clone());
+        p.images.push(kumihan::InlineImage { bytes: std::sync::Arc::new(Vec::new()), w_mm: 100.0, h_mm: 25.0, tex: None, src: None, off: 0, shape: Some(shape), fill: None, parts: Vec::new(), valign: Default::default() });
+        d.push_para(p);
+        let (sheet, page, _) = doc_to_sheet(&d, None).expect("not laid out");
+        let looks: Vec<(Option<String>, Option<String>)> = sheet
+            .inline_shapes
+            .iter()
+            .flat_map(|(xml, _)| ooxml::foreign_shapes_in(xml, &[], &[]))
+            .map(|f| (f.look.text, f.font_ref))
+            .collect();
+        let _ = page;
+        let boss = looks.iter().find(|(t, _)| t.as_deref() == Some("Boss")).expect("no box");
+        assert_eq!(boss.1.as_deref(), Some("FFFFFF"), "{looks:?}");
+        assert!(looks.iter().any(|(t, c)| t.is_none() && c.is_none()), "the connector has no colour: {looks:?}");
+    }
+
+    /// Text art that Word saved as VML (`v:shape` with `v:textpath`, ECMA-376 Part 4 19.1.2.23)
+    /// is drawn as plain letters in its box, from the position in its style (19.1.2.19): the
+    /// WordArt of Word's file is 1 in from the left of the page and 640 pt from its top. The
+    /// letters have the colour of the outline when the shape has one
+    #[test]
+    fn a_vml_text_art_is_drawn_as_plain_letters_in_its_box() {
+        let pict = r##"<w:r><w:pict><v:shapetype id="_x0000_t136" o:spt="136"><v:textpath on="t" fitshape="t"/></v:shapetype><v:shape id="s1" type="#_x0000_t136" style="position:absolute;margin-left:1in;margin-top:640pt;width:3in;height:36pt;mso-position-horizontal:absolute;mso-position-horizontal-relative:page;mso-position-vertical:absolute;mso-position-vertical-relative:page"><v:textpath style="font-family:&quot;MS Gothic&quot;;font-weight:bold" string="ワードアート"/></v:shape></w:pict></w:r>"##;
+        let mut d = kumihan::Document::default();
+        let mut p = kumihan::Paragraph {
+            runs: vec![kumihan::Run { text: "本文".into(), size_pt: None, font: None, fmt: Default::default() }],
+            ..Default::default()
+        };
+        p.anchors.push(pict.into());
+        d.push_para(p);
+        let (sheet, page, _) = doc_to_sheet(&d, None).expect("not laid out");
+        let v = foreign_shapes(&d, &sheet, page);
+        assert_eq!(v.len(), 1, "{v:?}");
+        let pt = |mm: f32| mm * 72.0 / 25.4;
+        assert_eq!(v[0].look.text.as_deref(), Some("ワードアート"));
+        assert!((pt(v[0].x_mm) - 72.0).abs() < 0.1 && (pt(v[0].y_mm) - 640.0).abs() < 0.1, "{v:?}");
+        assert!((pt(v[0].w_mm) - 216.0).abs() < 0.1 && (pt(v[0].h_mm) - 36.0).abs() < 0.1, "{v:?}");
+        assert_eq!(v[0].look.text_fmt.color.as_deref(), Some("000000"));
+        assert!(v[0].look.text_fmt.bold && v[0].look.fill.is_none() && v[0].look.line.is_none(), "{v:?}");
+        // the size is the shared rule for text art: 6 full-width letters, bold, 216 x 36 pt
+        let want = book::fontwork_size_pt("ワードアート", 216.0 * 25.4 / 72.0, 36.0 * 25.4 / 72.0, true);
+        assert!((v[0].look.text_fmt.size_pt.unwrap_or(0.0) - want).abs() < 0.6, "{v:?} {want}");
+    }
+
+    /// A floating SmartArt with square wrapping keeps a drawing in the line below it when
+    /// that drawing does not fit beside it (ECMA-376 20.4.2.17 wrapSquare), as Word does with
+    /// the inline SmartArt of its file (Word 16.0 build 20625, 2026-12-11: the float is 213 pt
+    /// wide at 299.7 pt from the column and the inline one 360 pt wide, which moves below). One
+    /// that fits to the left stays where it is
+    #[test]
+    fn an_inline_drawing_that_does_not_fit_beside_a_floating_smartart_moves_below_it() {
+        let float = r#"<w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="114300"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>3806190</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>758825</wp:posOffset></wp:positionV><wp:extent cx="2540000" cy="1143000"/><wp:effectExtent l="38100" t="0" r="50800" b="0"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="f"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:relIds r:dm="rId4"/></a:graphicData></a:graphic></wp:anchor></w:drawing>"#;
+        let inline_of = |w_mm: f32| kumihan::InlineImage { bytes: std::sync::Arc::new(Vec::new()), w_mm, h_mm: 35.0, tex: None, src: None, off: 0, shape: Some("<x/>".into()), fill: None, parts: Vec::new(), valign: Default::default() };
+        let laid = |w_mm: f32| {
+            let mut d = kumihan::Document::default();
+            let mut p = kumihan::Paragraph {
+                runs: vec![kumihan::Run { text: "SmartArt".into(), size_pt: None, font: None, fmt: Default::default() }],
+                ..Default::default()
+            };
+            p.anchors.push(float.into());
+            d.push_para(p);
+            let mut q = kumihan::Paragraph::default();
+            q.images.push(inline_of(w_mm));
+            d.push_para(q);
+            let (sheet, _, _) = doc_to_sheet(&d, None).expect("not laid out");
+            let (_, _, y) = sheet.anchors_at[0];
+            (sheet.inline_shapes[0].1[1], y)
+        };
+        // the float's box: from 59.75 pt under its line, 90 pt high, no effect below
+        let (top, y) = laid(127.0);
+        let bottom = y - kumihan::BASE_UP_MM + (59.75 + 90.0) * 25.4 / 72.0;
+        assert!((top - bottom).abs() < 0.05, "the drawing is at {top} mm, the float ends at {bottom} mm");
+        // 60 mm wide: it ends before the float's left edge (299.7 - 3 - 9 pt = 101 mm), so it stays
+        let (top, y) = laid(60.0);
+        assert!(top < y + 20.0, "a drawing that fits beside the float moved to {top} mm (line at {y})");
     }
 
     /// The shapes of the header are drawn on the pages that show their part, and a page is odd
@@ -3964,7 +4060,7 @@ fn shape_faces(d: &kumihan::Document) -> Vec<(String, bool, bool)> {
             continue;
         }
         for mut f in ooxml::foreign_shapes_in(&x, &d.theme_colors, &d.theme_line_pt) {
-            shape_text_style(d, &x, &mut f.look);
+            shape_text_style(d, &x, f.font_ref.as_deref(), &mut f.look);
             let name = f.look.text_fmt.font.clone().or_else(|| d.font.clone());
             if let (Some(n), Some(_)) = (name, f.look.text.as_ref()) {
                 let k = (n, f.look.text_fmt.bold, false);
@@ -5126,7 +5222,7 @@ fn hf_pictures(
 ///
 /// The style the first `w:pStyle` of the box names applies, the same way
 /// the reader takes the first `w:sz` of the box.
-fn shape_text_style(doc: &kumihan::Document, xml: &str, look: &mut book::SheetShape) {
+fn shape_text_style(doc: &kumihan::Document, xml: &str, font_ref: Option<&str>, look: &mut book::SheetShape) {
     if look.text.is_none() {
         return;
     }
@@ -5208,7 +5304,7 @@ fn shape_text_style(doc: &kumihan::Document, xml: &str, look: &mut book::SheetSh
     // box of its business report and the label in a circle of its event
     // brochure, which we drew black (2026-10-16)
     if look.text_fmt.color.is_none() {
-        look.text_fmt.color = font_ref_colour(xml, &doc.theme_colors);
+        look.text_fmt.color = font_ref.map(str::to_string);
     }
 }
 
@@ -5221,14 +5317,6 @@ fn shape_text_style(doc: &kumihan::Document, xml: &str, look: &mut book::SheetSh
 /// Serif (2026-10-17)
 fn latin_of_style(doc: &kumihan::Document, latin: Option<String>, ea: Option<String>) -> Option<String> {
     latin.or_else(|| doc.font_latin.clone()).or(ea)
-}
-
-/// The colour a shape's style gives its text (`wps:style/a:fontRef`)
-fn font_ref_colour(xml: &str, palette: &[String]) -> Option<String> {
-    let st = xml.find("<wps:style>")?;
-    let i = xml[st..].find("<a:fontRef").map(|i| st + i)?;
-    let e = xml[i..].find("</a:fontRef>").map(|e| i + e)?;
-    ooxml::theme::dml_iro(&xml[i..e], palette)
 }
 
 /// The display copies of the floating SmartArt of the document (made by the reader from the
@@ -5318,7 +5406,7 @@ pub fn foreign_shapes(
         .flat_map(|(a, y0, key, part)| split_anchors(a, &page).into_iter().map(move |s| (s, y0, key, part)))
     {
         for mut f in ooxml::foreign_shapes_in(&a, &doc.theme_colors, &doc.theme_line_pt) {
-            shape_text_style(doc, &a, &mut f.look);
+            shape_text_style(doc, &a, f.font_ref.as_deref(), &mut f.look);
             let w_mm = anchor_size(f.w_pct.as_ref(), f.w_mm, &page, false);
             let h_mm = anchor_size(f.h_pct.as_ref(), f.h_mm, &page, true);
             for k in 0..kami_kazu {
@@ -5356,7 +5444,8 @@ pub fn foreign_shapes(
         let x_moto = page.left_mm + x_para;
         // A floating SmartArt is drawn from the shapes Word laid out: its graphic is
         // swapped for the group of shapes the reader made from the drawing part
-        let swapped = ooxml::diagram_swap(a, &diagrams);
+        // Text art Word saved as a VML `w:pict` is drawn as plain letters from a display copy
+        let swapped = ooxml::diagram_swap(a, &diagrams).or_else(|| ooxml::vml_text_art(a));
         for (part, z) in split_anchors_z(swapped.as_deref().unwrap_or(a), &page) {
             // an inline drawing is placed by the layout itself (a lone one
             // comes back whole from split_anchors, wrapped in its run)
@@ -5364,7 +5453,7 @@ pub fn foreign_shapes(
                 continue; // a floating picture is placed by `anchored_pictures`
             }
             for mut f in ooxml::foreign_shapes_in(&part, &doc.theme_colors, &doc.theme_line_pt) {
-                shape_text_style(doc, &part, &mut f.look);
+                shape_text_style(doc, &part, f.font_ref.as_deref(), &mut f.look);
                 if f.look.text_fmt.font.is_none() {
                     f.look.text_fmt.font = doc.font.clone();
                 }
@@ -5603,7 +5692,7 @@ fn inline_shape_parts(
     }
     let mut kora = ooxml::foreign_shapes_in(xml, &doc.theme_colors, &doc.theme_line_pt);
     for f in &mut kora {
-        shape_text_style(doc, xml, &mut f.look);
+        shape_text_style(doc, xml, f.font_ref.as_deref(), &mut f.look);
     }
     // The group's own box as read, to fit the children into the layout's box
     let (gw, gh) = ooxml::foreign_shape_with(xml, &doc.theme_colors, &doc.theme_line_pt)

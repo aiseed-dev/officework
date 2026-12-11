@@ -6137,6 +6137,27 @@ pub struct ForeignShape {
     /// (`wpg:wgp`). Zero for a shape that is the anchor itself
     pub dx_mm: f32,
     pub dy_mm: f32,
+    /// The text colour this shape's own style gives (`wps:style/a:fontRef`, ECMA-376
+    /// 20.1.4.1.17), read from the shape itself: the children of a group (a SmartArt
+    /// drawing is one) each have a style of their own
+    pub font_ref: Option<String>,
+}
+
+/// The colour a shape's style gives its text (`wps:style/a:fontRef`, ECMA-376 20.1.4.1.17).
+/// `a:fontRef` holds an optional colour; a SmartArt connector writes it as an empty element
+/// (`<a:fontRef idx="minor"/>`) and gives no colour. The colour is read only from inside the
+/// element, never from what follows it
+pub fn font_ref_colour(xml: &str, palette: &[String]) -> Option<String> {
+    let st = xml.find("<wps:style>")?;
+    let end = xml[st..].find("</wps:style>").map_or(xml.len(), |e| st + e);
+    let style = &xml[st..end];
+    let i = style.find("<a:fontRef")?;
+    let open_end = style[i..].find('>').map(|e| i + e)?;
+    if style[..open_end].ends_with('/') {
+        return None;
+    }
+    let e = style[open_end..].find("</a:fontRef>").map(|e| open_end + e)?;
+    crate::theme::dml_iro(&style[i..e], palette)
 }
 
 /// 段落の控え1つを [`ForeignShape`] に。うちの図形と、図形でない物は `None`
@@ -6405,6 +6426,7 @@ pub fn foreign_shape_with(a: &str, palette: &[String], lines: &[f32]) -> Option<
     Some(ForeignShape {
         x_mm, y_mm, w_mm, h_mm, h_from, v_from, h_align, v_align, w_pct, h_pct, x_pct, y_pct, look,
         dx_mm: 0.0, dy_mm: 0.0,
+        font_ref: font_ref_colour(a, palette),
     })
 }
 
@@ -6477,6 +6499,7 @@ pub fn foreign_shapes_in(a: &str, palette: &[String], lines: &[f32]) -> Vec<Fore
             look,
             dx_mm: (x - ox) / cw * base.w_mm,
             dy_mm: (y - oy) / ch * base.h_mm,
+            font_ref: font_ref_colour(child, palette),
         });
     }
     if out.is_empty() { vec![base] } else { out }

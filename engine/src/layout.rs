@@ -811,6 +811,62 @@ pub(super) fn atama_no_gazou_takasa(para: &Paragraph) -> f32 {
         .fold(0.0, f32::max)
 }
 
+/// The box a floating SmartArt with text wrapping keeps free of text, as (x0, x1, y0, y1) in
+/// sheet mm (x from the left margin, y from the top of the sheet). `y` is the baseline of the
+/// line of the paragraph the drawing is anchored to. Only the common anchoring is read:
+/// horizontal from `column` or `margin`, vertical from `paragraph`, both by `wp:posOffset`; any
+/// other gives `None` and the drawing wraps nothing, as before. The box is the extent plus
+/// `wp:effectExtent` plus the distances `distT`/`distB`/`distL`/`distR` of the anchor (ECMA-376
+/// 20.4.2.3, 20.4.2.6, 20.4.2.17). `wrapNone` and `wrapTopAndBottom` are not wrapped here
+fn float_box(a: &str, y: f32) -> Option<[f32; 4]> {
+    if !a.contains("<wp:anchor") || !a.contains("drawingml/2006/diagram") {
+        return None;
+    }
+    if !(a.contains("<wp:wrapSquare") || a.contains("<wp:wrapTight") || a.contains("<wp:wrapThrough")) {
+        return None;
+    }
+    let tag = |open: &str| -> Option<&str> {
+        let i = a.find(open)?;
+        let e = a[i..].find('>')? + i;
+        Some(&a[i..e])
+    };
+    let emu = |t: &str, key: &str| -> f32 {
+        let pat = format!(" {key}=\"");
+        t.find(&pat)
+            .and_then(|i| {
+                let s = i + pat.len();
+                t[s..].find('"').and_then(|e| t[s..s + e].parse::<f32>().ok())
+            })
+            .unwrap_or(0.0)
+            / 36000.0
+    };
+    let offset = |open: &str, from: &[&str]| -> Option<f32> {
+        let t = tag(open)?;
+        let k = t.find("relativeFrom=\"")? + 14;
+        let f = &t[k..k + t[k..].find('"')?];
+        if !from.contains(&f) {
+            return None;
+        }
+        let i = a.find(open)?;
+        let body = &a[i..i + a[i..].find("</wp:position")?];
+        let v = body.find("<wp:posOffset>")? + 14;
+        body[v..v + body[v..].find('<')?].trim().parse::<f32>().ok().map(|n| n / 36000.0)
+    };
+    let x = offset("<wp:positionH", &["column", "margin"])?;
+    let dy = offset("<wp:positionV", &["paragraph"])?;
+    let ext = tag("<wp:extent")?;
+    let (w, h) = (emu(ext, "cx"), emu(ext, "cy"));
+    let anchor = tag("<wp:anchor")?;
+    let eff = tag("<wp:effectExtent").unwrap_or("");
+    let top = y - BASE_UP_MM + dy;
+    Some([
+        x - emu(eff, "l") - emu(anchor, "distL"),
+        x + w + emu(eff, "r") + emu(anchor, "distR"),
+        top - emu(eff, "t") - emu(anchor, "distT"),
+        top + h + emu(eff, "b") + emu(anchor, "distB"),
+    ])
+}
+
 /// Put an image, or a drawn shape, on the sheet at `rect` ([x, top, w, h])
 fn oku_gazou(sheet: &mut Sheet, im: &InlineImage, rect: [f32; 4]) {
     match &im.shape {
@@ -1809,6 +1865,9 @@ pub fn section_geometry(doc: &Document) -> Vec<PageSetup> {
 
 pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
     let mut sheet = Sheet::default();
+    // The boxes (x0, x1, y0, y1 in sheet mm) that floating SmartArt with text wrapping keeps
+    // free; see [`float_box`]
+    let mut floats: Vec<[f32; 4]> = Vec::new();
     sheet.odf_source = doc.odf_source;
     sheet.base_font = doc.font.clone();
     sheet.page_start = doc.page_start;
@@ -2323,6 +2382,29 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                             }
                         }
                     }
+                    // A drawing that stands alone in its line does not go beside a floating SmartArt
+                    // with square wrapping when it does not fit left of it: the line moves down
+                    // below the SmartArt (ECMA-376 20.4.2.17 wrapSquare)
+                    if gazou_dake && cells.is_empty() {
+                        let w = atama_no_gazou_mm(para_eff);
+                        // where the drawing starts, as the placing of a lone drawing below does
+                        let aki = (measure - w).max(0.0);
+                        let left = indent_mm + cap_shift + match para.align {
+                            Align::Center => aki / 2.0,
+                            Align::Right => aki,
+                            _ => 0.0,
+                        };
+                        for _ in 0..floats.len() + 1 {
+                            let top = y - BASE_UP_MM;
+                            let hit = floats.iter().find(|f| {
+                                top < f[3] && top + e_h > f[2] && left < f[1] && left + w > f[0]
+                            });
+                            match hit {
+                                Some(f) => y = f[3] + BASE_UP_MM,
+                                None => break,
+                            }
+                        }
+                    }
                     if cells.is_empty() {
                         // 空の段落も**行として持つ**。持たないと、後ろの行の
                         // バイト勘定が1つずつずれて、カーソルが本文とずれる
@@ -2361,6 +2443,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         if line_no == 0 {
                             for a in &para.anchors {
                                 sheet.anchors_at.push((a.clone(), indent_mm, y));
+                                floats.extend(float_box(a, y));
                             }
                         }
                         // A line of an object alone in an ODF paragraph with a proportional
@@ -2413,6 +2496,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         // Floating drawings hang from this paragraph
                         for a in &para.anchors {
                             sheet.anchors_at.push((a.clone(), x, y));
+                            floats.extend(float_box(a, y));
                         }
                     }
                     // 幅はもう詰めてあるので、ここは並べるだけ

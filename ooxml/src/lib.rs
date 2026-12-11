@@ -25,6 +25,7 @@ pub mod crypt;
 /// Filling a Word template in place, the other parts as they were
 pub mod patch;
 /// SmartArt drawn from the drawing part Word saved
+mod vml_text;
 mod diagram;
 mod fieldread;
 mod read;
@@ -37,6 +38,7 @@ mod write_hf;
 mod write_settings;
 
 pub use diagram::{diagram_data_id, diagram_display, diagram_swap};
+pub use vml_text::vml_text_art;
 pub use revision::DocxProps;
 pub use read::{gradient_fill, fill_rect_of, src_rect_of, foreign_shape, foreign_shape_with, foreign_shapes_in, shape_has_picture_fill, ink_anchor_run, ink_anchor_xml, shape_anchor_run, shape_anchor_xml, doc_shape_kind_lost, size_shares, parse_document_with, parse_document_xml, read, xml_has_tracked_changes, ForeignShape, Report};
 pub use write::{
