@@ -1489,8 +1489,12 @@ impl Conv {
                 // A shape drawn by a path of its own (`ooxml-non-primitive`, a ring, an
                 // arc) is not drawn yet: a rectangle in its place filled a whole page
                 // black. Its text is shown
+                // Text art (Fontwork) is shown as plain text, not warped
+                let fontwork = n.child("draw:enhanced-geometry").and_then(|e| e.attr("draw:text-path")) == Some("true");
                 let drawn = !look.prst.is_empty();
-                if !drawn {
+                if !drawn && fontwork {
+                    look.prst = "rect".into();
+                } else if !drawn {
                     look.prst = "rect".into();
                     self.rep.note("a shape of a free geometry is not drawn yet");
                 }
@@ -1508,6 +1512,9 @@ impl Conv {
                 }
                 let mut text = Vec::new();
                 self.blocks_in_shape(n, &mut text);
+                if fontwork {
+                    self.fontwork_look(n, &g, &place, &mut look, &mut text);
+                }
                 if !text.is_empty() {
                     look.text = Some(self.body_xml(text, col));
                 }
@@ -1561,6 +1568,44 @@ impl Conv {
             place.anchor_type = at.clone();
         }
         place
+    }
+
+    /// A Fontwork shape is shown as plain text, centred in its box: the letters take the
+    /// shape's fill colour, and the box has no fill and no line. The size comes from the
+    /// paragraph style of the text, else from the shape's text style, else the letters are
+    /// fitted to the box (a full-width character is 1 em). The note of the shape keeps the
+    /// original node, so a save is not changed by this
+    fn fontwork_look(&self, n: &Node, g: &Props, place: &anchor::Place, look: &mut anchor::Look, text: &mut [Block]) {
+        let fill = (g.get("draw:fill").map(String::as_str) == Some("solid")).then(|| g.get("draw:fill-color").and_then(|v| color_of(v))).flatten();
+        look.fill = None;
+        look.grad = None;
+        look.line = None;
+        look.anchor = "ctr";
+        let size_of = |family_name: Option<&str>| {
+            family_name.and_then(|nm| self.st.props_without_default("paragraph", nm, "text").get("fo:font-size").and_then(|v| len_pt(v)))
+        };
+        let styled = n.nodes().find(|c| c.name == "text:p").and_then(|p| size_of(p.attr("text:style-name"))).or_else(|| size_of(n.attr("draw:text-style-name")));
+        let size = styled.unwrap_or_else(|| {
+            let chars = text
+                .iter()
+                .filter_map(|b| if let Block::Para(p) = b { Some(p.runs.iter().map(|r| r.text.chars().count()).sum::<usize>()) } else { None })
+                .max()
+                .unwrap_or(1)
+                .max(1) as f32;
+            let (wp, hp) = (place.w_mm / 25.4 * 72.0, place.h_mm / 25.4 * 72.0);
+            (hp * 0.7).min(wp / chars).max(1.0)
+        });
+        for b in text.iter_mut() {
+            if let Block::Para(p) = b {
+                p.align = Align::Center;
+                for r in &mut p.runs {
+                    r.size_pt = Some(size);
+                    if fill.is_some() {
+                        r.fmt.color = fill.clone();
+                    }
+                }
+            }
+        }
     }
 
     /// The fill, line and insets of a graphic style
