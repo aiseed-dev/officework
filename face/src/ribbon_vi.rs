@@ -127,8 +127,6 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Increment font size", "Tăng kích thước phông chữ"),
     ("Insert", "Chèn"),
     ("Insert Pivot Table", "Chèn PivotTable"),
-    ("Insert SmartArt", "Chèn SmartArt"),
-    ("Insert Text Art", "Chèn chữ nghệ thuật"),
     ("Insert blank page", "Chèn trang trống"),
     ("Insert cells", "Chèn ô"),
     ("Insert chart", "Chèn biểu đồ"),

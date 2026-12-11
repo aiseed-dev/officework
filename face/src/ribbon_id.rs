@@ -120,8 +120,6 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Increment font size", "Perbesar Ukuran Huruf"),
     ("Insert", "Sisipkan"),
     ("Insert Pivot Table", "Sisipkan Tabel Pivot"),
-    ("Insert SmartArt", "Sisipkan SmartArt"),
-    ("Insert Text Art", "Sisipkan Text Art"),
     ("Insert blank page", "Sisipkan halaman kosong"),
     ("Insert cells", "Sisipkan sel"),
     ("Insert chart", "Sisipkan Bagan"),

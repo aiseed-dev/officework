@@ -91,13 +91,13 @@ OTOSU = {
         "pivot-style", "insslicer", "insrecommend",
         "setfilter", "clear-filter", "group", "ungroup", "show-details",
         "hide-details", "subtotal", "datatable", "goal-seek", "scenario",
-        "forecast", "solver", "text-column", "data-validation", "dv-mark",
+        "forecast", "text-column", "data-validation", "dv-mark",
         "data-external-links",
     ]},
     # docx/xlsx だけ
     **{k: "docx/xlsx だけ" for k in [
-        "insimage", "insshape", "inssmartart", "inscheckbox", "inschart",
-        "inssparkline", "inshyperlink", "instext", "instextart", "insequation",
+        "insimage", "insshape", "inscheckbox", "inschart",
+        "inssparkline", "inshyperlink", "instext", "insequation",
         "inssymbol", "instable",
         "pen", "highlighter", "eraser",
         "prot-encrypt", "prot-doc", "prot-sign", "cell-lock", "prot-allow",

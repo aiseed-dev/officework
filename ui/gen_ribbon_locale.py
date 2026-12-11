@@ -203,11 +203,9 @@ VENDOR_JA = {
     "insrecommend|insrecommend": "推奨チャートを挿入",
     "insshape|insshape": "図形を挿入",
     "insslicer|insslicer": "スライサーを挿入",
-    "inssmartart|inssmartart": "SmartArtの挿入",
     "inssparkline|inssparkline": "スパークラインを挿入する",
     "inssymbol|inssymbol": "記号を挿入",
     "instable|instable": "表の挿入",
-    "instextart|instextart": "テキストアートの挿入",
     "instext|instext": "テキストボックスの挿入",
     "italic|italic": "斜体",
     "line-numbers|line-numbers": "行番号を表示する",
@@ -291,7 +289,6 @@ VENDOR_JA = {
     "show-statusbar|show-statusbar": "ステータスバー",
     "show-toolbar|show-toolbar": "ツールバーを常に表示する",
     "show-zeros|show-zeros": "0を表示する",
-    "solver|solver": "ソルバー",
     "sort-asc|sortasc": "昇順並べ替え",
     "sort-desc|sortdesc": "降順並べ替え",
     "split|split": "分割",
@@ -475,7 +472,6 @@ OVERRIDES = {
         "Watch window": "Watch window",
         "AutoSum": "AutoSum",
         "Delete comment": "Delete comment",
-        "Solver": "Solver",
         "Text to data": "Text to data",
         "Remove arrows": "Remove arrows",
         "Fill": "Fill",
@@ -587,7 +583,6 @@ OVERRIDES = {
         "Goal Seek": "Hedef Ara",
         "Resize table": "Tabloyu yeniden boyutlandır",
         "Text from File": "Dosyadan metin",
-        "Insert SmartArt": "SmartArt ekle",
         "Update all": "Tümünü yenile",
             # **face へ移したときに落ちていた分**(2026-08-15 に戻した)。
 },
@@ -623,7 +618,6 @@ OVERRIDES = {
         "Protect Range": "Bảo vệ phạm vi",
         "Merge shapes": "Hợp nhất hình dạng",
         "Page Break Preview": "Xem trước ngắt trang",
-        "Insert SmartArt": "Chèn SmartArt",
         "Update all": "Làm mới tất cả",
         "More functions": "Hàm khác",
         "Freeze panes": "Cố định ngăn",
@@ -753,7 +747,6 @@ OVERRIDES = {
         # データのタブが "Data"=日付)。**本家にあることは正しいことでは
         # ない** — 欠けたところは原文と英語から訳し、隣の言語から写さない
         # (2026-08-11。訳語の出どころは docs/sekkei/calc.ja.md)
-        "Insert SmartArt": "Inserir SmartArt",
         "Comma style": "Estilo de vírgula",
         "Goal Seek": "Atingir objetivo",
         "Resize table": "Redimensionar tabela",

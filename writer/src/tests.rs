@@ -5435,20 +5435,6 @@ mod python_picture_tests {
             assert_eq!(this.status.to_string(), ui::t!("table_has_no_numbers"));
         });
     }
-
-    /// テキストアートは字を打つ欄を開く。空のまま Enter は断る
-    #[gpui::test]
-    fn text_art_opens_a_field_for_the_text(cx: &mut gpui::TestAppContext) {
-        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
-        w.update(cx, |this, cx| {
-            this.native = false;
-            this.set_doc(Document::plain("本文"));
-            this.run_cmd("instextart", cx);
-            assert_eq!(this.fl_job, Some(FlJob::TextArt), "字を打つ欄が開かない");
-            this.fl_commit(cx);
-            assert_eq!(this.fl_job, Some(FlJob::TextArt), "空のまま閉じた");
-        });
-    }
 }
 
 mod fill_field_tests {
@@ -5969,56 +5955,6 @@ mod shape_pick_tests {
             assert!(n >= 30, "一覧が痩せている({n} 個)");
             let spec = crate::keys::shape_spec("star5", "/tmp/a\"b.png");
             assert_eq!(spec, "{\"kind\":\"star5\",\"out\":\"/tmp/a\\\"b.png\"}");
-        });
-    }
-
-    /// **SmartArt の一覧は分類7つ → 形の2段。** 材料は選んでいる段落の
-    /// 箇条書きで、無ければ見本の3項目です。
-    #[gpui::test]
-    fn smartart_takes_its_items_from_the_selected_bullets(cx: &mut gpui::TestAppContext) {
-        let w = cx.update(|cx| cx.new(|cx| Writer::new(None, cx)));
-        w.update(cx, |this, cx| {
-            this.run_cmd("inssmartart", cx);
-            assert_eq!(this.open_list, Some("inssmartart"));
-            let cats = this.list_items("inssmartart");
-            assert_eq!(cats.len(), 7, "分類は7つ");
-            this.choose_list("inssmartart", "process", cx);
-            assert_eq!(this.open_list, Some("inssmartart-2"));
-            assert_eq!(this.list_items("inssmartart-2").len(), 3, "手順は3つ");
-            for (_, _, items) in crate::keys::smartart() {
-                for (_, _, layout) in items {
-                    assert!(
-                        pyrun::SMARTART_PY.contains(&format!("\"{layout}\"")),
-                        "SMARTART_PY が {layout} を知らない"
-                    );
-                }
-            }
-            this.open_list = None;
-        });
-        w.update(cx, |this, _cx| {
-            let mut d = Document::plain("題\n甲\n乙\n丙\n結び");
-            for (i, b) in d.blocks.iter_mut().enumerate() {
-                if let kumihan::Block::Para(p) = b {
-                    if (1..=3).contains(&i) {
-                        p.list = kumihan::ListKind::Bullet;
-                    }
-                }
-            }
-            this.set_doc(d);
-            // カーソルが箇条書きの中なら、そのかたまりの全部
-            this.ed.move_to(8, false); // 「乙」の頭
-            assert_eq!(this.smartart_items(), vec!["甲", "乙", "丙"]);
-            // 箇条書きの外なら空(見本の3項目で描く)
-            this.ed.move_to(0, false);
-            assert!(this.smartart_items().is_empty());
-            // 選択があれば、選択にかかる箇条書きだけ
-            this.ed.move_to(4, false);
-            this.ed.move_to(9, true);
-            assert_eq!(this.smartart_items(), vec!["甲", "乙"]);
-            let spec = crate::keys::smartart_spec("venn", &[], "", "/o.png");
-            assert!(spec.contains("\"項目 1\",\"項目 2\",\"項目 3\""), "見本の3項目が無い: {spec}");
-            let spec = crate::keys::smartart_spec("venn", &["a\"b".into()], "", "/o.png");
-            assert!(spec.contains("[\"a\\\"b\"]"), "引用符が逃げていない: {spec}");
         });
     }
 

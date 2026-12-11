@@ -92,7 +92,7 @@ impl Writer {
     ];
 
     pub(crate) const MENU_IDS: &'static [&'static str] = &[
-        "fontname", "fontsize", "parastyle", "inssymbol", "insshape", "inssmartart", "pagebreak",
+        "fontname", "fontsize", "parastyle", "inssymbol", "insshape", "pagebreak",
         "pagemargins", "pageorient", "pagesize", "columns", "hyphenation", "hf-menu",
         "instable", "insimage", "pagenum",
     ];
@@ -172,7 +172,6 @@ impl Writer {
             ),
             // 脚注の欄は footnote_at_cursor が開く(ここは通らない)
             J::Footnote(_) => (String::new(), ui::t!("footnote_type_note_press_enter").to_string()),
-            J::TextArt => (String::new(), ui::t!("text_art_type_text_decorate").to_string()),
         };
         self.fl_ed = Editor::new(&preamble);
         self.fl_job = Some(job);
@@ -225,16 +224,6 @@ impl Writer {
                 self.fl_job = None;
                 let told = self.footnote_write(&id, name.trim());
                 self.status = told.into();
-                cx.notify();
-                return;
-            }
-            J::TextArt => {
-                if name.trim().is_empty() {
-                    self.status = ui::t!("text_art_type_text_decorate").into();
-                    return;
-                }
-                self.fl_job = None;
-                self.text_art(name.trim().to_string(), cx);
                 cx.notify();
                 return;
             }
@@ -309,11 +298,9 @@ impl Writer {
         if self.tbl_open && id != "instable-go" {
             self.tbl_open = false;
         }
-        // 脚注とテキストアートの欄も同じ。開いたままだと `in_panel()` が真で、
+        // 脚注の欄も同じ。開いたままだと `in_panel()` が真で、
         // 次に押したボタンの控え(Ctrl+Z の1手)が取れません
-        if matches!(self.fl_job, Some(FlJob::Footnote(_) | FlJob::TextArt))
-            && !matches!(id, "footnote" | "instextart")
-        {
+        if matches!(self.fl_job, Some(FlJob::Footnote(_))) && id != "footnote" {
             self.fl_job = None;
         }
         // **ネイティブ文書では見た目を直に変えさせない**(2026-08-16)。
@@ -657,7 +644,7 @@ impl Writer {
                     ui::t!("drop_cap_toggled_becomes").into();
             }
             // 画像の挿入。段落の下に付く(選択も**別のスレッド**)。
-            // 図形・グラフ・SmartArt・テキストアート・方程式も同じ道 —
+            // 図形・グラフ・方程式も同じ道 —
             // **絵は Python で描いて画像として貼る**(SEKKEI「writer の挿入系」)。
             // 灰色で残すより、方針どおりに動くボタンにする(発注者判断)
             // 数式。**LaTeX で受けて、組むのは Python**(自前で組版は書かない —
@@ -733,20 +720,13 @@ impl Writer {
             // グラフ: カーソルが表の中なら、その表から Python(matplotlib)が
             // 描いて画像として入れる。表の外なら画像ファイルを選ぶ
             "inschart" if self.cursor_table().is_some() => self.chart_from_table(cx),
-            // テキストアート: 字を打つ欄を開く。Enter で Python が描いて画像として入れる
-            "instextart" => self.fl_start(FlJob::TextArt),
-            // 図形と SmartArt: 分類の一覧 → 形の一覧の2段(表の画面と同じ)。
+            // 図形: 分類の一覧 → 形の一覧の2段(表の画面と同じ)。
             // 選んだ形は Python(matplotlib)が描いて、画像として入れます
-            "insshape" | "inssmartart" => {
-                let kind: &'static str = if id == "insshape" { "insshape" } else { "inssmartart" };
-                let opens = self.open_list != Some(kind);
-                self.open_list = opens.then_some(kind);
+            "insshape" => {
+                let opens = self.open_list != Some("insshape");
+                self.open_list = opens.then_some("insshape");
                 self.pick_sel = 0;
-                self.status = if id == "insshape" {
-                    ui::t!("shape_category").into()
-                } else {
-                    ui::t!("smartart_pick_category_image").into()
-                };
+                self.status = ui::t!("shape_category").into();
             }
             "insimage" | "inschart" => {
                 if id != "insimage" {
@@ -2130,46 +2110,6 @@ impl Writer {
         self.dirty = true;
         self.lay();
         self.status = name.to_string().into();
-    }
-
-    /// **SmartArt を Python(matplotlib)で描いて、画像として入れる。**
-    /// 材料は選んでいる段落の箇条書きの項目です([`Self::smartart_items`])。
-    /// 無ければ見本の3項目で描きます。本文の幅いっぱいに置きます
-    pub(crate) fn smartart_image(&mut self, layout: &str, name: &str, cx: &mut Context<Self>) {
-        let dir = pyrun::cage_work_dir("smartart");
-        let out = dir.join("smartart.png");
-        let font = kumihan::font::for_document(None)
-            .ok()
-            .map(|(fam, _)| fam.path.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let items = self.smartart_items();
-        let spec = crate::keys::smartart_spec(layout, &items, &font, &out.to_string_lossy());
-        self.status = if items.is_empty() {
-            ui::tf!("smartart_sample_three", name).into()
-        } else {
-            ui::tf!("drawing_smartart_python", name, items.len()).into()
-        };
-        self.run_py_image(pyrun::SMARTART_PY, "smartart", spec, out, None, cx);
-    }
-
-    /// **テキストアート。** 打った字を Python(matplotlib)が太字+縁取りで
-    /// 描き、画像として入れる
-    pub(crate) fn text_art(&mut self, text: String, cx: &mut Context<Self>) {
-        let dir = pyrun::cage_work_dir("textart");
-        let out = dir.join("textart.png");
-        let font = kumihan::font::for_document(None)
-            .ok()
-            .map(|(fam, _)| fam.path.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let esc = |t: &str| t.replace('\\', "\\\\").replace('"', "\\\"");
-        let spec = format!(
-            "{{\"tex\":\"{}\",\"font\":\"{}\",\"out\":\"{}\"}}",
-            esc(&text),
-            esc(&font),
-            esc(&out.to_string_lossy())
-        );
-        self.status = ui::t!("typesetting").into();
-        self.run_py_image(pyrun::TEXTART_PY, "textart", spec, out, None, cx);
     }
 
     /// Run the bundled Python script on another thread with its instructions (JSON),

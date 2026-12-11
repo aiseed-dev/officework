@@ -1389,7 +1389,6 @@ impl Writer {
                     J::Delete(p) => ui::tf!("delete_enter_delete_esc_cancel",
                         p.file_name().unwrap_or_default().to_string_lossy().to_string()).to_string(),
                     J::Footnote(_) => ui::t!("footnote_type_note_press_enter").to_string(),
-                    J::TextArt => ui::t!("text_art_type_text_decorate").to_string(),
                 };
                 let mut d = div().absolute().left(px(us * 16.0)).top(px(us * 8.0)).w(px(us * 400.0))
                     .p_3().rounded_md().bg(crate::dk::lc(0xF7F9FA))
@@ -1450,7 +1449,7 @@ impl Writer {
                     *k,
                     "user-font" | "img-align" | "prot-doc" | "pagebreak" | "casemenu" | "hf-menu" | "pagemargins" | "pageorient" | "insimage" | "pagenum"
                         | "pagesize" | "columns" | "hyphenation" | "insshape" | "insshape-2"
-                        | "inssmartart" | "inssmartart-2" | "review-accept" | "review-reject"
+                        | "review-accept" | "review-reject"
                         | "review-view"
                 )
             })
@@ -1522,8 +1521,8 @@ impl Writer {
             "datetime" => crate::cmds::date_shape(),
             k if k.starts_with("sp-") => self.extra_list_items(k),
             "img-align" | "prot-doc" | "pagebreak" | "hf-menu" | "insimage" | "pagenum" | "pagemargins" | "pageorient" | "pagesize" | "columns"
-            | "hyphenation" | "insshape" | "insshape-2" | "inssmartart"
-            | "inssmartart-2" | "review-accept" | "review-reject" | "review-view" | "casemenu" => self.extra_list_items(kind),
+            | "hyphenation" | "insshape" | "insshape-2"
+            | "review-accept" | "review-reject" | "review-view" | "casemenu" => self.extra_list_items(kind),
             // **この機械の標準の書体**(2026-08-26)。中身は書体の一覧と同じ
             "user-font" => self.list_items("fontname"),
             "fontname" => {
@@ -1716,10 +1715,6 @@ impl Writer {
                 // 分類の一覧には題を、形の一覧には選んだ分類の名前を出します
                 "insshape" => Some(ui::t!("shape_category").into()),
                 "insshape-2" => Some(crate::keys::shape_cat_label(self.list_cat).into()),
-                "inssmartart-2" => crate::keys::smartart()
-                    .into_iter()
-                    .find(|(k, _, _)| *k == self.list_cat)
-                    .map(|(_, l, _)| l.into()),
                 _ => None,
             },
             filter,
@@ -1771,7 +1766,7 @@ impl Writer {
             k if k.starts_with("sp-") => self.choose_split_list(k, key),
             "img-align" | "prot-doc" | "pagebreak" | "casemenu" | "hf-menu" | "insimage" | "pagenum" | "pagemargins" | "pageorient" | "pagesize" | "columns"
             | "hyphenation" | "review-accept" | "review-reject" | "review-view" => self.choose_extra_list(kind, key, cx),
-            "insshape" | "insshape-2" | "inssmartart" | "inssmartart-2" => {
+            "insshape" | "insshape-2" => {
                 self.choose_shape_list(kind, key, cx)
             }
             "datetime" => {

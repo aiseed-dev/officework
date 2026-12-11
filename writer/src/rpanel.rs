@@ -28,11 +28,10 @@ pub(crate) enum RpKind {
     Image,
     Shape,
     Chart,
-    TextArt,
 }
 
 impl RpKind {
-    const ALL: [RpKind; 6] = [RpKind::Paragraph, RpKind::Table, RpKind::Image, RpKind::Shape, RpKind::Chart, RpKind::TextArt];
+    const ALL: [RpKind; 5] = [RpKind::Paragraph, RpKind::Table, RpKind::Image, RpKind::Shape, RpKind::Chart];
 
     fn icon(self) -> &'static str {
         match self {
@@ -41,7 +40,6 @@ impl RpKind {
             RpKind::Image => "rp-image",
             RpKind::Shape => "rp-shape",
             RpKind::Chart => "rp-chart",
-            RpKind::TextArt => "rp-textart",
         }
     }
 
@@ -52,7 +50,6 @@ impl RpKind {
             RpKind::Image => "rf-image",
             RpKind::Shape => "rf-shape",
             RpKind::Chart => "rf-chart",
-            RpKind::TextArt => "rf-textart",
         }
     }
 }
@@ -209,7 +206,7 @@ impl Writer {
                 self.draw_sel.is_some_and(|(kind, i)| !self.drawing_is_picture(kind, i))
                     || self.shape_sel.is_some_and(|i| i < self.doc.shapes.len())
             }
-            RpKind::Chart | RpKind::TextArt => false,
+            RpKind::Chart => false,
         }
     }
 
@@ -1358,7 +1355,6 @@ impl Writer {
                 RpKind::Image => ui::t!("rp_image_settings"),
                 RpKind::Shape => ui::t!("rp_shape_settings"),
                 RpKind::Chart => ui::t!("rp_chart_settings"),
-                RpKind::TextArt => ui::t!("rp_textart_settings"),
             };
             let b = btn(k.id(), k.icon(), tip.to_string(), shown == Some(k), enabled);
             rail = rail.child(if enabled {
@@ -1393,7 +1389,7 @@ impl Writer {
             RpKind::Table => self.rp_table_panel(cx, &look),
             RpKind::Image => self.rp_image_panel(cx, &look),
             RpKind::Shape => self.rp_shape_panel(cx, &look),
-            RpKind::Chart | RpKind::TextArt => div(),
+            RpKind::Chart => div(),
         };
         self.rp_drawn.set(9);
         let rail = self.rp_rail(cx, &look, Some(kind));

@@ -668,11 +668,11 @@ const INSERT: &[LItem] = &[
     ("blankpage", Some("空白ページ")), ("pagebreak", Some("区切り")),
     ("‖", None), ("instable", Some("表")),
     ("‖", None), ("insimage", Some("画像")), ("insshape", Some("図形")),
-    ("inssmartart", Some("SmartArt")), ("inschart", Some("グラフ")),
+    ("inschart", Some("グラフ")),
     ("‖", None), ("co-addcomment", Some("コメント")), ("inshyperlink", Some("リンク")),
     // Header & Footer is one button with a menu, as in Euro-Office
     ("‖", None), ("hf-menu", Some("ヘッダー/フッター")), ("pagenum", Some("ページ番号")),
-    ("‖", None), ("instext", Some("テキストボックス")), ("instextart", Some("テキストアート")),
+    ("‖", None), ("instext", Some("テキストボックス")),
     ("dropcap", Some("ドロップキャップ")), ("datetime", Some("日付＆時刻")),
     ("text-from-file", Some("ファイルからのテキスト")),
     ("‖", None), ("insequation", Some("方程式")), ("inssymbol", Some("記号")),

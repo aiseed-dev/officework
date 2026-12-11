@@ -10,7 +10,6 @@ fn eo_caption(id: &str) -> Option<&'static str> {
         "instable" => ui::t!("cap_instable"),
         "insimage" => ui::t!("cap_insimage"),
         "insshape" => ui::t!("cap_insshape"),
-        "inssmartart" => ui::t!("cap_inssmartart"),
         "inscheckbox" => ui::t!("cap_inscheckbox"),
         "insrecommend" => ui::t!("cap_insrecommend"),
         "inschart" => ui::t!("cap_inschart"),
@@ -19,7 +18,6 @@ fn eo_caption(id: &str) -> Option<&'static str> {
         "inshyperlink" => ui::t!("cap_inshyperlink"),
         "insslicer" => ui::t!("cap_insslicer"),
         "instext" => ui::t!("cap_instext"),
-        "instextart" => ui::t!("cap_instextart"),
         "edit-header" => ui::t!("cap_edit_header"),
         "insequation" => ui::t!("cap_insequation"),
         "inssymbol" => ui::t!("cap_inssymbol"),
@@ -61,7 +59,6 @@ fn eo_caption(id: &str) -> Option<&'static str> {
         "rem-duplicates" => ui::t!("cap_rem_duplicates"),
         "data-validation" => ui::t!("cap_data_validation"),
         "goal-seek" => ui::t!("cap_goal_seek"),
-        "solver" => ui::t!("cap_solver"),
         "group" => ui::t!("cap_group"),
         "ungroup" => ui::t!("cap_ungroup"),
         "prot-encrypt" => ui::t!("cap_prot_encrypt"),
@@ -136,7 +133,7 @@ impl EntityInputHandler for Calc {
                              _w: &mut Window, cx: &mut Context<Self>) {
         // 空白キーはチェックボックス(Bool のセル)の切替。打ちかけ・パネル・
         // 小窓が無いときだけ(文字としての空白を奪わない)
-        if text == " " && self.prompt.is_none() && self.solver.is_none() && !self.editing()
+        if text == " " && self.prompt.is_none() && !self.editing()
             && !self.chat_focus
         {
             if let Some(Value::Bool(b)) =
@@ -174,7 +171,7 @@ impl EntityInputHandler for Calc {
         // セルを選んで**打ち始めたら置き換え**(Excel の作法)。追記になるのは
         // 同じセルで編集を続けている間(edit_armed)だけ — F2・ダブルクリック・
         // 2打目以降。IME の変換途中(marked)は消さない
-        if self.prompt.is_none() && self.solver.is_none()
+        if self.prompt.is_none()
             && self.name_edit.is_none() && self.fn_dlg.is_none()
             && self.fn_args.is_none() && self.pick_filter.is_none()
             && self.form.is_none() && self.dv_dlg.is_none()
@@ -205,7 +202,7 @@ impl EntityInputHandler for Calc {
             return;
         }
         // IME の1打目も同じ(変換中の下線ごと、空にしてから始める)
-        if self.prompt.is_none() && self.solver.is_none()
+        if self.prompt.is_none()
             && self.name_edit.is_none() && self.fn_dlg.is_none()
             && self.fn_args.is_none() && self.pick_filter.is_none()
             && self.form.is_none() && self.dv_dlg.is_none()
@@ -738,13 +735,13 @@ impl Render for Calc {
         // バーへ)。絵の無いボタンは小さな文字のボタン。ホームだけ2段(ボタンが多い)
         const LARGE: &[&str] = &[
             "instable", "insimage-c", "insshape",
-            "inschart", "inssmartart",
+            "inschart",
             "autosum", "recent", "cell-format",
             "pagemargins", "pageorient", "pagesize",
             "printarea", "macros",
             "data-from-text", "custom-sort",
             "setfilter", "python",
-            "subtotal", "solver", "group",
+            "subtotal", "group",
             "pivot-insert",
             "td-header", "td-total",
             "coauth-mode", "co-addcomment",
@@ -757,7 +754,7 @@ impl Render for Calc {
             "insrecommend", "inssparkline",
             "ins-comment", "inshyperlink",
             "insslicer", "instext",
-            "instextart", "editheader",
+            "editheader",
             "insequation", "inssymbol",
             "pagebreak", "printtitles",
             "rtl-sheet", "img-movefrwd",
@@ -784,10 +781,10 @@ impl Render for Calc {
         // in BIG above. Buttons of the tab that the table does not name come last
         const TAB_ROWS: &[(&str, &[&str])] = &[
             ("Insert", &[
-                "pivot-insert", "instable", "‖", "insimage", "insshape", "inssmartart",
+                "pivot-insert", "instable", "‖", "insimage", "insshape",
                 "inscheckbox", "‖", "insrecommend", "inschart", "inssparkline",
                 "‖", "co-addcomment", "inshyperlink", "‖", "insslicer",
-                "‖", "instext", "instextart", "edit-header", "‖", "insequation", "inssymbol",
+                "‖", "instext", "edit-header", "‖", "insequation", "inssymbol",
             ]),
             ("Draw", &["draw-select", "‖", "pen", "highlighter", "eraser"]),
             ("Layout", &[
@@ -813,7 +810,7 @@ impl Render for Calc {
                 "data-from-text", "‖", "data-external-links", "‖",
                 "[", "setfilter", "clear-filter", "]", "[", "sort-asc", "sort-desc", "]",
                 "‖", "custom-sort", "‖", "text-column", "rem-duplicates", "data-validation",
-                "dv-mark", "‖", "goal-seek", "solver", "‖", "group", "ungroup",
+                "dv-mark", "‖", "goal-seek", "‖", "group", "ungroup",
                 "[", "+show-details", "+hide-details", "]", "subtotal",
             ]),
             ("Collaboration", &[
@@ -4102,7 +4099,6 @@ impl Render for Calc {
                 "prop-keywords" => ui::t!("workbook_info_tags").to_string(),
                 "prop-subject" => ui::t!("workbook_info_subject").to_string(),
                 "prop-desc" => ui::t!("workbook_info_comments").to_string(),
-                "textart" => ui::t!("text_art_type_text_decorate").to_string(),
                 "pw-open" => ui::t!("encrypted_workbook_password").to_string(),
                 "pw-set" => ui::t!("encryption_1_2_password").to_string(),
                 "pw-set2" => ui::t!("encryption_2_2_same").to_string(),
@@ -4218,7 +4214,6 @@ impl Render for Calc {
                         "goal-target" | "goal-var" => "式のセルが目標の値になるよう、変えるセルの数を探します",
                         "chat" => "生放送ではありません — ファイル越しの言伝。最近の言伝は下の状態行に",
                         "equation" => "例: \\frac{a}{b} / \\sqrt{x^2+1} / \\sum_{i=1}^n i^2 / \\int_0^1 x\\,dx(計算はしません — セルの式とは別物)",
-                        "textart" => "太字+縁取り(calc の緑)で描いて、画像としてシートに浮かべます",
                         "pw-open" => "間違えると開けません(パネルは残ります)。Esc で開くのをやめる",
                         "pw-set" => "次の保存から AES-128 で包みます。Excel や LibreOffice でも開けます",
                         "pw-set2" => "打ち間違えたパスワードで包むと、そのファイルは誰にも開けません。だから2回聞きます",
@@ -4497,232 +4492,8 @@ impl Render for Calc {
                     .child(div().pt(px(us * 12.0)).child(crate::dlg::footer(us, ok_btn, cancel_btn))))
         });
 
-        // ---- ソルバーの小窓(ONLYOFFICE の「ソルバーのパラメータ」の形) ----
-        // モーダルにしないパネルたちと同じ作法。打鍵は focus の欄へ(HasEditor)
         let sort_panel = self.sort_dlg_view(&chrome, us, cx);
         let form_panel = self.form_view(&chrome, us, cx);
-        let solver_panel = self.solver.as_ref().map(|sv| {
-            let show = |ed: &Editor, on: bool| -> String {
-                let mut t = ed.text().to_string();
-                if on {
-                    let cur = ed.cursor().min(t.len());
-                    t.insert(cur, '|');
-                }
-                if t.is_empty() { t = " ".into() }
-                t
-            };
-            let (focus, mode, nonneg, sel) = (sv.focus, sv.mode, sv.nonneg, sv.sel);
-            let field = |id: &'static str, f: u8, text: String, cx: &mut Context<Self>| {
-                div().id(id).flex_1().px_2().py_1().bg(chrome.toolbar)
-                    .border_1().rounded_sm()
-                    .border_color(if focus == f { chrome.accent } else { chrome.control_border })
-                    .text_size(px(us * 12.5)).font_family(self.font_name.clone())
-                    .whitespace_nowrap().overflow_hidden()
-                    .child(SharedString::from(text))
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        if let Some(sv) = &mut this.solver {
-                            sv.focus = f;
-                        }
-                        cx.notify();
-                    }))
-            };
-            let label = |t: &'static str| {
-                div().mt_1p5().text_size(px(us * 11.5)).text_color(chrome.text2).child(t)
-            };
-            let btn = |id: &'static str, _t: &'static str, on: bool| {
-                div().id(id).px_2p5().py_1().rounded_sm().border_1()
-                    .border_color(if on { chrome.control_border } else { chrome.divider })
-                    .text_size(px(us * 11.5))
-                    .text_color(if on { chrome.text } else { chrome.text3 })
-                    .when(on, |d| d.cursor_pointer().hover(|s| s.bg(chrome.hover)))
-            };
-            let radio = |id: &'static str, m: u8, t: &'static str, cx: &mut Context<Self>| {
-                div().id(id).flex().flex_row().items_center().gap_1()
-                    .cursor_pointer().text_size(px(us * 12.0))
-                    .child(if mode == m { "◉" } else { "○" })
-                    .child(t)
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        if let Some(sv) = &mut this.solver {
-                            sv.mode = m;
-                            if m == 2 {
-                                sv.focus = 1;
-                            }
-                        }
-                        cx.notify();
-                    }))
-            };
-            // 制約の一覧
-            let mut list = div().mt_1().p_1().h(px(96.0)).bg(chrome.toolbar)
-                .border_1().border_color(chrome.control_border).rounded_sm()
-                .flex().flex_col().overflow_hidden();
-            if sv.cons.is_empty() {
-                list = list.child(div().flex_1().flex().items_center().justify_center()
-                    .text_size(px(us * 11.5)).text_color(chrome.text3)
-                    .child(ui::t!("no_constraints_yet_fill")));
-            } else {
-                for (i, (l, op, r)) in sv.cons.iter().enumerate() {
-                    let on = sel == Some(i);
-                    list = list.child(div()
-                        .id(SharedString::from(format!("con{i}")))
-                        .px_2().py_0p5().rounded_sm().text_size(px(us * 12.0))
-                        .bg(if on { chrome.hover } else { chrome.toolbar })
-                        .cursor_pointer()
-                        .child(SharedString::from(format!("{l} {op} {r}")))
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            if let Some(sv) = &mut this.solver {
-                                sv.sel = Some(i);
-                                let (l, op, r) = sv.cons[i].clone();
-                                sv.con_l = Editor::new(&l);
-                                sv.con_op =
-                                    SOLVER_OPS.iter().position(|o| *o == op).unwrap_or(0);
-                                sv.con_r = Editor::new(&r);
-                            }
-                            cx.notify();
-                        })));
-                }
-            }
-            // The solver is in the middle of the sheet, in the shape of the other windows
-            // (`dlg::frame`: the title centred in the text colour, the close mark at the right)
-            let close_x = div().id("sv-x").on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                cx.stop_propagation();
-                this.solver = None;
-                cx.notify();
-            }));
-            self.dialog_overlay()
-                .child(crate::dlg::frame(&chrome, us, 470.0 / us.max(0.01), ui::t!("solver_parameters"), close_x)
-                .child(crate::dlg::body(us).gap_1()
-                .child(label("目的を設定"))
-                .child(div().flex().flex_row()
-                    .child(field("sv-target", 0, show(&sv.target, focus == 0), cx)))
-                .child(div().mt_1().flex().flex_row().items_center().gap_3()
-                    .child(radio("sv-max", 0, "maximum", cx))
-                    .child(radio("sv-min", 1, "minimum", cx))
-                    .child(radio("sv-val", 2, "値:", cx))
-                    .child(field("sv-value", 1, show(&sv.value, focus == 1), cx)))
-                .child(label("変数セルを変更して"))
-                .child(div().flex().flex_row()
-                    .child(field("sv-vars", 2, show(&sv.vars, focus == 2), cx)))
-                .child(label("制約条件付き(左辺セル / 記号 / 右辺の数かセル)"))
-                .child(div().flex().flex_row().items_center().gap_1()
-                    .child(field("sv-conl", 3, show(&sv.con_l, focus == 3), cx))
-                    .child(div().id("sv-op").relative().px_2().py_1().rounded_sm().border_1()
-                        .border_color(chrome.control_border).text_size(px(us * 12.0))
-                        .cursor_pointer().hover(|s| s.bg(chrome.hover))
-                        // **場所を控える**(2026-08-21)。リボンのボタンと同じ形です。
-                        // 控えが無いと、点検の道具は座標を当てるしかありません —
-                        // 実際に当て損ねて、押せているのかどうか分からなくなりました
-                        .child(mark("sv-op"))
-                        .child(crate::util::solver_op_label(sv.con_op))
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            if let Some(sv) = &mut this.solver {
-                                sv.con_op = (sv.con_op + 1) % SOLVER_OPS.len();
-                            }
-                            cx.notify();
-                        })))
-                    .child(field("sv-conr", 4, show(&sv.con_r, focus == 4), cx)))
-                .child(div().mt_1().flex().flex_row().gap_1()
-                    .child(btn("sv-add", "add", true).child(ui::t!("add"))
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            if let Some(sv) = &mut this.solver {
-                                let (l, r) =
-                                    (sv.con_l.text().trim().to_string(),
-                                     sv.con_r.text().trim().to_string());
-                                // **整数・バイナリは右辺を取りません**
-                                // (2026-08-21)。左辺だけで足せます
-                                let needed = crate::util::solver_op_needs_rhs(sv.con_op);
-                                if l.is_empty() || (needed && r.is_empty()) {
-                                    this.status = if needed {
-                                        ui::t!("fill_both_sides_constraint").into()
-                                    } else {
-                                        ui::t!("type_left_side_constraint").into()
-                                    };
-                                } else {
-                                    sv.cons.push((l, SOLVER_OPS[sv.con_op], r));
-                                    sv.con_l = Editor::new("");
-                                    sv.con_r = Editor::new("");
-                                    sv.sel = None;
-                                }
-                            }
-                            cx.notify();
-                        })))
-                    .child(btn("sv-edit", "change", sel.is_some()).child(ui::t!("change"))
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            if let Some(sv) = &mut this.solver {
-                                if let Some(i) = sv.sel {
-                                    let (l, r) =
-                                        (sv.con_l.text().trim().to_string(),
-                                         sv.con_r.text().trim().to_string());
-                                    let needed = crate::util::solver_op_needs_rhs(sv.con_op);
-                                    if !l.is_empty()
-                                        && (!needed || !r.is_empty())
-                                        && i < sv.cons.len()
-                                    {
-                                        sv.cons[i] = (l, SOLVER_OPS[sv.con_op], r);
-                                    }
-                                }
-                            }
-                            cx.notify();
-                        })))
-                    .child(div().flex_1())
-                    .child(btn("sv-del", "delete", sel.is_some()).child(ui::t!("delete"))
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            if let Some(sv) = &mut this.solver {
-                                if let Some(i) = sv.sel.take() {
-                                    if i < sv.cons.len() {
-                                        sv.cons.remove(i);
-                                    }
-                                }
-                            }
-                            cx.notify();
-                        }))))
-                .child(list)
-                .child(div().id("sv-nonneg").mt_1().flex().flex_row().items_center().gap_1()
-                    .cursor_pointer().text_size(px(us * 12.0))
-                    .child(if nonneg { "☑" } else { "☐" })
-                    .child(ui::t!("make_unconstrained_variables_non"))
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        if let Some(sv) = &mut this.solver {
-                            sv.nonneg = !sv.nonneg;
-                        }
-                        cx.notify();
-                    })))
-                .child(div().mt_1().flex().flex_row().items_center().gap_2()
-                    .child(div().text_size(px(us * 12.0)).font_weight(gpui::FontWeight::BOLD)
-                        .child(ui::t!("solving_method")))
-                    .child(div().px_2().py_0p5().border_1().border_color(chrome.control_border)
-                        .rounded_sm().text_size(px(us * 11.5)).child(ui::t!("simplex_lp"))))
-                .child(div().text_size(px(us * 10.5)).text_color(chrome.text2)
-                    .child(ui::t!("solves_linear_problems_lp")))
-                .child(div().mt_1p5().flex().flex_row().gap_1()
-                    .child(btn("sv-reset", "reset_all", true).child(ui::t!("reset_all"))
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            let init = this.cursor.a1();
-                            this.solver = Some(Solver::new(&init));
-                            cx.notify();
-                        })))
-                    .child(div().flex_1())
-                    .child(crate::dlg::primary(&chrome, us, "sv-solve", ui::t!("solve"))
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.solve_solver(cx);
-                            cx.notify();
-                        })))
-                    .child(crate::dlg::plain(&chrome, us, "sv-close", ui::t!("close"))
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.solver = None;
-                            cx.notify();
-                        }))))))
-        });
 
         // ---- ファイルの全面ページ(本家の File メニュー。タブ0で全面) ----
         // **埋め込みのときは officework が描きます**(統合の段8。2026-09-04)。
@@ -6035,7 +5806,6 @@ impl Render for Calc {
                    .children(filepage)
                    .children(prompt_panel)
                    .children(dv_panel)
-                   .children(solver_panel)
                    .children(sort_panel)
                    .children(form_panel)
                    .children(fn_panel)

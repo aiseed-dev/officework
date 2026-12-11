@@ -248,14 +248,6 @@
   "kind": "msg"
  },
  {
-  "key": "cant_read_right_side",
-  "kind": "msg"
- },
- {
-  "key": "cant_read_left_side",
-  "kind": "msg"
- },
- {
   "key": "cant_import",
   "kind": "msg"
  },
@@ -277,10 +269,6 @@
  },
  {
   "key": "picture_anchored",
-  "kind": "msg"
- },
- {
-  "key": "answer_wrong_shape",
   "kind": "msg"
  },
  {
@@ -1060,10 +1048,6 @@
   "kind": "msg"
  },
  {
-  "key": "smartart_pick_layout_inserted",
-  "kind": "msg"
- },
- {
   "key": "colour_scheme_applied_colours",
   "kind": "msg"
  },
@@ -1197,10 +1181,6 @@
  },
  {
   "key": "formula_empty_nothing_placed",
-  "kind": "msg"
- },
- {
-  "key": "text_empty_nothing_placed",
   "kind": "msg"
  },
  {
@@ -1344,30 +1324,6 @@
   "kind": "msg"
  },
  {
-  "key": "text",
-  "kind": "msg"
- },
- {
-  "key": "cant_parse_target_cell",
-  "kind": "msg"
- },
- {
-  "key": "cant_parse_variable_cells",
-  "kind": "msg"
- },
- {
-  "key": "target_value_not_number",
-  "kind": "msg"
- },
- {
-  "key": "not_linear_simplex_lp",
-  "kind": "msg"
- },
- {
-  "key": "solving_simplex_lp",
-  "kind": "msg"
- },
- {
   "key": "cant_read_image_choose",
   "kind": "msg"
  },
@@ -1440,19 +1396,7 @@
   "kind": "msg"
  },
  {
-  "key": "text_art_type_text",
-  "kind": "msg"
- },
- {
   "key": "equation_tex_notation_e",
-  "kind": "msg"
- },
- {
-  "key": "smartart_pick_category_layout",
-  "kind": "msg"
- },
- {
-  "key": "solver_click_field_type",
   "kind": "msg"
  },
  {
@@ -1840,10 +1784,6 @@
   "kind": "msg"
  },
  {
-  "key": "text_art_type_text_decorate",
-  "kind": "msg"
- },
- {
   "key": "encrypted_workbook_password",
   "kind": "msg"
  },
@@ -1853,10 +1793,6 @@
  },
  {
   "key": "subtotal_2_2_headings",
-  "kind": "msg"
- },
- {
-  "key": "fill_both_sides_constraint",
   "kind": "msg"
  },
  {
@@ -2304,47 +2240,11 @@
   "kind": "msg"
  },
  {
-  "key": "no_constraints_yet_fill",
-  "kind": "msg"
- },
- {
-  "key": "solver_parameters",
-  "kind": "msg"
- },
- {
   "key": "add",
   "kind": "msg"
  },
  {
-  "key": "change",
-  "kind": "msg"
- },
- {
   "key": "delete",
-  "kind": "msg"
- },
- {
-  "key": "make_unconstrained_variables_non",
-  "kind": "msg"
- },
- {
-  "key": "solving_method",
-  "kind": "msg"
- },
- {
-  "key": "simplex_lp",
-  "kind": "msg"
- },
- {
-  "key": "solves_linear_problems_lp",
-  "kind": "msg"
- },
- {
-  "key": "reset_all",
-  "kind": "msg"
- },
- {
-  "key": "solve",
   "kind": "msg"
  },
  {
@@ -5004,74 +4904,6 @@
   "kind": "msg"
  },
  {
-  "key": "card_list",
-  "kind": "msg"
- },
- {
-  "key": "vertical_list",
-  "kind": "msg"
- },
- {
-  "key": "pyramid_list",
-  "kind": "msg"
- },
- {
-  "key": "process",
-  "kind": "msg"
- },
- {
-  "key": "basic_steps",
-  "kind": "msg"
- },
- {
-  "key": "timeline",
-  "kind": "msg"
- },
- {
-  "key": "cycle",
-  "kind": "msg"
- },
- {
-  "key": "basic_cycle",
-  "kind": "msg"
- },
- {
-  "key": "block_cycle",
-  "kind": "msg"
- },
- {
-  "key": "hierarchy",
-  "kind": "msg"
- },
- {
-  "key": "organisation_chart",
-  "kind": "msg"
- },
- {
-  "key": "relationship",
-  "kind": "msg"
- },
- {
-  "key": "basic_venn",
-  "kind": "msg"
- },
- {
-  "key": "matrix",
-  "kind": "msg"
- },
- {
-  "key": "basic_matrix",
-  "kind": "msg"
- },
- {
-  "key": "pyramid",
-  "kind": "msg"
- },
- {
-  "key": "basic_pyramid",
-  "kind": "msg"
- },
- {
   "key": "general",
   "kind": "msg"
  },
@@ -7040,18 +6872,6 @@
   "kind": "msg"
  },
  {
-  "key": "text_art",
-  "kind": "msg"
- },
- {
-  "key": "placed_shapes_select_shape",
-  "kind": "msg"
- },
- {
-  "key": "solved_variable_cells_rewritten",
-  "kind": "msg"
- },
- {
   "key": "becomes_ctrl_z_undoes",
   "kind": "msg"
  },
@@ -7069,10 +6889,6 @@
  },
  {
   "key": "no_trace_arrows_showing",
-  "kind": "msg"
- },
- {
-  "key": "binary",
   "kind": "msg"
  },
  {
@@ -7561,18 +7377,6 @@
  },
  {
   "key": "source_table_repointed_rebuilding",
-  "kind": "msg"
- },
- {
-  "key": "type_left_side_constraint",
-  "kind": "msg"
- },
- {
-  "key": "looking_solution_integer_program",
-  "kind": "msg"
- },
- {
-  "key": "not_variable_cell_integer",
   "kind": "msg"
  },
  {
@@ -8592,27 +8396,7 @@
   "kind": "msg"
  },
  {
-  "key": "drawing_smartart_python",
-  "kind": "msg"
- },
- {
-  "key": "smartart_sample_three",
-  "kind": "msg"
- },
- {
-  "key": "item_n",
-  "kind": "msg"
- },
- {
   "key": "section_n",
-  "kind": "msg"
- },
- {
-  "key": "smartart_pick_category_image",
-  "kind": "msg"
- },
- {
-  "key": "smartart_pick_layout_image",
   "kind": "msg"
  },
  {
@@ -9817,10 +9601,6 @@
  },
  {
   "key": "rp_table_settings",
-  "kind": "msg"
- },
- {
-  "key": "rp_textart_settings",
   "kind": "msg"
  },
  {
@@ -12056,10 +11836,6 @@
   "kind": "msg"
  },
  {
-  "key": "cap_inssmartart",
-  "kind": "msg"
- },
- {
   "key": "cap_inscheckbox",
   "kind": "msg"
  },
@@ -12089,10 +11865,6 @@
  },
  {
   "key": "cap_instext",
-  "kind": "msg"
- },
- {
-  "key": "cap_instextart",
   "kind": "msg"
  },
  {
@@ -12257,10 +12029,6 @@
  },
  {
   "key": "cap_goal_seek",
-  "kind": "msg"
- },
- {
-  "key": "cap_solver",
   "kind": "msg"
  },
  {

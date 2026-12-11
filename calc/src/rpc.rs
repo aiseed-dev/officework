@@ -369,7 +369,6 @@ impl Host for Calc {
                     ("sort_dlg", self.sort_dlg.is_some()),
                     ("fn_dlg", self.fn_dlg.is_some()),
                     ("filter_panel", self.filter_panel.is_some()),
-                    ("solver", self.solver.is_some()),
                     ("slicer", !self.slicers.is_empty()),
                     ("key_hint", self.key_hint.is_some()),
                     ("name_edit", self.name_edit.is_some()),

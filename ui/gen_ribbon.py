@@ -73,9 +73,9 @@ READY = {
         "multilevels": "multilevels", "darkmode": "darkmode",
         "text-from-file": "text-from-file", "add-text": "add-text",
         "line-numbers": "line-numbers",
-        "insshape": "insshape", "inssmartart": "inssmartart",
+        "insshape": "insshape",
         "inschart": "inschart", "smartpicker": "smartpicker",
-        "instextart": "instextart", "insequation": "insequation",
+        "insequation": "insequation",
         "instext": "instext", "pagecolor": "pagecolor",
         "comment": "comment", "watermark": "watermark",
         "bookmarks": "bookmarks", "caption": "caption",
@@ -157,11 +157,9 @@ READY = {
         "print-headings": "print-headings",
         "data-from-text": "data-from-text", "text-column": "text-column",
         "goal-seek": "goal-seek", "data-external-links": "data-external-links",
-        "solver": "solver",
         "insshape": "insshape", "instext": "instext",
-        "inssmartart": "inssmartart", "insequation": "insequation",
+        "insequation": "insequation",
         "insslicer": "insslicer", "inscheckbox": "inscheckbox",
-        "instextart": "instextart",
         "inssparkline": "inssparkline", "co-addcomment": "co-addcomment",
         "coauth-mode": "coauth-mode", "co-delcomment": "co-delcomment",
         "co-showcomment": "co-showcomment", "co-chat": "co-chat",
@@ -252,9 +250,9 @@ LABEL = {
     "select-all": "tipSelectAll",
     # 挿入(文書)
     "blankpage": "tipBlankPage", "instable": "tipInsertTable",
-    "insshape": "tipInsertShape", "inssmartart": "tipInsertSmartArt",
+    "insshape": "tipInsertShape",
     "inschart": "tipInsertChart", "smartpicker": "tipInsertChart",
-    "instext": "tipInsertText", "instextart": "tipInsertTextArt",
+    "instext": "tipInsertText",
     "dropcap": "tipDropCap", "text-from-file": "tipTextFromFile",
     "insequation": "tipInsertEquation", "inssymbol": "tipInsertSymbol",
     "insertimage": "tipInsertImage",
@@ -302,7 +300,7 @@ LABEL = {
     # データ
     "data-from-text": None, "data-external-links": None, "custom-sort": None,
     "text-column": None, "rem-duplicates": None, "data-validation": None,
-    "goal-seek": None, "solver": None, "group": None, "ungroup": None,
+    "goal-seek": None, "group": None, "ungroup": None,
     "show-details": None, "hide-details": None,
 }
 
@@ -322,7 +320,6 @@ rename_map = {
         "img-align": "Alignment",                # 本家「整列」— 表の側に合わせる
         "img-group": "Group",          # 本家「グループ」— 動作なので動詞に
         "inscheckbox": "Checkbox",  # 本家は札が無い
-        "instextart": "Insert Text Art",
         "print-gridlines": "Print gridlines",
         "print-headings": "Print headings",
         "data-external-links": "External links (import as values)",  # 何が起きるかを足す
@@ -410,7 +407,7 @@ FALLBACK = {
     "data-external-links": "外部リンク", "custom-sort": "Sort",
     "text-column": "Text to columns", "rem-duplicates": "Remove duplicates",
     "data-validation": "Data Validation", "goal-seek": "Goal Seek",
-    "solver": "Solver", "group": "Group", "ungroup": "Ungroup",
+    "group": "Group", "ungroup": "Ungroup",
     "show-details": "Show details", "hide-details": "Hide detail",
     "spell": "スペルチェック", "furigana": "Furigana", "pagebreak": "Breaks", "setfilter": "Filters", "clear-filter": "Clear filter",
     "contents": "Table of contents",
@@ -574,6 +571,13 @@ TAB_NAME_KEYS = {"draw": "Draw", "headerfooter": "HeaderFooter",
 # 絵を描いて icons.rs に足したら、ここから外せば出ます
 no_icon_for = {"img-wrapping"}
 
+# **Euro-Office has these buttons, but this app does not make them.** The owner
+# removed the creating side of SmartArt, text art and the Solver on 2026-12-11:
+# a figure is drawn in Python and placed as a picture, and a solver result is
+# written into cells by Python. Received files still show them. Without this
+# set the generator would draw them as grey buttons, which do nothing.
+not_made = {"inssmartart", "instextart", "solver"}
+
 # **入切のボタン**(本家の欄にも在る物)。押すと入/切が変わります。
 # うちが足した分は EXTRA_CMDS の書き方の欄で指します
 toggles = {"formula-bar", "show-headings", "show-zeros",
@@ -701,7 +705,7 @@ def tabs_of(app, prefix):
     # The Plugins tab is last (Euro-Office's place for it). It has no buttons
     out.append(("Plugins", []))
     # 絵の実体が無い物は落とす(理由は上の表)
-    out = [(n, [i for i in ids if i not in no_icon_for]) for (n, ids) in out]
+    out = [(n, [i for i in ids if i not in no_icon_for and i not in not_made]) for (n, ids) in out]
     return out, loc
 
 
@@ -780,7 +784,7 @@ EXTRA_CMDS = {
         ("Home", 'sort-desc', "sort-asc", "Sort ascending", "sortasc", "c"),
         ("Insert", None, "pivot-insert", "Insert Pivot Table", "add-pivot", "c"),
         ("Insert", 'inssparkline', "co-addcomment", "Comment", "ins-comment", "c"),
-        ("Insert", 'instextart', "edit-header", "Header & Footer", "editheader", "c"),
+        ("Insert", 'instext', "edit-header", "Header & Footer", "editheader", "c"),
         ("Draw", None, "draw-select", "Select", "select-tool", "c"),
         ("Layout", 'pagebreak', "edit-header", "Header & Footer", "editheader", "c"),
         # 本家では「拡大縮小印刷」の中の選択肢。うちは小窓を持たないので

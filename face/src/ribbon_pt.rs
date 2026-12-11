@@ -130,8 +130,6 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Increment font size", "Aumentar tamanho do tipo de letra"),
     ("Insert", "Inserir"),
     ("Insert Pivot Table", "Inserir tabela dinâmica"),
-    ("Insert SmartArt", "Inserir SmartArt"),
-    ("Insert Text Art", "Inserir arte de texto"),
     ("Insert blank page", "Inserir página vazia"),
     ("Insert cells", "Inserir células"),
     ("Insert chart", "Inserir gráfico"),

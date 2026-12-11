@@ -192,7 +192,6 @@ impl Calc {
             || self.sp_focus
             || self.macro_dlg.is_some()
             || self.name_edit.is_some()
-            || self.solver.is_some()
             || self.filter_panel.is_some()
             || self.dv_dlg.is_some()
             || self.prompt.is_some()
@@ -265,7 +264,6 @@ impl Calc {
             || self.name_edit.is_some()
             || self.fn_dlg.is_some()
             || self.pick_filtering()
-            || self.solver.is_some()
             || self.filter_panel.is_some()
             || self.dv_dlg.is_some()
             || self.prompt.is_some()
@@ -619,7 +617,6 @@ impl Calc {
         else if self.fn_args.is_some() { self.editor().move_char(false, false) }
         else if let Some(d) = &mut self.fn_dlg { d.search.move_char(false, false) }
         else if let Some(ed) = &mut self.pick_filter { ed.move_char(false, false) }
-        else if let Some(sv) = &mut self.solver { sv.focused().move_char(false, false) }
         else if let Some((_, ed)) = &mut self.prompt { ed.move_char(false, false) }
         else if self.editing() || self.edit_armed { self.input.move_char(false, false) }
         else { self.move_cursor(0, -1) }
@@ -650,7 +647,6 @@ impl Calc {
         else if self.fn_args.is_some() { self.editor().move_char(true, false) }
         else if let Some(d) = &mut self.fn_dlg { d.search.move_char(true, false) }
         else if let Some(ed) = &mut self.pick_filter { ed.move_char(true, false) }
-        else if let Some(sv) = &mut self.solver { sv.focused().move_char(true, false) }
         else if let Some((_, ed)) = &mut self.prompt { ed.move_char(true, false) }
         else if self.editing() || self.edit_armed { self.input.move_char(true, false) }
         else { self.move_cursor(0, 1) }
@@ -947,7 +943,6 @@ impl Calc {
             || self.fn_args.is_some()
             || self.fn_dlg.is_some()
             || self.pick_filter.is_some()
-            || self.solver.is_some()
             || self.prompt.is_some()
         {
             // 小窓の欄は Home を受けません(欄の左右は ← → で動かします)
@@ -977,7 +972,6 @@ impl Calc {
             || self.fn_args.is_some()
             || self.fn_dlg.is_some()
             || self.pick_filter.is_some()
-            || self.solver.is_some()
             || self.prompt.is_some()
         {
         } else if self.editing() || self.edit_armed {
@@ -1003,7 +997,6 @@ impl Calc {
             || self.fn_args.is_some()
             || self.fn_dlg.is_some()
             || self.pick_filter.is_some()
-            || self.solver.is_some()
             || self.prompt.is_some()
         {
         } else if self.editing() || self.edit_armed {
@@ -1042,7 +1035,7 @@ impl Calc {
         } else if self.editing() || self.edit_armed {
             let n = if down { self.input.text().len() } else { 0 };
             self.input.move_to(n, true);
-        } else if self.name_edit.is_none() && self.fn_args.is_none() && self.fn_dlg.is_none() && self.solver.is_none() && self.prompt.is_none() {
+        } else if self.name_edit.is_none() && self.fn_args.is_none() && self.fn_dlg.is_none() && self.prompt.is_none() {
             let page = (self.rows_snug() as i32 - 1).max(1);
             self.extend(if down { page } else { -page }, 0);
         }
@@ -1449,11 +1442,6 @@ impl Calc {
         // 絞り込みつきの一覧: Enter で選択中の項(合致が無ければ打った字)を確定
         if self.pick_filtering() {
             self.pick_confirm(cx);
-            cx.notify();
-            return;
-        }
-        if self.solver.is_some() {
-            // 小窓の Enter では何も走らせない(解くのは「解を求める」のボタン)
             cx.notify();
             return;
         }

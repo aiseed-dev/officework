@@ -55,7 +55,7 @@ MAP = {
     # 挿入
     "blankpage": "Doc.add_page_break", "pagebreak": "Doc.add_page_break",
     "instable": "Doc.add_table", "insimage": "Doc.add_picture",
-    "insshape": "", "inssmartart": "", "inschart": "", "instext": "", "instextart": "",
+    "insshape": "", "inschart": "", "instext": "",
     "dropcap": "", "text-from-file": "",
     "edit-header": "Doc.header", "edit-footer": "Doc.footer",
     "pagenum": "", "datetime": "", "numpages": "",

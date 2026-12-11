@@ -291,10 +291,6 @@ pub struct Calc {
     /// Where the view's own top-left corner is in the window (the shell draws its tab bar
     /// above); set while drawing.
     pub(crate) root_origin: std::rc::Rc<std::cell::Cell<(f32, f32)>>,
-    /// ソルバーの小窓(開いている間、打鍵は選んだ欄へ)
-    solver: Option<Solver>,
-    /// SmartArt の選択中の分類(2段の pick の1段目の答え)
-    sa_cat: usize,
     /// スライサー(列の値を押して絞る板)。**見え方だけ** —
     /// 絞り込みと同じで、保存される中身は変わらない。
     ///
@@ -724,9 +720,6 @@ impl HasEditor for Calc {
         if let Some(ed) = &mut self.pick_filter {
             return ed;
         }
-        if let Some(sv) = &mut self.solver {
-            return sv.focused();
-        }
         if let Some((_, ed)) = &mut self.filter_panel {
             return ed; // ▼のパネルの検索欄
         }
@@ -772,9 +765,6 @@ impl HasEditor for Calc {
         }
         if let Some(ed) = &self.pick_filter {
             return ed;
-        }
-        if let Some(sv) = &self.solver {
-            return sv.focused_ref();
         }
         if let Some((_, ed)) = &self.filter_panel {
             return ed;

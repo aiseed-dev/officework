@@ -478,7 +478,7 @@ impl Writer {
         "edit-header", "edit-footer", "pagenum",
         "parastyle", "toc", "toc-update", "update-field", "numpages", "datetime",
         "multilevels", "darkmode", "ui-bigger", "ui-smaller", "text-from-file", "add-text", "line-numbers",
-        "insshape", "inssmartart", "inschart", "instextart",
+        "insshape", "inschart",
         "insequation", "instext", "pagecolor", "comment", "watermark", "bookmarks",
         "caption", "tof", "tof-update", "columns",
         "pen", "highlighter", "eraser", "track-changes", "dropcap", "hyphenation",
@@ -2049,18 +2049,6 @@ impl Writer {
                 .into_iter()
                 .map(|(k, l)| (k.to_string(), l.to_string()))
                 .collect(),
-            // SmartArt の分類と、分類の中の形。分類・並び・名前は表の画面と同じ
-            "inssmartart" => smartart()
-                .into_iter()
-                .map(|(k, l, _)| (k.to_string(), l.to_string()))
-                .collect(),
-            "inssmartart-2" => smartart()
-                .into_iter()
-                .find(|(k, _, _)| *k == self.list_cat)
-                .map(|(_, _, items)| {
-                    items.into_iter().map(|(k, l, _)| (k.to_string(), l.to_string())).collect()
-                })
-                .unwrap_or_default(),
             // レイアウトの一覧(2026-09-03。本家と同じく一覧から選ぶ)。
             // 鍵は値そのもの、見出しだけ訳す
             // Euro-Office's presets (File > Print uses the same lists)
@@ -2278,7 +2266,7 @@ impl Writer {
         }
     }
 
-    /// **図形と SmartArt の一覧で項を選んだ。** 1段目(分類)なら2段目を
+    /// **図形の一覧で項を選んだ。** 1段目(分類)なら2段目を
     /// 同じ場所に開きます。2段目(形)なら Python が描いて画像として入れます。
     /// 一覧はもう閉じてあります(`choose_list` が先に閉じます)
     pub(crate) fn choose_shape_list(&mut self, kind: &str, key: &str, cx: &mut Context<Self>) {
@@ -2295,74 +2283,8 @@ impl Writer {
                 let _ = cx;
                 self.shape_draw_start(prst, name);
             }
-            "inssmartart" => {
-                let Some((cat, label, _)) = smartart().into_iter().find(|(k, _, _)| *k == key)
-                else {
-                    return;
-                };
-                self.list_cat = cat;
-                self.open_list = Some("inssmartart-2");
-                self.pick_sel = 0;
-                self.status = ui::tf!("smartart_pick_layout_image", label).into();
-            }
-            "inssmartart-2" => {
-                let hit = smartart()
-                    .into_iter()
-                    .find(|(k, _, _)| *k == self.list_cat)
-                    .and_then(|(_, _, items)| items.into_iter().find(|(k, _, _)| *k == key));
-                let Some((_, name, layout)) = hit else { return };
-                self.smartart_image(layout, name, cx);
-            }
             _ => {}
         }
-    }
-
-    /// **SmartArt の材料になる項目。** 選んでいる段落のうち箇条書き
-    /// (行頭文字か段落番号)の字です。何も選んでいなければ、カーソルの段落が
-    /// 属する箇条書きのひとかたまりを全部取ります。1つも無ければ空です
-    pub(crate) fn smartart_items(&self) -> Vec<String> {
-        let sel = self.ed.selection();
-        let paras: Vec<(usize, usize, bool, String)> = {
-            let mut at = 0usize;
-            self.doc
-                .paragraphs()
-                .map(|p| {
-                    let t = para_text(p);
-                    let (b0, b1) = (at, at + t.len());
-                    at = b1 + 1;
-                    (b0, b1, p.list != kumihan::ListKind::None, t)
-                })
-                .collect()
-        };
-        let on_list = |p: &(usize, usize, bool, String)| p.2 && !p.3.trim().is_empty();
-        if sel.start != sel.end {
-            return paras
-                .iter()
-                .filter(|p| p.0 <= sel.end && sel.start <= p.1)
-                .filter(|p| on_list(p))
-                .map(|p| p.3.trim().to_string())
-                .collect();
-        }
-        let cur = sel.start;
-        let Some(i) = paras.iter().position(|p| p.0 <= cur && cur <= p.1) else {
-            return Vec::new();
-        };
-        if !paras[i].2 {
-            return Vec::new();
-        }
-        let mut lo = i;
-        while lo > 0 && paras[lo - 1].2 {
-            lo -= 1;
-        }
-        let mut hi = i;
-        while hi + 1 < paras.len() && paras[hi + 1].2 {
-            hi += 1;
-        }
-        paras[lo..=hi]
-            .iter()
-            .filter(|p| on_list(p))
-            .map(|p| p.3.trim().to_string())
-            .collect()
     }
 
     /// 文書の保護を掛ける・外す。`key` は一覧の鍵(off / readOnly / comments /
@@ -2618,41 +2540,6 @@ pub(crate) fn shape_kind(v: &str) -> (&'static str, &'static str) {
     }
 }
 
-/// SmartArt の一覧。**表の画面の `calc::smartart` の写し**で、分類・並び・
-/// 名前は Euro-Office の現物から取ってあります。
-/// 分類は (鍵, 見出し, その中の形たち)。形も (鍵, 見出し, 図解の種類)。
-/// 図解の種類は `pyrun::SMARTART_PY` が知っている名前です
-#[allow(clippy::type_complexity)]
-pub(crate) fn smartart(
-) -> Vec<(&'static str, &'static str, Vec<(&'static str, &'static str, &'static str)>)> {
-    fn row<T>((k, l): (&'static str, &'static str), t: T) -> (&'static str, &'static str, T) {
-        (k, l, t)
-    }
-    vec![
-        row(ui::item!("list"), vec![
-            row(ui::item!("card_list"), "block-list"),
-            row(ui::item!("vertical_list"), "vbox-list"),
-            row(ui::item!("pyramid_list"), "pyramid-list"),
-        ]),
-        row(ui::item!("process"), vec![
-            row(ui::item!("basic_steps"), "basic-process"),
-            row(ui::item!("process"), "chevron-process"),
-            row(ui::item!("timeline"), "timeline"),
-        ]),
-        row(ui::item!("cycle"), vec![
-            row(ui::item!("basic_cycle"), "basic-cycle"),
-            row(ui::item!("block_cycle"), "block-cycle"),
-        ]),
-        row(ui::item!("hierarchy"), vec![
-            row(ui::item!("organisation_chart"), "org-chart"),
-            row(ui::item!("hierarchy"), "hierarchy"),
-        ]),
-        row(ui::item!("relationship"), vec![row(ui::item!("basic_venn"), "venn")]),
-        row(ui::item!("matrix"), vec![row(ui::item!("basic_matrix"), "matrix")]),
-        row(ui::item!("pyramid"), vec![row(ui::item!("basic_pyramid"), "pyramid")]),
-    ]
-}
-
 /// JSON の文字列の中に入れられる形にします(`\` と `"` を逃がします)。
 fn json_str(t: &str) -> String {
     t.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', " ")
@@ -2661,23 +2548,6 @@ fn json_str(t: &str) -> String {
 /// 図形を描く指図(JSON)。`kind` は prstGeom の名前です。
 pub(crate) fn shape_spec(kind: &str, out: &str) -> String {
     format!("{{\"kind\":\"{}\",\"out\":\"{}\"}}", json_str(kind), json_str(out))
-}
-
-/// SmartArt を描く指図(JSON)。`items` が空なら見本の3項目で描きます。
-pub(crate) fn smartart_spec(layout: &str, items: &[String], font: &str, out: &str) -> String {
-    let items: Vec<String> = if items.is_empty() {
-        (1..=3).map(|n| ui::tf!("item_n", n).to_string()).collect()
-    } else {
-        items.to_vec()
-    };
-    let list: Vec<String> = items.iter().map(|t| format!("\"{}\"", json_str(t))).collect();
-    format!(
-        "{{\"layout\":\"{}\",\"items\":[{}],\"font\":\"{}\",\"out\":\"{}\"}}",
-        json_str(layout),
-        list.join(","),
-        json_str(font),
-        json_str(out)
-    )
 }
 
 /// **The height of the middle of a line's letters** (mm, the same scale as

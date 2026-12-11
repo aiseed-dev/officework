@@ -152,8 +152,8 @@ impl Calc {
         "pivot-showas", "datatable", "track-changes",
         "td-header", "td-total", "td-band-row", "td-band-col",
         "td-first", "td-last", "td-filter",
-        "group", "ungroup", "hide-details", "show-details", "subtotal", "solver",
-        "inssmartart", "insequation", "insslicer", "inscheckbox", "instextart",
+        "group", "ungroup", "hide-details", "show-details", "subtotal",
+        "insequation", "insslicer", "inscheckbox",
         // 図形の並べ替え・整列・結合(2026-08-29。腕は前からあり、
         // 右クリックのメニューからしか届いていませんでした)
         "img-movefrwd", "img-movebkwd", "img-align", "shapes-merge", "img-group",
@@ -334,7 +334,7 @@ impl Calc {
     pub(crate) const MENU_IDS: &'static [&'static str] = &[
         "fontname", "fontsize", "changecase", "format", "fontcolor",
         "fillparag", "freeze", "condformat", "colorschemas", "insshape",
-        "inssmartart", "table-tpl", "inssymbol", "pagebreak", "fit-pages",
+        "table-tpl", "inssymbol", "pagebreak", "fit-pages",
         "recover", "recover-every", "text-orient", "sheet-view", "cell-styles",
         // コメントは「表示のしかた」も「どこまで消すか」も一覧で選ぶ
         "co-showcomment", "co-delcomment",
@@ -359,15 +359,14 @@ impl Calc {
     /// 「…」=「続きの画面がある」の古い約束と同じ)。押すと入力や複数項目の
     /// 画面が開き、続きの操作が要る。
     ///
-    /// 腕の目印: `self.prompt =` / `fn_dlg` / `dv_dlg` / `fmt_panel` /
-    /// `solver` を立てる物だけ。この旗の総和が [`Self::dialog_open`] —
+    /// 腕の目印: `self.prompt =` / `fn_dlg` / `dv_dlg` / `fmt_panel`
+    /// を立てる物だけ。この旗の総和が [`Self::dialog_open`] —
     /// 印と「小窓中はリボン無効」が同じ一覧を見る(ずれると嘘になる)。
     pub(crate) const DIALOG_IDS: &'static [&'static str] = &[
         "insert-function", "cell-format", "data-validation", "custom-sort",
         "python", "prot-encrypt", "co-chat", "instext", "insequation",
         "td-resize", "subtotal", "datatable", "forecast",
         "co-addcomment", "text-column", "goal-seek", "inshyperlink",
-        "solver",
     ];
 
     /// シートの保護中でも通す操作(見るだけ・保存・保護の操作そのもの)
@@ -2337,44 +2336,12 @@ impl Calc {
                     }
                 }
             }
-            // テキストアート。文字をパネルに打つと飾り文字を描いて画像で置く
-            "instextart" => {
-                self.commit();
-                self.prompt = Some(("textart", Editor::new("")));
-                self.status =
-                    ui::t!("text_art_type_text").into();
-            }
             // 方程式(数式エディタ)。式をパネルに打つと mathtext が清書して画像で置く
             "insequation" => {
                 self.commit();
                 self.prompt = Some(("equation", Editor::new("")));
                 self.status =
                     ui::t!("equation_tex_notation_e").into();
-            }
-            // SmartArt。分類 → 形の2段の一覧(分類・並び・名前は本家)
-            "inssmartart" => {
-                self.commit();
-                let names: Vec<(String, String)> =
-                    smartart().iter().map(|(k, l, _)| (k.to_string(), l.to_string())).collect();
-                self.pick_kind = "sa-cat";
-                let at = self.pop_anchor();
-                self.pick = Some((names, at));
-                self.status =
-                    ui::t!("smartart_pick_category_layout").into();
-            }
-            // ソルバー。ONLYOFFICE と同じ小窓を開く(解法も同じ単体法 LP)
-            "solver" => {
-                if self.solver.take().is_none() {
-                    self.commit();
-                    let init = if self.anchor.is_some() {
-                        self.sel_rect().0.a1()
-                    } else {
-                        self.cursor.a1()
-                    };
-                    self.solver = Some(Solver::new(&init));
-                    self.status =
-                        ui::t!("solver_click_field_type").into();
-                }
             }
             // 下付き(vertAlign subscript)。上付きは本家 calc にも無い
             "subscript" => {

@@ -6,7 +6,7 @@
 
 *測ったら、これは「ファイルに書ける物だけ残す」と同じ線でした。*
 openpyxl は xlsx を読み書きするライブラリなので、持っている API は
-xlsx に書ける物と一致します。ソルバーやゴールシークが無いのは、
+xlsx に書ける物と一致します。ゴールシークが無いのは、
 機能が弱いからではなく**ファイルに書く物ではない**からです。
 
 `.sheet.adoc` で引いた線(SEKKEI「原稿の中のシートは、メモ用にする」)と
@@ -100,7 +100,7 @@ ARU = {
 NAI = {
     # 計算の補助。**答えを出す道具で、ファイルには残りません**
     **{k: "計算の補助" for k in [
-        "goal-seek", "scenario", "forecast", "solver", "datatable", "subtotal",
+        "goal-seek", "scenario", "forecast", "datatable", "subtotal",
         "trace-prec", "trace-dep", "remove-arrows", "watch",
     ]},
     # 入力の補助。やった後に残るのは値だけ
@@ -110,7 +110,7 @@ NAI = {
     ]},
     # xlsx の飾り。openpyxl が持たない部品
     **{k: "openpyxl が持たない部品" for k in [
-        "insshape", "inssmartart", "instext", "instextart", "inssparkline",
+        "insshape", "instext", "inssparkline",
         "inscheckbox", "insslicer", "insrecommend", "insequation",
         "draw-select", "pen", "highlighter", "eraser",
         "prot-sign", "read-only-rec",

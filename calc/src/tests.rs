@@ -901,96 +901,6 @@ mod subtotal_tests {
 }
 
 #[cfg(test)]
-mod solver_tests {
-    use crate::*;
-
-    #[test]
-    fn cell_and_range_enumeration_reads() {
-        let v = parse_cell_list("B2:B4", 64).unwrap();
-        assert_eq!(v.len(), 3);
-        assert_eq!(v[0], Pos::new(1, 1));
-        let v = parse_cell_list("$A$1, C3", 64).unwrap();
-        assert_eq!(v, vec![Pos::new(0, 0), Pos::new(2, 2)]);
-        assert!(parse_cell_list("ほげ", 64).is_none(), "読めないものは None");
-        assert!(parse_cell_list("A1:Z99", 10).is_none(), "上限を超えたら None");
-        assert!(parse_cell_list("", 64).is_none());
-    }
-
-    #[test]
-    fn the_script_really_runs_on_scipy() {
-        // .venv が無い機械では黙って飛ぶ(HIKITSUGI の作法)
-        let py = ["../.venv/bin/python", ".venv/bin/python"]
-            .iter()
-            .map(std::path::PathBuf::from)
-            .find(|p| p.exists());
-        let Some(py) = py else { return };
-        // max x+2y  s.t. x+y<=4, x<=2, x,y>=0 → x=0,y=4(目的8)
-        let dir = std::env::temp_dir().join(format!("jo-solver-test-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let spec = "{\"c\":[-1,-2],\"aub\":[[1,1],[1,0]],\"bub\":[4,2],\"aeq\":[],\"beq\":[],\"nonneg\":true}";
-        let json_path = dir.join("solver.json");
-        let py_path = dir.join("solver.py");
-        std::fs::write(&json_path, spec).unwrap();
-        std::fs::write(&py_path, SOLVER_PY).unwrap();
-        let o = std::process::Command::new(&py)
-            .arg(&py_path)
-            .arg(&json_path)
-            .output()
-            .unwrap();
-        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-        let out = String::from_utf8_lossy(&o.stdout).to_string();
-        let xs: Vec<f64> =
-            out.split('\u{1f}').filter_map(|v| v.trim().parse().ok()).collect();
-        assert_eq!(xs.len(), 2, "答えの形が違う: {out:?}");
-        assert!(xs[0].abs() < 1e-6 && (xs[1] - 4.0).abs() < 1e-6,
-                "最適解が違う: {xs:?}");
-    }
-
-    /// **整数とバイナリの制約が効く**(2026-08-21 の D群)。
-    ///
-    /// 同じ問題を3通りで解いて、答えが変わることを見ます。
-    /// *連続なら端数が出る* — そこが整数で丸まるかどうかが要点です。
-    #[test]
-    fn integer_and_binary_constraints_work() {
-        let py = ["../.venv/bin/python", ".venv/bin/python"]
-            .iter()
-            .map(std::path::PathBuf::from)
-            .find(|p| p.exists());
-        let Some(py) = py else { return };
-        let dir = std::env::temp_dir().join(format!("jo-solver-int-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let py_path = dir.join("solver.py");
-        std::fs::write(&py_path, SOLVER_PY).unwrap();
-        // max x+y  s.t. 2x+y<=10.5, x+3y<=12.5, x,y>=0
-        let resolve_it = |ints: &str, bounds: &str| -> Vec<f64> {
-            let spec = format!(
-                "{{\"c\":[-1,-1],\"aub\":[[2,1],[1,3]],\"bub\":[10.5,12.5],\
-                 \"aeq\":[],\"beq\":[],\"nonneg\":true,\
-                 \"integrality\":[{ints}],\"bounds\":[{bounds}]}}"
-            );
-            let jp = dir.join("solver.json");
-            std::fs::write(&jp, spec).unwrap();
-            let o = std::process::Command::new(&py).arg(&py_path).arg(&jp).output().unwrap();
-            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-            String::from_utf8_lossy(&o.stdout)
-                .split('\u{1f}')
-                .filter_map(|v| v.trim().parse().ok())
-                .collect()
-        };
-        // 連続だと端数が出る
-        let run_of = resolve_it("0,0", "[0,null],[0,null]");
-        assert!(run_of.iter().any(|v| (v - v.round()).abs() > 1e-6), "端数が出ない: {run_of:?}");
-        // 整数にすると丸まる(**丸めて返すので、そのままセルに置ける**)
-        let integer = resolve_it("1,1", "[0,null],[0,null]");
-        assert!(integer.iter().all(|v| (v - v.round()).abs() < 1e-9), "整数でない: {integer:?}");
-        assert!(integer.iter().any(|v| *v > 1.5), "枠が無いのに小さすぎる: {integer:?}");
-        // バイナリは 0 か 1 だけ
-        let two_values = resolve_it("1,1", "[0,1],[0,1]");
-        assert!(two_values.iter().all(|v| *v == 0.0 || *v == 1.0), "0/1 でない: {two_values:?}");
-    }
-}
-
-#[cfg(test)]
 mod equation_tests {
     use crate::*;
 
@@ -1004,35 +914,6 @@ mod equation_tests {
         assert!(w > 40 && h > 20, "清書が小さすぎる: {w}x{h}");
         // 読めない式は黙って白紙にせず、ちゃんと失敗する
         assert!(kumihan::suushiki::kumu(r"\frac{a", 11.0, None).is_err(), "壊れた式が通ってしまった");
-    }
-
-    #[test]
-    fn the_textart_script_really_draws_with_matplotlib() {
-        // .venv が無い機械では黙って飛ぶ(HIKITSUGI の作法)
-        let py = ["../.venv/bin/python", ".venv/bin/python"]
-            .iter()
-            .map(std::path::PathBuf::from)
-            .find(|p| p.exists());
-        let Some(py) = py else { return };
-        let dir = std::env::temp_dir().join(format!("jo-textart-test-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let out = dir.join("ta.png");
-        let json_path = dir.join("ta.json");
-        let py_path = dir.join("ta.py");
-        let ta = format!(
-            "{{\"tex\":\"見積書\",\"font\":\"\",\"out\":\"{}\"}}",
-            out.to_string_lossy()
-        );
-        std::fs::write(&json_path, ta).unwrap();
-        std::fs::write(&py_path, TEXTART_PY).unwrap();
-        let o = std::process::Command::new(&py)
-            .arg(&py_path)
-            .arg(&json_path)
-            .output()
-            .unwrap();
-        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-        let data = std::fs::read(&out).unwrap();
-        assert!(data.starts_with(&[0x89, b'P', b'N', b'G']), "テキストアートが PNG でない");
     }
 }
 
@@ -1478,7 +1359,7 @@ mod pivot_tests {
     #[gpui::test]
     fn the_dialog_marked_button_raises_the_dialog_flag(cx: &mut gpui::TestAppContext) {
         // DIALOG_IDS(…)を1つずつ叩き、dialog_open() が見ている旗
-        // (prompt / fn_dlg / fmt_panel / dv_dlg / solver)のどれかが
+        // (prompt / fn_dlg / fmt_panel / dv_dlg / form)のどれかが
         // 立つ物の数の下限を見る。**1件ずつの強制はしない** — 前提の要る
         // id(td-resize は表の上、goal-seek 等は状況次第)があるため。
         // 立った旗が dialog_open() に含まれることは同時に確かめる —
@@ -1496,7 +1377,6 @@ mod pivot_tests {
                     || this.fn_dlg.is_some()
                     || this.fmt_panel.is_some()
                     || this.dv_dlg.is_some()
-                    || this.solver.is_some()
                     || this.form.is_some();
                 if flagged {
                     assert!(
@@ -1514,14 +1394,14 @@ mod pivot_tests {
                 this.fn_dlg = None;
                 this.fmt_panel = None;
                 this.dv_dlg = None;
-                this.solver = None;
                 this.form = None;
             }
             // 下限は実測。**2026-08-15 に 16 → 14 へ下げた** — AI タブを
             // 廃し、ai-table と ai-ask(どちらも小窓を開いた)が消えたぶん。
             // 数を合わせるために印を足したのではなく、無くなった物を数え直した。
             // 13 へ下げた(2026-12-08): Replace opens the search panel, not a dialog
-            assert!(seen >= 13, "小窓が開いた命令が {seen} 件しかない — 見張りになっていない");
+            // 12 へ下げた(2026-12-11): the Solver (a dialog) is gone
+            assert!(seen >= 12, "小窓が開いた命令が {seen} 件しかない — 見張りになっていない");
         });
     }
 

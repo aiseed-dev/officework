@@ -395,8 +395,6 @@ impl Calc {
             menu_rib: None,
             menu_rib_at: (0.0, 0.0),
             root_origin: Default::default(),
-            solver: None,
-            sa_cat: 0,
             slicers: Vec::new(),
             slicer_sel: 0,
             slicer_cfg: false,
@@ -2396,7 +2394,6 @@ impl Calc {
             || self.fn_args.is_some()
             || self.fmt_panel.is_some()
             || self.dv_dlg.is_some()
-            || self.solver.is_some()
             || self.sort_dlg.is_some()
             || self.form.is_some()
     }

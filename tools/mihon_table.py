@@ -23,17 +23,13 @@ import ribbon_parse  # noqa: E402
 IMA = {
     # writer。cmds.rs の "insimage" | "insshape" | … の腕
     ("WRITER", "insshape"): "画像を選ぶ画面が出る。状態行が「Python で描いて貼る」と案内する",
-    ("WRITER", "inssmartart"): "同上",
     ("WRITER", "inschart"): "同上",
-    ("WRITER", "instextart"): "同上",
     ("WRITER", "instext"): "1×1 の表として入る(動く)",
     ("WRITER", "insequation"): "LaTeX を打つ画面が出る(動く)",
     # calc
     ("CALC", "insshape"): "六種の図形が入る(動く)",
     ("CALC", "inschart"): "matplotlib で描いて入る(動く)",
     ("CALC", "instext"): "図形と文字で入る(動く)",
-    ("CALC", "inssmartart"): "腕はあるが、まだ何も入らない",
-    ("CALC", "instextart"): "同上",
     ("CALC", "insequation"): "同上",
     ("CALC", "insrecommend"): "同上",
     ("CALC", "insslicer"): "同上",
@@ -55,16 +51,12 @@ HAI = {
 # どうするか(id のある物)
 DOU = {
     ("WRITER", "insshape"): ("見本", "SVG の図形を描いて貼る"),
-    ("WRITER", "inssmartart"): ("見本", "四角と矢印の図解を SVG で描く"),
     ("WRITER", "inschart"): ("見本", "matplotlib の棒グラフ。数字を差し替える"),
-    ("WRITER", "instextart"): ("見本", "飾り文字を SVG で描く"),
     ("WRITER", "instext"): ("そのまま", "動いています"),
     ("WRITER", "insequation"): ("そのまま", "動いています。組むのは Python のまま"),
     ("CALC", "insshape"): ("そのまま", "動いています"),
     ("CALC", "inschart"): ("そのまま", "動いています"),
     ("CALC", "instext"): ("そのまま", "動いています"),
-    ("CALC", "inssmartart"): ("見本", "writer と同じ図解の見本"),
-    ("CALC", "instextart"): ("見本", "writer と同じ飾り文字の見本"),
     ("CALC", "insequation"): ("画面を作る", "writer と同じ LaTeX の画面を移す"),
     ("CALC", "insrecommend"): ("見本", "表から棒・折れ線・円を選んで描く"),
     ("CALC", "insslicer"): ("見本", "polars で絞り込んで別の表にする"),

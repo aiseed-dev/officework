@@ -186,33 +186,6 @@ impl Calc {
                 self.shape_pending = Some((kind, pts, name));
                 self.status = ui::t!("shape_draw_hint").into();
             }
-            "sa-cat" => {
-                let cats = smartart();
-                if let Some(ci) = cats.iter().position(|(k, _, _)| *k == v) {
-                    self.sa_cat = ci;
-                    let names: Vec<(String, String)> =
-                        cats[ci].2.iter().map(|(k, l, _)| (k.to_string(), l.to_string())).collect();
-                    // 2段目は1段目と同じ場所に重ねる(目が飛ばない)
-                    let at = self.pick.as_ref().map(|(_, at)| *at)
-                        .unwrap_or_else(|| self.pop_anchor());
-                    self.pick_kind = "sa-item";
-                    self.pick = Some((names, at));
-                    // 鍵ではなく見出しを見せる(訳した文に日本語を混ぜない)
-                    self.status = ui::tf!("smartart_pick_layout_inserted", cats[ci].1)
-                    .into();
-                    return; // pick_kind を "value" に戻さない(2段目へ)
-                }
-            }
-            "sa-item" => {
-                let cats = smartart();
-                let hit = cats
-                    .get(self.sa_cat)
-                    .and_then(|(_, _, items)| items.iter().find(|(k, _, _)| *k == v));
-                if let Some((name, _, key)) = hit {
-                    let (name, key) = (name.to_string(), key.to_string());
-                    self.insert_smartart(&name, &key);
-                }
-            }
             "scheme" => {
                 if let Some((_, cols)) = book::theme::SCHEMES.iter().find(|(n, _)| *n == v) {
                     self.checkpoint_book();
@@ -2816,7 +2789,7 @@ impl Calc {
 
     /// F2 = このセルを編集(次の打鍵が**追記**になる。Excel と同じ)
     pub(crate) fn a_edit_cell(&mut self, _: &ui::EditCell, _: &mut Window, cx: &mut Context<Self>) {
-        if self.prompt.is_some() || self.solver.is_some() {
+        if self.prompt.is_some() {
             return;
         }
         self.edit_armed = true;
@@ -3945,10 +3918,9 @@ impl Calc {
             cx.notify();
             return;
         }
-        if self.solver.take().is_some()
-            // Esc は**設定の板 → スライサーの板を1枚**の順で閉じる。
-            // 何枚でも開ける造りなので、まとめて畳むと押し間違いで全部消える
-            || std::mem::take(&mut self.slicer_cfg)
+        // Esc は**設定の板 → スライサーの板を1枚**の順で閉じる。
+        // 何枚でも開ける造りなので、まとめて畳むと押し間違いで全部消える
+        if std::mem::take(&mut self.slicer_cfg)
             || self.close_slicer()
             || self.prompt.take().is_some()
             || self.pick.take().is_some()
@@ -5219,13 +5191,6 @@ impl Calc {
                     self.status = ui::t!("formula_empty_nothing_placed").into();
                 } else {
                     self.insert_equation(text, cx);
-                }
-            }
-            "textart" => {
-                if text.is_empty() {
-                    self.status = ui::t!("text_empty_nothing_placed").into();
-                } else {
-                    self.insert_py_image(TEXTART_PY, "textart", text, cx);
                 }
             }
             // 著者を1人足す(dc:creator は `;` 区切りで何人でも入る)
