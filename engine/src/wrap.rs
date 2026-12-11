@@ -1,0 +1,600 @@
+//! Text wrapping around floating drawings: pictures, shapes, text boxes, groups and SmartArt
+//! that a docx anchors with `wp:anchor` (ECMA-376 20.4.2.3) and a wrapping element:
+//! `wrapSquare` 20.4.2.17, `wrapTight` 20.4.2.19, `wrapThrough` 20.4.2.18 (both with
+//! `wrapPolygon` 20.4.2.16) and `wrapTopAndBottom` 20.4.2.20. `wrapNone` 20.4.2.15 wraps nothing.
+//!
+//! The rules were measured in Word 16.0 build 20625 (Windows 11, 2026-12-11) with
+//! `tools/word_wrap_samples.py`; SEKKEI.adoc has the numbers:
+//!
+//! * A line is narrowed by a float when its box (top to top + height) meets the float's box
+//!   enlarged by `distT`/`distB` and `wp:effectExtent` (square and top-and-bottom; tight and
+//!   through use the polygon and ignore the effect extent). A line that starts exactly at the
+//!   lower edge still counts as meeting it.
+//! * Beside the float the line has the free stretches of the paragraph's width: left of it
+//!   and right of it (`wrapText` bothSides), or only one side (left, right, largest).
+//!   The float's side takes `distL`/`distR` and, for square, the effect extent.
+//! * A stretch narrower than 18 pt (360 twips) is not used. A word wider than the stretch is
+//!   not put into it either.
+//! * A line that finds no usable stretch moves down to just under the float (0.125 pt below its
+//!   lower edge). Top-and-bottom floats move every line that meets them.
+//! * Tight and through follow the polygon: the line is as narrow as the polygon is widest
+//!   over the line's height.
+
+use crate::layout::BASE_UP_MM;
+
+const EMU_MM: f32 = 1.0 / 36000.0;
+/// The narrowest stretch Word puts text into: 18 pt
+pub const MIN_ROOM_MM: f32 = 18.0 * 25.4 / 72.0;
+/// A line whose top is within this of a float's lower edge still meets it
+const EDGE_MM: f32 = 0.02;
+/// Where Word starts the line it moves under a float: 0.125 pt below the edge
+pub const BELOW_MM: f32 = 0.044;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Side {
+    Both,
+    Left,
+    Right,
+    Largest,
+}
+
+#[derive(Clone, Debug)]
+pub enum FloatKind {
+    Square,
+    /// The polygon of `wrapTight`/`wrapThrough`, in sheet mm
+    Polygon(Vec<(f32, f32)>),
+    TopBottom,
+}
+
+/// A floating drawing as the text sees it, in sheet mm (x from the left margin, y down the
+/// continuous sheet)
+#[derive(Clone, Debug)]
+pub struct Float {
+    pub kind: FloatKind,
+    pub side: Side,
+    /// The extent box: x0, x1, y0, y1
+    pub ext: [f32; 4],
+    /// distL, distR, distT, distB
+    pub dist: [f32; 4],
+    /// effectExtent l, r, t, b (zero for tight and through)
+    pub eff: [f32; 4],
+}
+
+impl Float {
+    /// The vertical range the float keeps text out of
+    pub fn y_range(&self) -> (f32, f32) {
+        (self.ext[2] - self.eff[2] - self.dist[2], self.ext[3] + self.eff[3] + self.dist[3])
+    }
+
+    pub fn bottom(&self) -> f32 {
+        self.y_range().1
+    }
+
+    /// Does a line box `top..bot` meet the float? A line that only touches the edge does:
+    /// Word moves the line above a picture that starts at its lower edge as well (measured
+    /// with a line of the paragraph before)
+    pub fn hits(&self, top: f32, bot: f32) -> bool {
+        let (a, b) = self.y_range();
+        top <= b + EDGE_MM && bot >= a - EDGE_MM
+    }
+
+    /// The stretch of x the float takes from a line box `top..bot`, with the distances
+    pub fn x_span(&self, top: f32, bot: f32) -> (f32, f32) {
+        match &self.kind {
+            FloatKind::Polygon(p) if !p.is_empty() => {
+                let (y0, y1) = (self.ext[2], self.ext[3]);
+                let (bt, bb) = (top.clamp(y0, y1), bot.clamp(y0, y1));
+                let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+                for i in 0..p.len() {
+                    let (a, b) = (p[i], p[(i + 1) % p.len()]);
+                    let (ya, yb) = (a.1.min(b.1), a.1.max(b.1));
+                    let (s, e) = (ya.max(bt), yb.min(bb));
+                    if s > e {
+                        continue;
+                    }
+                    let at = |y: f32| if (b.1 - a.1).abs() < 1e-6 { None } else { Some(a.0 + (b.0 - a.0) * (y - a.1) / (b.1 - a.1)) };
+                    for x in [at(s), at(e)].into_iter().flatten().chain(if (b.1 - a.1).abs() < 1e-6 { vec![a.0, b.0] } else { vec![] }) {
+                        lo = lo.min(x);
+                        hi = hi.max(x);
+                    }
+                }
+                if lo > hi {
+                    (self.ext[0] - self.dist[0], self.ext[1] + self.dist[1])
+                } else {
+                    (lo - self.dist[0], hi + self.dist[1])
+                }
+            }
+            _ => (self.ext[0] - self.eff[0] - self.dist[0], self.ext[1] + self.eff[1] + self.dist[1]),
+        }
+    }
+}
+
+/// What the layout knows about the page and the anchor paragraph when a drawing is anchored
+pub struct Ctx {
+    /// Top of the anchor paragraph, space before included
+    pub para_top: f32,
+    /// Top of the first line of the paragraph
+    pub line_top: f32,
+    /// Left edge of the paragraph's text
+    pub indent: f32,
+    /// The column's width
+    pub col_w: f32,
+    pub page_left: f32,
+    pub page_w: f32,
+    pub page_h: f32,
+    /// Top of the page's body (the line top at the top margin)
+    pub margin_top: f32,
+    /// Top margin of the page
+    pub top_mm: f32,
+    pub body_h: f32,
+}
+
+fn attr(tag: &str, key: &str) -> Option<String> {
+    let pat = format!(" {key}=\"");
+    let i = tag.find(&pat)? + pat.len();
+    let e = tag[i..].find('"')?;
+    Some(tag[i..i + e].to_string())
+}
+
+fn attr_f(tag: &str, key: &str) -> f32 {
+    attr(tag, key).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0)
+}
+
+fn open_tag<'a>(s: &'a str, name: &str) -> Option<&'a str> {
+    let i = s.find(name)?;
+    let e = s[i..].find('>')? + i;
+    Some(&s[i..e])
+}
+
+/// The offset or alignment of `positionH`/`positionV`: (relativeFrom, offset mm, align)
+fn position(s: &str, name: &str) -> Option<(String, f32, Option<String>)> {
+    let i = s.find(name)?;
+    let end = s[i..].find(&format!("</{}", &name[1..]))? + i;
+    let body = &s[i..end];
+    let from = attr(&body[..body.find('>')?], "relativeFrom")?;
+    let off = body
+        .find("<wp:posOffset>")
+        .and_then(|k| {
+            let v = k + 14;
+            body[v..].find('<').and_then(|e| body[v..v + e].trim().parse::<f32>().ok())
+        })
+        .map_or(0.0, |n| n * EMU_MM);
+    let align = body.find("<wp:align>").and_then(|k| {
+        let v = k + 10;
+        body[v..].find('<').map(|e| body[v..v + e].trim().to_string())
+    });
+    Some((from, off, align))
+}
+
+/// The floats that the drawings of an anchor (the XML of one run) hang on the paragraph
+pub fn parse_floats(a: &str, c: &Ctx) -> Vec<Float> {
+    let mut out = Vec::new();
+    let mut rest = a;
+    while let Some(i) = rest.find("<wp:anchor ") {
+        let chunk_end = rest[i + 1..].find("<wp:anchor ").map_or(rest.len(), |e| e + i + 1);
+        out.extend(parse_one(&rest[i..chunk_end], c));
+        rest = &rest[chunk_end..];
+    }
+    out
+}
+
+fn parse_one(s: &str, c: &Ctx) -> Option<Float> {
+    let head = open_tag(s, "<wp:anchor ")?;
+    let (wrap_name, kind_is_tb) = if s.contains("<wp:wrapTopAndBottom") {
+        ("<wp:wrapTopAndBottom", true)
+    } else if s.contains("<wp:wrapSquare") {
+        ("<wp:wrapSquare", false)
+    } else if s.contains("<wp:wrapTight") {
+        ("<wp:wrapTight", false)
+    } else if s.contains("<wp:wrapThrough") {
+        ("<wp:wrapThrough", false)
+    } else {
+        return None;
+    };
+    let wrap_tag = open_tag(s, wrap_name)?;
+    let side = match attr(wrap_tag, "wrapText").as_deref() {
+        Some("left") => Side::Left,
+        Some("right") => Side::Right,
+        Some("largest") => Side::Largest,
+        _ => Side::Both,
+    };
+    let ext = open_tag(s, "<wp:extent")?;
+    let (w, h) = (attr_f(ext, "cx") * EMU_MM, attr_f(ext, "cy") * EMU_MM);
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let (hf, hoff, halign) = position(s, "<wp:positionH")?;
+    let (vf, voff, valign) = position(s, "<wp:positionV")?;
+    let x = match (hf.as_str(), halign.as_deref()) {
+        // (the paper side counts these from where the paragraph's text starts, so does this)
+        ("column" | "margin", Some("center")) => c.indent + (c.col_w - w) / 2.0,
+        ("column" | "margin", Some("right" | "outside")) => c.indent + c.col_w - w,
+        ("column" | "margin", Some(_)) => c.indent,
+        ("column" | "margin", None) => c.indent + hoff,
+        ("page", Some("center")) => (c.page_w - w) / 2.0 - c.page_left,
+        ("page", Some("right")) => c.page_w - w - c.page_left,
+        ("page" | "leftMargin" | "insideMargin" | "outsideMargin", Some(_)) => -c.page_left,
+        ("page" | "leftMargin" | "insideMargin" | "outsideMargin", None) => -c.page_left + hoff,
+        ("rightMargin", None) => c.col_w + hoff,
+        ("character", None) => c.indent + hoff,
+        _ => hoff,
+    };
+    let page_edge = c.margin_top - c.top_mm;
+    let y = match (vf.as_str(), valign.as_deref()) {
+        ("paragraph", _) => c.para_top + voff,
+        ("line", _) => c.line_top + voff,
+        ("margin", Some("center")) => c.margin_top + (c.body_h - h) / 2.0,
+        ("margin", Some("bottom")) => c.margin_top + c.body_h - h,
+        ("margin", Some(_)) => c.margin_top,
+        ("margin", None) => c.margin_top + voff,
+        ("page" | "topMargin" | "insideMargin" | "outsideMargin" | "bottomMargin", Some("center")) => page_edge + (c.page_h - h) / 2.0,
+        ("page" | "topMargin" | "insideMargin" | "outsideMargin" | "bottomMargin", Some("bottom")) => page_edge + c.page_h - h,
+        ("page" | "topMargin" | "insideMargin" | "outsideMargin" | "bottomMargin", Some(_)) => page_edge,
+        _ => page_edge + voff,
+    };
+    let dist = [attr_f(head, "distL") * EMU_MM, attr_f(head, "distR") * EMU_MM, attr_f(head, "distT") * EMU_MM, attr_f(head, "distB") * EMU_MM];
+    let polygon = (wrap_name == "<wp:wrapTight" || wrap_name == "<wp:wrapThrough").then(|| {
+        let i = s.find("<wp:wrapPolygon")?;
+        let e = s[i..].find("</wp:wrapPolygon>")? + i;
+        let body = &s[i..e];
+        let mut pts = Vec::new();
+        for tag in ["<wp:start", "<wp:lineTo"] {
+            let mut r = body;
+            while let Some(k) = r.find(tag) {
+                let t_end = r[k..].find('>').map_or(r.len(), |e| e + k);
+                let t = &r[k..t_end];
+                pts.push((k + body.len() - r.len(), attr_f(t, "x"), attr_f(t, "y")));
+                r = &r[t_end..];
+            }
+        }
+        pts.sort_by_key(|p| p.0);
+        let poly: Vec<(f32, f32)> = pts
+            .into_iter()
+            .map(|(_, px, py)| (x + px / 21600.0 * w, y + py / 21600.0 * h))
+            .collect();
+        (poly.len() >= 3).then_some(poly)
+    });
+    let polygon = polygon.flatten();
+    let eff_tag = open_tag(s, "<wp:effectExtent").unwrap_or("");
+    let eff = [attr_f(eff_tag, "l") * EMU_MM, attr_f(eff_tag, "r") * EMU_MM, attr_f(eff_tag, "t") * EMU_MM, attr_f(eff_tag, "b") * EMU_MM];
+    let kind = if kind_is_tb {
+        FloatKind::TopBottom
+    } else if let Some(p) = polygon {
+        FloatKind::Polygon(p)
+    } else {
+        FloatKind::Square
+    };
+    let eff = if matches!(kind, FloatKind::Polygon(_)) { [0.0; 4] } else { eff };
+    Some(Float { kind, side, ext: [x, x + w, y, y + h], dist, eff })
+}
+
+#[derive(Clone, Debug)]
+pub struct Slot {
+    /// Left edge and width of the stretch the line is set in
+    pub x0: f32,
+    pub width: f32,
+    /// Top of the row the stretch belongs to
+    pub top: f32,
+    /// False for the second and later stretches of one row (the text continues beside a float)
+    pub new_row: bool,
+    /// The row meets a float, so a word that does not fit may be refused
+    pub constrained: bool,
+}
+
+/// The rows a paragraph's lines fall into: the stretches each row offers and where rows move
+/// under floats. The breaker asks for the width of line `k` ([`WrapPlan::width`]) and may
+/// refuse a stretch a word does not fit in ([`WrapPlan::reject`]); the placing of the lines
+/// then reads [`WrapPlan::slots`].
+pub struct WrapPlan<'a> {
+    floats: &'a [Float],
+    left: f32,
+    right: f32,
+    lh: f32,
+    next_top: f32,
+    row_top: f32,
+    row_bottom: f32,
+    pending: std::collections::VecDeque<(f32, f32)>,
+    constrained: bool,
+    pub slots: Vec<Slot>,
+}
+
+impl<'a> WrapPlan<'a> {
+    /// `top` is the top of the paragraph's first line, `lh` the height of a line
+    pub fn new(floats: &'a [Float], left: f32, right: f32, top: f32, lh: f32) -> Self {
+        WrapPlan {
+            floats, left, right, lh, next_top: top, row_top: top, row_bottom: top,
+            pending: Default::default(), constrained: false, slots: Vec::new(),
+        }
+    }
+
+    fn open_row(&mut self) {
+        let mut top = self.next_top;
+        loop {
+            let bot = top + self.lh;
+            let hit: Vec<&Float> = self.floats.iter().filter(|f| f.hits(top, bot)).collect();
+            if hit.is_empty() {
+                self.pending = std::iter::once((self.left, self.right)).collect();
+                self.constrained = false;
+                self.row_bottom = top;
+                break;
+            }
+            let below = hit.iter().map(|f| f.bottom()).fold(f32::MIN, f32::max) + BELOW_MM;
+            let tb_below = hit.iter().filter(|f| matches!(f.kind, FloatKind::TopBottom)).map(|f| f.bottom()).fold(f32::MIN, f32::max);
+            if tb_below > f32::MIN {
+                top = tb_below + BELOW_MM;
+                continue;
+            }
+            let segs = free_stretches(&hit, top, bot, self.left, self.right);
+            if segs.is_empty() {
+                top = below;
+                continue;
+            }
+            self.pending = segs.into_iter().collect();
+            self.constrained = true;
+            self.row_bottom = below;
+            break;
+        }
+        self.row_top = top;
+        self.next_top = top + self.lh;
+    }
+
+    fn push_next(&mut self) {
+        let new_row = self.pending.is_empty();
+        if new_row {
+            self.open_row();
+        }
+        let (a, b) = self.pending.pop_front().unwrap_or((self.left, self.right));
+        self.slots.push(Slot { x0: a, width: b - a, top: self.row_top, new_row, constrained: self.constrained });
+    }
+
+    /// The width line `k` may have; makes the slots up to `k`
+    pub fn width(&mut self, k: usize) -> f32 {
+        while self.slots.len() <= k {
+            self.push_next();
+        }
+        self.slots[k].width
+    }
+
+    pub fn can_reject(&self, k: usize) -> bool {
+        self.slots.len() == k + 1 && self.slots[k].constrained
+    }
+
+    /// The stretch of line `k` takes no word: use the next stretch of the row, or move the
+    /// line under the floats it meets
+    pub fn reject(&mut self, k: usize) {
+        self.slots.truncate(k);
+        if self.pending.is_empty() {
+            self.next_top = self.row_bottom + BELOW_MM;
+        }
+        self.push_next();
+    }
+}
+
+/// The stretches of `left..right` the floats leave to a line box `top..bot`
+fn free_stretches(hit: &[&Float], top: f32, bot: f32, left: f32, right: f32) -> Vec<(f32, f32)> {
+    let mut occ: Vec<(f32, f32)> = Vec::new();
+    for f in hit {
+        let (xa, xb) = f.x_span(top, bot);
+        match f.side {
+            Side::Both => occ.push((xa, xb)),
+            Side::Left => occ.push((xa, f32::MAX)),
+            Side::Right => occ.push((f32::MIN, xb)),
+            Side::Largest => {
+                if right - xb >= xa - left {
+                    occ.push((f32::MIN, xb));
+                } else {
+                    occ.push((xa, f32::MAX));
+                }
+            }
+        }
+    }
+    occ.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut free = Vec::new();
+    let mut x = left;
+    for (a, b) in occ {
+        if a > x {
+            free.push((x, a.min(right)));
+        }
+        x = x.max(b);
+        if x >= right {
+            break;
+        }
+    }
+    if x < right {
+        free.push((x, right));
+    }
+    free.retain(|(a, b)| b - a >= MIN_ROOM_MM - 0.01);
+    free
+}
+
+/// The top of a line box, from the baseline `y`
+pub fn line_top(y: f32) -> f32 {
+    y - BASE_UP_MM
+}
+
+/// The numbers are from Word 16.0 build 20625 (Windows 11, 2026-12-11): `tools/word_wrap_samples.py`
+/// makes the docx files, Word's PDFs give the lines. Page A4, margins 72 pt, `ＭＳ 明朝` 10.5 pt
+/// (a line of 13.625 pt, a character of 10.5 pt), so the column is 451.3 pt wide and starts at x = 0
+/// here.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PT: f32 = 25.4 / 72.0;
+    const LH: f32 = 13.625 * PT;
+    const COL: f32 = 451.3 * PT;
+
+    fn ctx() -> Ctx {
+        Ctx {
+            para_top: 13.625 * PT, line_top: 13.625 * PT, indent: 0.0, col_w: COL, page_left: 72.0 * PT, page_w: 595.3 * PT,
+            page_h: 841.9 * PT, margin_top: 0.0, top_mm: 72.0 * PT, body_h: 697.9 * PT,
+        }
+    }
+
+    /// An anchored picture of `w` x `h` pt with the wrapping element `wrap`, `dist` = l, t, r, b pt
+    fn anchor(h_off: f32, v_off: f32, w: f32, h: f32, wrap: &str, dist: [f32; 4], eff: [f32; 4]) -> String {
+        let e = |v: f32| (v * 12700.0) as i64;
+        format!(
+            "<w:drawing><wp:anchor distT=\"{}\" distB=\"{}\" distL=\"{}\" distR=\"{}\" simplePos=\"0\" behindDoc=\"0\">\
+             <wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"column\"><wp:posOffset>{}</wp:posOffset></wp:positionH>\
+             <wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>{}</wp:posOffset></wp:positionV>\
+             <wp:extent cx=\"{}\" cy=\"{}\"/><wp:effectExtent l=\"{}\" t=\"{}\" r=\"{}\" b=\"{}\"/>{}\
+             <wp:docPr id=\"1\" name=\"o\"/></wp:anchor></w:drawing>",
+            e(dist[1]), e(dist[3]), e(dist[0]), e(dist[2]), e(h_off), e(v_off), e(w), e(h), e(eff[0]), e(eff[1]), e(eff[2]), e(eff[3]), wrap)
+    }
+
+    fn floats(a: &str) -> Vec<Float> {
+        parse_floats(a, &ctx())
+    }
+
+    /// The rows of the first `n` lines: (x0 pt, width pt, top pt, new row)
+    fn rows(fl: &[Float], n: usize) -> Vec<(f32, f32, f32, bool)> {
+        let mut p = WrapPlan::new(fl, 0.0, COL, 13.625 * PT, LH);
+        (0..n).map(|k| { p.width(k); let s = &p.slots[k]; (s.x0 / PT, s.width / PT, s.top / PT, s.new_row) }).collect()
+    }
+
+    fn near(a: f32, b: f32) {
+        assert!((a - b).abs() < 0.15, "{a} vs Word {b}");
+    }
+
+    /// wrapSquare bothSides, 120 x 80 pt in the middle (x 165 pt): six lines hold a stretch on each
+    /// side (15 characters each), the seventh is whole
+    #[test]
+    fn square_both_sides_leaves_a_stretch_on_each_side() {
+        let fl = floats(&anchor(165.0, 0.0, 120.0, 80.0, "<wp:wrapSquare wrapText=\"bothSides\"/>", [0.0; 4], [0.0; 4]));
+        let r = rows(&fl, 14);
+        for k in 0..6 {
+            near(r[2 * k].0, 0.0);
+            near(r[2 * k].1, 165.0);
+            assert!(r[2 * k].3 && !r[2 * k + 1].3, "row {k}");
+            near(r[2 * k + 1].0, 285.0);
+            near(r[2 * k + 1].1, 166.3);
+        }
+        near(r[12].1, 451.3);
+        assert!(r[12].3 && r[13].3);
+        near(r[12].2, 13.625 + 6.0 * 13.625);
+    }
+
+    /// wrapSquare left, or right, with the picture at the column's edge: no stretch on the allowed
+    /// side, so the first line starts just under the picture (165.75 - 85.625 = 80.1 below the
+    /// picture's top, Word's PDF)
+    #[test]
+    fn a_side_with_no_room_moves_the_text_under_the_picture() {
+        let fl = floats(&anchor(0.0, 0.0, 120.0, 80.0, "<wp:wrapSquare wrapText=\"left\"/>", [0.0; 4], [0.0; 4]));
+        let r = rows(&fl, 3);
+        near(r[0].2, 13.625 + 80.0);
+        near(r[0].1, 451.3);
+        let fl = floats(&anchor(0.0, 0.0, 120.0, 80.0, "<wp:wrapSquare wrapText=\"right\"/>", [0.0; 4], [0.0; 4]));
+        let r = rows(&fl, 3);
+        near(r[0].0, 120.0);
+        near(r[0].1, 331.3);
+    }
+
+    /// `largest` takes the larger side: the picture at 150 pt leaves 150 on the left and 181.3 on
+    /// the right
+    #[test]
+    fn largest_takes_the_wider_side() {
+        let fl = floats(&anchor(150.0, 0.0, 120.0, 80.0, "<wp:wrapSquare wrapText=\"largest\"/>", [0.0; 4], [0.0; 4]));
+        let r = rows(&fl, 2);
+        near(r[0].0, 270.0);
+        near(r[0].1, 181.3);
+        let fl = floats(&anchor(181.0, 0.0, 120.0, 80.0, "<wp:wrapSquare wrapText=\"largest\"/>", [0.0; 4], [0.0; 4]));
+        let r = rows(&fl, 2);
+        near(r[0].0, 0.0);
+        near(r[0].1, 181.0);
+    }
+
+    /// A stretch under 18 pt is not used (Word: 17 pt refused, 18 pt takes one character of
+    /// 10.5 pt; 7 pt text in a 16 pt stretch is refused too)
+    #[test]
+    fn a_stretch_narrower_than_18_pt_is_not_used() {
+        for (gap, used) in [(14.0, false), (17.0, false), (17.9, false), (18.0, true), (22.0, true)] {
+            let fl = floats(&anchor(0.0, 0.0, 451.3 - gap, 60.0, "<wp:wrapSquare wrapText=\"bothSides\"/>", [0.0; 4], [0.0; 4]));
+            let r = rows(&fl, 1);
+            if used {
+                near(r[0].1, gap);
+                near(r[0].2, 13.625);
+            } else {
+                near(r[0].2, 13.625 + 60.0);
+            }
+        }
+    }
+
+    /// Distances and the effect extent: the text starts `distR` right of a picture at the column's
+    /// left edge (201.1 - 192 = 9.1), `effectExtent` r adds to it (198.1: 6) and both add (207.1);
+    /// the rows end with the first line whose top is not under the lower edge plus `distB` and `b`
+    #[test]
+    fn distances_and_the_effect_extent_widen_the_picture() {
+        let a = |dist, eff| anchor(0.0, 10.0, 120.0, 80.0, "<wp:wrapSquare wrapText=\"bothSides\"/>", dist, eff);
+        let r = rows(&floats(&a([7.0, 5.0, 9.0, 11.0], [0.0; 4])), 11);
+        near(r[0].0, 129.0);
+        near(r[0].1, 451.3 - 129.0);
+        // lines of top 13.625 k from 0: the 8th (k = 7, top 95.4) is narrowed, the 9th (top 109) is not
+        near(r[7].0, 129.0);
+        near(r[8].0, 0.0);
+        let r = rows(&floats(&a([0.0; 4], [3.0, 4.0, 6.0, 8.0])), 11);
+        near(r[0].0, 126.0);
+        // effect extent b 8 and distB 11: the line that starts at 13.625 + 10 + 80 + 8 + 11 - ... is narrowed
+        let r = rows(&floats(&a([7.0, 5.0, 9.0, 11.0], [3.0, 4.0, 6.0, 8.0])), 12);
+        near(r[0].0, 135.0);
+        // Word 16.0: the top of the 9th line is exactly the lower edge (9 x 13.625 = 10 + 80 + 8 + 11
+        // under the paragraph's top + 13.625) and is still narrowed; the 10th is not
+        near(r[8].0, 135.0);
+        near(r[9].0, 0.0);
+    }
+
+    /// wrapTight/wrapThrough with a rectangle polygon is the same as square, and the effect
+    /// extent does not count (Word: text at 192.1 with `r` 6 and `b` 8, and the lines end where
+    /// the picture does)
+    #[test]
+    fn a_rectangle_polygon_is_square_without_the_effect_extent() {
+        let poly = "<wp:wrapTight wrapText=\"bothSides\"><wp:wrapPolygon edited=\"0\"><wp:start x=\"0\" y=\"0\"/><wp:lineTo x=\"0\" y=\"21600\"/>\
+                    <wp:lineTo x=\"21600\" y=\"21600\"/><wp:lineTo x=\"21600\" y=\"0\"/><wp:lineTo x=\"0\" y=\"0\"/></wp:wrapPolygon></wp:wrapTight>";
+        let r = rows(&floats(&anchor(0.0, 10.0, 120.0, 80.0, poly, [0.0; 4], [3.0, 4.0, 6.0, 8.0])), 9);
+        near(r[0].0, 120.0);
+        // the 8th line (top 95.4) is narrowed; the 9th (top 109) is not: 10 + 80 = 90 is the lower edge
+        near(r[6].0, 120.0);
+        near(r[7].0, 0.0);
+    }
+
+    /// A triangle polygon (apex at the top): line k is as narrow as the triangle is at the line's
+    /// lower edge. Word: left text of 20, 19, 18, 17, 16, 15 characters of 10.5 pt, and the right
+    /// text starts at 307.2 - 72 = 235.2, 245.5, 255.7, 265.9, 276.2, 285.1 (the line at the foot
+    /// reaches the full width)
+    #[test]
+    fn a_triangle_polygon_follows_its_slope() {
+        let poly = "<wp:wrapTight wrapText=\"bothSides\"><wp:wrapPolygon edited=\"0\"><wp:start x=\"0\" y=\"21600\"/><wp:lineTo x=\"10800\" y=\"0\"/>\
+                    <wp:lineTo x=\"21600\" y=\"21600\"/><wp:lineTo x=\"0\" y=\"21600\"/></wp:wrapPolygon></wp:wrapTight>";
+        let r = rows(&floats(&anchor(165.0, 0.0, 120.0, 80.0, poly, [0.0; 4], [0.0; 4])), 12);
+        for (k, (chars, right)) in [(20.0, 235.2), (19.0, 245.5), (18.0, 255.7), (17.0, 265.9), (16.0, 276.2), (15.0, 285.0)].into_iter().enumerate() {
+            let (l, rt) = (r[2 * k], r[2 * k + 1]);
+            assert!(l.1 >= chars * 10.5 && l.1 < (chars + 1.0) * 10.5, "row {k}: left {} pt holds {chars} characters", l.1);
+            near(rt.0, right);
+        }
+    }
+
+    /// wrapTopAndBottom: the lines that meet the picture (with distT, distB) move below it, a line
+    /// above stays (Word: picture top 20 pt, distT 5, distB 11: the first line stays, the second
+    /// starts at 20 + 80 + 11 under the paragraph)
+    #[test]
+    fn top_and_bottom_moves_every_line_that_meets_the_picture() {
+        let fl = floats(&anchor(0.0, 20.0, 120.0, 80.0, "<wp:wrapTopAndBottom/>", [7.0, 5.0, 9.0, 11.0], [0.0; 4]));
+        let r = rows(&fl, 3);
+        near(r[0].2, 13.625);
+        near(r[0].1, 451.3);
+        near(r[1].2, 13.625 + 20.0 + 80.0 + 11.0);
+        // a picture whose top is 14 pt down meets the first line (its bottom is 13.625 pt) through distT
+        let fl = floats(&anchor(0.0, 14.0, 120.0, 80.0, "<wp:wrapTopAndBottom/>", [7.0, 5.0, 9.0, 11.0], [0.0; 4]));
+        near(rows(&fl, 1)[0].2, 13.625 + 14.0 + 80.0 + 11.0);
+    }
+
+    /// Two pictures with 10 pt between them: the gap is under 18 pt and takes no text
+    #[test]
+    fn a_gap_between_two_pictures_under_18_pt_takes_no_text() {
+        let a = anchor(0.0, 0.0, 120.0, 80.0, "<wp:wrapSquare wrapText=\"bothSides\"/>", [0.0; 4], [0.0; 4])
+            + &anchor(130.0, 0.0, 100.0, 100.0, "<wp:wrapSquare wrapText=\"bothSides\"/>", [0.0; 4], [0.0; 4]);
+        let r = rows(&floats(&a), 2);
+        near(r[0].0, 230.0);
+        assert!(r[0].3 && r[1].3, "one stretch per row");
+    }
+}

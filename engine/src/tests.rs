@@ -6786,3 +6786,92 @@ mod grid_picture_tests {
         }
     }
 }
+
+/// **Text wraps around floating drawings** (Word 16.0 build 20625, Windows 11, 2026-12-11; the
+/// numbers are in `wrap.rs` and SEKKEI.adoc). A paragraph of English text beside a picture that
+/// leaves 24 pt on the right takes one word of 17 pt into it and moves the other lines under
+/// the picture, where a word of 24.4 pt does not fit.
+#[cfg(test)]
+mod wrap_layout_tests {
+    use super::*;
+
+    const PT: f32 = 25.4 / 72.0;
+
+    fn lay(text: &str, anchor: &str, measure_pt: f32) -> Sheet {
+        let data = test_font();
+        let m = Metrics::new(&data).unwrap();
+        let frame = Frame { measure_mm: measure_pt * PT, line_height_mm: 13.625 * PT, y0_mm: 20.0 };
+        let mut d = Document::plain(text);
+        if let Some(Block::Para(p)) = d.blocks.first_mut() {
+            p.anchors.push(anchor.to_string());
+        }
+        d.page = Some(PageSetup { w_mm: 210.0, h_mm: 297.0, left_mm: 25.4, right_mm: 25.4, top_mm: 25.4, bottom_mm: 25.4, ..Default::default() });
+        layout(&d, &m, &frame)
+    }
+
+    fn pic(h_off_pt: f32, w: f32, h: f32, wrap: &str) -> String {
+        let e = |v: f32| (v * 12700.0) as i64;
+        format!(
+            "<w:r><w:drawing><wp:anchor distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" simplePos=\"0\" behindDoc=\"0\"><wp:simplePos x=\"0\" y=\"0\"/>\
+             <wp:positionH relativeFrom=\"column\"><wp:posOffset>{}</wp:posOffset></wp:positionH>\
+             <wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV>\
+             <wp:extent cx=\"{}\" cy=\"{}\"/><wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>{wrap}<wp:docPr id=\"1\" name=\"p\"/></wp:anchor></w:drawing></w:r>",
+            e(h_off_pt), e(w), e(h))
+    }
+
+    /// The x of each line of the sheet that starts with the same y, in pt
+    fn rows(s: &Sheet) -> Vec<(f32, f32, usize)> {
+        s.lines.iter().filter(|l| l.from_body && !l.cells.is_empty())
+            .map(|l| (l.y_mm / PT, l.x0_mm / PT, l.cells.len())).collect()
+    }
+
+    #[test]
+    fn lines_beside_a_picture_are_set_in_the_stretches_beside_it() {
+        let kana: String = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん".repeat(8);
+        let s = lay(&kana, &pic(165.0, 120.0, 80.0, "<wp:wrapSquare wrapText=\"bothSides\"/>"), 451.3);
+        let r = rows(&s);
+        // Word: 15 characters of 10.5 pt on each side of the picture, six rows; then the whole width
+        assert!(r.len() > 14, "{r:?}");
+        for k in 0..6 {
+            let (l, rt) = (r[2 * k], r[2 * k + 1]);
+            assert!((l.0 - rt.0).abs() < 0.01, "one row: {l:?} {rt:?}");
+            assert!(l.1.abs() < 0.2 && (rt.1 - 285.0).abs() < 0.5, "x {l:?} {rt:?}");
+            assert!(l.2 >= 14 && l.2 <= 16 && rt.2 >= 14 && rt.2 <= 16, "characters {l:?} {rt:?}");
+        }
+        assert!(r[12].2 > 30, "{:?}", r[12]);
+    }
+
+    #[test]
+    fn top_and_bottom_puts_the_text_under_the_picture() {
+        let kana: String = "あいうえお".repeat(40);
+        let s = lay(&kana, &pic(0.0, 120.0, 80.0, "<wp:wrapTopAndBottom/>"), 451.3);
+        let r = rows(&s);
+        // the first line stands where the picture ends, +0.125 pt (Word's PDF: 165.75 under 165.625)
+        let top = r[0].0 - 4.0 / PT;
+        assert!((top - (20.0 / PT - 4.0 / PT + 80.0)).abs() < 1.0, "{r:?}");
+    }
+
+    #[test]
+    fn a_word_wider_than_the_stretch_beside_a_picture_goes_under_it() {
+        // 18 pt are left of the picture (the least Word uses), and no word of this text is that short
+        let text = "internationalization ".repeat(12);
+        let s = lay(&text, &pic(0.0, 433.3, 60.0, "<wp:wrapSquare wrapText=\"bothSides\"/>"), 451.3);
+        let r = rows(&s);
+        // the first line is under the picture (its top 16 mm + 60 pt, 0.125 pt more), at the left edge
+        assert!(r[0].1 < 1.0, "{r:?}");
+        let top = r[0].0 - 4.0 / PT;
+        assert!((top - (16.0 / PT + 60.0)).abs() < 1.0, "{r:?}");
+    }
+
+    /// The word that starts the next line is checked against that line's stretch too
+    #[test]
+    fn the_word_after_a_line_that_closed_beside_a_picture_is_checked_too() {
+        // 40 pt left: the first words fit, a long word that cannot go on the next line's 40 pt
+        // moves that line under the picture
+        let text = "ab cd ef internationalization internationalization internationalization ".repeat(4);
+        let s = lay(&text, &pic(0.0, 411.3, 100.0, "<wp:wrapSquare wrapText=\"bothSides\"/>"), 451.3);
+        let r = rows(&s);
+        // after the first line, the lines are under the picture (full width: starts at the left edge)
+        assert!(r[0].1 > 400.0 && r[1].1 < 1.0, "{r:?}");
+    }
+}

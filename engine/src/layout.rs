@@ -811,62 +811,6 @@ pub(super) fn atama_no_gazou_takasa(para: &Paragraph) -> f32 {
         .fold(0.0, f32::max)
 }
 
-/// The box a floating SmartArt with text wrapping keeps free of text, as (x0, x1, y0, y1) in
-/// sheet mm (x from the left margin, y from the top of the sheet). `y` is the baseline of the
-/// line of the paragraph the drawing is anchored to. Only the common anchoring is read:
-/// horizontal from `column` or `margin`, vertical from `paragraph`, both by `wp:posOffset`; any
-/// other gives `None` and the drawing wraps nothing, as before. The box is the extent plus
-/// `wp:effectExtent` plus the distances `distT`/`distB`/`distL`/`distR` of the anchor (ECMA-376
-/// 20.4.2.3, 20.4.2.6, 20.4.2.17). `wrapNone` and `wrapTopAndBottom` are not wrapped here
-fn float_box(a: &str, y: f32) -> Option<[f32; 4]> {
-    if !a.contains("<wp:anchor") || !a.contains("drawingml/2006/diagram") {
-        return None;
-    }
-    if !(a.contains("<wp:wrapSquare") || a.contains("<wp:wrapTight") || a.contains("<wp:wrapThrough")) {
-        return None;
-    }
-    let tag = |open: &str| -> Option<&str> {
-        let i = a.find(open)?;
-        let e = a[i..].find('>')? + i;
-        Some(&a[i..e])
-    };
-    let emu = |t: &str, key: &str| -> f32 {
-        let pat = format!(" {key}=\"");
-        t.find(&pat)
-            .and_then(|i| {
-                let s = i + pat.len();
-                t[s..].find('"').and_then(|e| t[s..s + e].parse::<f32>().ok())
-            })
-            .unwrap_or(0.0)
-            / 36000.0
-    };
-    let offset = |open: &str, from: &[&str]| -> Option<f32> {
-        let t = tag(open)?;
-        let k = t.find("relativeFrom=\"")? + 14;
-        let f = &t[k..k + t[k..].find('"')?];
-        if !from.contains(&f) {
-            return None;
-        }
-        let i = a.find(open)?;
-        let body = &a[i..i + a[i..].find("</wp:position")?];
-        let v = body.find("<wp:posOffset>")? + 14;
-        body[v..v + body[v..].find('<')?].trim().parse::<f32>().ok().map(|n| n / 36000.0)
-    };
-    let x = offset("<wp:positionH", &["column", "margin"])?;
-    let dy = offset("<wp:positionV", &["paragraph"])?;
-    let ext = tag("<wp:extent")?;
-    let (w, h) = (emu(ext, "cx"), emu(ext, "cy"));
-    let anchor = tag("<wp:anchor")?;
-    let eff = tag("<wp:effectExtent").unwrap_or("");
-    let top = y - BASE_UP_MM + dy;
-    Some([
-        x - emu(eff, "l") - emu(anchor, "distL"),
-        x + w + emu(eff, "r") + emu(anchor, "distR"),
-        top - emu(eff, "t") - emu(anchor, "distT"),
-        top + h + emu(eff, "b") + emu(anchor, "distB"),
-    ])
-}
-
 /// Put an image, or a drawn shape, on the sheet at `rect` ([x, top, w, h])
 fn oku_gazou(sheet: &mut Sheet, im: &InlineImage, rect: [f32; 4]) {
     match &im.shape {
@@ -1030,15 +974,17 @@ pub(super) fn marker_cells(para: &Paragraph, m: &Metrics, marker: Option<&str>, 
 pub(super) fn break_para(para: &Paragraph, m: &Metrics, measure: f32, marker: Option<&str>,
               hyphenate: bool, notes: &mut NoteCount, base: f32, tsume: bool, moji: f32,
               wrap_trail: bool, kin: &KinsokuRules) -> Vec<Vec<Cell>> {
-    break_para_with(para, m, measure, marker, hyphenate, notes, base, tsume, moji, wrap_trail, kin, None)
+    break_para_with(para, m, measure, marker, hyphenate, notes, base, tsume, moji, wrap_trail, kin, None, None)
 }
 
 /// [`break_para`] with the first `narrow.0` lines `narrow.1` mm shorter: the room a drop cap
-/// takes beside them
+/// takes beside them. With a `plan` each line has the width of its stretch beside the floating
+/// drawings ([`crate::wrap::WrapPlan`]) and a stretch that a word does not fit in is refused
 #[allow(clippy::too_many_arguments)]
 pub(super) fn break_para_with(para: &Paragraph, m: &Metrics, measure: f32, marker: Option<&str>,
               hyphenate: bool, notes: &mut NoteCount, base: f32, tsume: bool, moji: f32,
-              wrap_trail: bool, kin: &KinsokuRules, narrow: Option<(usize, f32)>) -> Vec<Vec<Cell>> {
+              wrap_trail: bool, kin: &KinsokuRules, narrow: Option<(usize, f32)>,
+              mut plan: Option<&mut crate::wrap::WrapPlan>) -> Vec<Vec<Cell>> {
     // **見出しは大きく太く組む**([`head_scale`])。大きさは「基準」を
     // 持ち上げる形にするので、run が自分で大きさを言っていればそちらが勝つ
     // (docx の作法どおり — run の指定はスタイルより強い)
@@ -1306,11 +1252,25 @@ pub(super) fn break_para_with(para: &Paragraph, m: &Metrics, measure: f32, marke
             }
             continue;
         }
-        let measure = match narrow {
-            Some((n, w)) if done.len() < n => (measure - w).max(1.0),
-            _ => measure,
+        let measure = loop {
+            let line = match plan.as_deref_mut() {
+                Some(p) => p.width(done.len()),
+                None => match narrow {
+                    Some((n, w)) if done.len() < n => (measure - w).max(1.0),
+                    _ => measure,
+                },
+            };
+            let line = if done.is_empty() { (line - first_mm).max(1.0) } else { line };
+            // A word that does not fit the stretch beside a floating drawing is not put into
+            // it: the line takes the next stretch or moves below the drawing
+            if let Some(p) = plan.as_deref_mut() {
+                if cur.is_empty() && !matches!(&tok, Tok::Space(..)) && w > line + FIT_EPS_MM && p.can_reject(done.len()) {
+                    p.reject(done.len());
+                    continue;
+                }
+            }
+            break line;
         };
-        let measure = if done.is_empty() { (measure - first_mm).max(1.0) } else { measure };
         // **A character that may not begin a line stays at the end of the
         // line, past the measure** (hanging punctuation, "oikomi").
         //
@@ -1388,6 +1348,14 @@ pub(super) fn break_para_with(para: &Paragraph, m: &Metrics, measure: f32, marke
             }
             let head = cells.first().map(|c| c.ch);
             cur = close(&mut done, &mut cur, &mut w_cur, head, kinsoku, kin);
+            // The word starts a new line: it may not fit the stretch of that line either
+            if let Some(p) = plan.as_deref_mut() {
+                if cur.is_empty() && !matches!(&tok, Tok::Space(..)) {
+                    while w > p.width(done.len()) + FIT_EPS_MM && p.can_reject(done.len()) {
+                        p.reject(done.len());
+                    }
+                }
+            }
         }
         // **折り返した行の頭の空白は組みません。** 語と語の区切りが
         // 行頭に来ただけなので、字下げではありません。
@@ -1944,9 +1912,9 @@ pub fn section_geometry(doc: &Document) -> Vec<PageSetup> {
 
 pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
     let mut sheet = Sheet::default();
-    // The boxes (x0, x1, y0, y1 in sheet mm) that floating SmartArt with text wrapping keeps
-    // free; see [`float_box`]
-    let mut floats: Vec<[f32; 4]> = Vec::new();
+    // The floating drawings text wraps around (see [`crate::wrap`])
+    let mut floats: Vec<crate::wrap::Float> = Vec::new();
+    let mut floats_from: Option<usize> = None;
     sheet.odf_source = doc.odf_source;
     sheet.base_font = doc.font.clone();
     sheet.page_start = doc.page_start;
@@ -2273,6 +2241,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                 // lines under a drop cap of three and of four lines)
                 let mut cap_override: Option<u8> = None;
                 let measure_full = measure;
+                let mut plan: Option<crate::wrap::WrapPlan> = None;
                 let (gyou, measure) = loop {
                     cap_shift = 0.0;
                     cap_len = 0;
@@ -2368,10 +2337,35 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                 }
                     let para_eff: &Paragraph = owned_rest.as_ref().unwrap_or(para);
                     let measure = (measure_full - cap_shift).max(em);
+                    // **Text wraps around the floating drawings** anchored in this paragraph and
+                    // the ones above it (Word 16.0 build 20625, 2026-12-11; [`crate::wrap`])
+                    if floats_from != Some(bi) {
+                        floats_from = Some(bi);
+                        if !para.anchors.is_empty() {
+                            let pg = pg_now.unwrap_or_default();
+                            let line_top = y - BASE_UP_MM;
+                            let body_h = (pg.h_mm - pg.top_mm - pg.bottom_mm).max(1.0);
+                            let first_top = frame.y0_mm - BASE_UP_MM;
+                            let p0 = sheet.breaks.iter().copied().filter(|b| *b <= line_top + 0.01).fold(first_top, f32::max);
+                            let margin_top = p0 + ((line_top - p0) / body_h).floor().max(0.0) * body_h;
+                            let ctx = crate::wrap::Ctx {
+                                para_top: line_top - mae_mm, line_top, indent: indent_mm, col_w: block_measure,
+                                page_left: pg.left_mm, page_w: pg.w_mm, page_h: pg.h_mm,
+                                margin_top, top_mm: pg.top_mm, body_h,
+                            };
+                            for a in &para.anchors {
+                                floats.extend(crate::wrap::parse_floats(a, &ctx));
+                            }
+                        }
+                    }
+                    let lh_plan = lh_of(para, frame, base, pfont.as_deref(), pitch);
+                    let mut plan_own = (cap_lines == 0 && !doc.vertical && floats.iter().any(|f| f.bottom() >= y - BASE_UP_MM))
+                        .then(|| crate::wrap::WrapPlan::new(&floats, indent_mm, indent_mm + measure_full, y - BASE_UP_MM, lh_plan));
                     let gyou = break_para_with(para_eff, m, if cap_lines > 0 { measure_full } else { measure }, marker.as_deref(),
                                           doc.hyphenate, &mut note_no, base, doc.compress_punct, moji,
                                           doc.wrap_trail_spaces, &doc.kinsoku_rules,
-                                          (cap_lines > 0).then_some((cap_lines, cap_shift)));
+                                          (cap_lines > 0).then_some((cap_lines, cap_shift)), plan_own.as_mut());
+                    plan = plan_own;
                     if para.dropcap_odf.is_some() && cap_lines > gyou.len() {
                         sheet.lines.truncate(cap_at);
                         note_no = notes_before;
@@ -2391,9 +2385,35 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                 for &(k, _) in mid_by_line.iter().flatten() {
                     mid_placed[k] = true;
                 }
+                let mut y_row = y;
+                let mut anchor_dy = 0.0f32;
                 for (line_no, mut cells) in gyou.into_iter().enumerate() {
                     // Past the lines the drop cap stands beside, the text has the whole width
                     let (measure, cap_shift) = if cap_lines > 0 && line_no >= cap_lines { (measure_full, 0.0) } else { (measure, cap_shift) };
+                    // **The stretch beside floating drawings** this line is set in: its left edge
+                    // and width, and the row it stands in (a row holds one line, or several
+                    // stretches of one line when a drawing stands in the middle)
+                    let slot = plan.as_mut().map(|p| {
+                        p.width(line_no);
+                        p.slots[line_no].clone()
+                    }).filter(|_| !cells.is_empty());
+                    let indent_para = indent_mm;
+                    let indent_mm = slot.as_ref().map_or(indent_mm, |s| s.x0);
+                    let measure = slot.as_ref().map_or(measure, |s| s.width);
+                    if let Some(s) = &slot {
+                        if s.new_row {
+                            let d = s.top - (y - BASE_UP_MM);
+                            if d > 0.001 {
+                                y += d;
+                                if line_no == 0 {
+                                    anchor_dy = d;
+                                }
+                            }
+                            y_row = y;
+                        } else {
+                            y = y_row;
+                        }
+                    }
                     // 1行目だけ字下げのぶん右へ(行長は組み手が縮めている)
                     let indent_of = if line_no == 0 { first_mm } else { 0.0 };
                     // 頭の1字を除いたぶん、バイト位置を戻す
@@ -2461,9 +2481,9 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                             }
                         }
                     }
-                    // A drawing that stands alone in its line does not go beside a floating SmartArt
-                    // with square wrapping when it does not fit left of it: the line moves down
-                    // below the SmartArt (ECMA-376 20.4.2.17 wrapSquare)
+                    // A drawing that stands alone in its line does not go beside a floating
+                    // drawing when it does not fit beside it: the line moves down below it
+                    // (Word 16.0 build 20625, 2026-12-11; ECMA-376 20.4.2.17)
                     if gazou_dake && cells.is_empty() {
                         let w = atama_no_gazou_mm(para_eff);
                         // where the drawing starts, as the placing of a lone drawing below does
@@ -2476,10 +2496,13 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         for _ in 0..floats.len() + 1 {
                             let top = y - BASE_UP_MM;
                             let hit = floats.iter().find(|f| {
-                                top < f[3] && top + e_h > f[2] && left < f[1] && left + w > f[0]
+                                f.hits(top, top + e_h) && {
+                                    let (xa, xb) = f.x_span(top, top + e_h);
+                                    left < xb && left + w > xa
+                                }
                             });
                             match hit {
-                                Some(f) => y = f[3] + BASE_UP_MM,
+                                Some(f) => y = f.bottom() + crate::wrap::BELOW_MM + BASE_UP_MM,
                                 None => break,
                             }
                         }
@@ -2561,8 +2584,7 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         // Floating drawings hang from this paragraph
                         if line_no == 0 {
                             for a in &para.anchors {
-                                sheet.anchors_at.push((a.clone(), indent_mm, y));
-                                floats.extend(float_box(a, y));
+                                sheet.anchors_at.push((a.clone(), indent_mm, y - anchor_dy));
                             }
                         }
                         // A line of an object alone in an ODF paragraph with a proportional
@@ -2623,8 +2645,8 @@ pub fn layout(doc: &Document, m: &Metrics, frame: &Frame) -> Sheet {
                         }
                         // Floating drawings hang from this paragraph
                         for a in &para.anchors {
-                            sheet.anchors_at.push((a.clone(), x, y));
-                            floats.extend(float_box(a, y));
+                            // (the paragraph's own left edge, not where the stretch beside a drawing starts)
+                            sheet.anchors_at.push((a.clone(), x - (indent_mm - indent_para), y - anchor_dy));
                         }
                     }
                     // 幅はもう詰めてあるので、ここは並べるだけ

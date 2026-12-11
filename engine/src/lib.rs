@@ -77,6 +77,7 @@ mod doc;
 mod field;
 mod field_update;
 mod layout;
+mod wrap;
 pub mod revision;
 mod revision_apply;
 
