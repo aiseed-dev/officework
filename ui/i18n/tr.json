@@ -762,7 +762,7 @@
  "conditional_format_bottom_how": "Koşullu biçim — {} içinde en alt kaç?",
  "drag_corner_resize_aspect": "Boyut için köşeyi sürükleyin (oran korunur)",
  "image_selected_drag_move": "Görsel seçildi (sürükle = taşı / köşe = boyut / Del = sil)",
- "images_loaded_file_cant": "Dosyadan yüklenen görseller taşınamaz (kayıtta özgün hali korunur; yeniden ekleyince düzenlenebilir)",
+ "images_loaded_file_cant": "Alınan görseller, şekiller, SmartArt ve metin sanatı taşınamaz veya düzenlenemez (kayıtta alındığı gibi yazılır)",
  "image_deleted_ctrl_z": "Görsel silindi (Ctrl+Z geri alır)",
  "interface_theme_light_dark": "Arayüz teması (açık/koyu)",
  "dark": "Koyu",

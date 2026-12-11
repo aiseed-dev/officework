@@ -762,7 +762,7 @@
  "conditional_format_bottom_how": "Format bersyarat — berapa terbawah di {}?",
  "drag_corner_resize_aspect": "Tarik sudut untuk mengubah ukuran (rasio dijaga)",
  "image_selected_drag_move": "Gambar dipilih (seret = pindah / sudut = ukuran / Del = hapus)",
- "images_loaded_file_cant": "Gambar yang dimuat dari berkas tidak bisa dipindah (bentuk aslinya dijaga saat menyimpan; sisipkan ulang agar bisa diedit)",
+ "images_loaded_file_cant": "Gambar, bentuk, SmartArt, dan seni teks yang diterima tidak bisa dipindah atau diedit (saat menyimpan ditulis kembali apa adanya)",
  "image_deleted_ctrl_z": "Gambar dihapus (Ctrl+Z membatalkan)",
  "interface_theme_light_dark": "Tema antarmuka (terang/gelap)",
  "dark": "Gelap",

@@ -762,7 +762,7 @@
  "conditional_format_bottom_how": "Formatação condicional — em {}, quantos dos últimos preencher?",
  "drag_corner_resize_aspect": "Arraste o canto inferior direito para mudar o tamanho (a proporção mantém-se)",
  "image_selected_drag_move": "Imagem selecionada (arraste para mover / canto inferior direito para o tamanho / Del elimina)",
- "images_loaded_file_cant": "As imagens que vieram do ficheiro não se podem mover (para guardar a forma original ao gravar. Se as inserir de novo, passam a ser imagens desta aplicação)",
+ "images_loaded_file_cant": "As imagens, formas, SmartArt e arte de texto recebidas não se podem mover nem editar (ao gravar, são escritas como foram recebidas)",
  "image_deleted_ctrl_z": "Imagem eliminada (Ctrl+Z anula)",
  "interface_theme_light_dark": "Claro ou escuro no ecrã (tema)",
  "dark": "Escuro",

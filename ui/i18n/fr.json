@@ -762,7 +762,7 @@
  "conditional_format_bottom_how": "Format conditionnel — combien en bas dans {} ?",
  "drag_corner_resize_aspect": "Tirez le coin pour redimensionner (proportions conservées)",
  "image_selected_drag_move": "Image sélectionnée (glisser = déplacer / coin = taille / Suppr = supprimer)",
- "images_loaded_file_cant": "Les images chargées du fichier ne peuvent pas être déplacées (leur forme d'origine est préservée à l'enregistrement ; réinsérez-les pour les modifier)",
+ "images_loaded_file_cant": "Les images, formes, SmartArt et textes décoratifs reçus ne peuvent être ni déplacés ni modifiés (ils sont réécrits tels quels à l'enregistrement)",
  "image_deleted_ctrl_z": "Image supprimée (Ctrl+Z annule)",
  "interface_theme_light_dark": "Thème de l'interface (clair/sombre)",
  "dark": "Sombre",

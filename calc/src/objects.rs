@@ -39,12 +39,23 @@ impl Calc {
 
     /// 読み込んだ画像(動かせない方)の上か
     pub(crate) fn read_image_at(&self, x: f32, y: f32) -> bool {
-        self.sheet().images.iter().any(|im| {
+        let on_image = self.sheet().images.iter().any(|im| {
             self.cell_origin_px(im.at).is_some_and(|(sx, sy)| {
                 let (sx, sy) = (sx + im.dx_px, sy + im.dy_px);
                 x >= sx && x <= sx + im.width_px && y >= sy && y <= sy + im.height_px
             })
-        })
+        });
+        // Received shapes (a SmartArt's shapes, text art, any shape the file
+        // had) are not selected, so they cannot be moved, resized, edited or
+        // deleted: the save writes the original drawing as received, and an
+        // edit would be lost. The click says so, like for a received picture
+        on_image
+            || self.sheet().shapes.iter().any(|sp| {
+                self.cell_origin_px(sp.at).is_some_and(|(sx, sy)| {
+                    let (sx, sy) = (sx + sp.dx_px, sy + sp.dy_px);
+                    x >= sx && x <= sx + sp.width_px && y >= sy && y <= sy + sp.height_px
+                })
+            })
     }
 
     /// 画像のドラッグ(移動 or 右下の掴みで大きさ変更)。図形と同じ作法
@@ -1081,5 +1092,31 @@ impl Calc {
             self.filter_panel = None;
         }
         self.sync_filter_hidden();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::*;
+
+    /// A shape the file had (a SmartArt's shape, a Fontwork display copy) is
+    /// not hit as a shape of the app, so it cannot be dragged, resized,
+    /// edited or deleted; the click is answered by the status text
+    #[gpui::test]
+    fn a_received_shape_cannot_be_selected_and_the_click_is_answered(cx: &mut gpui::TestAppContext) {
+        let c = cx.update(|cx| cx.new(|cx| Calc::new(None, cx)));
+        c.update(cx, |this, _| {
+            let at = Pos::new(2, 2);
+            let shape = |kept| book::SheetShape { at, width_px: 60.0, height_px: 30.0, kind: "rect".into(), kept, ..Default::default() };
+            this.sheet_mut().shapes.push(shape(false));
+            this.sheet_mut().shapes.push(shape(true));
+            let (ox, oy) = this.cell_origin_px(at).expect("cell is visible");
+            assert!(this.shape_at(ox + 10.0, oy + 10.0).is_none(), "a received shape was selected");
+            assert!(this.read_image_at(ox + 10.0, oy + 10.0), "the click is not answered");
+            assert!(!this.read_image_at(ox + 100.0, oy + 100.0));
+            // a shape made in the app is still selected
+            this.sheet_mut().shapes_new.push(shape(false));
+            assert!(this.shape_at(ox + 10.0, oy + 10.0).is_some());
+        });
     }
 }

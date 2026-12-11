@@ -764,7 +764,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("conditional_format_bottom_how", "Formato condizionale — quanti in basso in {}?"),
     ("drag_corner_resize_aspect", "Trascina l'angolo per ridimensionare (proporzioni conservate)"),
     ("image_selected_drag_move", "Immagine selezionata (trascina = sposta / angolo = dimensioni / Canc = elimina)"),
-    ("images_loaded_file_cant", "Le immagini caricate dal file non si possono spostare (la forma originale è preservata al salvataggio; reinseriscile per modificarle)"),
+    ("images_loaded_file_cant", "Le immagini, le forme, gli SmartArt e il text art ricevuti non si possono spostare né modificare (al salvataggio vengono riscritti come ricevuti)"),
     ("image_deleted_ctrl_z", "Immagine eliminata (Ctrl+Z annulla)"),
     ("interface_theme_light_dark", "Tema dell'interfaccia (chiaro/scuro)"),
     ("dark", "Scuro"),

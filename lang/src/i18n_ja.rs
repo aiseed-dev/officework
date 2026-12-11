@@ -764,7 +764,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("conditional_format_bottom_how", "条件付き書式 — {} で、下位いくつを塗る?"),
     ("drag_corner_resize_aspect", "右下を引いて大きさを変えます(比は保ちます)"),
     ("image_selected_drag_move", "画像を選びました(ドラッグで移動 / 右下で大きさ / Del で削除)"),
-    ("images_loaded_file_cant", "読み込んだ画像は動かせません(保存で元の姿を守るため。挿し直せばこのアプリの画像になります)"),
+    ("images_loaded_file_cant", "受け取った画像・図形・SmartArt・飾り文字は、動かしたり編集したりできません(保存では元のまま書き戻します)。"),
     ("image_deleted_ctrl_z", "画像を削除しました(Ctrl+Z で戻せます)"),
     ("interface_theme_light_dark", "画面の明暗(テーマ)"),
     ("dark", "暗い"),

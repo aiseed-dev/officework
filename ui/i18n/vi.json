@@ -762,7 +762,7 @@
  "conditional_format_bottom_how": "Định dạng có điều kiện — bao nhiêu hàng cuối trong {}?",
  "drag_corner_resize_aspect": "Kéo góc để đổi cỡ (giữ tỉ lệ)",
  "image_selected_drag_move": "Đã chọn ảnh (kéo = di chuyển / góc = cỡ / Del = xóa)",
- "images_loaded_file_cant": "Ảnh đọc từ tệp không di chuyển được (giữ nguyên bản khi lưu; chèn lại để chỉnh sửa)",
+ "images_loaded_file_cant": "Ảnh, hình, SmartArt và chữ nghệ thuật đã nhận không di chuyển hoặc chỉnh sửa được (khi lưu sẽ ghi lại đúng như đã nhận)",
  "image_deleted_ctrl_z": "Đã xóa ảnh (Ctrl+Z hoàn tác)",
  "interface_theme_light_dark": "Chủ đề giao diện (sáng/tối)",
  "dark": "Tối",

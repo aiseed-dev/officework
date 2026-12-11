@@ -764,7 +764,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("conditional_format_bottom_how", "條件格式 — 在 {} 中取後幾名?"),
     ("drag_corner_resize_aspect", "拖右下角改變大小(保持比例)"),
     ("image_selected_drag_move", "已選取圖片(拖曳=移動 / 右下角=大小 / Del=刪除)"),
-    ("images_loaded_file_cant", "從檔案讀入的圖片不能移動(儲存時保持原樣。重新插入即可編輯)"),
+    ("images_loaded_file_cant", "收到的圖片、圖形、SmartArt 和藝術字不能移動或編輯(儲存時按原樣寫回)"),
     ("image_deleted_ctrl_z", "已刪除圖片(Ctrl+Z 可復原)"),
     ("interface_theme_light_dark", "介面明暗(主題)"),
     ("dark", "深色"),

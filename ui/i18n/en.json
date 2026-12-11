@@ -762,7 +762,7 @@
  "conditional_format_bottom_how": "Conditional format — bottom how many in {}?",
  "drag_corner_resize_aspect": "Drag the corner to resize (aspect kept)",
  "image_selected_drag_move": "Image selected (drag to move / corner to resize / Del to delete)",
- "images_loaded_file_cant": "Images loaded from the file can't be moved (their original form is preserved on save; re-insert to make them editable)",
+ "images_loaded_file_cant": "Received pictures, shapes, SmartArt and text art can't be moved or edited (they are written back as received on save)",
  "image_deleted_ctrl_z": "Image deleted (Ctrl+Z undoes it)",
  "interface_theme_light_dark": "Interface theme (light/dark)",
  "dark": "Dark",

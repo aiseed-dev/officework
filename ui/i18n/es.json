@@ -762,7 +762,7 @@
  "conditional_format_bottom_how": "Formato condicional — ¿cuántos inferiores en {}?",
  "drag_corner_resize_aspect": "Arrastre la esquina para cambiar el tamaño (proporción conservada)",
  "image_selected_drag_move": "Imagen seleccionada (arrastrar = mover / esquina = tamaño / Supr = borrar)",
- "images_loaded_file_cant": "Las imágenes cargadas del archivo no se pueden mover (su forma original se conserva al guardar; reinsértelas para editarlas)",
+ "images_loaded_file_cant": "Las imágenes, formas, SmartArt y arte de texto recibidos no se pueden mover ni editar (al guardar se escriben tal como llegaron)",
  "image_deleted_ctrl_z": "Imagen borrada (Ctrl+Z lo deshace)",
  "interface_theme_light_dark": "Tema de la interfaz (claro/oscuro)",
  "dark": "Oscuro",

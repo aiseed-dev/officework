@@ -764,7 +764,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("conditional_format_bottom_how", "Bedingtes Format — wie viele unterste in {}?"),
     ("drag_corner_resize_aspect", "Ecke ziehen zum Skalieren (Seitenverhältnis bleibt)"),
     ("image_selected_drag_move", "Bild gewählt (ziehen = verschieben / Ecke = Größe / Entf = löschen)"),
-    ("images_loaded_file_cant", "Aus der Datei geladene Bilder sind nicht beweglich (ihre Originalform bleibt beim Speichern erhalten; neu einfügen macht sie bearbeitbar)"),
+    ("images_loaded_file_cant", "Empfangene Bilder, Formen, SmartArt und Textkunst lassen sich nicht verschieben oder bearbeiten (beim Speichern werden sie unverändert zurückgeschrieben)"),
     ("image_deleted_ctrl_z", "Bild gelöscht (Ctrl+Z macht es rückgängig)"),
     ("interface_theme_light_dark", "Oberflächenthema (hell/dunkel)"),
     ("dark", "Dunkel"),

@@ -5265,4 +5265,25 @@ mod smartart_tests {
         let (b3, _) = read(Cursor::new(saved)).unwrap();
         assert_eq!(b3.sheets[0].shapes.len(), 3);
     }
+
+    /// What a save with the original does to the shapes that were read: the
+    /// list `Sheet::shapes` is display only, so a moved or deleted received
+    /// shape comes back as it was received (the app does not let the user
+    /// select one; a macro can still change it). A shape added in the app
+    /// (`shapes_new`) is written
+    #[test]
+    fn edits_to_a_received_shape_are_not_written_but_new_shapes_are() {
+        let src = xlsx_with_smartart(true);
+        let (mut b, _) = read(Cursor::new(src.clone())).unwrap();
+        let old = b.sheets[0].shapes[0].dx_px;
+        b.sheets[0].shapes[0].dx_px += 50.0;
+        b.sheets[0].shapes.pop();
+        b.sheets[0].shapes_new.push(book::SheetShape { kind: "rect".into(), width_px: 40.0, height_px: 20.0, ..Default::default() });
+        let mut out = Cursor::new(Vec::new());
+        write_with(&b, Some(Cursor::new(src)), &mut out).expect("write");
+        let (b2, _) = read(Cursor::new(out.into_inner())).unwrap();
+        // the moved shape is where it was, the deleted one is back, the new one is added
+        assert_eq!(b2.sheets[0].shapes.len(), 3 + 1);
+        assert_eq!(b2.sheets[0].shapes[0].dx_px, old);
+    }
 }
