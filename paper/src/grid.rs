@@ -1762,23 +1762,14 @@ fn draw_sheet(
     // **図形の置き場まで紙を伸ばします。** 中身のあるセルより下に置いた図は、
     // 伸ばさないと最後の行の所へ寄ってしまい、図が全部重なります
     // (2026-08-27 に図を紙で見て気づきました)
-    for sp in grid.shapes.iter().chain(grid.shapes_new.iter()) {
-        let mm = 25.4 / 96.0;
-        let shita = sp.at.row + ((sp.dy_px + sp.height_px) * mm / ROW_MM).ceil() as u32 + 1;
-        ext_rows = ext_rows.max(shita);
-        ext_cols = ext_cols.max(sp.at.col + 1);
-    }
-    // **So does a picture, and over the columns it covers** (Excel 16.0.20527,
-    // 2026-11-04): the page of a photo ledger holds a picture 480pt wide from
-    // column A, and Excel prints the columns under it, so that the part in
-    // the column that does not fit the page goes on a page of its own.
-    // Rows are counted as for a shape above
-    for im in grid.images.iter().chain(grid.images_new.iter()) {
-        let mm = 25.4 / 96.0;
-        let shita = im.at.row + ((im.dy_px + im.height_px) * mm / ROW_MM).ceil() as u32 + 1;
-        ext_rows = ext_rows.max(shita);
-        let mut right = (im.dx_px + im.width_px) * mm;
-        let mut c = im.at.col;
+    //
+    // **The columns a shape covers are printed too**, as for a picture below
+    // (Excel prints the area that holds objects): a shape that runs past the last
+    // column with a cell goes on to the next page of columns instead of being cut off
+    // by the paper's edge
+    let cols_under = |at_col: u32, from_mm: f32, width_mm: f32| -> u32 {
+        let mut right = from_mm + width_mm;
+        let mut c = at_col;
         loop {
             let w = if grid.col_hidden.contains(&c) {
                 0.0
@@ -1791,7 +1782,24 @@ fn draw_sheet(
             }
             c += 1;
         }
-        ext_cols = ext_cols.max(c + 1);
+        c + 1
+    };
+    for sp in grid.shapes.iter().chain(grid.shapes_new.iter()) {
+        let mm = 25.4 / 96.0;
+        let shita = sp.at.row + ((sp.dy_px + sp.height_px) * mm / ROW_MM).ceil() as u32 + 1;
+        ext_rows = ext_rows.max(shita);
+        ext_cols = ext_cols.max(cols_under(sp.at.col, sp.dx_px * mm, sp.width_px * mm));
+    }
+    // **So does a picture, and over the columns it covers** (Excel 16.0.20527,
+    // 2026-11-04): the page of a photo ledger holds a picture 480pt wide from
+    // column A, and Excel prints the columns under it, so that the part in
+    // the column that does not fit the page goes on a page of its own.
+    // Rows are counted as for a shape above
+    for im in grid.images.iter().chain(grid.images_new.iter()) {
+        let mm = 25.4 / 96.0;
+        let shita = im.at.row + ((im.dy_px + im.height_px) * mm / ROW_MM).ceil() as u32 + 1;
+        ext_rows = ext_rows.max(shita);
+        ext_cols = ext_cols.max(cols_under(im.at.col, im.dx_px * mm, im.width_px * mm));
     }
     // 印刷範囲があればそこだけ(行も列も)。**複数あれば域ごとに刷る**
     let areas: Vec<(u32, u32, u32, u32)> = if setup.areas.is_empty() {
@@ -4747,15 +4755,41 @@ mod zukei_tests {
         let (a, b) = (red(&leaves[0]), red(&leaves[1]));
         assert!(!a.is_empty() && !b.is_empty(), "not on both pages: {} {}", a.len(), b.len());
         // The first part ends where the first band of columns ends; the
-        // second starts at the second page's left margin and is one column
-        // wide, since the printed columns end at C (D is outside them)
+        // second starts at the second page's left margin and is two columns
+        // wide: the columns the shape covers (C and D) are printed, though D holds nothing
         let right_a = a.iter().map(|p| p.0).fold(f32::MIN, f32::max);
         let (left_b, right_b) = (b.iter().map(|p| p.0).fold(f32::MAX, f32::min), b.iter().map(|p| p.0).fold(f32::MIN, f32::max));
         let ml = left_b;
         assert!((right_a - (ml + 2.0 * colw)).abs() < 0.1, "first part runs past its columns: {right_a}");
-        assert!((right_b - left_b - colw).abs() < 0.1, "second part is {}mm", right_b - left_b);
+        assert!((right_b - left_b - 2.0 * colw).abs() < 0.1, "second part is {}mm", right_b - left_b);
         let rules_a = leaves[0].rules.iter().map(|r| r.x1_mm.max(r.x2_mm)).fold(f32::MIN, f32::max);
         assert!(rules_a <= right_a + 0.01, "an outline runs past the first part: {rules_a}");
+    }
+
+    /// A shape that runs past the last column with a cell, over a page width, gets the next
+    /// page of columns (Excel prints the area that holds objects), instead of being cut off
+    /// by the paper's edge
+    #[test]
+    fn a_shape_past_the_last_column_is_paged_like_cells() {
+        let mut g = Grid::default();
+        g.set(book::Pos::new(0, 0), book::Cell::input("a"));
+        let colw = g.col_haba_mm(0, &book::ColBasis::default());
+        // About 300mm wide from the first column: wider than an A4 page's printable width
+        g.shapes_new.push(book::SheetShape {
+            at: book::Pos::new(1, 0), width_px: 300.0 / (25.4 / 96.0), height_px: 30.0,
+            kind: "rect".into(), fill: Some("FF0000".into()), ..Default::default()
+        });
+        let setup = PrintSetup { date1904: false, col_basis: book::ColBasis::default(), ..Default::default() };
+        let leaves = sheet_leaves(&g, Paper::default(), &setup).expect("not laid out");
+        assert!(leaves.len() >= 2, "the shape's columns got no next page ({colw}mm columns)");
+        let red = |l: &pdfw::Leaf| -> f32 {
+            l.polys.iter().filter(|p| p.rgb == (1.0, 0.0, 0.0)).flat_map(|p| p.points.iter().map(|q| q.0)).fold(f32::MIN, f32::max)
+        };
+        let page_w = Paper::default().width_mm;
+        for l in &leaves {
+            assert!(red(l) <= page_w + 0.01, "a part of the shape runs past the paper's edge: {}", red(l));
+        }
+        assert!(leaves.iter().skip(1).any(|l| red(l) > 0.0), "the rest of the shape is on no later page");
     }
 
     /// The text of a shape over a column break is drawn on both pages, cut
