@@ -39,7 +39,11 @@ jobs:
   linux:
     name: Linux(tar.gz と .deb)
     if: ${{ !inputs.mac_only }}
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest: the binary needs the glibc of the runner it
+    # was built on. app-v0.1.0-alpha.8 was built on a newer ubuntu-latest,
+    # needed GLIBC_2.43 and did not start on Debian 13 (glibc 2.41).
+    # 24.04 has glibc 2.39. ubuntu-22.04 runners are being retired.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
@@ -61,6 +65,19 @@ jobs:
             libfontconfig1-dev cmake clang pkg-config
       - name: 包む
         run: packaging/make-linux.sh
+      - name: Check the glibc the binary needs
+        # Fail if the binary asks for a glibc newer than 2.39, so a runner
+        # change cannot ship a build that does not start on Debian 13 or
+        # Ubuntu 24.04 again.
+        run: |
+          tar xzf packaging/out/*.tar.gz -C "$RUNNER_TEMP"
+          bin=$(ls "$RUNNER_TEMP"/officework-*/bin/officework)
+          need=$(objdump -T "$bin" | grep -oE 'GLIBC_2\.[0-9]+' | sort -uV | tail -1)
+          echo "the binary needs $need"
+          if [ "$(printf '%s\n' "$need" GLIBC_2.39 | sort -V | tail -1)" != GLIBC_2.39 ]; then
+            echo "::error::the binary needs $need, newer than GLIBC_2.39"
+            exit 1
+          fi
       - name: 入れて確かめる(.deb を入れ、消す)
         # Windows と同じ理由で、**入るところまで機械にやらせる**。
         # 置かれた物・デスクトップの項目・アイコンを見て、消えることも見る。
@@ -313,6 +330,12 @@ jobs:
             この機械から出ません。`claude` が入っていれば「Claude Code」も
             宛先に出ます。左のパネルで相談すると、AI が道具で文書や表を
             直します — **直った分は1手で入り、Ctrl+Z で戻せます**。
+
+            ### 0.1.0-alpha.9 で変わった物
+
+            Linux 版を直しました。0.1.0-alpha.8 の Linux 版(tar.gz と .deb)は、
+            新しい glibc(2.43)を求めていて、Debian 13 や Ubuntu 24.04 では起動しませんでした。
+            0.1.0-alpha.9 の Linux 版は glibc 2.39 以降で動きます。ほかは alpha.8 と同じです。
 
             ### 0.1.0-alpha.8 で変わった物
 

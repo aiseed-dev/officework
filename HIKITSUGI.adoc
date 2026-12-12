@@ -4,6 +4,19 @@
 *設計と決定事項の正本は link:SEKKEI.adoc[SEKKEI.adoc]* — まずそちらを読むこと。
 ここには SEKKEI に書かない「進め方の作法」と「直近の状態」だけを書く。
 
+== 2026-12-12: アプリを 0.1.0-alpha.9 に上げました(Linux 版の直し)
+
+0.10.0(PyPI)と app-v0.1.0-alpha.8 は公開しました。alpha.8 の Linux 版(tar.gz と .deb)は、
+この Debian 13(glibc 2.41)で起動しませんでした。`ubuntu-latest` が新しい Ubuntu に変わり、
+プログラムが GLIBC_2.43 を求めていたためです。
+
+`release.yml` の Linux の作業を `ubuntu-24.04`(glibc 2.39)に固定しました。ubuntu-22.04 の
+runner は GitHub が 2027 年 4 月に止めるので選びませんでした。組んだプログラムが 2.39 より
+新しい glibc を求めたら失敗する検査も足しました。alpha.8 の tar.gz で失敗することを確かめました。
+
+アプリの版は 0.1.0-alpha.9 です。エンジン(PyPI)は 0.10.0 のままです。push と
+`app-v0.1.0-alpha.9` のタグは発注者がします。出たら、Linux の tar.gz をこの PC で起動して確かめます。
+
 == 2026-12-12: officework 0.10.0 と aiseed office 0.1.0-alpha.8 を出す用意ができています
 
 版は `pysheet/Cargo.toml` を 0.10.0 に、`officework`・`writer`・`calc` の `Cargo.toml` を

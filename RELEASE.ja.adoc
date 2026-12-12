@@ -1,4 +1,4 @@
-= officework 0.10.0 と aiseed office 0.1.0-alpha.8
+= officework 0.10.0 と aiseed office 0.1.0-alpha.9
 
 English: link:RELEASE.adoc[RELEASE.adoc]
 
@@ -6,6 +6,10 @@ English: link:RELEASE.adoc[RELEASE.adoc]
 https://github.com/aiseed-dev/officework/releases[GitHub Releases] にあります。
 
 エンジンは 0.9.0 の次、アプリは 0.1.0-alpha.7 の次の版です。
+
+アプリの 0.1.0-alpha.9 は、0.1.0-alpha.8 の Linux 版を直した版です。alpha.8 の Linux 版は
+新しい glibc(2.43)を求めていて、Debian 13 や Ubuntu 24.04 では起動しませんでした。
+alpha.9 の Linux 版は glibc 2.39 以降で動きます。ほかは alpha.8 と同じです。
 
 **マクロは Python のパッケージになり、フォルダーの `pyproject.toml` で宣言するようになりました。**
 マクロ、セルから呼ぶ関数、リボンのボタンは、文書のフォルダーか、そのために入れたパッケージの
@@ -153,7 +157,7 @@ Excel のブックでは、ほかに次の所を直しました。
 * 表示形式は、地域の区切り文字を使います。ods のスタイルはその言語で、ほかの表示形式は
   地域の設定で決めます。ゼロと空の区分、分数の表示も直しました
 
-== アプリ(aiseed office 0.1.0-alpha.8)
+== アプリ(aiseed office 0.1.0-alpha.9)
 
 **画面を Euro-Office 9.3 と同じ見た目と動きにしました。** 白と夜のテーマ、グループと
 アイコンのあるリボン、タブ、ファイルのページ、詳細設定、プレビューのある印刷のページ、

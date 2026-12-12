@@ -1,4 +1,4 @@
-= officework 0.10.0 and aiseed office 0.1.0-alpha.8
+= officework 0.10.0 and aiseed office 0.1.0-alpha.9
 
 日本語: link:RELEASE.ja.adoc[RELEASE.ja.adoc]
 
@@ -7,6 +7,11 @@ office) is on https://github.com/aiseed-dev/officework/releases[GitHub Releases]
 
 This is the engine release after 0.9.0 and the app release after
 0.1.0-alpha.7.
+
+App 0.1.0-alpha.9 fixes the Linux build of 0.1.0-alpha.8. The alpha.8 Linux
+build needed a newer glibc (2.43) and did not start on Debian 13 or Ubuntu
+24.04. The alpha.9 Linux build runs on glibc 2.39 and later. Everything else
+is the same as alpha.8.
 
 **Macros are now Python packages, declared in the folder's `pyproject.toml`.**
 A macro, a cell function or a ribbon button is an entry point of the document's
@@ -169,7 +174,7 @@ Pictures and fills:
   language, other formats by the regional setting. Zero and empty sections and
   fractions are fixed
 
-== The app (aiseed office 0.1.0-alpha.8)
+== The app (aiseed office 0.1.0-alpha.9)
 
 **The screens look and work like Euro-Office 9.3.** The white and the night
 themes, the ribbon with its groups and icons, the tab bar, the File page, the
