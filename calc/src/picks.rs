@@ -308,7 +308,7 @@ impl Calc {
                 self.status = ui::tf!("put_formula", name).into();
             }
             // **書き出す形を選ぶ**(手引き
-            // `docs/ja/commands/ファイル/エクスポート.adoc`)。
+            // `docs/ja/commands/ファイル/名前を付けてダウンロード.adoc`)。
             // 形ごとに、もとからある書き出しの道へ渡します
             "f-export" => match v {
                 "xlsx" => self.run_cmd("f-saveas", cx),

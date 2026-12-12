@@ -4542,7 +4542,7 @@ impl Calc {
             I::new("f-csv", ui::t!("export_csv")),
             I::new("f-html", ui::t!("export_web")),
             // **形を選んで書き出す1つの入り口**
-            // (手引き `docs/ja/commands/ファイル/エクスポート.adoc`)
+            // (手引き `docs/ja/commands/ファイル/名前を付けてダウンロード.adoc`)
             I::new("f-export", ui::t!("export")),
             I::new("f-protect", ui::t!("protect")).on(self.file_view == 5),
             I::new("f-info", ui::t!("info")).gap().on(self.file_view == 0),

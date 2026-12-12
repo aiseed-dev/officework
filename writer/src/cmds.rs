@@ -1681,7 +1681,7 @@ impl Writer {
             I::new("f-save", ui::t!("save")).gap(),
             I::new("f-saveas", ui::t!("save_2")),
             // The formats to write, as tiles (Euro-Office's "Download as"); the one entry of
-            // the manual `docs/ja/commands/ファイル/エクスポート.adoc`
+            // the manual `docs/ja/commands/ファイル/名前を付けてダウンロード.adoc`
             I::new("f-export", ui::t!("fm_download_as")).on(self.file_view == 7),
             I::new("f-print", ui::t!("print")).on(self.file_view == 6),
             I::new("f-protect", ui::t!("protect")),

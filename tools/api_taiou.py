@@ -599,7 +599,7 @@ HOKA = [
     # 命令の側にも訳がありません)。よく知られた名前を手で書きます
     ("クイックアクセス", ("Undo", "元に戻す"), "", "", ""),
     ("クイックアクセス", ("Redo", "やり直し"), "", "", ""),
-    ("左パネル", "heading", "p.style で拾う", "p.style", ""),
+    ("左パネル", "lp_headings", "p.style で拾う", "p.style", ""),
     ("左パネル", "comment", "d.comments", "d.comments", "c.comment"),
     ("左パネル", "find", "d.find(字)", "", ""),
     ("左パネル", "ai", "", "", ""),
@@ -607,12 +607,11 @@ HOKA = [
     # 「設定・ページ・スタイル」と1行にまとめてありましたが、3つ目は
     # スタイルではなくフォルダの中身でした
     ("右パネル", "settings_adjust_where_cursor", "", "", ""),
-    ("右パネル", "page_settings_whole_document", "d.sections[0]", "section.page_width", "ws.page_setup.paperSize"),
     ("右パネル", "styles_edit_template", "p.style", "p.style", ""),
     ("右パネル", "files_what_folder", "", "", ""),
     # 窓の下端(ステータスバー)。数を入れる所は名前から外します
     ("下端", "page", "d.page_count()", "", ""),
-    ("下端", "characters", "len(d.text)", "len(d.text)", ""),
+    ("下端", "sb_wordcount", "len(d.text)", "len(d.text)", ""),
     ("下端", "spell", "", "", ""),
     ("下端", "zoom", "", "", ""),
     # 形式と状態はコードに直に書いた字で、鍵がありません
@@ -621,9 +620,6 @@ HOKA = [
     ("下端", ("", "選んだ範囲の合計・平均・個数"), "sum(…) / len(…)(値を読んで数える)", "", ""),
     # 右クリックのメニュー。**ほとんどがリボンと同じ命令**で、
     # ここにしか無い物だけを挙げます
-    ("右クリック", "select_word", "", "", ""),
-    ("右クリック", "select_line", "", "", ""),
-    ("右クリック", "word_count", "len(d.text)", "len(d.text)", ""),
     # Euro-Office's "Update field" (F9). Only a field of the cursor shows it
     ("右クリック", "update_field", "d.update_fields()", "", ""),
     # 読み飛ばした部品の一覧は officework だけの物です。
@@ -635,17 +631,15 @@ HOKA = [
     ("右クリック", ("", "返信を追加"), "", "", ""),
     ("右クリック", ("", "マクロの割り当て"), "", "", ""),
     ("右クリック", ("", "画像として保存(SVG)"), "", "", ""),
-    # シート見出しの右クリック(`calc/src/picks.rs` の 10 項目)
-    ("シート見出しの右クリック", "insert", "b.add_sheet(名前)", "", "wb.create_sheet(名前)"),
-    ("シート見出しの右クリック", "delete", "b.remove(名前)", "", "del wb[名前]"),
-    ("シート見出しの右クリック", "rename", "s.title = 名前", "", "ws.title = 名前"),
-    ("シート見出しの右クリック", "duplicate", "b.copy_worksheet(名前)", "", "wb.copy_worksheet(ws)"),
-    ("シート見出しの右クリック", "move_left", "b.move_sheet(名前, -1)", "", "wb.move_sheet(名前, -1)"),
-    ("シート見出しの右クリック", "move_right", "b.move_sheet(名前, 1)", "", "wb.move_sheet(名前, 1)"),
-    ("シート見出しの右クリック", "hide", "", "", "ws.sheet_state"),
-    ("シート見出しの右クリック", "unhide", "", "", "ws.sheet_state"),
-    ("シート見出しの右クリック", "tab_colour", "", "", "ws.sheet_properties.tabColor"),
-    ("シート見出しの右クリック", "protect_sheet", "s.protect()", "", "ws.protection.sheet = True"),
+    # シート見出しの右クリック(`calc/src/picks.rs` の 8 項目)
+    ("シート見出しの右クリック", "tabm_insert", "b.add_sheet(名前)", "", "wb.create_sheet(名前)"),
+    ("シート見出しの右クリック", "tabm_delete", "b.remove(名前)", "", "del wb[名前]"),
+    ("シート見出しの右クリック", "tabm_rename", "s.title = 名前", "", "ws.title = 名前"),
+    ("シート見出しの右クリック", "tabm_move_copy", "b.move_sheet(名前, 新しい位置) / b.copy_worksheet(名前)", "", "wb.move_sheet(ws, offset=ずれ) / wb.copy_worksheet(ws)"),
+    ("シート見出しの右クリック", "tabm_hide", "", "", "ws.sheet_state"),
+    ("シート見出しの右クリック", "tabm_hidden", "", "", "ws.sheet_state"),
+    ("シート見出しの右クリック", "tabm_protect", "s.protect()", "", "ws.protection.sheet = True"),
+    ("シート見出しの右クリック", "tabm_tab_color", "", "", "ws.sheet_properties.tabColor"),
 ]
 
 # 文言の中の `{}`(数が入る所)を落として、名前だけにします。
@@ -695,8 +689,8 @@ HOKA_UGOKU = {
     "画像として保存(SVG)",              # calc/src/view.rs の sh-save
     # **隠すと戻すは別のボタンです**(`calc/src/picks.rs` の hide / unhide)。
     # 「非表示・再表示」と1つに書いてありましたが、画面では2項目です
-    "非表示", "再表示",
-    "タブの色",
+    "表示しない", "非表示",
+    "シート見出しの色",
     # **パネルの面**(2026-08-30)。専用の呼び方はありませんが、画面では
     # どれも使えます。印だけで決めると「未実装」と出ます
     "設定", "プロジェクトパネル", "エージェントパネル",
@@ -705,8 +699,6 @@ HOKA_UGOKU = {
 # 結び付ける仕組みそのものがこれからです
 
 HOKA_TSUKURANAI = {
-    "語を選択": "画面の選択です。プログラムは字を直に切り出せます",
-    "行を選択": "同じく画面の選択です",
     "形式を選択して貼り付け": "画面の貼り付けです。プログラムは入れる値を自分で選べます",
     "ファイルの形式": "画面の表示です。径路の拡張子を見れば分かります",
     "状態の文言": "画面の表示です。プログラムは返り値と unsupported を見ます",

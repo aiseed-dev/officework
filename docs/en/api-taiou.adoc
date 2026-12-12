@@ -442,7 +442,7 @@ package" in link:python-manual.adoc[the Python manual].
 |===
 |Name in English |Name in Japanese |Mark |officework |python-docx |openpyxl
 
-|heading |heading |✅ |p.style で拾う |p.style |—
+|Headings |見出し |✅ |*Same as View* — p.style で拾う |p.style |—
 |Comment |コメント |✅ |*Same as Insert* — d.comments |d.comments |c.comment
 |Find |検索 |✅ |d.find(字) |— |—
 |Agent panel |エージェントパネル | |— |— |—
@@ -455,7 +455,6 @@ package" in link:python-manual.adoc[the Python manual].
 |Name in English |Name in Japanese |Mark |officework |python-docx |openpyxl
 
 |Settings. Applies where the cursor is |設定。カーソルのある場所に掛かります | |— |— |—
-|page_settings_whole_document |page_settings_whole_document |✅ |d.sections[0] |section.page_width |ws.page_setup.paperSize
 |Styles. Edits the template |スタイル。テンプレートを直します |✅ |p.style |p.style |—
 |Project panel |プロジェクトパネル | |— |— |—
 |===
@@ -467,7 +466,7 @@ package" in link:python-manual.adoc[the Python manual].
 |Name in English |Name in Japanese |Mark |officework |python-docx |openpyxl
 
 |Page |ページ |✅ |d.page_count() |— |—
-|characters |characters |✅ |len(d.text) |len(d.text) |—
+|Word count |文字数 |✅ |len(d.text) |len(d.text) |—
 |Spell |スペル |❌ |画面の表示の切り替えです |— |—
 |Zoom |ズーム |❌ |画面の表示です。文書は変わりません |— |—
 |— |ファイルの形式 |❌ |画面の表示です。径路の拡張子を見れば分かります |— |—
@@ -481,9 +480,6 @@ package" in link:python-manual.adoc[the Python manual].
 |===
 |Name in English |Name in Japanese |Mark |officework |python-docx |openpyxl
 
-|select_word |select_word | |— |— |—
-|select_line |select_line | |— |— |—
-|word_count |word_count |✅ |len(d.text) |len(d.text) |—
 |Update field |フィールドの更新 |✅ |d.update_fields() |— |—
 |Skipped by this version |この版で読み飛ばしたもの |✅ |d.unsupported |— |—
 |— |形式を選択して貼り付け |❌ |画面の貼り付けです。プログラムは入れる値を自分で選べます |— |—
@@ -500,14 +496,12 @@ package" in link:python-manual.adoc[the Python manual].
 
 |Insert |挿入 |✅ |b.add_sheet(名前) |— |wb.create_sheet(名前)
 |Delete |削除 |✅ |b.remove(名前) |— |del wb[名前]
-|Rename |名前の変更 |✅ |s.title = 名前 |— |ws.title = 名前
-|duplicate |duplicate |✅ |b.copy_worksheet(名前) |— |wb.copy_worksheet(ws)
-|move_left |move_left |✅ |b.move_sheet(名前, -1) |— |wb.move_sheet(名前, -1)
-|move_right |move_right |✅ |b.move_sheet(名前, 1) |— |wb.move_sheet(名前, 1)
-|Hide |非表示 | |— |— |ws.sheet_state
-|unhide |unhide | |— |— |ws.sheet_state
-|tab_colour |tab_colour | |— |— |ws.sheet_properties.tabColor
-|protect_sheet |protect_sheet |✅ |s.protect() |— |ws.protection.sheet = True
+|Rename |名前を変更する |✅ |s.title = 名前 |— |ws.title = 名前
+|Move or copy |移動またはコピーする |✅ |b.move_sheet(名前, 新しい位置) / b.copy_worksheet(名前) |— |wb.move_sheet(ws, offset=ずれ) / wb.copy_worksheet(ws)
+|Hide |表示しない | |— |— |ws.sheet_state
+|Hidden |非表示 | |— |— |ws.sheet_state
+|Protect |保護する |✅ |*Same as File* — s.protect() |— |ws.protection.sheet = True
+|Tab colour |シート見出しの色 | |— |— |ws.sheet_properties.tabColor
 |===
 
 // api:taiou:end
