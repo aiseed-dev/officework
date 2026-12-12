@@ -3016,4 +3016,9 @@ pub const TABLE: &[(&str, &str)] = &[
     ("trust_this_folder", "Faire confiance à ce dossier"),
     ("folder_trusted", "Le dossier est approuvé : {}"),
     ("link_not_opened", "Ce lien n'est pas ouvert : {} (seuls les liens http, https et mailto sont ouverts)"),
+    ("flet_registered", "Enregistré (session {})"),
+    ("flet_page_unreadable", "Impossible de lire la Page : {}"),
+    ("flet_diff_applied", "Modifications appliquées ({} éléments)"),
+    ("flet_python_crashed", "Python a planté : {}"),
+    ("flet_diff_cant_apply", "Impossible d'appliquer les modifications : {}"),
 ];

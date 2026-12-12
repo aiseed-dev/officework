@@ -12650,5 +12650,25 @@
  {
   "key": "link_not_opened",
   "kind": "msg"
+ },
+ {
+  "key": "flet_registered",
+  "kind": "msg"
+ },
+ {
+  "key": "flet_page_unreadable",
+  "kind": "msg"
+ },
+ {
+  "key": "flet_diff_applied",
+  "kind": "msg"
+ },
+ {
+  "key": "flet_python_crashed",
+  "kind": "msg"
+ },
+ {
+  "key": "flet_diff_cant_apply",
+  "kind": "msg"
  }
 ]

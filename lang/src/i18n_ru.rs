@@ -3016,4 +3016,9 @@ pub const TABLE: &[(&str, &str)] = &[
     ("trust_this_folder", "Доверять этой папке"),
     ("folder_trusted", "Папка добавлена в доверенные: {}"),
     ("link_not_opened", "Эта ссылка не открывается: {} (открываются только ссылки http, https и mailto)"),
+    ("flet_registered", "Зарегистрировано (сеанс {})"),
+    ("flet_page_unreadable", "Не удаётся прочитать Page: {}"),
+    ("flet_diff_applied", "Изменения применены (частей: {})"),
+    ("flet_python_crashed", "Python аварийно завершился: {}"),
+    ("flet_diff_cant_apply", "Не удаётся применить изменения: {}"),
 ];

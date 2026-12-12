@@ -3016,4 +3016,9 @@ pub const TABLE: &[(&str, &str)] = &[
     ("trust_this_folder", "このフォルダーを信用する"),
     ("folder_trusted", "フォルダーを信用しました: {}"),
     ("link_not_opened", "このリンクは開きません: {}(開くのは http・https・mailto のリンクだけです)"),
+    ("flet_registered", "登録しました(session {})"),
+    ("flet_page_unreadable", "Page が読めません: {}"),
+    ("flet_diff_applied", "差分を当てました({} 個の部品)"),
+    ("flet_python_crashed", "Python が落ちました: {}"),
+    ("flet_diff_cant_apply", "差分が当てられません: {}"),
 ];

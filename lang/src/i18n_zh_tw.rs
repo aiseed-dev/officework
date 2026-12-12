@@ -3016,4 +3016,9 @@ pub const TABLE: &[(&str, &str)] = &[
     ("trust_this_folder", "信任此資料夾"),
     ("folder_trusted", "已信任資料夾: {}"),
     ("link_not_opened", "不會開啟此連結:{}(只開啟 http、https 和 mailto 連結)"),
+    ("flet_registered", "已登錄(工作階段 {})"),
+    ("flet_page_unreadable", "無法讀取 Page: {}"),
+    ("flet_diff_applied", "已套用變更({} 個元件)"),
+    ("flet_python_crashed", "Python 已當機: {}"),
+    ("flet_diff_cant_apply", "無法套用變更: {}"),
 ];

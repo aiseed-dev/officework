@@ -3168,5 +3168,10 @@
  "macros_folder_stopped": "Bu klasörün makroları durduruldu.",
  "trust_this_folder": "Bu klasöre güven",
  "folder_trusted": "Klasöre güvenildi: {}",
- "link_not_opened": "Bu bağlantı açılmaz: {} (yalnızca http, https ve mailto bağlantıları açılır)"
+ "link_not_opened": "Bu bağlantı açılmaz: {} (yalnızca http, https ve mailto bağlantıları açılır)",
+ "flet_registered": "Kaydedildi (oturum {})",
+ "flet_page_unreadable": "Page okunamıyor: {}",
+ "flet_diff_applied": "Değişiklikler uygulandı ({} parça)",
+ "flet_python_crashed": "Python çöktü: {}",
+ "flet_diff_cant_apply": "Değişiklikler uygulanamıyor: {}"
 }

@@ -2918,6 +2918,7 @@ mod macro_sock_tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn macro_gate_keeps_saves_inside_the_folder() {
         let dir = temp_folder("g");
         let other = temp_folder("o");
@@ -2971,6 +2972,7 @@ mod macro_sock_tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn macro_sock_carries_its_scope_and_goes_away() {
         let _g = QUEUE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         queue().lock().unwrap().clear();

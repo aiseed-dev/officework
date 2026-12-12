@@ -611,15 +611,15 @@ impl FletView {
         match ev {
             Event::Registered(r, sender) => {
                 match self.tree.set_root(&r.page_patch) {
-                    Ok(_) => self.status = format!("登録しました(session {})", r.session_id.unwrap_or_default()),
-                    Err(e) => self.status = format!("Page が読めません: {e}"),
+                    Ok(_) => self.status = ui::tf!("flet_registered", r.session_id.unwrap_or_default()),
+                    Err(e) => self.status = ui::tf!("flet_page_unreadable", e),
                 }
                 self.sender = Some(sender);
             }
             Event::In(incoming) => match apply(&mut self.tree, &incoming) {
-                Ok(Some(changed)) => self.status = format!("差分を当てました({} 個の部品)", changed.len()),
+                Ok(Some(changed)) => self.status = ui::tf!("flet_diff_applied", changed.len()),
                 Ok(None) => match &incoming {
-                    Incoming::Crashed(m) => self.status = format!("Python が落ちました: {m}"),
+                    Incoming::Crashed(m) => self.status = ui::tf!("flet_python_crashed", m),
                     Incoming::Invoke(req) => {
                         // The Sheet and the Doc answer their own methods; for any
                         // other control say so rather than let Python wait
@@ -634,7 +634,7 @@ impl FletView {
                     }
                     _ => {}
                 },
-                Err(e) => self.status = format!("差分が当てられません: {e}"),
+                Err(e) => self.status = ui::tf!("flet_diff_cant_apply", e),
             },
             Event::Ended(why) => {
                 self.status = why;

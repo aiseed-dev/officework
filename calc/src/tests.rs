@@ -10108,6 +10108,7 @@ mod binder_macro_tests {
         let _ = std::fs::remove_dir_all(&b);
     }
 
+    #[cfg(unix)]
     #[gpui::test]
     fn a_cell_function_of_a_binder_computes(cx: &mut gpui::TestAppContext) {
         let Some(_) = test_python("a_cell_function_of_a_binder_computes") else { return };
@@ -10257,6 +10258,7 @@ mod binder_macro_tests {
     /// The command of a pressed macro carries the path of its own socket and shows
     /// the folder of that socket, never the folder of the app socket.
     #[test]
+    #[cfg(unix)]
     fn a_pressed_macros_command_names_its_own_socket() {
         let dir = cage_work_dir("jo-sockcmd-test");
         let _ = std::fs::create_dir_all(&dir);

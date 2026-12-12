@@ -3168,5 +3168,10 @@
  "macros_folder_stopped": "이 폴더의 매크로는 중지되어 있습니다.",
  "trust_this_folder": "이 폴더를 신뢰",
  "folder_trusted": "폴더를 신뢰했습니다: {}",
- "link_not_opened": "이 링크는 열지 않습니다: {} (http, https, mailto 링크만 엽니다)"
+ "link_not_opened": "이 링크는 열지 않습니다: {} (http, https, mailto 링크만 엽니다)",
+ "flet_registered": "등록했습니다(세션 {})",
+ "flet_page_unreadable": "Page를 읽을 수 없습니다: {}",
+ "flet_diff_applied": "변경 사항을 적용했습니다(부품 {}개)",
+ "flet_python_crashed": "Python이 비정상 종료되었습니다: {}",
+ "flet_diff_cant_apply": "변경 사항을 적용할 수 없습니다: {}"
 }

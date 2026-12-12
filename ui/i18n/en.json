@@ -3168,5 +3168,10 @@
  "macros_folder_stopped": "The macros of this folder are stopped.",
  "trust_this_folder": "Trust this folder",
  "folder_trusted": "The folder is trusted: {}",
- "link_not_opened": "This link is not opened: {} (only http, https and mailto links are opened)"
+ "link_not_opened": "This link is not opened: {} (only http, https and mailto links are opened)",
+ "flet_registered": "Registered (session {})",
+ "flet_page_unreadable": "Can't read the Page: {}",
+ "flet_diff_applied": "Applied the changes ({} parts)",
+ "flet_python_crashed": "Python crashed: {}",
+ "flet_diff_cant_apply": "Can't apply the changes: {}"
 }

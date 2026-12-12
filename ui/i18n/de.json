@@ -3168,5 +3168,10 @@
  "macros_folder_stopped": "Die Makros dieses Ordners sind angehalten.",
  "trust_this_folder": "Diesem Ordner vertrauen",
  "folder_trusted": "Dem Ordner wird vertraut: {}",
- "link_not_opened": "Dieser Link wird nicht geöffnet: {} (nur http-, https- und mailto-Links werden geöffnet)"
+ "link_not_opened": "Dieser Link wird nicht geöffnet: {} (nur http-, https- und mailto-Links werden geöffnet)",
+ "flet_registered": "Registriert (Sitzung {})",
+ "flet_page_unreadable": "Page kann nicht gelesen werden: {}",
+ "flet_diff_applied": "Änderungen angewendet ({} Teile)",
+ "flet_python_crashed": "Python ist abgestürzt: {}",
+ "flet_diff_cant_apply": "Änderungen können nicht angewendet werden: {}"
 }

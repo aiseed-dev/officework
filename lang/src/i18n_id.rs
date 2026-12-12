@@ -3016,4 +3016,9 @@ pub const TABLE: &[(&str, &str)] = &[
     ("trust_this_folder", "Percayai folder ini"),
     ("folder_trusted", "Folder dipercayai: {}"),
     ("link_not_opened", "Tautan ini tidak dibuka: {} (hanya tautan http, https, dan mailto yang dibuka)"),
+    ("flet_registered", "Terdaftar (sesi {})"),
+    ("flet_page_unreadable", "Page tidak dapat dibaca: {}"),
+    ("flet_diff_applied", "Perubahan diterapkan ({} bagian)"),
+    ("flet_python_crashed", "Python berhenti tiba-tiba: {}"),
+    ("flet_diff_cant_apply", "Perubahan tidak dapat diterapkan: {}"),
 ];

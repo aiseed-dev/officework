@@ -66,6 +66,7 @@ DESC = {
     "ContextMenu": ("右クリックメニュー", "Context menu"),
     "Cancel": ("取り消し・閉じる", "Cancel / close"),
     "Find": ("検索と置換", "Find and replace"),
+    "FindReplace": ("置換", "Replace"),
     "EditCell": ("セルの編集", "Edit the cell"),
     "Recalc": ("再計算(ブック全体)", "Recalculate the whole book"),
     "RecalcSheet": ("再計算(このシート)", "Recalculate this sheet"),

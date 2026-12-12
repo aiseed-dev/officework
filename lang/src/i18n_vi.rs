@@ -3016,4 +3016,9 @@ pub const TABLE: &[(&str, &str)] = &[
     ("trust_this_folder", "Tin cậy thư mục này"),
     ("folder_trusted", "Đã tin cậy thư mục: {}"),
     ("link_not_opened", "Liên kết này không được mở: {} (chỉ mở các liên kết http, https và mailto)"),
+    ("flet_registered", "Đã đăng ký (phiên {})"),
+    ("flet_page_unreadable", "Không đọc được Page: {}"),
+    ("flet_diff_applied", "Đã áp dụng các thay đổi ({} thành phần)"),
+    ("flet_python_crashed", "Python đã bị lỗi và dừng: {}"),
+    ("flet_diff_cant_apply", "Không thể áp dụng các thay đổi: {}"),
 ];

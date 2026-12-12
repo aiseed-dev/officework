@@ -3016,4 +3016,9 @@ pub const TABLE: &[(&str, &str)] = &[
     ("trust_this_folder", "Considera attendibile questa cartella"),
     ("folder_trusted", "La cartella è attendibile: {}"),
     ("link_not_opened", "Questo collegamento non viene aperto: {} (vengono aperti solo i collegamenti http, https e mailto)"),
+    ("flet_registered", "Registrato (sessione {})"),
+    ("flet_page_unreadable", "Impossibile leggere la Page: {}"),
+    ("flet_diff_applied", "Modifiche applicate ({} parti)"),
+    ("flet_python_crashed", "Python si è arrestato in modo anomalo: {}"),
+    ("flet_diff_cant_apply", "Impossibile applicare le modifiche: {}"),
 ];
