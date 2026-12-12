@@ -4,6 +4,42 @@
 *設計と決定事項の正本は link:SEKKEI.adoc[SEKKEI.adoc]* — まずそちらを読むこと。
 ここには SEKKEI に書かない「進め方の作法」と「直近の状態」だけを書く。
 
+== 2026-12-12: officework 0.10.0 と aiseed office 0.1.0-alpha.8 を出す用意ができています
+
+版は `pysheet/Cargo.toml` を 0.10.0 に、`officework`・`writer`・`calc` の `Cargo.toml` を
+0.1.0-alpha.8 に上げました。README、writer の手引き、`web/main.py` の `VERSION`、`release.yml` の
+本文も上げました。リリースノートは RELEASE.adoc(原本)と RELEASE.ja.adoc です。
+
+`release.yml` の本文の冒頭は、もう読まない `~/.config/officework/funcs/` を案内していました。
+`pyproject.toml` の `officework.funcs` で宣言する形に直しました。TOML では日本語のキーに
+引用符が要ります。
+
+公開の前に、次のことを確かめました。
+
+* CI と同じ Python の検査(`ci.yml` と `tests.yml` の 25 個と、ほかの手引きの検査)は全部通ります。
+  落ちていた 5 個は、この日に直しました(9121f50d、eeca4610)。
+* 配る crate の試験(`tests.yml` の範囲に book・odt を足した分)は 2,722 件が通り、
+  `paper --features e` も通ります。`cargo check --workspace --all-targets` も通ります。
+* clippy は、book が CI の範囲の依存として落ちていました。book と、エンジンの crate の残りの指摘を
+  直しました(06e8de99)。今は CI と同じ旗で通ります。
+* 折り返しの比べ直しは、docx 184/186、縦の配置 16/16、odt 62/62 と 35/38 で、前と同じです。
+* `maturin build --release` で wheel(`officework-0.10.0-cp310-abi3-manylinux_2_35_x86_64.whl`、約 36 MB)を
+  作りました。`__pycache__` は入っていません。新しい venv に入れて、`ci.yml` の見本 3 つが動きました。
+  同じ wheel で odt と ods を開いて保存し、odt を docx でも保存できました。
+
+確かめていないこと:
+
+* リリース版のアプリは組み直していません。画面の見た目は、この日の前の作業で見た分だけです。
+* asciidoctor は、この PC に ruby が無いので、リリースノートに掛けていません。
+* `book/src/calc/gc` の試験 2 つは、作った値を確かめずに終わっています(`pairs_and_regression` と
+  `matrix_tests.rs`)。clippy の担当が変数の名前に `_` を付けただけです。
+* ja.json の 3 つの文言(`tb_tbl_custom`、`nm_filter`、`cp_grid_and_headings`)には、ゼロ幅スペースが
+  2 つずつ入っています。Euro-Office の日本語の訳から、そのまま写した物です。
+* 右パネルの「設定」の手引きのページは、もう無いボタンを説明しています。右パネルの新しいボタン
+  (段落の設定など 5 つ)には、手引きのページがまだありません。
+
+**push、`publish-pypi.yml` の dry run、タグ `v0.10.0` と `app-v0.1.0-alpha.8` は発注者がします。**
+
 == 2026-12-08 の状態: 画面を Euro-Office に合わせる作業の続き
 
 2026-12-08 に発注者の「再開して」で続きを始めました。下の 2026-11-25 の節の決めは、そのまま有効です。

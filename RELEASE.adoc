@@ -1,318 +1,315 @@
-= officework 0.9.0 and aiseed office 0.1.0-alpha.7
+= officework 0.10.0 and aiseed office 0.1.0-alpha.8
 
 日本語: link:RELEASE.ja.adoc[RELEASE.ja.adoc]
 
 To try it: the engine installs with `pip install officework`. The app (aiseed
 office) is on https://github.com/aiseed-dev/officework/releases[GitHub Releases].
 
-This is the engine release after 0.8.0 and the app release after
-0.1.0-alpha.6.
+This is the engine release after 0.9.0 and the app release after
+0.1.0-alpha.7.
 
-**This release fills templates made in Word and Excel as they are.** A
-template needs no marks of ours: in Excel, the data names a cell by its
-address or by a defined name, and in Word, a mail merge field or a mark such
-as `{氏名}` says where a value goes. Only the values change; every other part
-of the file is copied as it was.
+**Macros are now Python packages, declared in the folder's `pyproject.toml`.**
+A macro, a cell function or a ribbon button is an entry point of the document's
+folder or of a package installed for it. A folder's macros run only after you
+trust the folder, and on Linux they run in a sandbox.
 
-**In the app, an .adoc is edited as its text, beside the pages it makes**, and
-an .adoc of data shows the Word or Excel template it names, filled in. Word
-and Excel files are opened to be looked at, as the pages they print.
+The engine now reads and writes ODF: ods workbooks and odt documents, laid out
+and printed the way LibreOffice does. The app's screens were rebuilt to look and
+work like Euro-Office.
 
-The rest is the same job as before: draw the pages the way Word and Excel
-print them. This time we compared the pages of filled templates with the PDFs
-of Word for Mac and Excel for Mac, and fixed what differed. Where the ECMA-376
-standard and Word disagree, we followed the standard.
+The rest is the same job as before: draw the pages the way Word, Excel and
+LibreOffice print them. Text now flows around floating pictures and shapes as
+it does in Word.
+
+Some changes break what worked in 0.9.0. They are listed under
+<<breaking,What no longer works as before>>.
 
 **Plenty is still broken.** There is a list of what we know about below.
 Please report what breaks at
 https://github.com/aiseed-dev/officework/issues[the GitHub issues].
 
-== Filling a template made in Word or Excel
+== Python macros
 
-The data is the same table book as for forms (the
-link:docs/en/forms-manual.adoc[forms manual] describes it).
+Macros are declared in the `pyproject.toml` of the document's folder, in three
+entry-point groups:
 
-[source,python]
+[source,toml]
 ----
-from officework import sheet, doc
+[project.entry-points."officework.funcs"]
+double = "macros.calc:double"
 
-data = sheet.Book.open("山田.sheet.adoc")
-notes = sheet.Book.fill_template("履歴書.xlsx", data, "山田.xlsx")
-missing = doc.Doc.fill_template("letter.docx", data, "yamada.docx")
+[project.entry-points."officework.plugins"]
+"Month end" = "macros.month_end:main"
 ----
 
-In an Excel template:
+* `officework.funcs` are functions called from cells, as `=double(A1)`
+* `officework.ribbon` are ribbon buttons
+* `officework.plugins` are macros picked and run in the Macros dialog
+* macros of packages installed in the folder's `.venv`, or in
+  `~/.config/officework/.venv`, are listed as well. To use a macro in every
+  document, make it a package and install it there
+* the link:docs/en/macro-manual.adoc[macro manual] describes the groups, the
+  sandbox and trust
 
-* an item of the data's two-column table named with a cell address (`B5`,
-  `履歴書!D9`) or with a name the template defines (Formulas > Name Manager)
-  puts its value in that cell. Marks such as `{氏名}` in the cells are filled
-  as well
-* only the cells that change are written into the sheets. A text value goes
-  in as text and a number as a number, and the cell keeps its format. Every
-  other part (formats, theme, shapes, document properties) is copied as it
-  was. On the Ministry of Health, Labour and Welfare's resume, four values
-  change only `xl/worksheets/sheet1.xml`
-* a shape named in Excel's name box after a data item (`写真`) takes the
-  picture file the data gives, looked for in the data file's folder. The
-  picture goes inside the shape, keeping its proportions, and the shape's own
-  text gives way. PNG and JPEG pictures can be put in
-* `notes` lists what cannot be put in this way: rows that would need a 別紙,
-  a picture of another kind, a file not found
+For Python programs that use the engine:
 
-In a Word template:
+* `officework.writer` is a new module for documents. `Doc.attach()` takes the
+  document open in the app, and its methods work on blocks: `outline`,
+  `blocks`, `find`, `replace`, `insert_blocks`, `delete_blocks`,
+  `format_blocks`, `fields`, `fill`, `extract`, `render`, `fill_template`,
+  `save`, `export` and `undo_group`
+* `sheet.write_df` and `read_df` exchange polars, pyarrow or pandas DataFrames
+  through the Arrow C stream, without importing those libraries.
+  `write_array` and `read_array` do the same for numpy arrays
+* `sheet.register` makes a Python function a cell function in the running
+  program. An exception shows in the cell as `#PY!`
+* `officework.openpyxl` stands in for openpyxl. `install()` makes
+  `import openpyxl` use it
+* `officework.flet` gives a Flet program `Sheet` and `Doc` controls, and
+  `run(main)` makes officework the window of a Flet program. The
+  link:docs/en/flet-manual.adoc[Flet manual] describes it. Cell functions do
+  not work in the Flet `Sheet` yet
+* `Doc` has tracked changes: `changes`, `Change.accept`, `Change.reject`,
+  `accept_all_changes`, `reject_all_changes` and `original_text`. Accepting and
+  rejecting follow ECMA-376 Part 1 17.13.5
+* `Doc.update_fields` updates the fields, and `Doc.load_images` loads the
+  pictures of an .md or .adoc
+* a docx or xlsx save reports what it could not write
 
-* a mark such as `{氏名}` in the body, a header or a footer is filled, even
-  when Word keeps parts of it in differently formatted runs. The value takes
-  the format of the place the mark starts
-* a mail merge field (Mailings > Insert Merge Field) named after a data item
-  becomes its value as plain text, as in the document Word's mail merge makes
-* only the text of the marks and the fields changes. Every other part of the
-  file, and everything else in those parts, is copied as it was
-* `missing` lists the names the data lacks altogether; they are filled with
-  nothing and warned about, as `fill` does
+== ODF
 
-Word's mail merge fields are also read when a docx is opened, filled by `fill`
-and `fill_form` like marks, and written back as fields, so a mail merge
-template survives being opened and saved.
+An ods workbook opens and saves: cells, number formats, names, comments,
+pictures, charts, conditional formats, data validation and page settings. An
+ods prints as LibreOffice prints it, with the same rules for text that runs
+over, `###` and links.
 
-Saving a docx no longer rewrites the parts nobody changed. A header or footer
-that is unchanged is carried over as it was (a Word letter's header had lost
-2 KB), and the settings and document properties are no longer linked twice.
+An odt document opens and saves, from `officework.doc` and in the app. It
+reads frames, shapes, notes, headers and footers, tracked changes, input
+fields, user fields and variables. It writes text, styles, tracked changes,
+fields, sections, shapes, gradients and drop caps. An odt is written anew when
+it is saved; it is not copied byte for byte.
+
+The layout follows LibreOffice 26.8:
+
+* line breaks follow LibreOffice's rules for Japanese (kinsoku) and Unicode
+  UAX #14
+* a face the machine does not have is replaced with the face LibreOffice uses
+  in its place, for Western and East Asian text
+* the spacing of paragraphs and tables follows the document's compatibility
+  settings, and automatic colour and header heights are as LibreOffice draws
+  them
+* table rows are split over pages by LibreOffice's rules, and the formula cells
+  of a text table show their results
+* headings take their outline numbers
+* a frame's margins are its wrap distance, and a paragraph without a count of
+  2 or more for widows and orphans has no widow and orphan control
+* a picture aligned to the top, middle or bottom of its paragraph is placed
+  against the paragraph as it stands after the text flows around the picture.
+  A picture too low for the page moves up only as far as the page edge; its
+  paragraph does not move to the next page
 
 == The pages, compared with Word and Excel
 
-The pages are compared with the PDFs Word for Mac and Excel for Mac print.
-Documents set in Meiryo UI are compared as copies set in Hiragino Sans or Yu
-Gothic.
+Text flows around floating drawings as Word lays it out: pictures, shapes,
+text boxes and groups that wrap square, tight, through, or top and bottom.
 
-* Word's letterhead template, set in Hiragino Sans: every line's baseline is
-  within 0.5pt of Word's
-* Word's cover letter template (転職の送り状), set in Hiragino Sans: every
-  line breaks where Word breaks it, and is within 1pt of Word's
-* the Ministry's resume, read the Mac way (`platform="mac"`): the same 8 pages
-  as Excel for Mac, with the column breaks within 0.2pt
+* lines above a drawing's anchor wrap too, and a drawing keeps its place when
+  lines above its paragraph are pushed down
+* a drawing placed from its line hangs from the line that holds its anchor,
+  also in the middle of a paragraph
+* a drawing aligned top, centre or bottom against its line is aligned to that
+  line. Against its paragraph, Word puts it at the top of the paragraph
+  whatever the alignment says, and so do we
+* a drawing in front of the text (`behindDoc="0"`) is drawn over the text, in
+  the PDF and on the screen. Drawings on the same side are drawn in the order
+  the file gives
+* on 186 wrap samples measured in Word 16.0, 184 match. The two others differ
+  because of fonts
 
-What changed in Word documents:
+Other changes in Word documents:
 
-* **kerning** (`w:kern`, ECMA-376 Part 1 17.3.2.19) was not read, and no
-  letter was kerned. Recent Word templates ask for it in the document
-  defaults. The layout now takes the face's kerning pairs, so Hiragino Sans
-  W3 closes と and を by 0.03 em, as Word does. Text in capitals only, a
-  document with a character grid and faces set at a fixed half-width pitch
-  are not kerned
-* **the edges a table names itself** (`w:tblBorders`, 17.4.39) have their
-  width and colour. Every such edge was 0.5pt black. The bottom edge of a
-  table also has its own width under the last row, and the text after the
-  table starts below it
-* **a run's own automatic colour** (`w:color w:val="auto"`, 17.3.2.6) is kept
-  over the colour of its styles. The placeholders of Word's letterhead were
-  grey here and black in Word
-* **a style that names only a Latin theme font** leaves the East Asian font
-  to its base style (17.3.2.26). The letterhead's name was measured in Arial
-  and drawn in another face, so its underline stopped early
-* the line height of Hiragino Sans W3 is 1.30 em and its baseline 1.03 em
-  down, as Word draws it. The standard leaves the single line height to the
-  application (17.3.1.33), so these values were measured in Word
-* a bold letter in a face with no bold face (Hiragino, MS Mincho, MS Gothic,
-  Century) advances 0.02 em further, as Word does. A space, half-width or
-  full-width, keeps its width
-* the underline takes its place and thickness from the face's own figures
-  (the `post` table). Word draws Latin faces this way; a face without the
-  figures keeps the old place
-* a line in a table cell is aligned between the left and right indents, and a
-  picture in a cell is aligned with the text of its paragraph
-* free-form shapes (`a:custGeom`) are drawn, and an inner outline cuts a hole.
-  A linear gradient fill (`a:gradFill`) is drawn as a gradient
-* a group sized by the page (`wp14:sizeRelH`) grows with it, and every shape of
-  a group placed in a line is drawn
-* a named highlight colour (`yellow`, `darkBlue`, …) has its colour, not black
-* **a text watermark** is drawn as Word draws it: in the box the file gives
-  it (a VML shape in the header, ECMA-376 Part 4 19.1.2), turned and coloured
-  as the file says, under the body text. The letters are stretched to the box
-  less its insets. On the three watermarks measured, the letters' extent is
-  within 0.2pt of Word's. It was drawn over the text at a fixed 60pt
-* the page colour (`w:background`) is on every page the engine draws: the PDF,
-  the PNG and the draw list
-* a see-through shape drawn with a path no longer leaves the rest of the page
-  see-through
-* the page pictures (PNG) draw the letters as the PDF does: the same face
-  choice, underline, strikethrough, spacing and bold
+* the standard kinsoku list of ECMA-376 is the default
+* fitted text (`w:fitText`), the EQ field and the character grid are laid out
+  as Word does, and lines that hold an inline drawing take Word's height on a
+  grid
+* a date field is written in the language of its run
+* a floating picture's crop, mirror and order are kept
+* saving keeps table and paragraph properties, bookmarks, fields and tracked
+  changes
+* a received SmartArt is drawn from the drawing Word saved with it, with the
+  text colour of each box
+* received text art (WordArt, VML text art and ODF Fontwork) is drawn as plain
+  letters fitted to its box
 
-What changed in Excel workbooks:
+Other changes in Excel workbooks:
 
-* a shape that runs over a page break is drawn on each page it reaches, cut to
-  that page, as Excel prints it. It was drawn whole on its first page, out into
-  the margin
-* the full-width spaces (U+3000) at the end of a right-aligned cell do not
-  count in its width. Those at the start still do
-* a face named with 楷書 (regular script) falls back to a Mincho face, as
-  Excel for Mac draws it, not to a Gothic one
+* the heights of rows and the widths of columns match Excel 16.0
+* a number that does not fit its cell shows `#`
+* text cut at a page's column break and pictures over a page break print as
+  Excel prints them
+* icon sets are printed, the same on the screen and on paper
+* path gradients are drawn
 
-Where the standard and Word differ:
+Pictures and fills:
 
-* `w:overflowPunct` (17.3.1.21) lets 、 hang past the end of a line when the
-  document says nothing. Word for Mac broke the line one letter earlier
-  instead. We follow the standard
-* the standard says only that an underline is "directly below" the letters
-  (17.3.2.40). Word draws East Asian faces lower than their own figures, by
-  no rule we could find. We use the face's figures
+* SVG pictures are drawn
+* pictures in gif, bmp, tiff, svg, emf, wmf and webp can be written
+* gradients are drawn with the opacity of their stops, and radial and
+  rectangular gradients are drawn
 
-== AsciiDoc and fonts
+== Formulas and number formats
 
-* errors, and the list of markup the pages do not show, name the file's line
-  even after a heading underlined on the next line (a setext heading)
-* the list names each kind once per file, with how many times it came
-  (「字下げの段落(literal) × 3(3 行目ほか)」), and Python's `Doc.unsupported`
-  counts it the same
-* a font folder that waits on a macOS privacy prompt (the Office cloud fonts
-  in Group Containers) is left out after 2 seconds, instead of stopping the
-  font scan, and with it everything that sets text
-* `save_look` writes a rich-text cell at the size of its longest part, also
-  when all its parts share one size
+* 49 more functions, checked against Excel 16.0, and the FORECAST.ETS family
+* dynamic arrays are written to xlsx, and the `_xlfn.` prefixes are read and
+  written
+* AutoFilter criteria are kept in the workbook, and in xlsx and ods
+* sort options, more kinds of conditional formats with graded points, icon sets
+  and data bars, a table's total row, and the ScreenTip of a hyperlink
+* number formats use the separators of the locale: an ods style by its
+  language, other formats by the regional setting. Zero and empty sections and
+  fractions are fixed
 
-== The draw list
+== The app (aiseed office 0.1.0-alpha.8)
 
-A text item may have `clip` (`[x, y, w, h]`), the part of the page it is cut
-to. It is set on the text of a shape that runs over a page break.
+**The screens look and work like Euro-Office 9.3.** The white and the night
+themes, the ribbon with its groups and icons, the tab bar, the File page, the
+advanced settings, the Print page with its preview, the right and left panels,
+the rulers, the menus and the colour palette follow Euro-Office. So do nearly
+all of the spreadsheet dialogs: Number Format, Sort, AutoFilter, Conditional
+Formatting, Name Manager, Paste Special, Hyperlink and Protect. Find and
+Replace is a search panel on the left in both editors.
 
-== The app (aiseed office 0.1.0-alpha.7)
+Macros:
 
-**Word and Excel files are opened to be looked at.** Their values come from
-data, so the app shows them and does not change them. A docx opens with its
-pages as they print: scrolling, zooming, finding, copying and its PDF work,
-and typing, the buttons that edit and saving are refused. An xlsx opens on the
-document screen as the pages it prints. `docx_edit = "1"` and `xlsx_edit = "1"`
-in `~/.config/officework/settings.toml` open them for editing as before.
+* View > Macros opens the Macros dialog: add, rename, copy, delete, run and
+  debug a macro, or have the AI write one from a description
+* Record Macro and Pause work in the spreadsheet and the document, and a
+  recording plays back as it was recorded
+* user buttons are on the Plugins tab. The Macros tab is gone
+* one run of a macro is one step of Undo
 
-**An .adoc of data fills the Word or Excel template it names.** Write
-`:template: 送付状.docx` (or an .xlsx) in the header of an .adoc that holds the
-data as tables of names and values. The right side shows the template filled
-in, laid out as its PDF, and names the data lacks are shown above the pages.
-The PDF button writes those pages, and Save As a .docx or .xlsx writes the
-filled template with every other part as it was.
+Documents:
 
-**An .adoc is edited as its text, beside the pages it makes.** The left side
-holds the file's characters in a fixed-width face. The right side shows the
-pages the text makes, laid out as the PDF is, and made again shortly after the
-typing stops. Pressing a place on the pages puts the caret on the text it comes
-from, and the pages follow the caret, with a yellow band on its line. Errors,
-and markup the pages do not show, are listed above the pages with the file's
-line numbers. Saving writes the characters back unchanged, so comments, blank
-lines and line breaks stay. `sample/writer/07_早見表.adoc` shows each kind of
-markup beside the pages it makes. To edit an .adoc on its pages as before, put
-`adoc_code = "0"` in `~/.config/officework/settings.toml`.
+* a docx opens for editing. `docx_view_only = "1"` in
+  `~/.config/officework/settings.toml` opens it to be looked at only, and the
+  old `docx_edit = "0"` still does. An xlsx is still opened to be looked at
+  unless `xlsx_edit = "1"`
+* an odt and an .md open as documents, and Save As offers .odt and .md
+* the Review tab has Display Mode, Previous, Next, Accept and Reject
+* F9 updates the fields
+* drawings can be picked, moved and resized, also inside groups. Shapes are
+  drawn by dragging, and Insert > Shape inserts a real shape
+* the header and the footer are edited on the page
+* Format Painter, and merging and splitting table cells
 
-**The document screen draws each page as a picture of the printed page.** The
-pictures are made from the pages the PDF prints, so the changes above reach the
-screen. On the screen, the cover letter template set in Hiragino Sans breaks
-every line where Word does. A bold face made thicker, such as Hiragino Sans W3
-in bold, is bold on the screen too, and a section's own first-page header
-(`w:titlePg`) is followed. The caret and the selection sit on the letters of
-the pictures. `page_pictures = "0"` in the settings keeps the older drawing.
+Macros in received files are never run, whether Basic, Python or VBA. Opening
+such a file says so. Saving to .docm, .dotm, .xlsm or .xltm keeps the VBA
+project byte for byte; saving to .docx or .xlsx drops it and says so.
 
-**The PDF button writes the pages the screen shows.** A docx's PDF has its
-shapes, floating pictures and the panels behind the text, and embeds only the
-fonts it uses. The 32-page JST plan is 508 KB; it was about 10 MB. An .adoc,
-a print template and vertical writing now go through the engine's writer too,
-and the older writer is no longer used.
+The AI agent's document macros use `officework.writer`. The Claude Code panel
+runs its code under the same rules as the built-in agent.
 
-**The text of an .adoc is kept safe.** A review of the side-by-side screen
-found ways a save could write the text through the AsciiDoc writer, which puts
-a blank line after every line: going to another tab and back, a file that
-could not be opened, the crash backup, and Save As without an extension.
-These are fixed. Only what works on text runs there: a table, a picture or a
-look is refused with a message, from the buttons, their keys and the socket.
-Saving keeps the file's CR LF line ends and a missing final newline. A docx
-written from the text is made from the document the text makes.
+Removed: creating SmartArt and text art, and the Solver. Received SmartArt and
+text art are still shown.
 
-Page pictures that are no longer shown are given back to the GPU, and only
-the pages near the view are kept, so a long document no longer fills the
-memory as it is scrolled or edited.
+== Safety
+
+* a folder's macros, cell functions, ribbon buttons and `.venv` are used only
+  after you trust the folder
+* on Linux with bubblewrap, a macro runs in a sandbox. It gets only a few
+  environment variables, so API keys set in your shell do not reach it. It
+  cannot reach the services of the desktop or see the other processes. Each
+  macro gets its own socket, limited to its own document, and a macro the app
+  runs cannot open, close or press buttons
+* the keys of encrypted files come from the randomness of the operating system
+* work folders and temporary folders are private to you, recovery copies are
+  readable only by you, and a save does not follow a symbolic link
+* Ctrl+click opens only http, https and mailto links
+* an API key is not sent over plain http to another machine
+* a zip that expands past 1 GiB is refused. Formulas and odt XML nest at most
+  256 deep, Markdown at most 100, and the spin count of a password hash is at
+  most 10,000,000
+
+[[breaking]]
+== What no longer works as before
+
+* the macro folders under `~/.config/officework/` (`funcs/`, `ribbon/`,
+  `plugins/`, `records/`) are no longer read. Declare the macros in the
+  folder's `pyproject.toml` (see <<Python macros>>)
+* `officework.calc.run_macro(name, where)` looks the macro up in the entry
+  points: `where` is `"plugins"` or `"ribbon"`, it returns `"module:attr"`
+  instead of a path, and it raises `LookupError` when nothing is found (it was
+  `FileNotFoundError`)
+* document macros no longer get the ready-made `d` (a python-docx Document),
+  `fill_one`, or docxtpl's `render` and `tpl_fields`. Use `officework.writer`
+* `xw.press` and `xw.ui_state` do not work in a macro the app runs. They still
+  work in a script you run yourself
+* the connection to the app honours `OFFICEWORK_SOCK`, and refuses the folder
+  `<tmp>/officework-<uid>` when it is not private to you
+* `set_shape` refuses a received SmartArt or text art, whose edit a save would
+  lose
+* number formats follow the locale's separators (see above), so a number may
+  show with other separators than in 0.9.0
 
 == What is still broken
 
-These need Windows Word and Excel to settle, and we have not had them:
+Floating drawings:
 
-* the line height of Yu Gothic. Word for Mac draws 1.44 em; we use 1.5 em,
-  measured earlier on another document
-* where Word puts the underline of an East Asian face
-* whether Windows Excel also leaves out the full-width spaces at the end of a
-  right-aligned cell
-* which way to read an xlsx saved on a Mac when nothing says. We read it the
-  Windows way unless `platform="mac"` is given
+* 2 of the 186 Word wrap samples differ because this machine lacks the fonts
+  Word used
+* in an odt, a picture aligned to the bottom of a long paragraph sits about
+  14pt lower than in LibreOffice
+* in an odt, a picture that reaches into the bottom margin is placed with its
+  paragraph's first lines below it; LibreOffice sets the first lines beside it
+* text in table cells and in headers and footers does not flow around drawings
+* a drawing's line and paragraph heights are looked up by its XML, so two
+  drawings with exactly the same XML in different paragraphs can be placed with
+  each other's heights
 
-Filling templates:
+ODF:
 
-* a table book written as AsciiDoc (`.sheet.adoc`) still opens on the
-  spreadsheet screen, not beside the template it fills
-* what an Excel template could not take is reported in Japanese on every
-  language's screen
-* a Word template takes text only. The circle of a choice mark, a picture and
-  rows carried on to a 別紙 are not put in
-* an Excel template does not take rows that need a 別紙, or pictures other than
-  PNG and JPEG
+* at the last count, 3,463 line positions on 168 test odt files still differ
+  from LibreOffice.
+  Header rows repeated on each page are the next to look at
+* saving an odt drops the text style of a Fontwork shape
 
-Known gaps in the engine:
+The app:
 
-* a free-form shape whose path has an arc (`arcTo`) or a guide name is not
-  drawn
-* a gradient that follows the shape (`a:path`) is drawn in one colour
-* a table set to automatic width is not widened to fit its content
-* a floating table anchored to the page or the margin is placed in the body
-  flow
-* a double rule counts its full width toward the row height, but only one line
-  is drawn
-* an empty paragraph left after a table is not carried to the next page, so a
-  form that Word prints on two pages comes out on one
-* a header built out of a table draws the text in its cells but not its rules
-* Word puts a 14pt line of MS PGothic in two grid lines. We measure it with
-  the line spacing of MS Mincho, so the two fonts are not told apart
-* an embedded Excel object reserves its space and stays blank
-* a vertical cell stacks its characters one by one without rotating them.
-  In a document in vertical writing, brackets are not turned to their
-  vertical forms either
-* a font the machine does not have is laid out with the substitute's widths,
-  so lines break differently
-* on the spreadsheet side, 24 of the 55 collected workbooks differ from Excel
-  in page count. 19 of them come out shorter than Excel's
-* HTML written from an AsciiDoc document does not yet match Asciidoctor's HTML
-  exactly
-* a watermark's letters are set in our first font, not in the font the
-  watermark names, so their shapes differ from Word's while their box matches
-* EMF pictures are not drawn (the logo of Word's restaurant brochure is one).
-  WMF pictures are
-* a picture that fills a shape other than a rectangle is cut to the shape's
-  bounding box, not to its outline
-* Word's restaurant brochure prints on three pages, Word's on two. Its table
-  is wider than the page's text, and how Word narrows it is not known yet
-* the Flet canvas cannot clip, so `flet_form.py` cuts a stretched picture with
-  Pillow, and draws it uncut when Pillow is not installed
-
-Known gaps in the app:
-
+* on Windows, macros run from the app do not run yet. Only Linux has the
+  sandbox
+* trust is taken back only by editing `trusted_folders` in the settings
+* received shapes and pictures cannot be edited, and charts in the spreadsheet
+  are still pictures
+* in a document, lists have only bullets and numbers, and comments have no
+  date, reply or resolve
+* Euro-Office features still missing include the text wrap setting of a
+  drawing, Compare and Combine, the spelling menu, printing to a printer,
+  editing several sheets at once, the pivot table and slicer panels, and the
+  help buttons
 * the Windows `setup.exe` is not signed yet. Windows shows "Windows protected
   your PC"; open "More info" and run it from there
 * Python is not bundled. Macros and heavy aggregation run on the Python
   already on the machine
 
+The engine:
+
+* a chain of about 100,000 cells that each depend on the one before overflows
+  the stack when it is calculated
+
+The gaps listed for 0.9.0 were not checked again one by one for this release.
+
 == Manuals
 
-* the Python manual gained filling an Excel template and a Word template in
-  place
-* the forms manual lists the draw list's text `clip`
-* the writer manual now opens with how writer handles each kind of file: the
-  text of an .adoc is edited, a docx and an xlsx are looked at. It gained
-  filling a Word or Excel template from an .adoc of data
-* the calc manual says where an xlsx opens now
+* the macro manual describes the `pyproject.toml` groups, trust and the sandbox
+* the new Flet manual describes `officework.flet`
+* the writer macro manual uses `officework.writer`
 
 == Internals
 
-`tools/screen_compare.py` puts our pages beside Word's or Excel's PDF as
-pictures and counts where they differ. It reads a docx or an xlsx, and
-`--platform mac` reads an xlsx the Mac way. `tools/ms_pdf.py` waits for Word
-to open a document before saving it as PDF, and stops with the dialog's name
-when Word or Excel shows a dialog (such as a request for folder access)
-instead of waiting until it times out.
-
-The design note `docs/sekkei/sashikomi.ja.adoc` records the values measured in
-Word, how Excel for Mac and Windows differ, and what was decided.
+* CI had been failing on a path left out by `.gitignore`. It runs again, and
+  the tests no longer write into the real `~/.config/officework`
+* the publishing workflows pin outside Actions to commits, and only the release
+  job may write
+* new tools compare our pages with Word's, Excel's and LibreOffice's PDFs letter
+  by letter and as pictures, and make text-wrap samples in Word and LibreOffice
+* the Markdown reader is now part of the engine

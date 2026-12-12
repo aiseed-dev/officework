@@ -286,9 +286,13 @@ jobs:
 
             **表計算と文書。Python でマクロが書けます。**
 
-            `.py` を `~/.config/officework/funcs/`(Windows は
-            `%USERPROFILE%\.config\officework\funcs\`)に置くと、セルから
-            日本語の関数として呼べます。
+            文書のフォルダーの `pyproject.toml` に関数を宣言すると、セルから
+            呼べます。フォルダーのマクロは、そのフォルダーを信用した後にだけ動きます。
+
+            ```toml
+            [project.entry-points."officework.funcs"]
+            "税込" = "macros.calc:税込"
+            ```
 
             ```python
             def 税込(x):
@@ -309,6 +313,24 @@ jobs:
             この機械から出ません。`claude` が入っていれば「Claude Code」も
             宛先に出ます。左のパネルで相談すると、AI が道具で文書や表を
             直します — **直った分は1手で入り、Ctrl+Z で戻せます**。
+
+            ### 0.1.0-alpha.8 で変わった物
+
+            **マクロは、フォルダーの `pyproject.toml` で宣言する Python のパッケージになりました。**
+            表示 > マクロでマクロのダイアログが開き、追加、実行、デバッグ、記録ができます。
+            Linux では、マクロはサンドボックスの中で動きます。前の `~/.config/officework/funcs/`
+            などのフォルダーは読みません。
+
+            **画面を Euro-Office と同じ見た目と動きにしました。** リボン、ファイルのページ、
+            印刷のページ、右と左のパネル、表計算のダイアログが Euro-Office と同じです。
+
+            **odt と ods を開いて保存できます。** LibreOffice と同じにレイアウトして印刷します。
+            docx は編集できる状態で開きます。
+
+            **浮かせた図の周りの文字列の折り返しを、Word と同じにしました。** 「テキストの前面」の
+            図は文字の上に描きます。
+
+            変わった物の一覧は [RELEASE.ja.adoc](https://github.com/aiseed-dev/officework/blob/main/RELEASE.ja.adoc) にあります。
 
             ### 0.1.0-alpha.7 で変わった物
 
