@@ -156,7 +156,7 @@ fn forbidden_chars(settings: &Node) -> Option<(String, String)> {
 /// change the lines or the pages (`PrinterIndependentLayout` does, and stays). `TabsRelativeToIndent` is left out too: the model counts a
 /// tab stop from the margin and the writer says so itself
 fn layout_settings(settings: &Node) -> Option<Vec<(String, String, String)>> {
-    fn find<'a>(n: &'a Node) -> Option<&'a Node> {
+    fn find(n: &Node) -> Option<&Node> {
         for c in n.nodes() {
             if c.name == "config:config-item-set" && c.attr("config:name") == Some("ooo:configuration-settings") {
                 return Some(c);
@@ -1279,7 +1279,7 @@ impl Conv {
     /// the text is the date it was made on), `FILLIN` with the prompt. A date or
     /// a time that is not fixed shows now, as LibreOffice shows it when it opens
     /// the file. A format that has no picture is read as shown text only
-    fn field(&mut self, c: &Node, base: &Props, col: &mut Collector, stack: &mut Vec<Props>) {
+    fn field(&mut self, c: &Node, base: &Props, col: &mut Collector, stack: &mut [Props]) {
         let mut shown = plain_text(c);
         let fixed = c.attr("text:fixed") == Some("true");
         let instr = match c.name.as_str() {
@@ -2671,7 +2671,7 @@ impl Conv {
         // (The writer declares the namespaces it uses; attributes and elements of others, such as
         // LibreOffice's revision marks `officeooo:rsid`, are not carried)
         fn known(name: &str) -> bool {
-            name.split_once(':').map_or(true, |(p, _)| matches!(p, "xml" | "xmlns") || write::NS.contains(&format!("xmlns:{p}=")))
+            name.split_once(':').is_none_or(|(p, _)| matches!(p, "xml" | "xmlns") || write::NS.contains(&format!("xmlns:{p}=")))
         }
         fn walk(n: &mut Node, st: &Styles, left: i32, fonts: &std::cell::RefCell<BTreeMap<(String, bool), (String, String)>>) {
             n.attrs.retain(|(k, _)| known(k));

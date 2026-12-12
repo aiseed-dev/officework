@@ -20,7 +20,6 @@
 //! * Tight and through follow the polygon: the line is as narrow as the polygon is widest
 //!   over the line's height.
 
-use crate::layout::BASE_UP_MM;
 
 const EMU_MM: f32 = 1.0 / 36000.0;
 /// The narrowest stretch Word puts text into: 18 pt
@@ -558,11 +557,6 @@ fn free_stretches(hit: &[&Float], top: f32, bot: f32, left: f32, right: f32) -> 
     }
     free.retain(|(a, b)| b - a >= MIN_ROOM_MM - 0.01);
     free
-}
-
-/// The top of a line box, from the baseline `y`
-pub fn line_top(y: f32) -> f32 {
-    y - BASE_UP_MM
 }
 
 /// The numbers are from Word 16.0 build 20625 (Windows 11, 2026-12-11): `tools/word_wrap_samples.py`

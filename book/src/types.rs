@@ -3084,7 +3084,7 @@ impl CondPeriod {
             CondPeriod::Tomorrow => d == today + 1,
             CondPeriod::Last7Days => d <= today && today - d <= 6,
             CondPeriod::ThisWeek => d >= week_start && d <= week_start + 6,
-            CondPeriod::LastWeek => d >= week_start - 7 && d <= week_start - 1,
+            CondPeriod::LastWeek => d >= week_start - 7 && d < week_start,
             CondPeriod::NextWeek => d >= week_start + 7 && d <= week_start + 13,
             CondPeriod::ThisMonth => month(d) == month(today),
             CondPeriod::LastMonth => month(d) == month(today) - 1,
@@ -3425,9 +3425,7 @@ impl CondRule {
     /// 範囲の中での位置(0=最小 〜 1=最大)。バー/スケール/アイコン用。
     /// 全部同じ値なら 1.0(Excel も満杯の棒を描く)
     pub fn scalar(&self, p: Pos, v: &Value, aux: &CondAux) -> Option<f64> {
-        if self.kind.visual().is_none() {
-            return None;
-        }
+        self.kind.visual()?;
         let (a, b) = self.range;
         if !((a.row..=b.row).contains(&p.row) && (a.col..=b.col).contains(&p.col)) {
             return None;

@@ -105,7 +105,7 @@ pub(super) fn sections(doc: &kumihan::Document) -> Vec<Sec> {
         name: if out.is_empty() { "Standard".into() } else { format!("Converted{}", out.len()) },
         start,
         end: doc.blocks.len(),
-        page: doc.page.clone().unwrap_or_default(),
+        page: doc.page.unwrap_or_default(),
         header: doc.header.clone(),
         footer: doc.footer.clone(),
         first_header: doc.first_header.clone(),

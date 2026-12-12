@@ -40,7 +40,7 @@ fn numeric(arr: &Bound<'_, PyAny>) -> PyResult<Option<(Vec<Value>, (u32, u32))>>
     let code = fmt.trim_start_matches(['<', '>', '=', '@', '!']).chars().next().unwrap_or(' ');
     let shape = shape_of(&shape)?;
     let bytes: Vec<u8> = mv.call_method0("tobytes")?.extract()?;
-    let n = if itemsize == 0 { 0 } else { bytes.len() / itemsize };
+    let n = bytes.len().checked_div(itemsize).unwrap_or(0);
     macro_rules! read_as {
         ($t:ty, $f:expr) => {{
             bytes

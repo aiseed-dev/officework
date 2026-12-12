@@ -319,7 +319,7 @@ impl W<'_> {
             off += r.text.len();
         }
         // The end of the paragraph: an inserted paragraph end keeps its range open
-        let mark_ins = p.rev.mark.iter().find_map(|m| ins_info(m));
+        let mark_ins = p.rev.mark.iter().find_map(ins_info);
         let mut want: Vec<(Kind, Info)> = Vec::new();
         if let Some(i) = mark_ins {
             if self.tracked.next_is_para {

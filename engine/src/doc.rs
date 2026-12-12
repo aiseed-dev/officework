@@ -2262,6 +2262,7 @@ impl Turn {
 
 /// 文書の中身は、段落か表。順序を保つ。
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)] // boxing the paragraph would touch every match on Block
 pub enum Block {
     Para(Paragraph),
     Table(Table),

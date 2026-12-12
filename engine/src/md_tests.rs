@@ -628,7 +628,7 @@ mod deep_nesting {
 
     #[test]
     fn brackets_in_a_row() {
-        let v = inline(format!("{}x{}", "[".repeat(N), "](u)".repeat(1)));
+        let v = inline(format!("{}x{}", "[".repeat(N), "](u)"));
         assert!(inline_depth(&v) <= md::MAX_DEPTH + 1, "{}", inline_depth(&v));
         let v = inline(format!("{}x{}", "[".repeat(N), "]".repeat(N)));
         assert!(inline_depth(&v) <= md::MAX_DEPTH + 1, "{}", inline_depth(&v));

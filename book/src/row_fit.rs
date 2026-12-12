@@ -189,7 +189,6 @@ fn lines_of(text: &str, avail: f32, em_px: f32) -> usize {
                     // A word longer than the line breaks where it must
                     if x > 0.0 {
                         lines += 1;
-                        x = 0.0;
                     }
                     lines += (word / avail) as usize;
                     x = word % avail;

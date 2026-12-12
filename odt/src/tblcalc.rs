@@ -194,8 +194,7 @@ impl Parser {
 
     fn cmp(&mut self) -> Option<String> {
         let mut l = self.add()?;
-        loop {
-            let Some(Tok::Op(o)) = self.peek().cloned() else { break };
+        while let Some(Tok::Op(o)) = self.peek().cloned() {
             if !matches!(o, "=" | "<>" | "<" | ">" | "<=" | ">=") {
                 break;
             }
@@ -366,6 +365,7 @@ pub fn translate_full(formula: &str) -> Translated {
 
 /// A formula of Writer in the words of the calc engine; `None` when it uses something that
 /// is not worked out here
+#[cfg(test)]
 pub fn translate(formula: &str) -> Option<String> {
     match translate_full(formula) {
         Translated::Calc(f, _) => Some(f),

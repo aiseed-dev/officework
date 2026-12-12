@@ -85,7 +85,7 @@ fn initial_states(y: &[f64], m: usize) -> (f64, f64, Vec<f64>) {
         let b0 = if k > 1 { (y[k - 1] - y[0]) / (k - 1) as f64 } else { 0.0 };
         return (y[0] - b0, b0, vec![0.0]);
     }
-    let k = (n / m).min(3).max(1);
+    let k = (n / m).clamp(1, 3);
     let means: Vec<f64> = (0..k).map(|j| y[j * m..(j + 1) * m].iter().sum::<f64>() / m as f64).collect();
     let b0 = if k >= 2 { (means[k - 1] - means[0]) / ((k - 1) * m) as f64 } else { 0.0 };
     let l0 = means[0] - b0 * (m + 1) as f64 / 2.0;
@@ -228,7 +228,7 @@ fn detect_seasonality(y: &[f64]) -> usize {
     if period >= 2 { period } else { 1 }
 }
 
-fn aggregate(vals: &mut Vec<f64>, how: i64, counted: usize) -> f64 {
+fn aggregate(vals: &mut [f64], how: i64, counted: usize) -> f64 {
     match how {
         1 => vals.iter().sum::<f64>() / vals.len() as f64,
         2 | 3 => counted as f64,

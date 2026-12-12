@@ -921,7 +921,7 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
             // The number of the first page made here: a section that restarts the numbering
             // starts it again; the others go on
             let page_sec = num_sect_of(atama.min(line.y_mm));
-            let mut number = if page_sec != num_sec_now {
+            let first_number = if page_sec != num_sec_now {
                 start_of(page_sec).unwrap_or(num_now + 1)
             } else {
                 num_now + 1
@@ -929,10 +929,9 @@ pub fn paginate_full(sheet: &Sheet, paper: Paper) -> Pagination {
             num_sec_now = page_sec;
             let n_pages = kaisu.max(1);
             let mut next = base_next;
-            for j in 0..n_pages {
+            for (j, number) in (first_number..).enumerate().take(n_pages) {
                 next = paper_of_page(base_next, first_here && j == 0, number);
                 num_now = number;
-                number += 1;
                 if j + 1 < n_pages {
                     let zure = tsukaeru * (n_pages - 1 - j) as f32;
                     offsets.push(atama - next.top_mm - kumihan::BASE_UP_MM - zure);
@@ -3560,7 +3559,7 @@ pub use kumihan::HfPart;
 pub fn hf_part_of(title_pg: bool, even_odd: bool, atama: bool, printed: usize) -> HfPart {
     if atama && title_pg {
         HfPart::First
-    } else if even_odd && printed % 2 == 0 {
+    } else if even_odd && printed.is_multiple_of(2) {
         HfPart::Even
     } else {
         HfPart::Default
@@ -3622,7 +3621,7 @@ impl HfKind {
     /// Whether the page is a right-hand (odd) page: Word and LibreOffice mirror the positions
     /// of a drawing by the printed number
     pub fn left_hand(&self) -> bool {
-        self.printed % 2 == 0
+        self.printed.is_multiple_of(2)
     }
 }
 
@@ -3888,7 +3887,7 @@ fn odf_stand_ins(d: &mut kumihan::Document) {
             swap(&mut dc.font, "A", lang.as_ref(), false);
         }
     };
-    let mut blocks = |bs: &mut Vec<kumihan::Block>, para: &mut dyn FnMut(&mut kumihan::Paragraph)| {
+    let blocks = |bs: &mut Vec<kumihan::Block>, para: &mut dyn FnMut(&mut kumihan::Paragraph)| {
         for b in bs.iter_mut() {
             match b {
                 kumihan::Block::Para(p) => para(p),
@@ -3897,7 +3896,7 @@ fn odf_stand_ins(d: &mut kumihan::Document) {
         }
     };
     blocks(&mut d.blocks, &mut para);
-    let mut part = |h: &mut kumihan::HeadFoot, para: &mut dyn FnMut(&mut kumihan::Paragraph)| {
+    let part = |h: &mut kumihan::HeadFoot, para: &mut dyn FnMut(&mut kumihan::Paragraph)| {
         h.paragraphs.iter_mut().for_each(&mut *para);
         blocks(&mut h.blocks, para);
     };

@@ -54,7 +54,7 @@ fn mark_dynamic_arrays(b: &mut book::Book, bytes: &[u8]) {
     use quick_xml::Reader;
     use std::io::Read;
     let Ok(mut zip) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) else { return };
-    let mut text = |zip: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>, name: &str| {
+    let text = |zip: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>, name: &str| {
         let mut s = String::new();
         zip.by_name(name).ok().and_then(|mut f| f.read_to_string(&mut s).ok()).map(|_| s)
     };

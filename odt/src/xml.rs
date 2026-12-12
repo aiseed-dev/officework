@@ -58,6 +58,7 @@ pub fn check_depth(xml: &str) -> Result<(), String> {
 impl Node {
     /// True for the root of a tree that `parse` cut because elements nested
     /// deeper than `MAX_DEPTH`: the deeper elements are not in the tree
+    #[cfg(test)]
     pub fn is_cut(&self) -> bool {
         self.attr(CUT_MARK).is_some()
     }

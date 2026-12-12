@@ -325,6 +325,7 @@ fn eq_fitted(p: &Paragraph, m: &Metrics, base: f32, moji: f32) -> Option<Paragra
 /// How far left of the text area the change bar of a tracked change stands (mm)
 pub const REV_BAR_MM: f32 = 3.0;
 
+#[cfg(test)]
 pub(super) fn tokenize(
     p: &Paragraph, m: &Metrics, notes: &mut NoteCount, base: f32, moji: f32,
 ) -> (Vec<Tok>, std::collections::HashMap<usize, f32>) {
@@ -2285,21 +2286,21 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                 // LibreOffice 25.2 の PDF から測った式 `((N - 1) × 行の送り + 0.88 × 本文の大きさ) / 0.66`
                 // で決め(Liberation Serif で N = 2 は 37.0pt、N = 3 は 57.9pt)、
                 // 狭めるのは最初の N 行だけです
-                let mut cap_shift = 0.0f32;
-                let mut cap_len = 0usize;
-                let mut cap_lines = 0usize;
-                let mut owned_rest: Option<Paragraph> = None;
+                let mut cap_shift: f32;
+                let mut cap_len: usize;
+                let mut cap_lines: usize;
+                let mut owned_rest: Option<Paragraph>;
                 // The lines the drop cap of an odt covers. A paragraph with fewer lines gets a
                 // capital that covers the lines there are: of one line it is only set apart
                 // (LibreOffice 25.2 does the same: checked with a paragraph of one and of two
                 // lines under a drop cap of three and of four lines)
                 let mut cap_override: Option<u8> = None;
                 let measure_full = measure;
-                let mut plan: Option<crate::wrap::WrapPlan> = None;
+                let mut plan: Option<crate::wrap::WrapPlan>;
                 let mut anchor_shift = 0.0f32;
                 // The top of the page body the paragraph's first line stands on
-                let mut para_page_top = 0.0f32;
-                let mut plan_floats: Vec<crate::wrap::Float> = Vec::new();
+                let mut para_page_top: f32;
+                let mut plan_floats: Vec<crate::wrap::Float>;
                 let (gyou, measure) = loop {
                     cap_shift = 0.0;
                     cap_len = 0;
@@ -2757,7 +2758,6 @@ fn layout_pass(doc: &Document, m: &Metrics, frame: &Frame, hint: &crate::wrap::H
                     // 行長を超える行は、先に約物を詰めます(Word の句読点の詰め)
                     let mut cells = cells;
                     let w = tsumeru(&mut cells, measure - indent_of, doc.compress_punct);
-                    let slack = (measure - indent_of - w).max(0.0);
                     // Spaces that end a wrapped line are not part of the line when it is centred
                     // or set flush right (Word 16.0, 2026-12-11: English lines in a stretch of
                     // 165 pt start 1.4 pt (half a space) further left than ours did)

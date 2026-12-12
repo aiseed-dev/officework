@@ -170,7 +170,7 @@ fn group(digits: &str, loc: &Locale) -> String {
         out.push(d);
         // A separator after the digit when the digits that remain start a group
         let r = left - 1;
-        let at = if loc.indian { r == 3 || (r > 3 && (r - 3) % 2 == 0) } else { r > 0 && r % 3 == 0 };
+        let at = if loc.indian { r == 3 || (r > 3 && (r - 3).is_multiple_of(2)) } else { r > 0 && r.is_multiple_of(3) };
         if k + 1 < n && at {
             out.push(loc.group);
         }

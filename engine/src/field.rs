@@ -287,9 +287,7 @@ fn result_run(look: &Option<Run>, text: &str) -> Run {
 pub(crate) fn map_field_pos(p: usize, part: FieldPart, collapsed: bool, a: usize, b: usize, n: usize) -> usize {
     let start = part != FieldPart::End;
     if a == b {
-        if p > a {
-            p + n
-        } else if p == a && start && !collapsed {
+        if p > a || (p == a && start && !collapsed) {
             p + n
         } else {
             p

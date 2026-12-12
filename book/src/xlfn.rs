@@ -529,7 +529,6 @@ fn add_params(f: &str) -> String {
                 };
                 out.push_str(&s[consumed - got..]);
                 k += 1;
-                got = consumed;
                 break;
             }
             got += len;

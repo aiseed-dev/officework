@@ -2527,7 +2527,7 @@ pub fn text_spots(sheet: &kumihan::Sheet, paper: crate::Paper, wants: &[(String,
                         TextAt::Body { .. } => c.off < from,
                         TextAt::Cell { .. } => line.byte0 - min_off + c.off < from,
                     };
-                    if let Some(c) = body.iter().filter(|c| c.ch != '\n').filter(before).last() {
+                    if let Some(c) = body.iter().filter(|c| c.ch != '\n').rfind(before) {
                         let h = c.size_pt * 25.4 / 72.0;
                         let x0 = pp.margin_mm + c.x_mm + c.w_mm;
                         after[wi] = Some((k, Spot { key: key.clone(), x_mm: x0, y_mm: base - h * 0.12, w_mm: h, h_mm: h }));

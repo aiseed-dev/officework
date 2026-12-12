@@ -220,7 +220,7 @@ impl Document {
         for b in &self.blocks {
             match b {
                 Block::Para(p) => take(p),
-                Block::Table(t) => t.all_paragraphs().into_iter().for_each(|p| take(p)),
+                Block::Table(t) => t.all_paragraphs().into_iter().for_each(&mut take),
             }
         }
         out
@@ -613,7 +613,7 @@ impl Document {
             return false;
         }
         let hf = if footer { &mut self.footer } else { &mut self.header };
-        let old = std::mem::replace(&mut hf.anchors[at], String::new());
+        let old = std::mem::take(&mut hf.anchors[at]);
         let new = edited_anchor(&old, e);
         hf.anchors[at] = new.clone();
         // A docx is written from the paragraphs of the part, which hold the same anchor
@@ -776,7 +776,7 @@ impl Document {
         for b in &self.blocks {
             match b {
                 Block::Para(p) => take(p),
-                Block::Table(t) => t.all_paragraphs().into_iter().for_each(|p| take(p)),
+                Block::Table(t) => t.all_paragraphs().into_iter().for_each(&mut take),
             }
         }
         out

@@ -349,7 +349,7 @@ fn seq_format(n: i64, fmt: Option<&str>) -> String {
         // a..z, aa..zz, aaa..zzz (17.16.4.3 "alphabetic")
         let n = n.max(1) as usize;
         let letter = (b'a' + ((n - 1) % 26) as u8) as char;
-        let s: String = std::iter::repeat(letter).take((n - 1) / 26 + 1).collect();
+        let s: String = std::iter::repeat_n(letter, (n - 1) / 26 + 1).collect();
         if upper { s.to_uppercase() } else { s }
     };
     match fmt {

@@ -322,9 +322,7 @@ fn collect(old: &[&Paragraph], first: usize) -> Vec<(usize, BookmarkMark)> {
 ///   front of it.
 fn map_pos(p: usize, start: bool, collapsed: bool, a: usize, b: usize, n: usize) -> usize {
     if a == b {
-        if p > a {
-            p + n
-        } else if p == a && start && !collapsed {
+        if p > a || (p == a && start && !collapsed) {
             p + n
         } else {
             p

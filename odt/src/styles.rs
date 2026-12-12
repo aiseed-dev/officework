@@ -574,6 +574,21 @@ pub fn len_twips(s: &str) -> Option<i32> {
     len_pt(s).map(|pt| (pt * 20.0).round() as i32)
 }
 
+/// The columns a properties element has (`style:columns`): their number as
+/// `officework:columns`, whether they are all as wide as the first as
+/// `officework:columns-equal`, and the gap as `officework:column-gap`
+fn columns_of(props: &Node) -> Vec<(String, String)> {
+    let Some(cols) = props.child("style:columns") else { return Vec::new() };
+    let n = cols.attr("fo:column-count").unwrap_or("1").to_string();
+    let widths: Vec<&str> = cols.nodes().filter(|c| c.name == "style:column").filter_map(|c| c.attr("style:rel-width")).collect();
+    let equal = widths.windows(2).all(|w| w[0] == w[1]);
+    let mut v = vec![("officework:columns".to_string(), n), ("officework:columns-equal".to_string(), equal.to_string())];
+    if let Some(g) = cols.attr("fo:column-gap") {
+        v.push(("officework:column-gap".to_string(), g.to_string()));
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -603,19 +618,4 @@ mod tests {
         assert_eq!(p.get("fo:color").map(String::as_str), Some("#111111"));
         assert_eq!(p.get("fo:font-weight").map(String::as_str), Some("bold"));
     }
-}
-
-/// The columns a properties element has (`style:columns`): their number as
-/// `officework:columns`, whether they are all as wide as the first as
-/// `officework:columns-equal`, and the gap as `officework:column-gap`
-fn columns_of(props: &Node) -> Vec<(String, String)> {
-    let Some(cols) = props.child("style:columns") else { return Vec::new() };
-    let n = cols.attr("fo:column-count").unwrap_or("1").to_string();
-    let widths: Vec<&str> = cols.nodes().filter(|c| c.name == "style:column").filter_map(|c| c.attr("style:rel-width")).collect();
-    let equal = widths.windows(2).all(|w| w[0] == w[1]);
-    let mut v = vec![("officework:columns".to_string(), n), ("officework:columns-equal".to_string(), equal.to_string())];
-    if let Some(g) = cols.attr("fo:column-gap") {
-        v.push(("officework:column-gap".to_string(), g.to_string()));
-    }
-    v
 }

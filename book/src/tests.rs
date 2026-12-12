@@ -479,7 +479,9 @@ mod format_tests {
         assert_eq!(f(0.75, "# ?/?"), "3/4");
         assert_eq!(f(1.5, "# ?/?"), "1 1/2");
         assert_eq!(f(2.0, "# ?/?"), "2");
-        assert_eq!(f(3.14159, "# ??/??"), "3 14/99");
+        #[allow(clippy::approx_constant)] // a fraction test input, not the constant
+        let pi_like = 3.14159;
+        assert_eq!(f(pi_like, "# ??/??"), "3 14/99");
         assert_eq!(f(0.3333, "# ?/?"), "1/3");
         assert_eq!(f(1.25, "?/?"), "5/4");
         assert_eq!(f(0.5, "# ?/8"), "4/8");

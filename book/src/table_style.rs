@@ -140,7 +140,7 @@ pub fn table_look(t: &TableDef, theme: &[String], p: Pos) -> Option<TableLook> {
             "wholeTable" => Some((r0, r1, c0, c1)),
             "firstColumnStripe" | "secondColumnStripe" if t.banded_cols && in_data => {
                 let n = (p.col - c0) / el.size;
-                let first = n % 2 == 0;
+                let first = n.is_multiple_of(2);
                 (first == (kind == "firstColumnStripe")).then(|| {
                     let s = c0 + n * el.size;
                     (d0, d1, s, (s + el.size - 1).min(c1))
@@ -148,7 +148,7 @@ pub fn table_look(t: &TableDef, theme: &[String], p: Pos) -> Option<TableLook> {
             }
             "firstRowStripe" | "secondRowStripe" if t.banded_rows && in_data => {
                 let n = (p.row - d0) / el.size;
-                let first = n % 2 == 0;
+                let first = n.is_multiple_of(2);
                 (first == (kind == "firstRowStripe")).then(|| {
                     let s = d0 + n * el.size;
                     (s, (s + el.size - 1).min(d1), c0, c1)

@@ -79,7 +79,6 @@ impl Guard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read as _;
 
     fn zeros(n: u64) -> impl Read {
         std::io::repeat(0).take(n)

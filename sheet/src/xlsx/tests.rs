@@ -2338,7 +2338,7 @@ mod print_setup_roundtrip_tests {
 
         // Without the element: Excel's 0.7in, 0.75in, 0.3in
         let bare = xml.split("<pageMargins").next().unwrap().to_string()
-            + &xml[xml.find("<pageMargins").unwrap()..].splitn(2, "/>").nth(1).unwrap().to_string();
+            + xml[xml.find("<pageMargins").unwrap()..].split_once("/>").unwrap().1;
         let mut z = zip::ZipArchive::new(Cursor::new(buf.into_inner())).unwrap();
         let mut out = Cursor::new(Vec::new());
         {
@@ -4799,7 +4799,7 @@ mod xlfn_prefix {
         book::calc::recalc_all(&mut b);
         assert_eq!(val(&b, "C1"), Value::Text("two".into()));
         assert_eq!(val(&b, "C2"), Value::Text("onetwo".into()));
-        assert!(matches!(val(&b, "C3"), Value::Number(n) if (n - 0.70710678).abs() < 1e-6), "{:?}", val(&b, "C3"));
+        assert!(matches!(val(&b, "C3"), Value::Number(n) if (n - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-6), "{:?}", val(&b, "C3"));
         assert_eq!(val(&b, "C4"), Value::Number(10.0));
         assert_eq!(val(&b, "C5"), Value::Number(3.0));
     }

@@ -79,11 +79,11 @@ fn same(a: R<f64>, b: R<f64>) -> bool {
 
 #[test]
 fn pairs_and_regression() {
-    let y = c(&[2.0, 3.0, 9.0, 1.0, 8.0, 7.0, 5.0]);
-    let x = c(&[6.0, 5.0, 11.0, 7.0, 5.0, 4.0, 4.0]);
+    let _y = c(&[2.0, 3.0, 9.0, 1.0, 8.0, 7.0, 5.0]);
+    let _x = c(&[6.0, 5.0, 11.0, 7.0, 5.0, 4.0, 4.0]);
     close(ev("COVAR", vec![c(&[3.0, 2.0, 4.0, 5.0, 6.0]), c(&[9.0, 7.0, 12.0, 15.0, 17.0])]), 5.2);
     // Pairs with text are skipped.
-    let xs = arr(vec![vec![nv(1.0)], vec![tv("x")], vec![nv(3.0)]]);
+    let _xs = arr(vec![vec![nv(1.0)], vec![tv("x")], vec![nv(3.0)]]);
 }
 
 #[test]

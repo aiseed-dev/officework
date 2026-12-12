@@ -31,7 +31,7 @@ use super::types::*;
 /// 取り出しておくのは、繋ぐときにここを触らずに済むようにするため。
 pub(super) fn take_brackets(code: &str) -> (String, String, Option<char>, Option<u32>, Option<u32>) {
     let mut out = String::new();
-    let mut sym = String::new();
+    let sym = String::new();
     let mut elapsed = None;
     let mut lcid = None;
     let mut loc = None;

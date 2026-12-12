@@ -2817,7 +2817,7 @@ pub(super) fn write_document_full(doc: &Document) -> (String, Vec<std::sync::Arc
         let cur = sect.as_deref().unwrap_or("");
         let mut refs = String::new();
         let own = |p: &Option<String>| {
-            p.as_deref().map_or(true, |n| n.starts_with("word/johdr") || n.starts_with("word/joftr"))
+            p.as_deref().is_none_or(|n| n.starts_with("word/johdr") || n.starts_with("word/joftr"))
         };
         // A watermark lives in the header, so it needs the header reference
         // (a header that cannot be edited, one with a table, gets none)
@@ -2899,6 +2899,7 @@ pub(super) fn write_document_full(doc: &Document) -> (String, Vec<std::sync::Arc
 ///
 /// 9段まで作ります。行頭文字は Word と同じ3つ(●・○・■)の繰り返し、
 /// 番号は 1. / 1) / (1) の繰り返しです。
+#[cfg(test)]
 pub(crate) fn numbering_xml() -> String {
     numbering_xml_with(&[])
 }

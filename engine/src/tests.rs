@@ -6737,7 +6737,7 @@ mod grid_picture_tests {
         for (h, t, b, l_pt, off_pt) in [(100.0f32, 0.0f32, 4.5f32, 108.0f32, 1.75f32), (180.0, 0.0, 4.5, 198.0, 6.75),
                                         (100.0, 4.5, 0.0, 108.0, 6.25), (100.0, 1.5, 4.5, 108.0, 2.5)] {
             let mut d = Document::default();
-            d.page = Some(page.clone());
+            d.page = Some(page);
             let mut p = Paragraph::default();
             p.images_new.push(crate::InlineImage { shape: None, bytes: std::sync::Arc::new(vec![1]), w_mm: 30.0, h_mm: h * MM,
                 tex: None, src: None, off: 0, fill: None, parts: Vec::new(),
@@ -6768,7 +6768,7 @@ mod grid_picture_tests {
             even_bottom_mm: None, page_fmt: Default::default(), header_gap_mm: 0.0, footer_gap_mm: 0.0 };
         for (h_pt, l_pt, off_pt) in [(100.0f32, 108.0f32, 4.0f32), (240.0, 252.0, 6.0), (14.0, 18.0, 2.0)] {
             let mut d = Document::default();
-            d.page = Some(page.clone());
+            d.page = Some(page);
             let mut p = Paragraph::default();
             p.images_new.push(crate::InlineImage { shape: None, bytes: std::sync::Arc::new(vec![1]), w_mm: 30.0, h_mm: h_pt * MM,
                 tex: None, src: None, off: 0, fill: None, parts: Vec::new(), valign: Default::default() });

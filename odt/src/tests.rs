@@ -619,7 +619,7 @@ fn a_section_without_a_header_gets_an_empty_part_in_the_docx() {
     let second = back.sect_hf.values().nth(1).expect("the second section");
     assert_eq!(kumihan::paras_text(&second.header.paragraphs), "");
     assert_eq!(kumihan::paras_text(&second.footer.paragraphs), "");
-    assert!(!second.even_odd || kumihan::paras_text(&second.even_header.as_ref().map_or(vec![], |h| h.paragraphs.clone())) == "");
+    assert!(!second.even_odd || kumihan::paras_text(&second.even_header.as_ref().map_or(vec![], |h| h.paragraphs.clone())).is_empty());
 }
 
 /// The shapes of an odt saved as a docx are read back as shapes, at the place the odt gave them.
@@ -692,7 +692,7 @@ fn the_table_of_an_odt_header_is_written_into_the_docx() {
 /// character, at its place in the text
 #[test]
 fn the_pictures_of_an_odt_body_are_written_into_the_docx() {
-    let (d, mut z) = odt_as_docx_zip("header-picture.odt");
+    let (d, _) = odt_as_docx_zip("header-picture.odt");
     let pictures = d.blocks.iter().filter_map(|b| if let Block::Para(p) = b { Some(p) } else { None }).map(|p| p.images.len()).sum::<usize>();
     assert_eq!(pictures, 0, "the picture is in the header only");
     // A picture in a paragraph of the body
@@ -714,7 +714,7 @@ fn the_pictures_of_an_odt_body_are_written_into_the_docx() {
     d.blocks.push(Block::Para(p));
     let mut out = std::io::Cursor::new(Vec::new());
     ooxml::write(&d, &mut out).expect("written");
-    z = zip::ZipArchive::new(std::io::Cursor::new(out.into_inner())).unwrap();
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(out.into_inner())).unwrap();
     let body = zip_text(&mut z, "word/document.xml");
     let at = body.find("<wp:inline").expect("the picture is written in the line");
     assert!(body[..at].contains("abc") && body[at..].contains("def"), "the picture stands after the third character");

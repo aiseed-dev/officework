@@ -683,7 +683,7 @@ pub(super) fn parse_diagram_drawing(
             }
             Ok(Event::End(e)) if local(e.name().as_ref()) == b"grpSpPr" && in_grp_pr => {
                 in_grp_pr = false;
-                if let (Some(v), true) = (pending.take(), groups.len() >= 1) {
+                if let (Some(v), true) = (pending.take(), !groups.is_empty()) {
                     // the group started with its parent's transform; now it has its own
                     let n = groups.len();
                     let parent = if n >= 2 { groups[n - 2] } else { GroupXf::ID };
@@ -1052,8 +1052,8 @@ pub(super) fn parse_auto_filter(
                 b"sortState" | b"sortCondition" => {}
                 _ => {}
             },
-            Ok(Event::End(e)) => {
-                if local(e.name().as_ref()) == b"filterColumn" {
+            Ok(Event::End(e)) if local(e.name().as_ref()) == b"filterColumn" => {
+                {
                     if let Some(col) = cur.take() {
                         let c = if let Some(c) = crit.take() {
                             Some(c)
@@ -2482,7 +2482,7 @@ pub(super) fn parse_sheet(xml: &str, shared: &[String], rubies: &[Option<String>
                     // The password hash is kept as written (18.3.1.85)
                     let k: Vec<(String, String)> = ["algorithmName", "hashValue", "saltValue", "spinCount", "password"]
                         .iter().filter_map(|n| attr(&e, n).map(|v| (n.to_string(), v))).collect();
-                    sh.protect_key = (!k.is_empty()).then(|| book::ProtectKey { xlsx: k, ods: None });
+                    sh.protect_key = (!k.is_empty()).then_some(book::ProtectKey { xlsx: k, ods: None });
                     let a = &mut sh.protect_allow;
                     // **既定は禁止**(objects を書かない古い版は「図形も保護」)
                     a.objects = !deny("objects", true);
@@ -2719,6 +2719,7 @@ pub struct ReadOptions {
     pub time_zone: Option<String>,
 }
 
+#[cfg(test)]
 pub fn read<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
     read_with(src, &ReadOptions::default())
 }
@@ -2918,7 +2919,7 @@ fn read_inner<R: Read + Seek>(src: R) -> Result<(Book, Report), String> {
                         ("saltValue", "workbookSaltValue"), ("spinCount", "workbookSpinCount"),
                         ("password", "workbookPassword"),
                     ].iter().filter_map(|(n, f)| attr(&e, f).map(|v| (n.to_string(), v))).collect();
-                    lock_key = (!k.is_empty()).then(|| book::ProtectKey { xlsx: k, ods: None });
+                    lock_key = (!k.is_empty()).then_some(book::ProtectKey { xlsx: k, ods: None });
                 }
                 Ok(Event::Start(e)) | Ok(Event::Empty(e))
                     if local(e.name().as_ref()) == b"workbookPr" =>

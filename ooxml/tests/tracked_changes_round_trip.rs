@@ -337,9 +337,9 @@ fn a_document_without_changes_writes_none() {
 
 #[test]
 fn the_authors_get_their_colours_in_the_order_they_appear() {
-    let src = docx(&format!(
+    let src = docx(
         r#"<w:p><w:ins w:id="1" w:author="First" w:date="2026-01-01T00:00:00Z"><w:r><w:t>a</w:t></w:r></w:ins><w:ins w:id="2" w:author="Second" w:date="2026-01-01T00:00:00Z"><w:r><w:t>b</w:t></w:r></w:ins><w:ins w:id="3" w:author="First" w:date="2026-01-01T00:00:00Z"><w:r><w:t>c</w:t></w:r></w:ins></w:p>"#
-    ));
+    );
     let doc = read(&src);
     let kumihan::Block::Para(p) = &doc.blocks[0] else { panic!() };
     let no: Vec<usize> = p.runs.iter().map(|r| r.fmt.rev.as_ref().unwrap().author_no).collect();

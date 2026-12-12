@@ -1789,6 +1789,7 @@ pub(super) fn wraps_text(raw: &str) -> bool {
 }
 
 /// 原文から表示用の画像を引く。EMU(914400/inch)→ mm は ÷36000。
+#[cfg(test)]
 pub(super) fn image_of(
     raw: &str,
     media: &std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>,
@@ -5963,7 +5964,7 @@ pub(super) fn kinsoku_rules_in(settings: &str) -> kumihan::KinsokuRules {
         while let Some(i) = xml[from..].find(&open).map(|i| i + from) {
             let rest = &xml[i + open.len()..];
             // `<w:noLineBreaksBefore2` would be another element
-            if rest.starts_with(|c: char| c == ' ' || c == '/' || c == '>') {
+            if rest.starts_with([' ', '/', '>']) {
                 if let Some(e) = rest.find('>') {
                     out.push(&rest[..e]);
                 }

@@ -213,7 +213,7 @@ const ASIAN_DEFAULT: &str = "\u{0}asian-default";
 /// others of the group are said with it (`attrs`' own, or else the reset of the base's)
 fn over(attrs: Attrs, base: &[(String, String)], reset: fn(&str) -> Option<(&'static str, &'static str)>, groups: &[&[&str]], restate: Option<&[(String, String)]>) -> Attrs {
     // The attributes of the paragraph that are kept, by key; the resets that go after them
-    let mut keep: Vec<bool> = attrs.iter().map(|(k, v)| base.iter().find(|(bk, _)| bk == k).map_or(true, |(_, bv)| bv != v)).collect();
+    let mut keep: Vec<bool> = attrs.iter().map(|(k, v)| base.iter().find(|(bk, _)| bk == k).is_none_or(|(_, bv)| bv != v)).collect();
     let mut resets: Attrs = Vec::new();
     for (bk, _) in base {
         if attrs.iter().any(|(k, _)| k == bk) {
@@ -480,14 +480,12 @@ impl W<'_> {
             // The paragraphs of a list in the old mode (the mark at `text:space-before`) add
             // their own indents to the list's: the style's must not reach them
             for (skipped, key) in [(skip.left, "fo:margin-left"), (skip.first, "fo:text-indent")] {
-                let zero = |v: &str| v.trim_end_matches("pt").parse::<f32>().map_or(false, |x| x == 0.0);
+                let zero = |v: &str| v.trim_end_matches("pt").parse::<f32>().is_ok_and(|x| x == 0.0);
                 if in_list && skipped && p.list_gap_pt > 0.0 && b.attrs.iter().any(|(k, v)| k == key && !zero(v)) && !a.iter().any(|(k, _)| k == key) {
                     a.push((key.to_string(), "0pt".to_string()));
                 }
             }
-            if b.layered && !p.tabs_itta {
-                tabs.clear();
-            } else if tabs == b.tabs {
+            if (b.layered && !p.tabs_itta) || tabs == b.tabs {
                 tabs.clear();
             } else if tabs.is_empty() {
                 tabs = "<style:tab-stops/>".to_string();

@@ -38,7 +38,7 @@ fn fuzzy_anchor(a: &str) -> String {
     while let Some(i) = rest.find(" name=\"") {
         out.push_str(&rest[..i]);
         let after = &rest[i + 7..];
-        rest = &after[after.find('"').map_or(0, |e| e)..];
+        rest = &after[after.find('"').unwrap_or(0)..];
     }
     out.push_str(rest);
     let c: Vec<char> = out.chars().collect();
@@ -100,7 +100,7 @@ fn norm(d: &Document) -> Document {
     // A page with no header has no place for it, and a first page that is said
     // to differ has an empty header when none is given
     let (no_h, no_f) = (d.header.paragraphs.is_empty() && d.header.blocks.is_empty(), d.footer.paragraphs.is_empty() && d.footer.blocks.is_empty());
-    let mut pg = d.page.clone().unwrap_or_default();
+    let mut pg = d.page.unwrap_or_default();
     if no_h {
         pg.header_mm = pg.top_mm;
     }
@@ -1657,7 +1657,7 @@ fn a_paragraph_that_turns_off_what_its_style_says_says_so() {
     assert!(ps[1].runs[0].fmt.bold && ps[1].runs[0].fmt.italic && ps[1].align == kumihan::Align::Center);
     // The first one turns off what its style says: it states so; the second says nothing itself
     assert!(paras_of(&d)[0].runs[0].fmt.itta.bold && paras_of(&d)[0].runs[0].fmt.itta.italic);
-    assert!(!paras_of(&d)[1].runs[0].fmt.itta.bold && !paras_of(&d)[1].runs[0].fmt.bold && paras_of(&d)[1].align_itta == false);
+    assert!(!paras_of(&d)[1].runs[0].fmt.itta.bold && !paras_of(&d)[1].runs[0].fmt.bold && !paras_of(&d)[1].align_itta);
     let (b, bytes) = again(&d);
     assert_same(&d, &b);
     let c = part(&bytes, "content.xml");

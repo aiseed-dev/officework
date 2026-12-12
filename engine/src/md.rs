@@ -1013,7 +1013,7 @@ fn emphasis(mut nodes: Vec<Node>, ext: Ext, budget: usize) -> Vec<Inline> {
             (Node::Delim { n: a, .. }, Node::Delim { n: b, .. }) => (*a, *b),
             _ => unreachable!(),
         };
-        let use_n = if ch == '~' { 2 } else if on >= 2 && cn >= 2 { 2 } else { 1 };
+        let use_n = if ch == '~' || (on >= 2 && cn >= 2) { 2 } else { 1 };
         // What is between them becomes the content, unless that would nest too deep. The marks stay
         // text then. The opener cannot pair with a later closer either (more would lie between).
         let inner_depth = nodes[oi + 1..ci].iter().map(node_depth).max().unwrap_or(0);
